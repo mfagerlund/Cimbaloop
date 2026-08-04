@@ -9,20 +9,37 @@
  * are optional rather than defaulted.
  */
 import type { JSX } from 'react';
+import { ChordHelp, SpreadHelp } from './Help.tsx';
+import { Info } from './Info.tsx';
 import { type Anchor, Field, Popover } from './Popover.tsx';
 import { SoundOptions } from './SoundOptions.tsx';
 import { euclidOnsets, spreadName } from './euclid.ts';
 import { sampleFile, soundHint, variantCount } from './samples.ts';
 import {
+  MAX_DEGREE,
+  MIN_DEGREE,
+  OCTAVES,
+  type Key,
+  chordName,
+  degreeNotes,
+  scaleName,
+} from './instruments.ts';
+import {
   CELL_NUDGES,
   CUTOFFS,
   type Cell,
   type CellControl,
+  type ChordEdit,
   MAX_SUB,
   NUDGES,
   type Row,
   SPANS,
   SPEEDS,
+  cellDegrees,
+  cellRoot,
+  chordCell,
+  stackCell,
+  stackedShape,
   cellGain,
   cellLpf,
   cellVoice,
@@ -30,6 +47,7 @@ import {
   litCells,
   matchedSpread,
   shiftSteps,
+  slotsOf,
 } from './model.ts';
 
 /** "back to the row" — shown only when the step is actually overriding something. */
@@ -47,23 +65,75 @@ function Inherit({ on, onClear }: { on: boolean; onClear: () => void }): JSX.Ele
   );
 }
 
+/**
+ * The tie lengths offered, always including the note's current one.
+ *
+ * ❗A `<select>` whose `value` is not among its options renders **blank**, and the resolved length
+ * can be anything up to the row's length — so a fixed list quietly showed no selection at all for a
+ * note held six steps.
+ */
+const tieLengths = (current: number): number[] =>
+  [...new Set([1, 2, 3, 4, 5, 6, 7, 8, Math.max(1, current)])].sort((a, b) => a - b);
+
+/**
+ * The chord actions, in the order they are used: build one, thicken it, voice it, take it apart.
+ *
+ * `shape` is what `stackedShape` has to return for the button to read as *already true* — only the
+ * two that describe a whole chord have one. `+3rd` and the inversions are relative moves and there
+ * is nothing for them to be highlighted against.
+ */
+const CHORDS: readonly { label: string; edit: ChordEdit; shape?: number; hint: string }[] = [
+  { label: 'triad', edit: { kind: 'stack', notes: 3 }, shape: 3, hint: 'Three alternate degrees from the lowest note' },
+  { label: '7th', edit: { kind: 'stack', notes: 4 }, shape: 4, hint: 'Four alternate degrees — a seventh chord' },
+  { label: '+3rd', edit: { kind: 'add' }, hint: 'One more degree on top' },
+  { label: 'inv ↑', edit: { kind: 'invert', dir: 1 }, hint: 'Lowest note up an octave — same chord, different bass' },
+  { label: 'inv ↓', edit: { kind: 'invert', dir: -1 }, hint: 'Highest note down an octave' },
+  { label: 'single', edit: { kind: 'unstack' }, shape: 1, hint: 'Back to one note — the lowest' },
+];
+
+/** The subset worth applying to a whole row. Inversions are voicing, and voicing is per step. */
+const ROW_CHORDS: readonly { label: string; edit: ChordEdit; hint: string }[] = [
+  { label: 'triads', edit: { kind: 'stack', notes: 3 }, hint: 'Every lit step becomes a triad on its own note' },
+  { label: '7ths', edit: { kind: 'stack', notes: 4 }, hint: 'Every lit step becomes a seventh chord' },
+  { label: 'single', edit: { kind: 'unstack' }, hint: 'Back to one note per step — the melody underneath' },
+];
+
 export function CellMenu({
   row,
   index,
+  loopKey,
   anchor,
   onClose,
   onPaint,
   onSub,
+  onHold,
+  onDegrees,
+  onTranspose,
+  root,
+  onChord,
   onSet,
   onClearControl,
   onClearCell,
 }: {
   row: Row;
   index: number;
+  /** Which scale a degree is a degree *of* — so the panel can name what the step sounds. */
+  loopKey: Key;
   anchor: Anchor;
   onClose: () => void;
   onPaint: (on: boolean) => void;
   onSub: (sub: number) => void;
+  /** Its own callback rather than `onSet({hold})`, because `0` must *delete* the field, not store a zero. */
+  onHold: (hold: number) => void;
+  /** Replace the step's notes. Empty clears the step — `setDegrees` owns that rule. */
+  onDegrees: (degs: number[]) => void;
+  /** Move every note in the step together, so a chord keeps its intervals. */
+  onTranspose: (by: number) => void;
+  /** The lane this was opened from, when it was opened from the piano roll — the degree a chord
+   *  placed at an empty step is rooted on. Absent from the compact row, which knows only a step. */
+  root?: number | undefined;
+  /** Build, voice or take apart the chord on this step. */
+  onChord: (edit: ChordEdit) => void;
   onSet: (patch: Partial<Cell>) => void;
   onClearControl: (key: CellControl) => void;
   onClearCell: () => void;
@@ -72,6 +142,26 @@ export function CellMenu({
   const voice = cellVoice(row, c);
   const variants = variantCount(voice.sound);
   const lpf = cellLpf(row, c);
+  const degs = cellDegrees(c);
+  /**
+   * What the step actually *sounds* — empty at a rest, where `cellDegrees` reports the tonic it
+   * would play if lit. The chips and the adder work from this, so an unlit step shows no notes
+   * rather than one it is not playing.
+   */
+  const sounding = c.on ? degs : [];
+  /** What the step currently *is*, recomputed — never stored. See `stackedShape`. */
+  const shape = stackedShape(degs);
+  /**
+   * The degree a chord would be built on, which the panel used to keep to itself — "I assumed I was
+   * supposed to pick the root note" is what that costs. A lit step is rooted on its lowest note; a
+   * dark one on the roll lane this was opened from, or the tonic if it was opened from the compact
+   * row, which knows only a step.
+   */
+  const chordRoot = c.on ? degs[0]! : (root ?? cellRoot(c));
+  /** The tie as it will actually be emitted, which is what the control below has to select. */
+  const held = slotsOf(row).find((s) => s.at === index)?.steps ?? 1;
+  /** What `Cell.hold` asked for. Differs from `held` only where a note was painted into the tie. */
+  const asked = (c.hold ?? 0) + 1;
 
   return (
     <Popover
@@ -82,9 +172,162 @@ export function CellMenu({
           <span className="pop__of"> of {row.cells.length}</span>
         </>
       }
+      label={`step ${index + 1} of ${row.cells.length}`}
       onClose={onClose}
     >
-      <Field label="hits" hint="How many times the sample fires inside this one step — bd*3.">
+      {row.pitched && (
+        <>
+          {/* ❗Chips and an adder, not a slider. A slider had one handle and a cell can hold a
+              chord, so it could only ever have edited one note of one — and which one would have
+              been arbitrary. Placing notes is the piano roll's job; what belongs here is seeing
+              exactly what the step holds and being able to take one out. */}
+          <Field
+            label="notes"
+            hint="Which notes of the scale this step sounds. 0 is the root, 7 the octave above it; negatives reach below the row’s own octave. Every degree is in the key, so there is no wrong one — and more than one is a chord."
+          >
+            <span className="hits">
+              {sounding.map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  className="hits__b hits__b--sel"
+                  onClick={() => onDegrees(sounding.filter((x) => x !== d))}
+                  title={
+                    sounding.length === 1 ? 'the only note — removing it clears the step' : `remove ${d}`
+                  }
+                >
+                  {d}
+                </button>
+              ))}
+            </span>
+            {/* ❗Not disabled at a dark step: adding a note there is how you light it, exactly as
+                typing a digit is. It was gated on `c.on`, so the one control whose whole job is
+                putting a note where there is none refused to open at every empty step. */}
+            <select
+              className="pick"
+              value=""
+              aria-label="add a note"
+              onChange={(e) => onDegrees([...sounding, Number(e.target.value)])}
+            >
+              <option value="">add…</option>
+              {Array.from({ length: MAX_DEGREE - MIN_DEGREE + 1 }, (_, i) => i + MIN_DEGREE)
+                .filter((d) => !sounding.includes(d))
+                .map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                    {d % 7 === 0 ? (d === 0 ? ' — the root' : ' — an octave') : ''}
+                  </option>
+                ))}
+            </select>
+          </Field>
+
+          {/* ❗Highlighted, not remembered. `stackedShape` is recomputed from the degrees every
+              render — the same discipline as `matchedSpread` — so dragging one note out of a triad
+              in the roll simply turns the highlight off, and nothing is left claiming a chord the
+              step no longer is. A button is disabled only where the edit genuinely cannot happen
+              (off the end of the range, or an inversion landing on a note already in the chord),
+              because a gesture that silently declines is indistinguishable from a broken one. */}
+          <Field
+            label={`chord on ${chordRoot}`}
+            hint="Stack alternate degrees of the scale, upwards from this step's lowest note — that note is the chord's root, so pick it first. The quality comes out of the key: a triad on the second degree of a minor scale is diminished without anyone choosing, so there is no wrong chord, the same way there is no wrong note."
+          >
+            <span className="hits hits--wrap">
+              {CHORDS.map((k) => {
+                // The model's own answer, not a second reading of the rule — `stackCell` returns
+                // the cell unchanged when the edit does not apply, including the dark-step case
+                // where `triad` places one and the other five do nothing.
+                const fits = stackCell(c, k.edit, root) !== c;
+                const sel = c.on && k.shape !== undefined && shape === k.shape;
+                return (
+                  <button
+                    key={k.label}
+                    type="button"
+                    className={`hits__b ${sel ? 'hits__b--sel' : ''}`}
+                    disabled={!fits && !sel}
+                    onClick={() => onChord(k.edit)}
+                    title={
+                      fits || sel
+                        ? `${k.hint}, from ${chordRoot}`
+                        : c.on
+                          ? `${k.hint} — no room in the row’s range`
+                          : `${k.hint} — nothing here yet; triad or 7th will place one on ${chordRoot}`
+                    }
+                  >
+                    {k.label}
+                  </button>
+                );
+              })}
+            </span>
+            <Info title="Chords">
+              <ChordHelp />
+            </Info>
+          </Field>
+
+          {/* The one readout in the editor that *interprets* rather than describes, so it is allowed
+              to say it does not know: an unnameable stack — a quartal one out of a pentatonic, or
+              anything hand-voiced in the roll — falls back to its note names, which are always
+              true. See `chordName`. */}
+          <Field label="sounds" hint="What this step actually sounds, as pitches. A chord symbol appears when the stack is one this editor can name; otherwise the notes themselves.">
+            <span className="readout readout--wide" title={degreeNotes(loopKey, degs).join(' · ')}>
+              {!c.on ? '—' : (chordName(loopKey, degs) ?? degreeNotes(loopKey, degs).join('·'))}
+            </span>
+          </Field>
+
+          {/* Moves every note in the step together, so a chord keeps its shape. */}
+          <Field label="move" hint="Shift this step up or down the scale, keeping any chord’s intervals.">
+            <span className="hits">
+              {[-7, -2, -1, 1, 2, 7].map((by) => (
+                <button
+                  key={by}
+                  type="button"
+                  className="hits__b"
+                  disabled={!c.on}
+                  onClick={() => onTranspose(by)}
+                  title={`${by > 0 ? 'up' : 'down'} ${Math.abs(by)}${Math.abs(by) === 7 ? ' — an octave in the scale' : ''}`}
+                >
+                  {by > 0 ? `+${by}` : by}
+                </button>
+              ))}
+            </span>
+          </Field>
+
+          <Field
+            label="tie"
+            hint="Hold this note through the steps that follow, instead of retriggering. Notes in the way are cleared — the piano roll (▸) shows which, struck through, before you let go of the drag."
+          >
+            {/* ❗Totals, not the `+N` this used to offer. The list is what the note *becomes*, which
+                is the only reading that survives `holdOver` clearing the way: `+2` from a note
+                already held two steps was ambiguous about whether it meant four or two, and it is
+                the one control here that can delete something. */}
+            <select
+              className="pick"
+              value={held}
+              disabled={!c.on}
+              onChange={(e) => onHold(Number(e.target.value))}
+            >
+              {tieLengths(held).map((n) => (
+                <option key={n} value={n}>
+                  {n === 1 ? 'no — one step' : `${n} steps`}
+                </option>
+              ))}
+            </select>
+            {/* Only when they disagree, which is now the one case that survives: a note painted
+                *into* an existing tie still truncates it, and the stored request still springs back
+                when that note is cleared. Saying so beats making the reader work out why a tie set
+                to 4 is drawn two steps long. */}
+            {asked !== held && <span className="readout">asked {asked}</span>}
+          </Field>
+        </>
+      )}
+
+      <Field
+        label="hits"
+        hint={
+          row.pitched
+            ? 'How many times the note retriggers inside this one step — a roll on one pitch, 0*3.'
+            : 'How many times the sample fires inside this one step — bd*3.'
+        }
+      >
         <span className="hits">
           <button
             type="button"
@@ -129,6 +372,12 @@ export function CellMenu({
         </select>
       </Field>
 
+      {/* ❗Not offered on a pitched row, because `cellVoice` genuinely ignores it there — the step's
+          one slot in the mini string is spent on the degree. Showing a disabled control that says
+          "row" would be honest; showing nothing and letting the row own the timbre is the design.
+          Per-step timbre would be a second control pattern (`.s("saw sine saw saw")`), which is
+          buildable and is not this version. */}
+      {!row.pitched && (
       <Field label="sound" hint="This step only. Leave it on “row” and it follows the row’s sample.">
         <select
           className="pick pick--sound"
@@ -173,6 +422,7 @@ export function CellMenu({
           })}
         </select>
       </Field>
+      )}
 
       <Field label="gain" hint="The accent control. One louder step is most of what makes a loop groove.">
         <input
@@ -262,15 +512,23 @@ function fraction(x: number): string {
 export function RowMenu({
   row,
   base,
+  loopKey,
   anchor,
   onClose,
   onRow,
+  onTranspose,
+  onChord,
 }: {
   row: Row;
   base: number;
+  loopKey: Key;
   anchor: Anchor;
   onClose: () => void;
   onRow: (patch: Partial<Row>) => void;
+  /** Shift every note in the row by whole degrees. */
+  onTranspose: (by: number) => void;
+  /** Apply one chord edit to every lit step of the row. */
+  onChord: (edit: ChordEdit) => void;
 }): JSX.Element {
   const nudge = shiftSteps(row, base);
   // A shift picked at one grid size and read at another is no longer a round fraction of a step.
@@ -279,6 +537,78 @@ export function RowMenu({
 
   return (
     <Popover anchor={anchor} title={`row — ${row.sound}`} onClose={onClose}>
+      {row.pitched && (
+        <>
+          <Field
+            label="octave"
+            hint="Which octave degree 0 sits in. This is the difference between a bass part and a lead playing the same degrees — and, on a sampled voice, how far it is being repitched from the C3 the file was recorded at."
+          >
+            <select
+              className="pick"
+              value={row.octave}
+              onChange={(e) => onRow({ octave: Number(e.target.value) })}
+            >
+              {OCTAVES.map((o) => (
+                <option key={o} value={o}>
+                  {loopKey.tonic}
+                  {o}
+                </option>
+              ))}
+            </select>
+            <span className="readout">{scaleName(loopKey, row.octave)}</span>
+          </Field>
+
+          {/* ❗Moves the *notes*, where `octave` moves the row. They are different edits and both are
+              wanted: an octave keeps the shape of the line and relocates it, a transpose walks it up
+              the scale, which changes the intervals — degree 0→1 is a tone or a semitone depending
+              on where it lands. Only the second one can turn a line into a different line. */}
+          {/* ❗The gesture that makes chords worth having, and the reason the row menu gets one at
+              all: a four-note bass line becomes a progression in one click. Each step stacks from
+              its **own** root, so the qualities fall out of the key — nobody picks major or minor,
+              and nobody can pick wrong. Steps with no room are left alone rather than clamped. */}
+          <Field
+            label="chords"
+            hint="Stack every lit step of this row at once. A bass line becomes a progression; the quality of each chord comes out of the key."
+          >
+            <span className="hits">
+              {ROW_CHORDS.map((k) => {
+                // `chordCell`, not `stackCell`: the row's verb leaves rests alone, so a row with no
+                // notes in it — or one already stacked — declines, and now says so.
+                const fits = row.cells.some((c) => chordCell(c, k.edit) !== c);
+                return (
+                  <button
+                    key={k.label}
+                    type="button"
+                    className="hits__b"
+                    disabled={!fits}
+                    onClick={() => onChord(k.edit)}
+                    title={fits ? k.hint : `${k.hint} — nothing in this row it would change`}
+                  >
+                    {k.label}
+                  </button>
+                );
+              })}
+            </span>
+          </Field>
+
+          <Field label="transpose" hint="Move every note in this row up or down the scale, keeping the rhythm.">
+            <span className="hits">
+              {[-7, -2, -1, 1, 2, 7].map((by) => (
+                <button
+                  key={by}
+                  type="button"
+                  className="hits__b"
+                  onClick={() => onTranspose(by)}
+                  title={`${by > 0 ? 'up' : 'down'} ${Math.abs(by)} degree${Math.abs(by) === 1 ? '' : 's'}${Math.abs(by) === 7 ? ' — an octave in the scale' : ''}`}
+                >
+                  {by > 0 ? `+${by}` : by}
+                </button>
+              ))}
+            </span>
+          </Field>
+        </>
+      )}
+
       {/* ❗Gain lives here and not on the row, because on the row it was 4.5rem wide — about nine
           pixels per 0.05 step, which is not a control, it is a guess. A slider is the one widget
           whose usability *is* its width, so it belongs wherever there is width to give it. */}
@@ -402,14 +732,22 @@ export function SpreadMenu({
   const painted = litCells(row);
 
   return (
-    <Popover anchor={anchor} title={`spread — ${steps} steps`} onClose={onClose}>
-      <p className="pop__blurb">
-        Place <em>n</em> hits as evenly as {steps} steps allow. When the two do not divide, the
-        leftovers have to fall somewhere, and where they fall is a rhythm rather than a compromise —
-        Godfried Toussaint found the results are a catalogue of traditional world rhythms, so most of
-        them have a name.
-      </p>
-
+    <Popover
+      anchor={anchor}
+      /* The blurb was four lines of Toussaint at the top of a panel that is opened to click one
+         button. It is genuinely interesting and it is not needed twice, so it moved behind the ⓘ —
+         the dots in each button already say what a spread *is*. */
+      title={
+        <>
+          spread — {steps} steps
+          <Info title="Euclidean spreads">
+            <SpreadHelp />
+          </Info>
+        </>
+      }
+      label={`spread — ${steps} steps`}
+      onClose={onClose}
+    >
       <div className="spreads">
         {Array.from({ length: steps }, (_, k) => k + 1).map((hits) => {
           const dots = euclidOnsets(hits, steps);

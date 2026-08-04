@@ -8,13 +8,29 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 2026-08-04, and the verdict was that it works well. Phase 1 (LoopGraph IR and roundtrip, the
 keystone) is next; `docs/PLAN.md` §Phase 1 is the brief.**
 
+**The loop editor now does pitched rows as well as drums** (2026-08-04). A row carries `pitched`,
+and a cell is then a list of **scale degrees** rather than a hit: same click/drag, same wheel (pitch
+instead of hit-count), same digits, plus ties and chords. Voices are superdough's six oscillators
+and a curated melodic slice of the pack. Degrees rather than note names, so a wrong note is
+unreachable by any gesture (P3 in the model, not the UI) and the key transposes the whole loop at
+once. Measured justification, from the vendored corpus: **24 of 31 real tunes use `note(`, 17 use
+`.scale()`, 17 use a built-in waveform — and 0 use a `gm_` soundfont**, so soundfonts are a docs
+feature; chords/voicings were the next real gap at 8 of 31 and are now in.
+
+**A pitched row expands into a piano roll** (`Roll.tsx`, ▸ in the row head) — a *transposed
+rendering of the same cells*, no roll state and nothing to keep in sync. It exists for the three
+things the compact row genuinely cannot do: show contour, show a chord (a cell is 1.85rem and
+`0·2·4` does not fit), and give a tie an end you can drag. Expanded/collapsed is component state,
+deliberately **not** part of `Loop` — it is a property of this session's attention, not of the
+music, and does not belong in a preset or in a shared URL.
+
 Git: `mfagerlund/Cimbaloop`, **private**, `main`. Initialised 2026-08-04, one commit for all of
 Phase 0. Private is not incidental — the scope guardrail below (do not show this to the Strudel
 community during the PoC) is what it enforces, and the vendored `corpus/` makes it load-bearing.
 
 ```
 npm install                          # npm workspaces: packages/*, apps/*, spikes
-npm test                             # vitest, whole workspace (589 tests)
+npm test                             # vitest, whole workspace (672 tests)
 npm run typecheck                    # tsc --noEmit over everything
 npm run check                        # typecheck + test
 npx vitest run packages/loopgraph    # one package
@@ -39,6 +55,7 @@ node tools/ingest/period-histogram.mjs                    # ~1 min, EXECUTES the
 | `spikes/{b-hotswap,d-orbits,s1-kill}/` | Browser spikes — **run 2026-08-03**, all three answered. `spikes/BROWSER-FINDINGS.md` |
 | `corpus/` | The vendored Strudel corpus + `manifest.json`, `filter-report.json`, `period-histogram.json`. **Generated** — read `corpus/README.md`, never hand-edit |
 | `apps/prototype/` | Phase 0's vertical prototype, **built**. `runtime.ts` is the only file that imports Strudel and doubles as the stand-in for `vocab.ts`; `engine.ts` is the IR hot-swap; `tiles.ts` is the board's model — every edit is a pure `Chain → Chain`, so `tiles.test.ts` tests the board without a browser; `board/` is React (Option A). `level.test.ts` runs P3's winnability gate headlessly |
+| `apps/prototype/src/loop/` | The loop editor — the surface that replaced the board after the playtest. `model.ts` is the whole model (no React, no audio: rows in, `Doc` out); `samples.ts` is the curated drum half of the pack and `instruments.ts` the melodic half (oscillators + melodic samples + the key/mode/octave vocabulary). **A row is `pitched` or not**, and that one flag decides whether a cell is a hit or a scale degree |
 | `tools/ingest/` | `extract-corpus.mjs` (text only), `period-histogram.mjs` (executes patterns, hardened child), `strudel-node-resolver.mjs`, `extract-samples.mjs` (→ `sample-pack.ts`) |
 
 **Read the three `FINDINGS.md` files before touching the specs.** Spikes A, C and the browser
@@ -303,6 +320,75 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
   sample that played — a buffer arriving after its target is logged and silently skipped, and the
   call resolves normally, so lateness has to be read off the audio clock.
 
+- **🛑 `.scale()` CONSUMES `n`, so `.s("moog:3")` applied before it is read as the DEGREE.**
+  `@strudel/tonal`'s `scale` destructures `const { note, n, value, ...rest }` and rebuilds the hap
+  as `{...rest, note}` — `n` never comes back. That is the good news and the whole reason scale
+  *degrees* are safe as a grid axis: a degree can never be mistaken for a `:n` sample index. The
+  bad news is the ordering. `n("0").s("moog:3").scale("C3:minor")` does **not** play degree 0 on
+  `moog:3`; `s` sets `n:3`, `scale` resolves `note ?? n ?? value`, finds the *sample index*, and
+  plays **degree 3 — F3 — on `moog:0`**. Two wrong things from one transposition, both silent, and
+  the emitted text looks fine either way. `rowChain` emits `scale` then `s`, and
+  `model.test.ts`'s "the negative control" builds the wrong order by hand and asserts the F3.
+  Found by querying; no amount of reading the string would have shown it.
+
+- **Samples are repitched from C3 by PLAYBACK RATE, not note-mapped.** `util.mjs`'s
+  `getCommonSampleInfo`: `transpose = midi - 36`, `playbackRate = speed * 2^(transpose/12)`. Every
+  dirt-samples bank is the array form, so one recording is stretched across the range — pitching up
+  **shortens** the sample, and `speed` multiplies on top. Consequences: a melodic sample row's
+  `octave` is not a transposition of the same sound, it is a different sound (which is why the
+  browser previews at the row's own root, `PreviewVoice.note`); `moog:1` is `Mighty Moog C3` and so
+  plays unstretched at octave 3; and a **drum** row must never acquire a `note`, or the kit
+  repitches. The oscillators (`registerSynthSounds`, already called at boot) have none of this,
+  which is the real argument for them being the default melodic voice.
+
+- **🛑 A synth name has NO PACK to be checked against, and fails exactly like `rim` did.**
+  `s("sawtoot")` is a well-formed hap and silence. `isRealSound('sawtooth')` is correctly `false` —
+  an oscillator is not a pack entry — so `sample-pack.ts` cannot gate it and a gate loosened to let
+  synths through stops checking names at all. The only authority is superdough's own
+  `registerSynthSounds()`, so `samples.test.ts` **reads `node_modules/superdough/synth.mjs`** the
+  same way the log deny-lists are checked. It earns its keep on a detail it was very reasonable to
+  get wrong: the aliases (`saw`, `tri`, `sqr`, `sin`) are registered in a **separate pass at the
+  foot of the function**, not in the loop, so skimming it concludes they do not exist. Generalise:
+  **two kinds of name need two authorities**, and `isPlayableVoice = isRealSound || isSynth` is the
+  shape — never one predicate widened until it stops rejecting anything.
+
+- **A chord is a mini STACK, which is why it costs the timing nothing — and why the roll is honest.**
+  `Cell.degs` is a list; several degrees emit as `[0,2,4]`, **one slot and one onset with N haps**.
+  Ties, per-step controls and the polymeter all count *slots*, so a chord that had been spelled as a
+  second stacked chain would have cost an orbit (P9), re-seeded any `?` (P8) and desynchronised
+  every control pattern — for something that is not even polyrhythmic. The UI consequence is the
+  real one: a piano roll's grammar says a column can hold several notes, so with a single `deg` per
+  cell the roll would have *moved* notes rather than added them — a view that looks polyphonic and
+  is not. **The model change and the view are the same feature**; shipping the roll over a
+  monophonic cell would have meant rewriting its click handling later.
+
+- **Clamp a chord as a whole, never note by note.** `[12,14]` transposed up with a per-note clamp
+  becomes `[14,14]` — one note, and nothing brings the interval back on the way down. Same failure
+  one level up: a per-cell clamp flattens a rising row into a held note at the ceiling,
+  irreversibly. `transposeCell`/`transposeRow` compute the available room across the whole
+  chord/row *before* anything moves. Generalisation: **a clamp applied inside a structure destroys
+  the structure**; apply it to the transform, not to the elements.
+
+- **A tie changes the slot count, so the per-step control patterns have to change with it.**
+  `.gain("1 .5 1 1")` lines up with the sound by *position* (`appLeft`), so emitting the sound from
+  merged slots (`n("0@2 ~ 3")`) and the controls from raw cells (`gain("0.2 0.5 0.9 0.4")`) moves
+  every value after the first tie by one step. Audible only as the accents being subtly wrong, and
+  invisible on screen. `slotsOf` is the single structure **both** trees are built from, and the
+  control tree carries the same `@` weights (`gain("0.2@2 0.9 0.4")`). Same family as the
+  `rev`-after-controls rule: anything that reorders or reshapes one of the two patterns is a claim
+  about the other.
+
+- **A `Row.hold` is a REQUEST; `slotsOf` resolves it.** A tie is truncated at the next lit step and
+  at the row's end, recomputed every render — so painting a note into the middle of a tie cannot
+  leave a stored value disagreeing with the grid, and clearing it again gives the tie back. Same
+  choice `matchedSpread` makes and for the same reason: there is no stored value to go stale.
+
+- **`argText` wrote string literals unquoted, and nothing noticed for the whole drum era.**
+  `rowText`'s promise is "the source a player could have typed". Every drum op takes a number or a
+  mini string, so the first string-valued op the editor ever emitted — `.scale("C3:minor")` — came
+  out as `.scale(C3:minor)`, which is not valid JavaScript. Generalisation: **a formatter is only
+  tested by the argument kinds that have actually occurred**, and adding a kind is where it breaks.
+
 - **A sample pack's key is a folder name, not a description — `cr` is a RIDE.** Its six files are
   `RIDED0`…`RIDEDA`. `hh`/`hh27`/`drumtraks`/`jazz`/`house` are whole *kits*: `hh:1` is a crash and
   `hh:5` a kick, only `hh:0` is the hat the name promises. `sn`'s 52 entries are ROM codes
@@ -476,6 +562,214 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
   expression is evaluated and discarded, not a layer. Tail operators distribute onto branches
   where sound (`.slow(2)`) and otherwise **block the unwrap** (`.room(.5)` would become three
   reverb buses). `emit.ts` must invert this exactly — the first thing Phase 1's roundtrip tests.
+
+- **🛑 A negative margin does not "reach across" a flex `gap` — it CANCELS it, and the damage is
+  downstream of the element that has it.** A tie was drawn as `margin-right: calc(-1 *
+  var(--cell-gap))`, which reads as the cell extending over the gap to join the next one. Flex adds
+  gap and margin, so the sum was zero: **every step after a tie sat one gap left of its column**,
+  compounding per tie, on rows that happened to hold one. Precisely the failure the whole
+  fixed-`--cell` layout exists to prevent, arriving through the one property that looked cosmetic.
+  Worse in the roll, where lanes tie at different steps and so fell out of register with *each
+  other*. The fix is an **out-of-flow** bridge — an absolutely positioned `::before` spanning the
+  gap — so a tie costs the layout nothing. Note its containing block is the **padding** box, so the
+  offsets must step over the 1px border too (`right: calc(-1 * var(--cell-gap) - 1px)`) or a
+  hairline of row background shows through the join. Generalisation: **decoration that spans the
+  space between two laid-out boxes must not be laid out**, and in this grid any property that
+  changes a cell's footprint is an alignment bug, not a style.
+
+- **🛑 Two views derived the same fact from `slotsOf` and disagreed — and a three-step note is the
+  smallest thing that shows it.** The compact row asked "does a slot longer than one step *start*
+  here", which is true at a run's first cell and nowhere else, so a three-step tie bridged one seam
+  of its two and drew as a two-step bar plus a loose cell; the roll asked "am I in a run and not at
+  its end" and drew it correctly. Neither question is the harder one — **deriving one fact twice is
+  what made a disagreement possible**, and every two-step fixture in `model.test.ts` passed
+  throughout, because with two steps the two questions coincide. `tieCells(row)` is now the single
+  per-cell array (`start` / `covered` / `joins`) that both views render, so it is testable
+  headlessly; a predicate living in a `.tsx` render is one that can only be checked by looking.
+  Generalisation: **a fact about layout that two components each compute is a fact that will
+  eventually differ**, and ties are where it surfaces because the compact row and the roll are the
+  same array drawn two ways.
+
+- **🛑 A melodic SAMPLE ignores the length of its note — `clip` is what makes a note last as long as
+  the grid says.** `superdough/sampler.mjs:313`: with no `clip`, `loop` or `release`, the duration is
+  replaced by `sliceDuration`, the sample's **own recorded length**. So a `moog` bass rings for
+  seconds, the next note lands on top, and eight steps later the row is a chord — reported as
+  "`moog-walk` quickly sounds like a massive chaotic moog chord". Two failures from that one line and
+  **the unreported one is worse**: a tie is *inaudible* on a sample row, because a longer hap plays
+  the identical sound, so every note-length gesture in the roll was editing a picture of the music.
+  `rowChain` now emits `.clip(1)` on pitched **sample** rows; oscillators are exempt (`synth.mjs`
+  already ends its envelope at the hap), which is exactly why this survived — synths are most of what
+  a pitched row plays. Trap inside the trap: the sampler only tests `clip != null` and **ignores the
+  value**, so `clip(0.5)` does not halve a sample the way `synth.mjs:131` halves an oscillator —
+  never offer it as a proportion. Generalisation: **a control that is silent on one voice class and
+  not another will be found by the voice you added last**, and "the emitted source looks right" says
+  nothing about it — this is invisible in the text *and* in the haps.
+
+- **🛑 Three ways to do a thing, none of them available: the note length shipped with a wheel
+  gesture, a key that listened in the wrong place, and a 6px hover-revealed handle.** Reported as
+  "I still don't understand how to extend or shorten a note — none of those seem to work, and
+  scrolling doesn't work on a laptop", which is three separate defects with one cause: **each route
+  was added next to the code that needed it, and none was checked against a device or a place the
+  player actually is.** (a) shift+scroll needs hardware the target machine does not have; (b) `T`
+  read `hover.current`, which **only the compact cells ever wrote** — so the documented tie key did
+  nothing while the pointer was over the roll, which is exactly where the hint sends you; (c) the
+  resize grip was 6px wide and drawn only on `:hover`, i.e. findable only by someone who knew. Now:
+  the handle is always drawn and **answers a click as well as a drag** (`RollDrag.moved`
+  distinguishes them — a press that never reached another step is a click and adds one step),
+  clicking along a held note ends it there, the roll writes `hover.current`, and the wheel is
+  mentioned last everywhere. Generalisation: **an affordance is only real on the device and in the
+  view the player is in** — count the routes *per surface*, not per feature, and a control revealed
+  on hover is not a route.
+
+- **One press on a note, two meanings, decided on release — and that is what lets a 28×16px box hold
+  both.** The roll's note body takes a *move-or-click*: dragged up or down it transposes, released
+  without moving it does what clicking that box meant (remove the note, or end it there). Same shape
+  as the resize handle's click-vs-drag, and the same `moved` flag. Two details that are not
+  incidental: only the entered box's **degree** is read, never its step, so a diagonal drag still
+  just transposes; and `moved` is set only when the degree actually *changes*, or a two-pixel
+  horizontal wiggle turns "click to delete this note" into a silent no-op. What it displaced —
+  dragging from a lit box used to start an **erase** sweep — was worth less than moving a note, and
+  erasing one at a time is a click each. Note `moveDegree` moves **one** note of a step where
+  `transposeCell` moves the whole step (clamped across the chord, per the clamp-the-structure rule):
+  offering only the latter would make a chord impossible to voice by hand.
+
+- **A gesture that silently declines is indistinguishable from a broken one.** Dragging a note's end
+  over a neighbour *looked* like it was working — the pointer moved, `hold` climbed — while the bar
+  stopped dead, because `slotsOf` truncates a tie at the next lit step. Reported as "dragging looks
+  like it's going to work when there's a blocking note but it doesn't". The fix is `holdOverRow`,
+  which **clears the way**: the edit and the resolution answer opposite directions and are not in
+  conflict — dragging a note's end over a neighbour is a statement about *this note's length*, so
+  the neighbour goes; painting a note into an existing tie is a statement about *that step*, so the
+  tie gives way. Both are "the last thing you said wins". Because it deletes, the drag is **state,
+  not a ref**: the roll previews the result and strikes through the notes it would clear, and only
+  commits on release, so dragging out and back costs nothing. Coupled unit trap it introduced —
+  `setHold` took *extra* steps and `holdOver` takes the **total**, which is five call sites that all
+  compile either way; `GridProps.onHold` names the unit for that reason.
+
+- **An incremental tie edit must aim at the NOTE and count from the RESOLVED length.** `setHold`
+  lights the cell it is handed, so `T` aimed at the hovered index **split** a held note whenever the
+  pointer was over its tail — the key whose only job is holding a note longer, cutting it in two.
+  And counting `hold + 1` from the stored request lets a tie truncated to 2 climb 5, 6, 7 with
+  nothing moving on screen, so the gesture reports itself as broken. `noteAt(row, index)` returns
+  both halves and is what every incremental caller uses; the step panel's select stays absolute and
+  still shows request-vs-resolution, which is the one place that difference is worth seeing.
+
+- **A tie belongs to the STEP, not to the note — so a roll that hides that looks broken.** `hold` is
+  a field on `Cell`, so a column is an attack or a continuation for *every* degree in it at once.
+  Consequences the player meets immediately: adding a note at a held note's own step joins its chord
+  and inherits its length, while adding one part-way through starts a new step and shortens it. Both
+  are correct and neither is guessable, and in the roll it was invisible — the click lands in a lane
+  that *looks* empty, and the note it shortens is two lanes away. Fixed by drawing `covered` across
+  the whole column (`.roll__cell--under`) rather than only where a note happens to be, plus the
+  consequence stated in the step's tooltip before the click. The limitation itself stands: sustaining
+  one degree while attacking another is two parts, hence a second chain, which costs an orbit (P9)
+  and re-seeds any `?` (P8). **When a model constraint is real, make it visible — do not let a view
+  imply a freedom the model does not have.**
+
+- **The row head is a shared column, so adding a control to one kind of row misaligns every row.**
+  `.row`'s head was a literal `10.5rem` and a pitched row's head grew to 14.6rem (mute + voice +
+  roll toggle + octave), overflowing under `.cells` — the reported symptom being the octave chip
+  half-hidden behind the step slots. **Three literals were derived from that one width** — the grid
+  column, `.roll__deg`'s gutter, and the `padding-left` on `.row__text` and `.roll__hint` — each
+  pre-computed by hand (`10.8`, `11.2`) and each silently wrong once the head changed. Now one
+  `--head-w`/`--head-gap` pair on `.grid`, with the roll's lane gap set *to* `--head-gap` so its
+  gutter **is** the head column rather than a number that adds up to it. The column is sized for the
+  widest head there is and a drum row leaves the remainder empty on purpose: heads that size to
+  their own content put step 1 in a different place on every row.
+
+- **🛑 That fix's variable was called `--head`, and `--head` was already the playhead's colour.**
+  Custom properties are untyped *and* dynamically scoped, so `--head: 14.8rem` on `.grid` shadowed
+  `:root`'s `#6fb2d8` for **everything inside the grid**: `.cell--head`, `.roll__cell--head`, the
+  custom-step marker and the grip's hover all resolved to `box-shadow: … 14.8rem`, which is invalid
+  at computed-value time and therefore **drops the whole declaration**. The playhead stopped being
+  drawn — from a change that was purely about column widths, with no error, no warning and CSS that
+  still parses. Renamed to `--head-w`; the guard is `apps/prototype/src/loop/css.test.ts`, which
+  fails on any property declared as both a colour and a length (and on any `var()` with no
+  declaration anywhere). Generalisation: **a custom property is a name in a namespace shared by
+  every scope**, and the collision is silent in both directions — the shadowing rule never errors,
+  and an invalid substitution deletes a declaration rather than falling back to it.
+
+- **🛑 A multi-word `.scale()` name is parsed as a mini SEQUENCE, and three of the eight modes had
+  been playing the wrong scale.** `register` patternifies a string argument through mini-notation,
+  and mini splits on whitespace — so `.scale("C3:minor pentatonic")` is not a scale name, it is a
+  two-step sequence: the first half of every cycle played `C3:minor` and the second half played
+  `pentatonic`, which tonal resolves as C **major** pentatonic. `harmonic minor` was worse — its
+  first half threw (`Scale name C3 harmonic is incomplete`) and those haps were silently dropped, so
+  half the notes vanished. `hirajoshi` was correct only because it is one word. The fix is the
+  colon form, `C3:minor:pentatonic`, which is what superdough's own code expects: `scale` opens
+  `if (Array.isArray(scale)) scale = scale.flat().join(' ')` under the comment "Supports ':' list
+  syntax in mininotation". **How it was found is the transferable part** — a `SCALE_STEPS` table was
+  added so the editor could *name* a chord, and rather than trusting it, `model.test.ts` plays every
+  mode and reads the semitones off the haps. The table was right and the engine disagreed; that is
+  the only way this was ever going to surface, because the emitted source read correctly, the grid
+  drew correctly, and it simply sounded like a different scale. Generalisation: **any string
+  argument containing a space is a mini sequence**, so a value that is conceptually one token must
+  never be spelled with one.
+
+- **Chords are an action on `Cell.degs`, and that is why nothing downstream needed a case.**
+  `chordDegrees` writes a list of degrees and is then done — the roll, `slotsOf`, `transposeCell`,
+  the per-step controls and `emitMini` all carry on working, because a chord was only ever a mini
+  stack (`[0,2,4]`: one slot, one onset, several haps). A "chord mode" on a row would have been a
+  second description of the music to keep in sync; the panel instead *recomputes* what the step is
+  (`stackedShape`) and highlights it, the same discipline as `matchedSpread`. Two rules it inherits
+  and one it adds: an edit out of range **declines rather than clamps** (a clamp inside a structure
+  destroys the structure — a triad squashed at the ceiling is `[12,14,14]`), an inversion that would
+  land on a note already in the chord declines too (`[0,7]` rotated up is one note, i.e. a silent
+  deletion), and because both are declines the buttons are **disabled**, since a gesture that
+  silently does nothing is indistinguishable from a broken one. The payoff of degrees over note
+  names is the whole feature: stacking `+2` is diatonic by construction, so the quality falls out of
+  the key and **there is no wrong chord for the same reason there is no wrong note** — P3 in the
+  model rather than in the UI.
+
+- **🛑 `disabled` was doing all that declining, and `.hits__b` had NO `:disabled` STYLE — so the
+  panel that declines correctly and the panel that is broken were the same pixels.** Reported one
+  session after the entry above as "clicking triad, 7th etc doesn't seem to do anything, and there's
+  an add dropdown that can't be changed", which is precisely what the step panel does at an **unlit**
+  step: every pitched control is gated on `c.on`, and the starter loop's melody row is half rests.
+  `:hover` still matches a disabled element, so it even lit up under the pointer. Three things were
+  wrong and only the third is cosmetic:
+  - **The step verb was the row verb.** `chordStep` called `chordCell`, which `chordRow` also calls
+    — and a row-wide "triads" must not fill every rest, so it declines at a dark cell. But the panel
+    is opened at a rest exactly when there is something to *add*. `stackCell` is the step's own verb:
+    a **stack** places a chord and lights the step, the way a digit key does; the other four stay
+    declines, because there is nothing to invert, thin or add a third to. It builds from
+    `cellRoot` only — a cleared cell keeps its `degs`, and stacking from notes the grid is not
+    drawing is building on a secret.
+  - **The panel re-derived the rule** (`c.on && chordDegrees(...) !== null`) instead of asking the
+    model. It now reads `stackCell(c, edit) !== c`, so button and behaviour cannot disagree — the
+    `tieCells` lesson, one surface later. Same for the row menu, whose buttons were never disabled at
+    all.
+  - **Add `:disabled` styling, and guard it.** `css.test.ts` now fails on any element carrying
+    `disabled=` whose classes have no `:disabled` rule. ❗Its first negative control **passed** — the
+    scan was reading a *comment* mentioning `.hits__b:disabled` as the rule, so every scan in that
+    file now runs on a comment-stripped copy. Generalisation: **"declines visibly" is a claim about
+    the stylesheet, not about the model**, and a decline nobody drew is a bug report waiting.
+
+- **The roll is the only surface where pointing at a place names a PITCH, and a chord needs one.**
+  The follow-up question was "I assumed I was supposed to pick the root note and create a chord
+  there" — and the design's answer had been *yes, by placing the note first*, which is true, unsaid,
+  and one gesture longer than it looks. The compact grid cannot do better: a cell there is a step and
+  nothing more, so a chord placed at a rest could only be rooted on the tonic. **A roll cell is a
+  step and a degree**, so right-clicking one opens the step panel *told which lane it came from*
+  (`Menu.deg` → `CellMenu.root` → `stackCell(c, edit, root)`), and `triad` means a triad on that
+  note. `Hover` carries `deg` too, so `C` over a lane agrees with right-clicking it — a route that
+  works on one surface and not the neighbouring one is the failure mode this editor has already had
+  twice (`T` reading a `hover` only the compact cells wrote). A **lit** step ignores the lane: the
+  notes you can see win over the lane the pointer was in, or right-clicking empty space would
+  silently replace a chord. The panel's label is now `chord on 4` rather than `chord`, which is the
+  cheap half of the fix and the half that would have prevented the question.
+
+- **The manual moved behind an ⓘ, and the modal has to swallow keys to be safe.** Reported as "a
+  ton of text dumped right in the UI". `Help.tsx` holds every sentence, `Info.tsx` the button and
+  its modal; what stays on the surface is only what a gesture needs to be *discoverable* (that
+  distinction is the earlier "an affordance is only real on the device and in the view the player
+  is in" lesson — prose can move, an affordance cannot). Two things the modal must do, both
+  invisible until they bite: it is **portalled to `document.body`**, or an ⓘ inside a popover is
+  trapped under it — note React portals bubble events through the *React* tree, so the popover's
+  click-away scrim (a sibling, not an ancestor) correctly never sees a click inside the modal; and
+  its `keydown` listener is **capture-phase on `window` and stops propagation on every key**,
+  because `Grid` and `Popover` both listen bubble-phase on the same node — otherwise Escape closes
+  the modal *and* the panel under it, and a digit typed while reading paints the hovered cell.
 
 ## Working on the docs
 

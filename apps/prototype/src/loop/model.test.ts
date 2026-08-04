@@ -12,10 +12,23 @@
  *    and if a rest were used for "no value" the hap would vanish instead. Both are asserted on haps.
  */
 import { describe, expect, test } from 'vitest';
+import type { Chain } from '@cimbaloop/loopgraph/ir';
+import { call, chain, doc as mkdoc, layer, lit, m, num, op, step } from '@cimbaloop/loopgraph/build';
 import { evalDoc } from '@cimbaloop/loopgraph/eval';
 import { validateDoc } from '@cimbaloop/loopgraph/validate';
 import { core, makeRuntime, FULL_VOCABULARY } from '../runtime.ts';
 import { euclidOnsets } from './euclid.ts';
+import {
+  MAX_DEGREE,
+  MIN_DEGREE,
+  MODES,
+  SCALE_STEPS,
+  chordName,
+  degreeNotes,
+  degreeSemitones,
+  scaleSize,
+} from './instruments.ts';
+import { noteRuns, rollWindow } from './Roll.tsx';
 import {
   BASES,
   CELL_NUDGES,
@@ -28,11 +41,33 @@ import {
   SPANS,
   addRow,
   applySpread,
+  cell,
   clearCell,
   clearCellControl,
   clearRow,
   NUDGE_DENOM,
+  cellDegrees,
+  cellRoot,
+  setDegrees,
+  toggleDegree,
   cellVoice,
+  emptyPitchedRow,
+  melodyRow,
+  chordDegrees,
+  chordCell,
+  chordRow,
+  chordStep,
+  stackCell,
+  stackedShape,
+  clearedBy,
+  holdOver,
+  moveDegree,
+  noteAt,
+  setHold,
+  slotsOf,
+  tieCells,
+  transposeCell,
+  transposeRow,
   clampVariant,
   emptyRow,
   headCell,
@@ -59,9 +94,19 @@ import {
 import { variantCount } from './samples.ts';
 import { PRESETS } from './presets.ts';
 
+/**
+ * The key every fixture below is in.
+ *
+ * A drum row never reads it — `rowChain` only reaches for it on a pitched row — so it is a constant
+ * rather than a parameter of each test, and every existing drum expectation is unaffected by it
+ * existing. The pitched cases that *do* care state their own key inline.
+ */
+const KEY = { tonic: 'C', mode: 'minor' } as const;
+
 interface QueryHap {
   whole?: { begin: { valueOf(): number } };
-  part: { begin: { valueOf(): number } };
+  /** `end` as well as `begin`, since a note's *length* is now a thing tests assert — see `clip`. */
+  part: { begin: { valueOf(): number }; end: { valueOf(): number } };
   value: Record<string, unknown>;
 }
 
@@ -97,7 +142,16 @@ const cycleOnsets = (loop: Loop, rowIndex: number, cycle: number): number[] =>
 const soloRow = (over: Partial<ReturnType<typeof emptyRow>> = {}, base = 8): Loop => ({
   cps: 0.5,
   base,
+  key: KEY,
   rows: [{ ...emptyRow('r1', 'bd', base), ...over }],
+});
+
+/** The same, pitched — `emptyPitchedRow` and a melodic voice, for the degree cases below. */
+const soloPitched = (over: Partial<Row> = {}, base = 8): Loop => ({
+  cps: 0.5,
+  base,
+  key: KEY,
+  rows: [{ ...emptyPitchedRow('r1', 'sawtooth', base), ...over }],
 });
 
 describe('the document a loop produces', () => {
@@ -111,7 +165,10 @@ describe('the document a loop produces', () => {
     const loop = updateRow(starterLoop(), 'r2', { muted: true });
     const orbits = loopDoc(loop).layers.map((l) => l.orbit);
     expect(new Set(orbits).size).toBe(orbits.length);
-    expect(loopDoc(loop).layers.map((l) => l.muted)).toEqual([false, true, false]);
+    // Derived from the loop rather than written out, so adding a row to `starterLoop` cannot make
+    // this assert something narrower than it claims. What it is testing is that `muted` lands on
+    // exactly the row it was set on, not how many rows there happen to be.
+    expect(loopDoc(loop).layers.map((l) => l.muted)).toEqual(loop.rows.map((r) => r.id === 'r2'));
   });
 
   /**
@@ -136,21 +193,21 @@ describe('the document a loop produces', () => {
 
   test('a row matching the grid emits a plain sequence, not a noisy polymeter', () => {
     const loop = soloRow({ cells: [1, 0, 0, 0, 1, 0, 0, 0].map((n) => ({ on: !!n, sub: 1 })) });
-    expect(rowText(loop.rows[0]!, 8)).toBe('s("bd ~ ~ ~ bd ~ ~ ~").gain(0.8)');
+    expect(rowText(loop.rows[0]!, 8, KEY)).toBe('s("bd ~ ~ ~ bd ~ ~ ~").gain(0.8)');
   });
 
   test('a row shorter than the grid is a polymeter, and keeps the step duration', () => {
     // The drum-machine behaviour: 5 steps against an 8-step grid wraps early rather than
     // squeezing five steps into one cycle. `{…}%8` is what says so.
     const loop = soloRow({ cells: Array.from({ length: 5 }, () => ({ on: true, sub: 1 })) }, 8);
-    expect(rowText(loop.rows[0]!, 8)).toBe('s("{bd bd bd bd bd}%8").gain(0.8)');
+    expect(rowText(loop.rows[0]!, 8, KEY)).toBe('s("{bd bd bd bd bd}%8").gain(0.8)');
     expect(onsetSteps(loop, 0)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
   });
 
   test('a subdivided cell is a roll inside its own step', () => {
     const cells = Array.from({ length: 8 }, (_, i) => ({ on: i === 0, sub: i === 0 ? 3 : 1 }));
     const loop = soloRow({ cells });
-    expect(rowText(loop.rows[0]!, 8)).toBe('s("bd*3 ~ ~ ~ ~ ~ ~ ~").gain(0.8)');
+    expect(rowText(loop.rows[0]!, 8, KEY)).toBe('s("bd*3 ~ ~ ~ ~ ~ ~ ~").gain(0.8)');
     // Three hits inside one eighth: at 0, 1/24 and 2/24 of a cycle — all inside step 0.
     const { pattern } = evalDoc(loopDoc(loop), makeRuntime(FULL_VOCABULARY));
     const state = new core.State(new core.TimeSpan(core.Fraction('0'), core.Fraction('1')), {});
@@ -159,7 +216,7 @@ describe('the document a loop produces', () => {
 
   test('a sample variant is written as `bd:3`, and picking a new sound resets it', () => {
     const loop = updateRow(soloRow({}, 4), 'r1', { variant: 7, cells: [{ on: true, sub: 1 }] });
-    expect(rowText(loop.rows[0]!, 4)).toBe('s("{bd:7}%4").gain(0.8)');
+    expect(rowText(loop.rows[0]!, 4, KEY)).toBe('s("{bd:7}%4").gain(0.8)');
     expect(setSound(loop, 'r1', 'cb').rows[0]!.variant).toBe(0);
   });
 
@@ -220,7 +277,7 @@ describe('the document a loop produces', () => {
       const row = { ...emptyRow('r1', 'bd', 4), cells: [{ on: true, sub: 1, variant: 40 }, { on: false, sub: 1 }, { on: false, sub: 1 }, { on: false, sub: 1 }] };
       expect(cellVoice(row, row.cells[0]!)).toEqual({ sound: 'bd', variant: 23 });
       // …and it is what reaches the mini string, which is what actually plays.
-      expect(rowText(row, 4)).toContain('bd:23');
+      expect(rowText(row, 4, KEY)).toContain('bd:23');
     });
 
     test('the step picker’s “row” option and cellVoice are one rule, not two', () => {
@@ -254,7 +311,7 @@ describe('the document a loop produces', () => {
 
   test('row modifiers land in a stable order, gain is always written, rev is always last', () => {
     const row = { ...emptyRow('r1', 'hh', 4), rev: true, speed: 2, lpf: 800, gain: 0.5 };
-    expect(rowChain(row, 4).ops.map((o) => o.fn)).toEqual(['speed', 'lpf', 'gain', 'rev']);
+    expect(rowChain(row, 4, KEY).ops.map((o) => o.fn)).toEqual(['speed', 'lpf', 'gain', 'rev']);
   });
 });
 
@@ -288,7 +345,7 @@ describe('❗spread: what the grid lights and what the engine plays', () => {
     const row = loop.rows[0]!;
     expect(row.euclid).toEqual({ hits: 3, steps: 8 });
     expect(row.cells.map((c) => c.on)).toEqual(euclidOnsets(3, 8));
-    expect(rowText(row, 8)).toBe('s("bd(3,8)").gain(0.8)');
+    expect(rowText(row, 8, KEY)).toBe('s("bd(3,8)").gain(0.8)');
     // And the spelling is worth having only if it plays the same as the paint it replaced.
     const painted = paint(loop, 'r1', 0, true);
     expect(painted.rows[0]!.euclid).toBeNull();
@@ -321,7 +378,7 @@ describe('❗per-cell controls: one step that disagrees with its row', () => {
   test('an accent becomes a control pattern aligned to the steps', () => {
     const base = updateRow(soloRow({ cells: [1, 1, 1, 1].map((n) => ({ on: !!n, sub: 1 })) }, 4), 'r1', {});
     const loop = setCell(base, 'r1', 1, { gain: 0.4 });
-    expect(rowText(loop.rows[0]!, 4)).toBe('s("bd bd bd bd").gain("0.8 0.4 0.8 0.8")');
+    expect(rowText(loop.rows[0]!, 4, KEY)).toBe('s("bd bd bd bd").gain("0.8 0.4 0.8 0.8")');
     expect(rowHaps(loop, 0).map((h) => h.value['gain'])).toEqual([0.8, 0.4, 0.8, 0.8]);
   });
 
@@ -349,7 +406,7 @@ describe('❗per-cell controls: one step that disagrees with its row', () => {
       { on: true, sub: 1 },
     ];
     const loop = setCell(soloRow({ cells, lpf: 800 }, 2), 'r1', 1, { lpf: null });
-    expect(rowText(loop.rows[0]!, 2)).toBe('s("bd bd").lpf("800 20000").gain(0.8)');
+    expect(rowText(loop.rows[0]!, 2, KEY)).toBe('s("bd bd").lpf("800 20000").gain(0.8)');
     expect(rowHaps(loop, 0).map((h) => h.value['cutoff'])).toEqual([800, 20000]);
   });
 
@@ -359,19 +416,19 @@ describe('❗per-cell controls: one step that disagrees with its row', () => {
       { on: true, sub: 1 },
     ];
     const loop = setCell(soloRow({ cells }, 2), 'r1', 1, { sound: 'ho', variant: 2 });
-    expect(rowText(loop.rows[0]!, 2)).toBe('s("bd ho:2").gain(0.8)');
+    expect(rowText(loop.rows[0]!, 2, KEY)).toBe('s("bd ho:2").gain(0.8)');
     expect(rowHaps(loop, 0).map((h) => h.value['s'])).toEqual(['bd', 'ho']);
   });
 
   test('a row with no overrides emits exactly what it emitted before', () => {
     const loop = soloRow({ cells: [1, 0, 1, 0].map((n) => ({ on: !!n, sub: 1 })) }, 4);
-    expect(rowText(loop.rows[0]!, 4)).toBe('s("bd ~ bd ~").gain(0.8)');
+    expect(rowText(loop.rows[0]!, 4, KEY)).toBe('s("bd ~ bd ~").gain(0.8)');
   });
 
   test('overrides survive a polymeter, which is where the alignment could have slipped', () => {
     const cells = [1, 1, 1].map((n) => ({ on: !!n, sub: 1 }));
     const loop = setCell(soloRow({ cells }, 8), 'r1', 2, { gain: 0.2 });
-    expect(rowText(loop.rows[0]!, 8)).toBe('s("{bd bd bd}%8").gain("{0.8 0.8 0.2}%8")');
+    expect(rowText(loop.rows[0]!, 8, KEY)).toBe('s("{bd bd bd}%8").gain("{0.8 0.8 0.2}%8")');
     // Three steps against an eight-step grid: the row wraps, and the quiet one wraps with it.
     expect(rowHaps(loop, 0).map((h) => h.value['gain'])).toEqual([0.8, 0.8, 0.2, 0.8, 0.8, 0.2, 0.8, 0.8]);
   });
@@ -381,7 +438,7 @@ describe('❗per-cell controls: one step that disagrees with its row', () => {
     const loop = setCell(updateRow(soloRow({ cells }, 2), 'r1', { rev: true }), 'r1', 0, {
       sound: 'sd',
     });
-    expect(rowChain(loop.rows[0]!, 2).ops.map((o) => o.fn)).toEqual(['gain', 'rev']);
+    expect(rowChain(loop.rows[0]!, 2, KEY).ops.map((o) => o.fn)).toEqual(['gain', 'rev']);
     // Reversed, the `sd` that was written first is heard second — value and step travel together.
     expect(rowHaps(loop, 0).map((h) => h.value['s'])).toEqual(['bd', 'sd']);
   });
@@ -419,13 +476,13 @@ describe('❗per-step nudge: one hit moved without moving the row', () => {
     // ⅓ is 8/24, which has to come out as `@1 @2` — not `@8 @16`, which plays the same and reads
     // like nothing anyone would type.
     const loop = four([hit(), hit({ nudge: 8 }), hit(), hit()]);
-    expect(rowText(loop.rows[0]!, 4)).toBe('s("bd [~ bd@2] bd bd").gain(0.8)');
+    expect(rowText(loop.rows[0]!, 4, KEY)).toBe('s("bd [~ bd@2] bd bd").gain(0.8)');
     expect(cycleOnsets(loop, 0, 0)).toEqual([0, 0.333333, 0.5, 0.75]);
   });
 
   test('a quarter-step nudge lands a quarter of the way into that step and nowhere else', () => {
     const loop = four([hit(), hit({ nudge: 6 }), hit(), hit()]);
-    expect(rowText(loop.rows[0]!, 4)).toBe('s("bd [~ bd@3] bd bd").gain(0.8)');
+    expect(rowText(loop.rows[0]!, 4, KEY)).toBe('s("bd [~ bd@3] bd bd").gain(0.8)');
     expect(cycleOnsets(loop, 0, 0)).toEqual([0, 0.3125, 0.5, 0.75]);
   });
 
@@ -438,7 +495,7 @@ describe('❗per-step nudge: one hit moved without moving the row', () => {
     // The reason this shape was chosen over stacking a second chain: nesting *inside* a slot keeps
     // the row four slots wide, so the control pattern is still one value per cell.
     const loop = four([hit(), hit({ nudge: 12, gain: 0.3 }), hit(), hit()]);
-    expect(rowText(loop.rows[0]!, 4)).toBe(
+    expect(rowText(loop.rows[0]!, 4, KEY)).toBe(
       's("bd [~ bd] bd bd").gain("0.8 0.3 0.8 0.8")',
     );
     expect(rowHaps(loop, 0).map((h) => h.value['gain'])).toEqual([0.8, 0.3, 0.8, 0.8]);
@@ -446,14 +503,14 @@ describe('❗per-step nudge: one hit moved without moving the row', () => {
 
   test('a nudged roll stays inside its step', () => {
     const loop = four([hit({ sub: 3, nudge: 8 }), hit(), hit(), hit()]);
-    expect(rowText(loop.rows[0]!, 4)).toBe('s("[~ [bd*3]@2] bd bd bd").gain(0.8)');
+    expect(rowText(loop.rows[0]!, 4, KEY)).toBe('s("[~ [bd*3]@2] bd bd bd").gain(0.8)');
     // A third into a quarter-cycle step is 1/12, and the three hits share the two thirds left.
     expect(cycleOnsets(loop, 0, 0)).toEqual([0.083333, 0.138889, 0.194444, 0.25, 0.5, 0.75]);
   });
 
   test('a nudged step keeps its own sample and its own filter', () => {
     const loop = four([hit(), hit({ nudge: 12, sound: 'ho', lpf: 800 }), hit(), hit()]);
-    expect(rowText(loop.rows[0]!, 4)).toBe(
+    expect(rowText(loop.rows[0]!, 4, KEY)).toBe(
       's("bd [~ ho] bd bd").lpf("20000 800 20000 20000").gain(0.8)',
     );
     expect(rowHaps(loop, 0).map((h) => `${h.value['s']}@${h.value['cutoff']}`)).toEqual([
@@ -470,7 +527,7 @@ describe('❗per-step nudge: one hit moved without moving the row', () => {
       'r1',
       { slow: 2, shift: 1 / 16 },
     );
-    expect(rowText(loop.rows[0]!, 8)).toBe('s("{bd [~ bd@2] bd}%8").gain(0.8).slow(2).late(0.0625)');
+    expect(rowText(loop.rows[0]!, 8, KEY)).toBe('s("{bd [~ bd@2] bd}%8").gain(0.8).slow(2).late(0.0625)');
     expect(() => evalDoc(loopDoc(loop), makeRuntime(FULL_VOCABULARY))).not.toThrow();
   });
 
@@ -481,8 +538,8 @@ describe('❗per-step nudge: one hit moved without moving the row', () => {
       expect(() => evalDoc(loopDoc(loop), makeRuntime(FULL_VOCABULARY)), `nudge ${at}`).not.toThrow();
     }
     // A full step is not a nudge, it is the next step — and a negative one is the row's `shift`.
-    expect(rowText(four([hit({ nudge: NUDGE_DENOM })]).rows[0]!, 4)).toBe('s("{bd}%4").gain(0.8)');
-    expect(rowText(four([hit({ nudge: -4 })]).rows[0]!, 4)).toBe('s("{bd}%4").gain(0.8)');
+    expect(rowText(four([hit({ nudge: NUDGE_DENOM })]).rows[0]!, 4, KEY)).toBe('s("{bd}%4").gain(0.8)');
+    expect(rowText(four([hit({ nudge: -4 })]).rows[0]!, 4, KEY)).toBe('s("{bd}%4").gain(0.8)');
   });
 
   test('a nudge counts as the step saying something of its own', () => {
@@ -506,7 +563,7 @@ describe('❗time: how often a row plays, and where it sits', () => {
     // halved is the *rate the row is read at*, which is what makes a long layer possible without
     // a 32-step row.
     const loop = two({ slow: 2 });
-    expect(rowText(loop.rows[0]!, 4)).toBe('s("bd ~ bd ~").gain(0.8).slow(2)');
+    expect(rowText(loop.rows[0]!, 4, KEY)).toBe('s("bd ~ bd ~").gain(0.8).slow(2)');
     expect(cycleOnsets(loop, 0, 0)).toEqual([0]);
     expect(cycleOnsets(loop, 0, 1)).toEqual([0]);
     expect(cycleOnsets(loop, 0, 2)).toEqual([0]);
@@ -537,13 +594,13 @@ describe('❗time: how often a row plays, and where it sits', () => {
 
   test('a nudge moves every hit by the same fraction of a cycle', () => {
     const loop = two({ shift: 1 / 16 });
-    expect(rowText(loop.rows[0]!, 4)).toBe('s("bd ~ bd ~").gain(0.8).late(0.0625)');
+    expect(rowText(loop.rows[0]!, 4, KEY)).toBe('s("bd ~ bd ~").gain(0.8).late(0.0625)');
     expect(cycleOnsets(loop, 0, 0)).toEqual([0.0625, 0.5625]);
   });
 
   test('a negative nudge is spelled `early`, not `late(-x)`', () => {
     const loop = two({ shift: -1 / 8 });
-    expect(rowText(loop.rows[0]!, 4)).toBe('s("bd ~ bd ~").gain(0.8).early(0.125)');
+    expect(rowText(loop.rows[0]!, 4, KEY)).toBe('s("bd ~ bd ~").gain(0.8).early(0.125)');
     // Early by 1/8: the hit that would land on 1/2 arrives at 3/8, and cycle 1's first hit has
     // already crossed the line into this one.
     expect(cycleOnsets(loop, 0, 0)).toEqual([0.375, 0.875]);
@@ -551,13 +608,13 @@ describe('❗time: how often a row plays, and where it sits', () => {
 
   test('the two compose, and land after rev in the chain', () => {
     const loop = two({ rev: true, slow: 2, shift: 1 / 8 });
-    expect(rowChain(loop.rows[0]!, 4).ops.map((o) => o.fn)).toEqual(['gain', 'rev', 'slow', 'late']);
+    expect(rowChain(loop.rows[0]!, 4, KEY).ops.map((o) => o.fn)).toEqual(['gain', 'rev', 'slow', 'late']);
     expect(() => evalDoc(loopDoc(loop), makeRuntime(FULL_VOCABULARY))).not.toThrow();
   });
 
   test('per-cell controls survive both — the alignment is inside, the time transform outside', () => {
     const loop = setCell(two({ slow: 2, shift: 1 / 16 }), 'r1', 2, { gain: 0.3 });
-    expect(rowText(loop.rows[0]!, 4)).toBe(
+    expect(rowText(loop.rows[0]!, 4, KEY)).toBe(
       's("bd ~ bd ~").gain("0.8 0.8 0.3 0.8").slow(2).late(0.0625)',
     );
     expect(rowHaps(loop, 0, 0, 2).map((h) => h.value['gain'])).toEqual([0.8, 0.3]);
@@ -668,6 +725,7 @@ describe('loopVoices — what has to be preloaded before the first bar', () => {
     const base: Loop = {
       cps: 0.5,
       base: 4,
+      key: KEY,
       rows: [
         { ...rowFrom('r1', 'bd', 'x..x'), variant: 2 },
         // Muted, and still warmed: unmuting is one click and must not cost a dropped hit.
@@ -697,8 +755,1113 @@ describe('loopVoices — what has to be preloaded before the first bar', () => {
   test('an out-of-range variant is warmed as the sample that will actually sound', () => {
     // `getSoundIndex` modulo-wraps, so warming the unclamped number would fetch a URL no hap ever
     // resolves — the preload would "succeed" and the first hit would still be dropped.
-    const loop: Loop = { cps: 0.5, base: 4, rows: [{ ...rowFrom('r1', 'cp', 'x...'), variant: 999 }] };
+    const loop: Loop = { cps: 0.5, base: 4, key: KEY, rows: [{ ...rowFrom('r1', 'cp', 'x...'), variant: 999 }] };
     const [only] = loopVoices(loop);
     expect(only!.variant).toBe(variantCount('cp') - 1);
+  });
+});
+
+/**
+ * **Pitched rows.** These are claims about Strudel and about the emitter agreeing with it, so the
+ * ones that matter are queried rather than string-compared.
+ *
+ * Three of them are why this section is long:
+ *
+ *  - **a tie must not move the per-step controls.** The sound and the control patterns line up by
+ *    position, so a tie that shortens one has to shorten the other identically, in the same place.
+ *    That is the defect "emit the sound from slots and the controls from cells" produces, and it is
+ *    inaudible as anything except the accents being subtly wrong.
+ *  - **`.scale()` must come before `.s()`**, because `scale` *consumes* `n` — so a sample variant
+ *    applied first is eaten and the row plays `:0`. A real name, in range, wrong file: the exact
+ *    failure shape this app keeps meeting.
+ *  - **negative degrees have to survive krill**, since they are the only thing here that writes a
+ *    leading `-` into mini source.
+ */
+
+/** A bare chain, queried — for the ordering counter-example, which has no `Row` to come from. */
+function chainHaps(c: Chain): QueryHap[] {
+  const { pattern } = evalDoc(mkdoc([layer(c, { id: 'x', orbit: 1 })], []), makeRuntime(FULL_VOCABULARY));
+  const state = new core.State(new core.TimeSpan(core.Fraction('0'), core.Fraction('1')), {});
+  return (pattern as { query: (s: unknown) => QueryHap[] })
+    .query(state)
+    .filter((h) => h.whole !== undefined && Number(h.whole.begin.valueOf()) === Number(h.part.begin.valueOf()));
+}
+
+/**
+ * ❗Reported as "the walking bass preset uses a moog — there's a never-ending envelope, so it
+ * quickly sounds like a massive chaotic moog chord".
+ *
+ * `superdough/sampler.mjs:313`: with no `clip`, `loop` or `release`, a sample's duration is replaced
+ * by **its own recorded length**, so the note's length is discarded. Two failures from one line, and
+ * the second is worse than the reported one: notes pile up *and* a tie makes no sound at all,
+ * because a longer hap plays the identical sample. Every note-length gesture in the roll would have
+ * been editing a picture of the music.
+ */
+describe('a melodic sample lasts as long as its note', () => {
+  test('a pitched sample row emits clip, and an oscillator row does not', () => {
+    const sampled = soloPitched({ sound: 'moog', cells: melodyRow('r1', 'moog', '0 3 5 7').cells }, 4);
+    expect(rowText(sampled.rows[0]!, 4, KEY)).toContain('.clip(1)');
+
+    const synth = soloPitched({ cells: melodyRow('r1', 'sawtooth', '0 3 5 7').cells }, 4);
+    expect(rowText(synth.rows[0]!, 4, KEY)).not.toContain('clip');
+  });
+
+  test('the clip reaches the hap, which is the only place superdough reads it', () => {
+    const loop = soloPitched({ sound: 'moog', cells: melodyRow('r1', 'moog', '0 . 3 .').cells }, 4);
+    const haps = chainHaps(rowChain(loop.rows[0]!, 4, KEY));
+    expect(haps).toHaveLength(2);
+    for (const h of haps) expect(h.value['clip']).toBe(1);
+  });
+
+  test('a tie makes the hap longer, which is what clip lets be heard', () => {
+    // The part's span, since `QueryHap` here exposes `part` in full — and for an onset hap the two
+    // agree, which `chainHaps` has already filtered for.
+    const span = (h: QueryHap): number =>
+      Number(h.part.end.valueOf()) - Number(h.part.begin.valueOf());
+    const spanOf = (spec: string): number =>
+      span(
+        chainHaps(
+          rowChain(
+            soloPitched({ sound: 'moog', cells: melodyRow('r1', 'moog', spec).cells }, 4).rows[0]!,
+            4,
+            KEY,
+          ),
+        )[0]!,
+      );
+    expect(spanOf('0 . . .')).toBeCloseTo(0.25);
+    expect(spanOf('0 - - -')).toBeCloseTo(1);
+  });
+});
+
+describe('a pitched row is degrees, and the emitter says so', () => {
+  test('the source is `n`, not `s`, and the voice becomes an operator', () => {
+    const loop = soloPitched(
+      { cells: [{ on: true, sub: 1, degs: [0] }, cell(), { on: true, sub: 1, degs: [3] }, cell()] },
+      4,
+    );
+    expect(rowText(loop.rows[0]!, 4, KEY)).toBe('n("0 ~ 3 ~").scale("C3:minor").s("sawtooth").gain(0.6)');
+  });
+
+  test('the ops are in the order the audio needs, not the order they were written', () => {
+    const loop = soloPitched({ cells: [{ on: true, sub: 1, degs: [0] }], rev: true, slow: 2 }, 1);
+    expect(rowChain(loop.rows[0]!, 1, KEY).ops.map((o) => o.fn)).toEqual(['scale', 's', 'gain', 'rev', 'slow']);
+  });
+
+  test('a degree really is a note in the key, and changing the key moves it', () => {
+    const root = soloPitched({ cells: [{ on: true, sub: 1, degs: [0] }] }, 1);
+    expect(rowHaps(root, 0)[0]!.value['note']).toBe('C3');
+
+    // Degree 2 of C minor is Eb. The actual note, not "some other note" — otherwise this passes
+    // for an implementation that returns anything at all.
+    const third = soloPitched({ cells: [{ on: true, sub: 1, degs: [2] }] }, 1);
+    expect(rowHaps(third, 0)[0]!.value['note']).toBe('Eb3');
+    expect(rowHaps({ ...third, key: { tonic: 'C', mode: 'major' } }, 0)[0]!.value['note']).toBe('E3');
+  });
+
+  test('the row octave moves the note', () => {
+    const low = soloPitched({ cells: [{ on: true, sub: 1, degs: [0] }], octave: 1 }, 1);
+    expect(rowHaps(low, 0)[0]!.value['note']).toBe('C1');
+  });
+
+  test('❗a negative degree survives the round trip through mini source', () => {
+    // `emitMini` writes `-2`, and krill has to read it back as a number rather than a step name.
+    const loop = soloPitched({ cells: [{ on: true, sub: 1, degs: [-2] }] }, 1);
+    expect(rowText(loop.rows[0]!, 1, KEY)).toContain('n("-2")');
+    // Two steps down the C minor scale from C3 is Ab2.
+    expect(rowHaps(loop, 0)[0]!.value['note']).toBe('Ab2');
+  });
+
+  test('a drum row is untouched by any of it — no scale, no s, same text as before', () => {
+    const loop = soloRow({ cells: rowFrom('r1', 'bd', 'x.x.').cells }, 4);
+    expect(rowText(loop.rows[0]!, 4, KEY)).toBe('s("bd ~ bd ~").gain(0.8)');
+  });
+});
+
+describe('ties', () => {
+  test('slotsOf merges the steps a tie covers, and leaves a drum row alone', () => {
+    expect(slotsOf(melodyRow('r1', 'sine', '0 - . 3')).map((s) => [s.at, s.steps])).toEqual([
+      [0, 2],
+      [2, 1],
+      [3, 1],
+    ]);
+    expect(slotsOf(rowFrom('r1', 'bd', 'x.x.')).map((s) => s.steps)).toEqual([1, 1, 1, 1]);
+  });
+
+  test('❗a tie is truncated at the next note, so it can never swallow one', () => {
+    // Ask for four extra steps with a note two along. The *request* is kept — see `setHold` — and
+    // only the resolution is clipped, so clearing the note in the way gives the tie back.
+    const start = soloPitched({ cells: melodyRow('r1', 'sine', '0 . 3 .').cells }, 4);
+    const asked = setHold(start, 'r1', 0, 4);
+    expect(asked.rows[0]!.cells[0]!.hold).toBe(4);
+    expect(slotsOf(asked.rows[0]!).map((s) => [s.at, s.steps])).toEqual([
+      [0, 2],
+      [2, 1],
+      [3, 1],
+    ]);
+
+    const freed = paint(asked, 'r1', 2, false);
+    expect(slotsOf(freed.rows[0]!).map((s) => [s.at, s.steps])).toEqual([[0, 4]]);
+  });
+
+  test('a tie is truncated at the end of the row', () => {
+    const r = melodyRow('r1', 'sine', '. . . 0');
+    const over = { ...r, cells: r.cells.map((c, i) => (i === 3 ? { ...c, hold: 5 } : c)) };
+    expect(slotsOf(over).map((s) => s.steps)).toEqual([1, 1, 1, 1]);
+    expect(tieCells(over).at(-1)).toEqual({ start: 3, covered: false, joins: false });
+  });
+
+  /**
+   * ❗The regression that produced `tieCells`, and the shape of it is the lesson.
+   *
+   * The compact row asked "does a slot longer than one step start at this cell", which is true at a
+   * run's **first** cell and nowhere else — so a three-step note bridged one seam of the two it has
+   * and drew as a two-step bar plus a loose cell. The roll asked "am I in a run and not at its end"
+   * and drew the same note correctly. Neither question is the harder one; deriving one fact twice is
+   * what let the two views disagree, and the disagreement is only visible with a run of **three or
+   * more** steps — every two-step fixture in this file passed throughout.
+   */
+  test('❗every seam inside a run joins, not only the first', () => {
+    expect(tieCells(melodyRow('r1', 'sine', '0 - - 3'))).toEqual([
+      { start: 0, covered: false, joins: true },
+      { start: 0, covered: true, joins: true },
+      { start: 0, covered: true, joins: false },
+      { start: 3, covered: false, joins: false },
+    ]);
+  });
+
+  test('an incremental tie edit aims at the note, not the step under the pointer', () => {
+    const row = melodyRow('r1', 'sine', '0 - - 3');
+    expect(noteAt(row, 0)).toEqual({ at: 0, steps: 3 });
+    expect(noteAt(row, 2)).toEqual({ at: 0, steps: 3 });
+    expect(noteAt(row, 3)).toEqual({ at: 3, steps: 1 });
+  });
+
+  /**
+   * ❗`T` over the tail of a held note used to **split it**. `setHold` lights the cell it is handed,
+   * so aiming at the hovered index turned step 2 into a note of its own — the key whose entire job
+   * is holding a note longer, cutting it in half. The negative control is the second half of this
+   * test, because the bug is invisible from the fixed version alone.
+   */
+  test('T over a held note’s tail lengthens that note instead of splitting it', () => {
+    const loop = soloPitched({ cells: melodyRow('r1', 'sine', '0 - - .').cells }, 4);
+    const { at, steps } = noteAt(loop.rows[0]!, 2);
+    expect(slotsOf(setHold(loop, 'r1', at, steps).rows[0]!).map((s) => [s.at, s.steps])).toEqual([
+      [0, 4],
+    ]);
+
+    expect(slotsOf(setHold(loop, 'r1', 2, 1).rows[0]!).map((s) => [s.at, s.steps])).toEqual([
+      [0, 2],
+      [2, 2],
+    ]);
+  });
+
+  /**
+   * The other half of `noteAt`: counting from the **resolved** length is what makes one press move
+   * the bar on screen by one. From the stored `hold` a blocked tie climbs with nothing changing.
+   */
+  test('a tie truncated by a note in the way still lengthens by one when the way clears', () => {
+    const blocked = soloPitched({ cells: melodyRow('r1', 'sine', '0 - 2 .').cells }, 4);
+    expect(noteAt(blocked.rows[0]!, 0)).toEqual({ at: 0, steps: 2 });
+    // The request was already 1 and resolves to 2 steps; `T` asks for 2 and is still held off by
+    // the note at step 2 — but it has not silently banked a 3.
+    const pressed = setHold(blocked, 'r1', 0, 2);
+    expect(pressed.rows[0]!.cells[0]!.hold).toBe(2);
+    expect(slotsOf(pressed.rows[0]!)[0]).toEqual({ at: 0, steps: 2 });
+    expect(slotsOf(paint(pressed, 'r1', 2, false).rows[0]!)[0]).toEqual({ at: 0, steps: 3 });
+  });
+
+  /**
+   * ❗Reported as "dragging looks like it's going to work when there's a blocking note but it
+   * doesn't". `setHold` alone was non-destructive, so the pointer moved and `hold` climbed while the
+   * bar stopped dead — and **a gesture that silently declines is indistinguishable from a broken
+   * one**. The edit now clears the way; `slotsOf`'s truncation stays as the *resolution* for the
+   * opposite direction, painting a note into an existing tie.
+   */
+  test('holding a note over a neighbour clears it, and reports what it will clear first', () => {
+    const loop = soloPitched({ cells: melodyRow('r1', 'sine', '0 . 3 .').cells }, 4);
+    const row = loop.rows[0]!;
+    expect(clearedBy(row, 0, 4)).toEqual([2]);
+
+    const over = holdOver(loop, 'r1', 0, 4);
+    expect(slotsOf(over.rows[0]!).map((s) => [s.at, s.steps])).toEqual([[0, 4]]);
+    expect(over.rows[0]!.cells[2]!.on).toBe(false);
+    // The cleared step keeps its pitch, so clicking it back returns the note that was there.
+    expect(cellDegrees(over.rows[0]!.cells[2]!)).toEqual([3]);
+  });
+
+  test('a hold that reaches nothing clears nothing', () => {
+    const loop = soloPitched({ cells: melodyRow('r1', 'sine', '0 . . 3').cells }, 4);
+    expect(clearedBy(loop.rows[0]!, 0, 3)).toEqual([]);
+    expect(holdOver(loop, 'r1', 0, 3).rows[0]!.cells[3]!.on).toBe(true);
+  });
+
+  test('a hold is clamped to the row and never runs off the end', () => {
+    const loop = soloPitched({ cells: melodyRow('r1', 'sine', '. . . 0').cells }, 4);
+    const over = holdOver(loop, 'r1', 3, 9);
+    expect(over.rows[0]!.cells[3]!.hold).toBeUndefined();
+    expect(slotsOf(over.rows[0]!).map((s) => s.steps)).toEqual([1, 1, 1, 1]);
+  });
+
+  test('shortening with holdOver deletes nothing', () => {
+    const loop = soloPitched({ cells: melodyRow('r1', 'sine', '0 - - -').cells }, 4);
+    const short = holdOver(loop, 'r1', 0, 2);
+    expect(slotsOf(short.rows[0]!).map((s) => [s.at, s.steps])).toEqual([
+      [0, 2],
+      [2, 1],
+      [3, 1],
+    ]);
+    expect(short.rows[0]!.cells.filter((c) => c.on)).toHaveLength(1);
+  });
+
+  /**
+   * ❗The vertical drag moves **one** note, which is what separates it from `transposeCell`. Both
+   * are "move a note up", and offering only the second would mean a chord could never be voiced by
+   * hand — every drag would take the whole stack with it.
+   */
+  test('dragging a note up moves only that note, and keeps its length', () => {
+    const loop = soloPitched({ cells: melodyRow('r1', 'sine', '0,2,4 - - -').cells }, 4);
+    expect(cellDegrees(loop.rows[0]!.cells[0]!)).toEqual([0, 2, 4]);
+
+    const voiced = moveDegree(loop, 'r1', 0, 4, 5);
+    expect(cellDegrees(voiced.rows[0]!.cells[0]!)).toEqual([0, 2, 5]);
+    // The note never leaves its step, so `hold` cannot have gone anywhere.
+    expect(slotsOf(voiced.rows[0]!).map((s) => [s.at, s.steps])).toEqual([[0, 4]]);
+  });
+
+  test('a note dragged onto one the step already holds merges rather than duplicating', () => {
+    const loop = soloPitched({ cells: melodyRow('r1', 'sine', '0,2,4 . . .').cells }, 4);
+    expect(cellDegrees(moveDegree(loop, 'r1', 0, 4, 2).rows[0]!.cells[0]!)).toEqual([0, 2]);
+  });
+
+  test('a move is clamped, and a degree the step does not hold is left alone', () => {
+    const loop = soloPitched({ cells: melodyRow('r1', 'sine', '0 . . .').cells }, 4);
+    expect(cellDegrees(moveDegree(loop, 'r1', 0, 0, 999).rows[0]!.cells[0]!)).toEqual([MAX_DEGREE]);
+    expect(moveDegree(loop, 'r1', 0, 5, 6).rows[0]!.cells[0]).toEqual(loop.rows[0]!.cells[0]);
+    // A dark step has no note to move.
+    expect(moveDegree(loop, 'r1', 2, 0, 3).rows[0]!.cells[2]).toEqual(loop.rows[0]!.cells[2]);
+  });
+
+  test('a drum row has no ties to draw', () => {
+    expect(tieCells(rowFrom('r1', 'bd', 'x.x.'))).toEqual(
+      Array.from({ length: 4 }, (_, i) => ({ start: i, covered: false, joins: false })),
+    );
+  });
+
+  /**
+   * ❗**A tie belongs to the step, not to the note**, and these two cases are the whole of it.
+   *
+   * `hold` lives on the `Cell`, so a column is either an attack or a continuation for every degree
+   * in it at once. Adding a note at the held note's own step therefore joins its chord and inherits
+   * its length; adding one part-way through starts a new step and shortens it. A row cannot sustain
+   * one degree while attacking another — that would be two parts, which is a second chain, which
+   * costs an orbit (P9) and re-seeds any `?` (P8). The roll shades the held column and both views
+   * say so in the step's tooltip, because it is a rule that is otherwise learned by breaking a note.
+   */
+  test('a note added at a held note’s own step joins the chord and holds with it', () => {
+    const start = soloPitched({ cells: melodyRow('r1', 'sine', '0 - - -').cells }, 4);
+    const chord = toggleDegree(start, 'r1', 0, 4);
+    expect(cellDegrees(chord.rows[0]!.cells[0]!)).toEqual([0, 4]);
+    expect(slotsOf(chord.rows[0]!).map((s) => [s.at, s.steps])).toEqual([[0, 4]]);
+  });
+
+  test('a note added part-way through a held one shortens it', () => {
+    const start = soloPitched({ cells: melodyRow('r1', 'sine', '0 - - -').cells }, 4);
+    expect(tieCells(start.rows[0]!).map((t) => t.start)).toEqual([0, 0, 0, 0]);
+
+    const cut = toggleDegree(start, 'r1', 2, 4);
+    expect(slotsOf(cut.rows[0]!).map((s) => [s.at, s.steps])).toEqual([
+      [0, 2],
+      [2, 1],
+      [3, 1],
+    ]);
+    // Step 3 falls out of the run as well: it was only covered because step 0's note reached it.
+    expect(tieCells(cut.rows[0]!).map((t) => t.start)).toEqual([0, 0, 2, 3]);
+    // And the request survives the truncation, so clearing step 2 gives the long note back.
+    expect(slotsOf(paint(cut, 'r1', 2, false).rows[0]!).map((s) => s.steps)).toEqual([4]);
+  });
+
+  test('the emitted mini carries the weight', () => {
+    const loop = soloPitched({ cells: melodyRow('r1', 'sine', '0 - . 3').cells }, 4);
+    expect(rowText(loop.rows[0]!, 4, KEY)).toContain('n("0@2 ~ 3")');
+  });
+
+  test('a tied note lasts two steps and does not retrigger', () => {
+    const loop = soloPitched({ cells: melodyRow('r1', 'sine', '0 - . 3').cells }, 4);
+    // Three onsets would mean the tie did nothing at all.
+    expect(onsetSteps(loop, 0)).toEqual([0, 3]);
+  });
+
+  /**
+   * ❗**The alignment test. This is what the whole `Slot` machinery exists for.**
+   *
+   * A control pattern applies with the sound's structure and its values sampled at the sound's
+   * onsets (`appLeft`), so the two line up by *position*. Emit `n("0@2 ~ 3")` against an
+   * unweighted `gain("0.2 0.5 0.9 0.4")` and the note at step 3 takes the value written for step 1
+   * — the row sounds like the accents drifted and looks entirely normal.
+   */
+  test('❗per-step controls stay on their own steps across a tie', () => {
+    const cells = melodyRow('r1', 'sine', '0 - . 3').cells.map((c, i) => ({
+      ...c,
+      gain: [0.2, 0.5, 0.9, 0.4][i]!,
+    }));
+    const loop = soloPitched({ cells }, 4);
+
+    // The weight is on the control pattern too, or the two slot counts differ.
+    expect(rowText(loop.rows[0]!, 4, KEY)).toContain('gain("0.2@2 0.9 0.4")');
+
+    expect(rowHaps(loop, 0).map((h) => [Math.round(Number(h.whole!.begin.valueOf()) * 4), h.value['gain']])).toEqual([
+      [0, 0.2], // the tied note keeps the value written on the step it starts at
+      [3, 0.4], // …and the note after it keeps its own, rather than inheriting step 1's 0.5
+    ]);
+  });
+
+  test('a drum row ignores hold entirely — a sample plays its own length', () => {
+    const r = rowFrom('r1', 'bd', 'x.x.');
+    const withHold = { ...r, cells: r.cells.map((c, i) => (i === 0 ? { ...c, hold: 3 } : c)) };
+    expect(slotsOf(withHold).map((s) => s.steps)).toEqual([1, 1, 1, 1]);
+  });
+});
+
+describe('❗`.scale()` before `.s()`, because scale eats `n`', () => {
+  test('a sampled pitched row keeps its variant', () => {
+    const loop = soloPitched({ sound: 'moog', variant: 3, cells: [{ on: true, sub: 1, degs: [0] }] }, 1);
+    expect(rowText(loop.rows[0]!, 1, KEY)).toContain('.scale("C3:minor").s("moog:3")');
+
+    const [hap] = rowHaps(loop, 0);
+    expect(hap!.value['s']).toBe('moog');
+    // The variant survived. This is the assertion the ordering rule exists for.
+    expect(hap!.value['n']).toBe(3);
+    expect(hap!.value['note']).toBe('C3');
+  });
+
+  /**
+   * ❗**The wrong order is worse than "loses the variant" — it plays a different NOTE.**
+   *
+   * Written expecting `n` to be dropped. What actually happens: `s("moog:3")` sets `n: 3`, and
+   * `scale` resolves `note ?? n ?? value` — so it reads the **sample index as the scale degree**.
+   * `n("0").s("moog:3").scale("C3:minor")` is not "degree 0 on moog:0", it is *degree 3*, F3, on
+   * `moog:0`. Two wrong things from one transposition, both silent, both plausible on screen.
+   *
+   * That is the strongest possible argument for the ordering rule in `rowChain`, and it is only
+   * visible by querying — the emitted text looks entirely reasonable either way.
+   */
+  test('the negative control: applying `s` first reads the variant as the degree', () => {
+    const wrong = chain(call('n', m(num(0))), op('s', m(step('moog', 3))), op('scale', lit('C3:minor')));
+    const [hap] = chainHaps(wrong);
+    expect(hap!.value['s']).toBe('moog');
+    // The variant is gone…
+    expect(hap!.value['n']).toBeUndefined();
+    // …and it was consumed as a degree on the way out. Degree 3 of C3 minor is F3, not C3.
+    expect(hap!.value['note']).toBe('F3');
+
+    // The control for the control: the right order gives the note that was asked for.
+    const right = chain(call('n', m(num(0))), op('scale', lit('C3:minor')), op('s', m(step('moog', 3))));
+    const [ok] = chainHaps(right);
+    expect(ok!.value['note']).toBe('C3');
+    expect(ok!.value['n']).toBe(3);
+  });
+
+  test('a synth never gets a `:n`, whatever the row is carrying', () => {
+    // `variantCount` returns 1 for anything absent from the pack, so a synth clamps to 0 anyway —
+    // but that is a property of the pack, not a rule, and `rowChain` states the rule outright.
+    const loop = soloPitched({ sound: 'sawtooth', variant: 7, cells: [{ on: true, sub: 1, degs: [0] }] }, 1);
+    expect(rowText(loop.rows[0]!, 1, KEY)).toContain('.s("sawtooth")');
+    expect(rowHaps(loop, 0)[0]!.value['n']).toBeUndefined();
+  });
+});
+
+describe('the pitched row keeps every gesture the drum row has', () => {
+  test('polymeter, sub-rolls and nudge all still emit', () => {
+    const loop = soloPitched(
+      { cells: [{ on: true, sub: 3, degs: [0], nudge: 12 }, { on: true, sub: 1, degs: [4] }] },
+      8,
+    );
+    // Half a step late is `[~ x]` — `withNudge` reduces 12/24 to weight 1 on each side, and `@1`
+    // is the default weight, so neither half is written out.
+    expect(rowText(loop.rows[0]!, 8, KEY)).toContain('n("{[~ 0*3] 4}%8")');
+  });
+
+  test('a spread paints a pitched row but does not take the `(3,8)` spelling', () => {
+    // `n("0(3,8)")` would force every hit to one degree — see `rowTree`. The cells are the rhythm.
+    const start = soloPitched({ cells: melodyRow('r1', 'sine', '0 3 5 7 0 3 5 7').cells }, 8);
+    const loop = applySpread(start, 'r1', 3);
+    expect(loop.rows[0]!.euclid).toBeNull();
+    expect(litCells(loop.rows[0]!)).toEqual(euclidOnsets(3, 8));
+    // …and the notes it was carrying are still on the steps that survived.
+    expect(rowText(loop.rows[0]!, 8, KEY)).toContain('n("0 ~ ~ 7 ~ ~ 5 ~")');
+  });
+
+  test('a drum row still takes the spelling, exactly as before', () => {
+    const loop = applySpread(soloRow({ cells: Array.from({ length: 8 }, () => cell()) }, 8), 'r1', 3);
+    expect(loop.rows[0]!.euclid).toEqual({ hits: 3, steps: 8 });
+  });
+});
+
+describe('the pitched edits', () => {
+  test('painting carries the pen degree, and clearing does not disturb it', () => {
+    const start = soloPitched({ cells: [cell(), cell()] }, 2);
+    const painted = paint(start, 'r1', 0, true, [5]);
+    expect(painted.rows[0]!.cells[0]).toMatchObject({ on: true, degs: [5] });
+    // Cleared, the degree stays — which is what lets a re-click bring the note back where it was.
+    expect(paint(painted, 'r1', 0, false).rows[0]!.cells[0]).toMatchObject({ on: false, degs: [5] });
+  });
+
+  test('transposing a cell clamps rather than running off the end of the range', () => {
+    const start = soloPitched({ cells: [{ on: true, sub: 1, degs: [14] }] }, 1);
+    expect(transposeCell(start, 'r1', 0, 5).rows[0]!.cells[0]!.degs).toEqual([14]);
+    expect(transposeCell(start, 'r1', 0, -30).rows[0]!.cells[0]!.degs).toEqual([-7]);
+  });
+
+  test('transposing a cell that is off does nothing', () => {
+    const start = soloPitched({ cells: [{ on: false, sub: 1, degs: [3] }] }, 1);
+    expect(transposeCell(start, 'r1', 0, 1).rows[0]!.cells[0]!.degs).toEqual([3]);
+  });
+
+  test('transposing a row moves its notes and leaves a drum row alone', () => {
+    const loop = soloPitched({ cells: melodyRow('r1', 'sine', '0 . 3 5').cells }, 4);
+    // The rest keeps `undefined` rather than acquiring a degree — a step that is off has no note to
+    // transpose, and giving it one would make a later click place a pitch nobody chose.
+    expect(transposeRow(loop, 'r1', 2).rows[0]!.cells.map((c) => c.degs)).toEqual([[2], undefined, [5], [7]]);
+    const drums = soloRow({ cells: rowFrom('r1', 'bd', 'x.x.').cells }, 4);
+    expect(transposeRow(drums, 'r1', 2).rows[0]!.cells).toEqual(drums.rows[0]!.cells);
+  });
+
+  test('setHold deletes rather than storing a zero', () => {
+    const start = setHold(soloPitched({ cells: [{ on: true, sub: 1, degs: [0] }] }, 1), 'r1', 0, 3);
+    expect(start.rows[0]!.cells[0]!.hold).toBe(3);
+    expect(setHold(start, 'r1', 0, 0).rows[0]!.cells[0]).not.toHaveProperty('hold');
+  });
+
+  test('setDegrees lights a dark step, the way a number key should', () => {
+    expect(setDegrees(soloPitched({ cells: [cell()] }, 1), 'r1', 0, [4]).rows[0]!.cells[0]).toMatchObject({
+      on: true,
+      degs: [4],
+    });
+  });
+
+  test('addRow makes the kind it was asked for', () => {
+    const l = addRow(addRow(starterLoop(), 'cp'), 'sawtooth', true);
+    const [drum, pitched] = l.rows.slice(-2);
+    expect(drum!.pitched).toBe(false);
+    expect(pitched!.pitched).toBe(true);
+    expect(pitched!.octave).toBe(3);
+  });
+});
+
+describe('melodyRow, the authoring spec', () => {
+  test('degrees, rests and ties', () => {
+    const r = melodyRow('r1', 'sine', '0 - . -3 . . 12 -');
+    expect(r.cells.map((c) => (c.on ? cellRoot(c) : null))).toEqual([0, null, null, -3, null, null, 12, null]);
+    expect(r.cells[0]!.hold).toBe(1);
+    expect(r.cells[6]!.hold).toBe(1);
+  });
+
+  test('a leading tie is a rest rather than a crash', () => {
+    expect(melodyRow('r1', 'sine', '- 0').cells.map((c) => c.on)).toEqual([false, true]);
+  });
+
+  test('a tie after a rest does not reach back over it', () => {
+    // `0 . -` would otherwise silently lengthen the note two steps back, which is not what the
+    // spec reads as. It becomes a plain rest.
+    const r = melodyRow('r1', 'sine', '0 . -');
+    expect(r.cells[0]!.hold).toBeUndefined();
+    expect(r.cells.map((c) => c.on)).toEqual([true, false, false]);
+  });
+});
+
+describe('what a pitched row does not do', () => {
+  test('a cell cannot override the voice — the row owns it', () => {
+    const row = { ...emptyPitchedRow('r1', 'moog', 2), variant: 1 };
+    // A `Cell` carrying a sound is ignored rather than half-applied. It can arrive from a preset,
+    // or from a row that used to be a drum row, so this is reachable without any UI offering it.
+    expect(cellVoice(row, { on: true, sub: 1, sound: 'bd', variant: 9 })).toEqual({
+      sound: 'moog',
+      variant: 1,
+    });
+  });
+
+  test('a synth is not warmed, because there is nothing to fetch', () => {
+    const synth = soloPitched({ sound: 'sawtooth', cells: [{ on: true, sub: 1, degs: [0] }] }, 1);
+    expect(loopVoices(synth)).toEqual([]);
+    // …but a sampled melodic voice still is.
+    const sampled = soloPitched({ sound: 'moog', variant: 2, cells: [{ on: true, sub: 1, degs: [0] }] }, 1);
+    expect(loopVoices(sampled)).toEqual([{ sound: 'moog', variant: 2 }]);
+  });
+
+  test('cellDegrees defaults to the tonic rather than undefined, and clamps', () => {
+    expect(cellDegrees({ on: true, sub: 1 })).toEqual([0]);
+    expect(cellDegrees({ on: true, sub: 1, degs: [99] })).toEqual([14]);
+  });
+});
+
+describe('the whole starter loop still runs, now that one row is pitched', () => {
+  test('it validates, evaluates and every row sounds', () => {
+    const d = loopDoc(starterLoop());
+    expect(() => validateDoc(d)).not.toThrow();
+    expect(() => evalDoc(d, makeRuntime(FULL_VOCABULARY))).not.toThrow();
+    // ❗Each row queried, not just the document built. `validate.ts`'s lesson: a test that only
+    // constructs IR proves nothing about IR that runs, and the pitched row is the one whose source
+    // function, ops and mini contents are all different from everything previously covered.
+    for (const [i] of starterLoop().rows.entries()) {
+      expect(rowHaps(starterLoop(), i).length, `row ${i + 1} is silent`).toBeGreaterThan(0);
+    }
+  });
+});
+
+/**
+ * **Chords, and the roll that exists to place them.**
+ *
+ * The claim that matters is that a chord is **one slot** — several notes at one onset — because
+ * that is what makes it free: ties, per-step controls and the polymeter all count slots, and a
+ * chord that fragmented into several would have broken every one of them silently. So it is
+ * queried, not just emitted.
+ *
+ * The roll's own tests are about `noteRuns` and `rollWindow`, the two pure functions the view is
+ * built from. Everything else in `Roll.tsx` is pointer plumbing over `toggleDegree`/`setHold`,
+ * which are tested here directly — a headless test of the JSX would be asserting React's semantics
+ * rather than this app's.
+ */
+describe('a chord is several notes in one slot', () => {
+  test('it emits as a mini stack', () => {
+    const loop = soloPitched({ cells: [{ on: true, sub: 1, degs: [0, 2, 4] }, cell()] }, 2);
+    // Spaced, because `emitMini` joins a stack with `', '`. It is documented as correct-before-
+    // readable — `emit.ts` (Phase 1) owns the tidy version — so the text assertions here pin the
+    // shape and the hap assertions below pin the meaning.
+    expect(rowText(loop.rows[0]!, 2, KEY)).toContain('n("[0, 2, 4] ~")');
+  });
+
+  test('a single note stays a bare number rather than a one-note stack', () => {
+    // `n("[0] [3]")` would read back identically and is not what a player would have written.
+    const loop = soloPitched({ cells: [{ on: true, sub: 1, degs: [0] }, { on: true, sub: 1, degs: [3] }] }, 2);
+    expect(rowText(loop.rows[0]!, 2, KEY)).toContain('n("0 3")');
+  });
+
+  test('❗three notes, ONE onset, three different pitches', () => {
+    const loop = soloPitched({ cells: [{ on: true, sub: 1, degs: [0, 2, 4] }] }, 1);
+    const haps = rowHaps(loop, 0);
+    expect(haps).toHaveLength(3);
+    // All at the same moment — this is the assertion that says a chord costs the rhythm nothing.
+    expect(new Set(haps.map((h) => Number(h.whole!.begin.valueOf())))).toEqual(new Set([0]));
+    // C minor triad from C3: C Eb G.
+    expect(haps.map((h) => h.value['note']).sort()).toEqual(['C3', 'Eb3', 'G3']);
+  });
+
+  test('a chord counts as one slot, so it does not disturb what follows it', () => {
+    const chordFirst = soloPitched(
+      { cells: [{ on: true, sub: 1, degs: [0, 2, 4] }, cell(), { on: true, sub: 1, degs: [5] }, cell()] },
+      4,
+    );
+    const noteFirst = soloPitched(
+      { cells: [{ on: true, sub: 1, degs: [0] }, cell(), { on: true, sub: 1, degs: [5] }, cell()] },
+      4,
+    );
+    // Same onsets either way — the extra notes are stacked, not sequenced.
+    expect(onsetSteps(chordFirst, 0)).toEqual([0, 0, 0, 2]);
+    expect(onsetSteps(noteFirst, 0)).toEqual([0, 2]);
+  });
+
+  test('a chord ties, and every note of it is held', () => {
+    const loop = soloPitched(
+      { cells: [{ on: true, sub: 1, degs: [0, 4], hold: 1 }, cell(), { on: true, sub: 1, degs: [2] }, cell()] },
+      4,
+    );
+    // `[[0, 4]]@2` — `emitMini`'s `group()` brackets any compound child of a weight, and a stack
+    // is already self-delimiting, so the outer pair is redundant. Correct, and noisier than a
+    // human would write; deliberately not "fixed" here, since `group()` is a precedence claim with
+    // its own regression suite in `packages/loopgraph` and this is a cosmetic complaint.
+    expect(rowText(loop.rows[0]!, 4, KEY)).toContain('n("[[0, 4]]@2 2 ~")');
+    const haps = rowHaps(loop, 0);
+    // Two notes at step 0 and one at step 2 — the tie did not split the chord or drop a note.
+    expect(haps.map((h) => Math.round(Number(h.whole!.begin.valueOf()) * 4))).toEqual([0, 0, 2]);
+  });
+
+  test('❗per-step controls still line up when a chord is tied', () => {
+    // The chord and the tie are the two things that could each have desynchronised the control
+    // pattern; this is both at once.
+    const cells = [
+      { on: true, sub: 1, degs: [0, 2, 4], hold: 1, gain: 0.2 },
+      { on: false, sub: 1, gain: 0.5 },
+      { on: true, sub: 1, degs: [5], gain: 0.9 },
+      { on: false, sub: 1, gain: 0.4 },
+    ];
+    const loop = soloPitched({ cells }, 4);
+    expect(rowText(loop.rows[0]!, 4, KEY)).toContain('gain("0.2@2 0.9 0.4")');
+    const haps = rowHaps(loop, 0);
+    expect(haps.map((h) => h.value['gain'])).toEqual([0.2, 0.2, 0.2, 0.9]);
+  });
+
+  test('a chord repeats as a chord when dragged', () => {
+    const start = soloPitched({ cells: [{ on: true, sub: 1, degs: [0, 2, 4] }, cell()] }, 2);
+    const painted = paint(start, 'r1', 1, true, [0, 2, 4]);
+    expect(cellDegrees(painted.rows[0]!.cells[1]!)).toEqual([0, 2, 4]);
+  });
+
+  test('the degrees are sorted and deduplicated, so one chord has one spelling', () => {
+    expect(cellDegrees({ on: true, sub: 1, degs: [4, 0, 2, 4] })).toEqual([0, 2, 4]);
+    // …and that is what reaches the source, so `[4,0,2]` and `[0,2,4]` are the same text.
+    const a = soloPitched({ cells: [{ on: true, sub: 1, degs: [4, 2, 0] }] }, 1);
+    const b = soloPitched({ cells: [{ on: true, sub: 1, degs: [0, 2, 4] }] }, 1);
+    expect(rowText(a.rows[0]!, 1, KEY)).toBe(rowText(b.rows[0]!, 1, KEY));
+  });
+
+  test('an empty degree list is the tonic rather than a silent lit step', () => {
+    // Reachable from a hand-written preset or a URL. A lit step that sounds nothing is a state the
+    // grid cannot draw, so it resolves to the root instead.
+    expect(cellDegrees({ on: true, sub: 1, degs: [] })).toEqual([0]);
+    expect(cellRoot({ on: true, sub: 1, degs: [] })).toBe(0);
+  });
+
+  test('melodyRow takes a comma-separated chord', () => {
+    const r = melodyRow('r1', 'sine', '0,2,4 . 3 -');
+    expect(cellDegrees(r.cells[0]!)).toEqual([0, 2, 4]);
+    expect(cellDegrees(r.cells[2]!)).toEqual([3]);
+    expect(r.cells[2]!.hold).toBe(1);
+  });
+});
+
+describe('toggleDegree — the roll’s click', () => {
+  const two = () => soloPitched({ cells: [cell(), cell()] }, 2);
+
+  test('adding to a dark step lights it with just that note', () => {
+    const l = toggleDegree(two(), 'r1', 0, 4);
+    expect(l.rows[0]!.cells[0]!.on).toBe(true);
+    expect(cellDegrees(l.rows[0]!.cells[0]!)).toEqual([4]);
+  });
+
+  test('adding a second note makes a chord', () => {
+    const l = toggleDegree(toggleDegree(two(), 'r1', 0, 0), 'r1', 0, 4);
+    expect(cellDegrees(l.rows[0]!.cells[0]!)).toEqual([0, 4]);
+  });
+
+  test('removing one note of a chord leaves the rest', () => {
+    const chord = setDegrees(two(), 'r1', 0, [0, 2, 4]);
+    expect(cellDegrees(toggleDegree(chord, 'r1', 0, 2).rows[0]!.cells[0]!)).toEqual([0, 4]);
+  });
+
+  test('❗removing the last note turns the step off rather than leaving it lit and silent', () => {
+    const one = setDegrees(two(), 'r1', 0, [3]);
+    const off = toggleDegree(one, 'r1', 0, 3);
+    expect(off.rows[0]!.cells[0]!.on).toBe(false);
+  });
+
+  test('a dark step that still remembers a note is not treated as holding it', () => {
+    // `paint(..., false)` keeps `degs` so a re-click restores the pitch. Toggling that same degree
+    // must *add* it back rather than see it as already present and remove it — which would make
+    // clicking a remembered note do nothing at all.
+    const one = setDegrees(two(), 'r1', 0, [3]);
+    const cleared = paint(one, 'r1', 0, false);
+    expect(cleared.rows[0]!.cells[0]!.degs).toEqual([3]);
+    const back = toggleDegree(cleared, 'r1', 0, 3);
+    expect(back.rows[0]!.cells[0]!.on).toBe(true);
+    expect(cellDegrees(back.rows[0]!.cells[0]!)).toEqual([3]);
+  });
+
+  test('an out-of-range degree is clamped rather than emitted', () => {
+    const l = toggleDegree(two(), 'r1', 0, 99);
+    expect(cellDegrees(l.rows[0]!.cells[0]!)).toEqual([14]);
+  });
+});
+
+describe('transposing keeps a chord’s shape', () => {
+  test('every note moves together', () => {
+    const l = setDegrees(soloPitched({ cells: [cell()] }, 1), 'r1', 0, [0, 2, 4]);
+    expect(cellDegrees(transposeCell(l, 'r1', 0, 2).rows[0]!.cells[0]!)).toEqual([2, 4, 6]);
+  });
+
+  test('❗a chord against the ceiling does not collapse into one note', () => {
+    // Clamping each note independently would turn `[12,14]` into `[14,14]` — a single note, with
+    // nothing to bring the interval back on the way down. The room is computed for the chord.
+    const l = setDegrees(soloPitched({ cells: [cell()] }, 1), 'r1', 0, [12, 14]);
+    const up = transposeCell(l, 'r1', 0, 5);
+    expect(cellDegrees(up.rows[0]!.cells[0]!)).toEqual([12, 14]);
+    // …and it can still come back down intact.
+    expect(cellDegrees(transposeCell(up, 'r1', 0, -3).rows[0]!.cells[0]!)).toEqual([9, 11]);
+  });
+
+  test('❗a whole row against the ceiling keeps its contour', () => {
+    // Same failure one level up: a per-cell clamp would flatten a rising phrase into a held note
+    // at the top, irreversibly. The room is computed across the row before anything moves.
+    const loop = soloPitched({ cells: melodyRow('r1', 'sine', '10 12 14 12').cells }, 4);
+    const up = transposeRow(loop, 'r1', 5);
+    expect(up.rows[0]!.cells.map((c) => (c.on ? cellRoot(c) : null))).toEqual([10, 12, 14, 12]);
+    const down = transposeRow(loop, 'r1', -2);
+    expect(down.rows[0]!.cells.map((c) => (c.on ? cellRoot(c) : null))).toEqual([8, 10, 12, 10]);
+  });
+
+  test('a row with no notes at all is left alone rather than throwing on an empty min', () => {
+    // `Math.min(...[])` is `Infinity`; the guard is what stops that reaching a degree.
+    const empty = soloPitched({ cells: [cell(), cell()] }, 2);
+    expect(transposeRow(empty, 'r1', 3)).toEqual(empty);
+  });
+});
+
+describe('the roll draws what the emitter emits', () => {
+  test('noteRuns gives one run per note, spanning the resolved tie', () => {
+    const row = melodyRow('r1', 'sine', '0,4 - . 3');
+    expect(noteRuns(row)).toEqual([
+      { deg: 0, start: 0, end: 1 },
+      { deg: 4, start: 0, end: 1 },
+      { deg: 3, start: 3, end: 3 },
+    ]);
+  });
+
+  test('❗a run reflects the tie the emitter uses, not the one that was asked for', () => {
+    // `hold: 4` with a note two steps along resolves to two steps. The roll must draw two, or it
+    // is showing a note longer than the one playing — in the view whose job is showing what plays.
+    const base = melodyRow('r1', 'sine', '0 . 3 .');
+    const row = { ...base, cells: base.cells.map((c, i) => (i === 0 ? { ...c, hold: 4 } : c)) };
+    expect(noteRuns(row).find((r) => r.deg === 0)).toEqual({ deg: 0, start: 0, end: 1 });
+    expect(slotsOf(row)[0]).toEqual({ at: 0, steps: 2 });
+  });
+
+  test('rollWindow always covers a full octave from the root', () => {
+    // An empty row is a usable target rather than one line, and the grid does not change shape as
+    // the first notes are placed.
+    expect(rollWindow(melodyRow('r1', 'sine', '. . . .'))).toEqual([8, 7, 6, 5, 4, 3, 2, 1, 0, -1]);
+  });
+
+  test('it grows to fit what the row holds, with headroom either side', () => {
+    const w = rollWindow(melodyRow('r1', 'sine', '-3 . 11 .'));
+    expect(w[0]).toBe(12);
+    expect(w[w.length - 1]).toBe(-4);
+    // High at the top, which is the direction pitch runs on every roll ever drawn.
+    expect(w).toEqual([...w].sort((a, b) => b - a));
+  });
+
+  test('it never runs past the range a degree can actually be', () => {
+    const row = { ...melodyRow('r1', 'sine', '0'), cells: [{ on: true, sub: 1, degs: [MIN_DEGREE, MAX_DEGREE] }] };
+    const w = rollWindow(row);
+    expect(w[0]).toBe(MAX_DEGREE);
+    expect(w[w.length - 1]).toBe(MIN_DEGREE);
+  });
+
+  test('a chord is several runs in one column, which is what makes the roll honest', () => {
+    const row = melodyRow('r1', 'sine', '0,2,4');
+    expect(noteRuns(row).map((r) => r.deg)).toEqual([0, 2, 4]);
+    expect(new Set(noteRuns(row).map((r) => r.start))).toEqual(new Set([0]));
+  });
+
+  test('a drum row has runs too, and they are all one step — the roll just never shows them', () => {
+    // `noteRuns` reads `cellDegrees`, which defaults to the tonic. Asserted so that pointing the
+    // roll at a drum row would degrade to something drawable rather than throwing.
+    expect(noteRuns(rowFrom('r1', 'bd', 'x.x.'))).toEqual([
+      { deg: 0, start: 0, end: 0 },
+      { deg: 0, start: 2, end: 2 },
+    ]);
+  });
+});
+
+/**
+ * ❗**The scale table is a claim about Strudel, so it is asserted against Strudel.**
+ *
+ * `SCALE_STEPS` exists only so the editor can *name* what a step sounds — nothing in it reaches
+ * emission, which still says `.scale("C3:minor")` and lets tonal do the arithmetic. But a naming
+ * table that disagrees with the engine is worse than none: it would put a confident `Cm` under a
+ * chord that is sounding something else, and every other test in this file would stay green.
+ *
+ * So every mode is played, one degree per step, and the semitones are read back off the haps. This
+ * is how `hirajoshi` was settled — nobody should guess a scale that has two spellings in the wild.
+ */
+describe('❗the scale table agrees with the engine that plays it', () => {
+  const noteToMidi = (n: unknown): number =>
+    (core as unknown as { noteToMidi: (x: unknown) => number }).noteToMidi(n);
+
+  /** MIDI of each degree, as the engine actually renders it. */
+  const played = (mode: string, degs: number[]): number[] => {
+    const loop = soloPitched({ cells: degs.map((d) => ({ on: true, sub: 1, degs: [d] })) }, degs.length);
+    return rowHaps({ ...loop, key: { tonic: 'C', mode } }, 0).map((h) => noteToMidi(h.value['note']));
+  };
+
+  for (const mode of Object.keys(SCALE_STEPS)) {
+    test(`${mode} — every degree, up and down`, () => {
+      // One octave up from the tonic and three below it: the negative half is where a wrong `floor`
+      // hides, and it is exactly the half a bass line lives in.
+      const degs = [-3, -2, -1, ...Array.from({ length: scaleSize(mode) + 1 }, (_, i) => i)];
+      const midi = played(mode, degs);
+      const root = midi[3]!;
+      expect(midi.map((m) => m - root)).toEqual(degs.map((d) => degreeSemitones(mode, d)));
+    });
+  }
+
+  test('every mode the editor offers has a table', () => {
+    // `degreeSemitones` falls back to minor for an unknown mode, which is a sane default and a
+    // silent wrong answer if a mode is ever added to the picker and not to the table.
+    expect(MODES.map((m) => m.name).filter((n) => SCALE_STEPS[n] === undefined)).toEqual([]);
+  });
+
+  test('the note names the panel shows are the notes that sound', () => {
+    // Compared as pitch classes, not spellings: tonal is free to call it `D#` where `TONICS` says
+    // `Eb`, and an enharmonic disagreement is not an error. A wrong *pitch* is.
+    const pc = (n: unknown): number => (((noteToMidi(n) % 12) + 12) % 12);
+    for (const key of [
+      { tonic: 'C', mode: 'minor' },
+      { tonic: 'F#', mode: 'major' },
+      { tonic: 'Eb', mode: 'dorian' },
+    ]) {
+      const degs = [0, 2, 4, 6];
+      const loop = {
+        ...soloPitched({ cells: degs.map((d) => ({ on: true, sub: 1, degs: [d] })) }, degs.length),
+        key,
+      };
+      expect(rowHaps(loop, 0).map((h) => pc(h.value['note']))).toEqual(degreeNotes(key, degs).map(pc));
+    }
+  });
+});
+
+/**
+ * Chords, which are an **action** and never a mode — see `chordDegrees`. The point of every test
+ * here is that the result is an ordinary list of degrees afterwards: nothing downstream can tell a
+ * stacked step from a hand-voiced one, which is what makes the roll, the ties and `transposeCell`
+ * carry on working with no cases added to them.
+ */
+describe('chords are an edit to the degrees, not a state on the row', () => {
+  test('stacking takes alternate degrees from the lowest note', () => {
+    expect(chordDegrees([0], { kind: 'stack', notes: 3 })).toEqual([0, 2, 4]);
+    expect(chordDegrees([0], { kind: 'stack', notes: 4 })).toEqual([0, 2, 4, 6]);
+    // From the lowest, so re-stacking a chord rebuilds it rather than compounding.
+    expect(chordDegrees([2, 5, 9], { kind: 'stack', notes: 3 })).toEqual([2, 4, 6]);
+  });
+
+  test('add, invert and unstack', () => {
+    expect(chordDegrees([0, 2, 4], { kind: 'add' })).toEqual([0, 2, 4, 6]);
+    // The lowest note goes up an octave — the same chord with a different bass.
+    expect(chordDegrees([0, 2, 4], { kind: 'invert', dir: 1 })).toEqual([2, 4, 7]);
+    expect(chordDegrees([0, 2, 4], { kind: 'invert', dir: -1 })).toEqual([-3, 0, 2]);
+    expect(chordDegrees([0, 2, 4], { kind: 'unstack' })).toEqual([0]);
+  });
+
+  test('an inversion that would land on a note already there is declined, not collapsed', () => {
+    // `[0,7]` rotated up is `[7,7]` — one note. Deduplicating quietly would delete half the chord,
+    // and nothing downstream could tell that from a chord the player had thinned on purpose.
+    expect(chordDegrees([0, 7], { kind: 'invert', dir: 1 })).toBeNull();
+    expect(chordDegrees([0, 7], { kind: 'invert', dir: -1 })).toBeNull();
+  });
+
+  test('out of range declines rather than clamping — the clamp-the-structure rule', () => {
+    // A triad on degree 12 wants 16, past `MAX_DEGREE`. Clamping would give `[12,14,14]`: two notes
+    // and a wrong interval, with nothing to bring it back.
+    expect(chordDegrees([12], { kind: 'stack', notes: 3 })).toBeNull();
+    expect(chordDegrees([MIN_DEGREE], { kind: 'invert', dir: -1 })).toBeNull();
+    expect(chordDegrees([MAX_DEGREE - 1, MAX_DEGREE], { kind: 'add' })).toBeNull();
+  });
+
+  test('an edit that is already true is a no-op, and says so by identity', () => {
+    expect(chordDegrees([0, 2, 4], { kind: 'stack', notes: 3 })).toBeNull();
+    expect(chordDegrees([5], { kind: 'unstack' })).toBeNull();
+    // The identity is what the panel reads to disable a button — see `chordCell`.
+    const c: Cell = { on: true, sub: 1, degs: [0, 2, 4] };
+    expect(chordCell(c, { kind: 'stack', notes: 3 })).toBe(c);
+    // An unlit step has nothing to stack.
+    const off: Cell = { on: false, sub: 1 };
+    expect(chordCell(off, { kind: 'stack', notes: 3 })).toBe(off);
+  });
+
+  test('stackedShape reports what the step is, and is not fooled by a voicing', () => {
+    expect(stackedShape([0])).toBe(1);
+    expect(stackedShape([0, 2, 4])).toBe(3);
+    expect(stackedShape([0, 2, 4, 6])).toBe(4);
+    // An inversion is the same chord and a different shape, which is exactly why the panel's
+    // highlight goes out when you invert: it describes the stack, not the harmony.
+    expect(stackedShape([2, 4, 7])).toBeNull();
+    expect(stackedShape([0, 1, 2])).toBeNull();
+  });
+
+  test('a row becomes a progression in one edit, and unlit steps stay unlit', () => {
+    const loop = soloPitched({ cells: melodyRow('r1', 'sawtooth', '0 . 3 4').cells }, 4);
+    const after = chordRow(loop, 'r1', { kind: 'stack', notes: 3 });
+    expect(after.rows[0]!.cells.map((c) => (c.on ? cellDegrees(c) : null))).toEqual([
+      [0, 2, 4],
+      null,
+      [3, 5, 7],
+      [4, 6, 8],
+    ]);
+    // Each chord is built on its own root, so the qualities come out of the key rather than out of
+    // a choice — nobody picked minor here, and nobody could have picked wrong.
+    const key = { tonic: 'C', mode: 'minor' };
+    expect(
+      after.rows[0]!.cells.filter((c) => c.on).map((c) => chordName(key, cellDegrees(c))),
+    ).toEqual(['Cm', 'Fm', 'Gm']);
+  });
+
+  test('a step the edit cannot reach is left alone rather than blocking the rest', () => {
+    const loop = soloPitched({ cells: melodyRow('r1', 'sawtooth', '0 13').cells }, 2);
+    const after = chordRow(loop, 'r1', { kind: 'stack', notes: 3 });
+    expect(cellDegrees(after.rows[0]!.cells[0]!)).toEqual([0, 2, 4]);
+    expect(cellDegrees(after.rows[0]!.cells[1]!)).toEqual([13]);
+  });
+
+  /**
+   * ❗The bug this whole group missed: every test above starts from a *lit* step, and the panel is
+   * opened at a rest precisely when there is something to add. `chordCell` correctly declines there
+   * — it is what `chordRow` runs on every cell, and a row-wide "triads" must not fill the rests —
+   * so the step verb is the one that has to place a chord, and it is a different verb.
+   */
+  describe('a chord at a step with nothing in it', () => {
+    const dark = () => soloPitched({ cells: melodyRow('r1', 'sine', '0 .').cells }, 2);
+
+    test('a stack places one and lights the step, the way a digit key does', () => {
+      const after = chordStep(dark(), 'r1', 1, { kind: 'stack', notes: 3 });
+      expect(after.rows[0]!.cells[1]).toMatchObject({ on: true, degs: [0, 2, 4] });
+      expect(chordStep(dark(), 'r1', 1, { kind: 'stack', notes: 4 }).rows[0]!.cells[1]).toMatchObject({
+        on: true,
+        degs: [0, 2, 4, 6],
+      });
+    });
+
+    test('the other four decline — there is nothing to invert, thin or add to', () => {
+      for (const edit of [
+        { kind: 'add' },
+        { kind: 'invert', dir: 1 },
+        { kind: 'invert', dir: -1 },
+        { kind: 'unstack' },
+      ] as const) {
+        expect(stackCell({ on: false, sub: 1 }, edit)).toMatchObject({ on: false });
+      }
+    });
+
+    test('it builds from the root, not from notes the grid is not drawing', () => {
+      // A cleared step keeps its degrees, so `cellDegrees` still reports the chord it used to hold.
+      // Stacking from those would be building on something the player cannot see.
+      const cleared: Cell = { on: false, sub: 1, degs: [3, 4, 9] };
+      expect(stackCell(cleared, { kind: 'stack', notes: 3 })).toMatchObject({ degs: [3, 5, 7] });
+      const high: Cell = { on: false, sub: 1, degs: [13] };
+      expect(stackCell(high, { kind: 'stack', notes: 3 })).toBe(high);
+    });
+
+    /**
+     * ❗The piano roll is the only surface where pointing at a place names a **pitch**, and this is
+     * what that buys: a chord at a rest can be rooted where the pointer is instead of on the tonic.
+     * Without it "add a chord" could only ever mean "add the tonic chord", which is the gesture a
+     * player read as not letting them pick the root at all.
+     */
+    test('a roll lane is the root a chord at a rest is built on', () => {
+      const after = chordStep(dark(), 'r1', 1, { kind: 'stack', notes: 3 }, 4);
+      expect(after.rows[0]!.cells[1]).toMatchObject({ on: true, degs: [4, 6, 8] });
+      // Below the row's own octave too — the roll draws those lanes, so they have to work.
+      expect(stackCell({ on: false, sub: 1 }, { kind: 'stack', notes: 3 }, -3)).toMatchObject({
+        degs: [-3, -1, 1],
+      });
+    });
+
+    test('a lit step ignores the lane — the notes you can see win', () => {
+      // Right-clicking an empty lane of a step that already sounds something must not silently
+      // replace it: the chord builds from the step's own lowest note, as it does everywhere else.
+      const lit = soloPitched({ cells: melodyRow('r1', 'sine', '3 .').cells }, 2);
+      expect(
+        cellDegrees(chordStep(lit, 'r1', 0, { kind: 'stack', notes: 3 }, 9).rows[0]!.cells[0]!),
+      ).toEqual([3, 5, 7]);
+    });
+
+    test('a lane with no room for the chord declines, like every other edit', () => {
+      expect(stackCell({ on: false, sub: 1 }, { kind: 'stack', notes: 3 }, MAX_DEGREE - 1)).toMatchObject(
+        { on: false },
+      );
+    });
+
+    test('a row-wide stack still leaves the rests alone', () => {
+      // The whole reason the placing rule lives in `stackCell` and not in `chordCell`.
+      const after = chordRow(dark(), 'r1', { kind: 'stack', notes: 3 });
+      expect(after.rows[0]!.cells.map((c) => c.on)).toEqual([true, false]);
+    });
+  });
+
+  test('a drum row has no chords, from either entry point', () => {
+    const loop = starterLoop();
+    // Deep equality, not identity: `mapRow` rebuilds the `Loop` wrapper either way. The identity
+    // the panel actually reads is `chordCell`'s, one level down, and that is asserted above.
+    expect(chordStep(loop, 'r1', 0, { kind: 'stack', notes: 3 })).toEqual(loop);
+    expect(chordRow(loop, 'r1', { kind: 'stack', notes: 3 })).toEqual(loop);
+  });
+
+  /**
+   * ❗The claim the whole feature rests on: a stacked step is **one slot with several haps**, so it
+   * costs the timing nothing. Had stacking produced a second chain it would have cost an orbit (P9)
+   * and re-seeded any `?` in the string (P8) — for something that is not even polyrhythmic.
+   */
+  test('a stacked step is still one onset, and the row is still one chain', () => {
+    const loop = chordRow(soloPitched({ cells: melodyRow('r1', 'sawtooth', '0 3').cells }, 2), 'r1', {
+      kind: 'stack',
+      notes: 3,
+    });
+    expect(loopDoc(loop).layers).toHaveLength(1);
+    const haps = rowHaps(loop, 0);
+    expect(haps).toHaveLength(6);
+    expect(new Set(haps.map((h) => Number(h.whole!.begin.valueOf())))).toEqual(new Set([0, 0.5]));
+    expect(rowText(loop.rows[0]!, 2, KEY)).toContain('n("[0, 2, 4] [3, 5, 7]")');
+  });
+
+  test('everything else still works on a chord, because it is only a list of degrees', () => {
+    const stacked = chordRow(soloPitched({ cells: melodyRow('r1', 'sawtooth', '0 3').cells }, 2), 'r1', {
+      kind: 'stack',
+      notes: 3,
+    });
+    // Transposed as a unit, tied as a unit — neither has a chord case, and neither needed one.
+    const moved = transposeCell(stacked, 'r1', 0, 2);
+    expect(cellDegrees(moved.rows[0]!.cells[0]!)).toEqual([2, 4, 6]);
+    const held = holdOver(stacked, 'r1', 0, 2);
+    expect(slotsOf(held.rows[0]!).map((s) => s.steps)).toEqual([2]);
+  });
+});
+
+/**
+ * The chord name — the one readout in the editor that *interprets* rather than describes.
+ *
+ * It is allowed to say it does not know, and most of these tests are about that: naming everything
+ * is how a readout starts lying.
+ */
+describe('naming a chord', () => {
+  const minor = { tonic: 'C', mode: 'minor' };
+  const major = { tonic: 'C', mode: 'major' };
+
+  test('the quality comes out of the key, with nobody choosing it', () => {
+    expect(chordName(minor, [0, 2, 4])).toBe('Cm');
+    // The same gesture one degree up is diminished and two up is major. That is the argument for
+    // degrees over note names, in one line.
+    expect(chordName(minor, [1, 3, 5])).toBe('Ddim');
+    expect(chordName(minor, [2, 4, 6])).toBe('Eb');
+    expect(chordName(major, [0, 2, 4])).toBe('C');
+    expect(chordName(major, [1, 3, 5])).toBe('Dm');
+  });
+
+  test('sevenths', () => {
+    expect(chordName(minor, [0, 2, 4, 6])).toBe('Cm7');
+    expect(chordName(major, [0, 2, 4, 6])).toBe('Cmaj7');
+    expect(chordName(major, [4, 6, 8, 10])).toBe('G7');
+  });
+
+  test('an inversion keeps the name and gains a bass', () => {
+    // Without this, inverting would make the readout go blank — which reads as having broken
+    // something rather than as having voiced it.
+    expect(chordName(minor, [2, 4, 7])).toBe('Cm/Eb');
+    expect(chordName(minor, [4, 7, 9])).toBe('Cm/G');
+  });
+
+  test('it declines rather than inventing', () => {
+    // A cluster, and a single note. Neither is a chord, neither gets a name, and the panel falls
+    // back to the note names — which are always true.
+    expect(chordName(minor, [0, 1, 2])).toBeNull();
+    expect(chordName(minor, [0])).toBeNull();
+    // Two notes are named only where the interval is one — a fifth. A second is not a chord.
+    expect(chordName(minor, [0, 1])).toBeNull();
+    expect(chordName(minor, [0, 4])).toBe('C5');
+  });
+
+  /**
+   * ❗The pentatonic case is **not** a decline, and being wrong about that is why the name is worth
+   * having. Stacking alternate degrees of C minor pentatonic gives C–F–Bb: not a triad, because the
+   * gesture is spelled `+2` and a five-note scale makes that a fourth — but a real chord with a real
+   * name, `Fsus4` over a C bass, and the readout says so. So the honest limit is narrower than
+   * "a pentatonic stack is unnameable": what the table declines is what nobody has a name for, not
+   * what happens to be built out of a wider interval. Three distinct pitch classes are usually
+   * *something* under one rotation or another, which is why the declines above are clusters.
+   */
+  test('a pentatonic stack is named for what it is, not for what the gesture was called', () => {
+    expect(chordName({ tonic: 'C', mode: 'minor pentatonic' }, [0, 2, 4])).toBe('Fsus4/C');
+    expect(chordName({ tonic: 'C', mode: 'minor pentatonic' }, [0, 2, 4, 6])).toBe('F7sus4/C');
+  });
+
+  test('it does not depend on the octave the chord is voiced in', () => {
+    expect(chordName(minor, [7, 9, 11])).toBe('Cm');
+    expect(chordName(minor, [-7, -5, -3])).toBe('Cm');
   });
 });

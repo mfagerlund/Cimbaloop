@@ -12,13 +12,18 @@ import { isRoutineLog, onStrudelLog, warm } from '../audio.ts';
 import { type Engine, type SwapMode, boot } from '../engine.ts';
 import { FULL_VOCABULARY, makeRuntime } from '../runtime.ts';
 import { Grid } from './Grid.tsx';
+import { EditorHelp } from './Help.tsx';
+import { Info } from './Info.tsx';
 import { PRESETS } from './presets.ts';
 import { SOUND_GROUPS, soundHint } from './samples.ts';
+import { MELODIC_GROUPS, MODES, TONICS, melodicHint } from './instruments.ts';
 import {
   BASES,
   type Loop,
   addRow,
   applySpread,
+  chordRow,
+  chordStep,
   clearCell,
   clearCellControl,
   clearRow,
@@ -28,10 +33,16 @@ import {
   removeRow,
   rowText,
   setCell,
+  setDegrees,
+  toggleDegree,
+  holdOver,
+  moveDegree,
   setLength,
   setSub,
   setVoice,
   starterLoop,
+  transposeCell,
+  transposeRow,
   updateRow,
 } from './model.ts';
 
@@ -204,21 +215,28 @@ export function App(): JSX.Element {
   // row, and it used to do so on every animation frame to fill a `<details>` that is usually shut.
   const source = useMemo(
     () =>
-      loop.rows.map((r) => `${r.muted ? '// ' : ''}$: ${rowText(r, loop.base)}`).join('\n'),
+      loop.rows.map((r) => `${r.muted ? '// ' : ''}$: ${rowText(r, loop.base, loop.key)}`).join('\n'),
     [loop],
   );
 
   return (
     <div className="shell">
+      {/* ❗One line, and the rest behind the ⓘ. This was three paragraphs — a manual printed over
+          the instrument, which is the opposite of what the surface is arguing. What stays out here
+          is only what a first-time player cannot do without: the click, the drag, and the two
+          right-click targets that hold everything else. See `Help.tsx`. */}
       <header className="top">
-        <h1>Cimbaloop — loop editor</h1>
+        <div className="top__bar">
+          <h1>Cimbaloop — loop editor</h1>
+          <Info title="How the loop editor works" label="how it works">
+            <EditorHelp />
+          </Info>
+        </div>
         <p className="sub">
-          Click a cell. <strong>Drag across cells to paint.</strong> Hover one and press{' '}
-          <kbd>1</kbd>–<kbd>9</kbd> to turn it into a roll, <kbd>0</kbd> to clear it.{' '}
-          <strong>Right-click a step</strong> for its own sample, accent, speed and filter.{' '}
-          <strong>Click a row&rsquo;s name</strong> to browse and hear every sample it has — the
-          panel stays open, <kbd>←</kbd> <kbd>→</kbd> walk the samples and <kbd>↑</kbd> <kbd>↓</kbd>{' '}
-          the sounds. Everything is live; there is no apply button.
+          Click a cell; <strong>drag across cells to paint</strong>.{' '}
+          <strong>Right-click a step</strong>, or <strong>click a row&rsquo;s name</strong>, for
+          everything else — including <strong>chords</strong>, which stack out of the key so there is
+          no wrong one. Every edit is live; there is no apply button.
         </p>
       </header>
 
@@ -256,6 +274,40 @@ export function App(): JSX.Element {
             {BASES.map((n) => (
               <option key={n} value={n}>
                 {n}/cycle
+              </option>
+            ))}
+          </select>
+        </label>
+
+        {/* ❗The key is a **loop** control, not a row one, and living in the transport is what says
+            so. Every pitched row is read in it, so transposing the whole piece — or trying it in
+            dorian — is one gesture and cannot leave two rows disagreeing. A row's own octave is on
+            the row, because that is the one thing rows are *supposed* to differ on. */}
+        <label className="tool">
+          <span className="tool__label">key</span>
+          <select
+            className="pick pick--tonic"
+            value={loop.key.tonic}
+            aria-label="key"
+            title="The root every pitched row is read from. Change it and the whole loop transposes; nothing has to be re-entered."
+            onChange={(e) => setLoop({ ...loop, key: { ...loop.key, tonic: e.target.value } })}
+          >
+            {TONICS.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+          <select
+            className="pick pick--mode"
+            value={loop.key.mode}
+            aria-label="mode"
+            title="Which scale the degrees are degrees of. Every degree is in it, so there is no wrong note to land on."
+            onChange={(e) => setLoop({ ...loop, key: { ...loop.key, mode: e.target.value } })}
+          >
+            {MODES.map((m) => (
+              <option key={m.name} value={m.name} title={m.hint}>
+                {m.name}
               </option>
             ))}
           </select>
@@ -331,8 +383,22 @@ export function App(): JSX.Element {
         showText={showText}
         hushed={hushed}
         onHush={setHushed}
-        onPaint={(id, i, on) => setLoop((l) => paint(l, id, i, on))}
+        onPaint={(id, i, on, degs) => setLoop((l) => paint(l, id, i, on, degs))}
         onSub={(id, i, sub) => setLoop((l) => setSub(l, id, i, sub))}
+        onDegrees={(id, i, degs) => setLoop((l) => setDegrees(l, id, i, degs))}
+        onToggleDegree={(id, i, deg) => setLoop((l) => toggleDegree(l, id, i, deg))}
+        onMoveDegree={(id, i, from, to) => setLoop((l) => moveDegree(l, id, i, from, to))}
+        onTranspose={(id, i, by) => setLoop((l) => transposeCell(l, id, i, by))}
+        onHold={(id, at, steps) =>
+          // ❗`holdOver`, not `setHold`: every tie *gesture* clears what is in the way. `setHold`
+          // alone left the drag looking like it worked — the pointer moved, the stored `hold` grew
+          // — while the bar stopped dead at the blocking note, which is indistinguishable from
+          // broken. The roll shows the notes it will clear struck through before the release.
+          setLoop((l) => holdOver(l, id, at, steps))
+        }
+        onRowTranspose={(id, by) => setLoop((l) => transposeRow(l, id, by))}
+        onChordStep={(id, i, edit, root) => setLoop((l) => chordStep(l, id, i, edit, root))}
+        onChordRow={(id, edit) => setLoop((l) => chordRow(l, id, edit))}
         onCell={(id, i, patch) => setLoop((l) => setCell(l, id, i, patch))}
         onCellClear={(id, i, key) => setLoop((l) => clearCellControl(l, id, i, key))}
         onCellReset={(id, i) => setLoop((l) => clearCell(l, id, i))}
@@ -348,7 +414,7 @@ export function App(): JSX.Element {
           writes and what the row will be labelled; a button reading "kick" teaches a word that does
           not exist anywhere else in the tool. The long form is the hover. */}
       <div className="add">
-        <span className="tool__label">add row</span>
+        <span className="tool__label">add drum</span>
         {SOUND_GROUPS.map((g) => (
           <button
             key={g.label}
@@ -356,6 +422,24 @@ export function App(): JSX.Element {
             className="toggle"
             onClick={() => setLoop(addRow(loop, g.sounds[0]!))}
             title={`${soundHint(g.sounds[0]!)} — change the sample once the row is there`}
+          >
+            {g.sounds[0]}
+          </button>
+        ))}
+      </div>
+
+      {/* A second bar rather than more buttons on the first: the two kinds of row behave
+          differently once they exist — a cell is a hit on one and a note on the other — and putting
+          them in one undifferentiated list would be the only place in the app that does not say so. */}
+      <div className="add add--pitched">
+        <span className="tool__label">add pitched</span>
+        {MELODIC_GROUPS.map((g) => (
+          <button
+            key={g.label}
+            type="button"
+            className="toggle"
+            onClick={() => setLoop(addRow(loop, g.sounds[0]!, true))}
+            title={`${g.label} — ${melodicHint(g.sounds[0]!)}. Cells are scale degrees; browse the voice once the row is there`}
           >
             {g.sounds[0]}
           </button>

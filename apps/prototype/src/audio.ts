@@ -217,6 +217,16 @@ export interface PreviewVoice {
   speed?: number;
   /** Hz, or `null` for no filter — the same spelling `Row.lpf` uses. */
   lpf?: number | null;
+  /**
+   * MIDI note to audition at. Absent plays superdough's default, C3.
+   *
+   * ❗It matters far more than it looks for a **sampled** melodic voice: superdough repitches by
+   * playback rate from C3 (`transpose = midi - 36`), so `moog` auditioned at C3 and at C5 are not
+   * the same sound at two pitches — the second is a quarter as long and a different timbre. A
+   * browser that always previewed at C3 would be showing a bass row nothing like what its octave
+   * will actually play. An oscillator has no such asymmetry, which is the point of it.
+   */
+  note?: number;
 }
 
 /**
@@ -412,6 +422,9 @@ async function fire(voice: PreviewVoice, onError?: (message: string) => void): P
       cut: PREVIEW_CUT,
     };
     if (voice.lpf !== undefined && voice.lpf !== null) value['cutoff'] = voice.lpf;
+    // A number, not a name. `valueToMidi` accepts either, and a number cannot be one of the three
+    // spellings of a pitch that `equiv`'s normaliser exists to reconcile.
+    if (voice.note !== undefined) value['note'] = voice.note;
 
     const ctx = webaudio.getAudioContext();
     const lead = warmed.has(key) ? PREVIEW_LEAD : COLD_LEAD;

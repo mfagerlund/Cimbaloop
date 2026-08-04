@@ -29,6 +29,30 @@
  * row moved a pixel or two — so rows no longer lined up vertically, which is the one thing a step
  * grid has to get right. Now the step column is `steps × cell` for the *longest* row, identical on
  * every row, and anything that does not fit scrolls. That is also what lets a row be 32 steps long.
+ *
+ * ## A pitched row is the same three gestures with a different axis
+ *
+ * | | drum row | pitched row |
+ * |---|---|---|
+ * | click / drag | on / off | place / erase, at the degree the drag started from |
+ * | wheel | ± one hit | ± one scale degree |
+ * | shift + wheel | — | lengthen / shorten the tie |
+ * | digits | 1–9 hits, 0 clears | 0–9 **is** the degree; shift for below the root |
+ * | `T` | — | hold the note longer; shift shortens |
+ * | `C` | — | stack a triad on the step; shift takes it back to one note |
+ * | Backspace | clear | clear |
+ *
+ * ❗**`0` means opposite things on the two kinds of row, and that is deliberate.** On a drum row it
+ * is "no hits", which is the only thing zero hits can mean. On a pitched row degree 0 is the
+ * *tonic* — the most-used note in the scale — and mapping the `1` key to it instead would put a
+ * number on screen that is not the number in the emitted source. Backspace clears on both, so the
+ * gesture that means "remove this" is the one that is the same everywhere.
+ *
+ * ❗**A tied cell is still rendered.** It would be tidier to draw one wide cell spanning its steps,
+ * and it would break the grid: every row is laid out on the same `--steps` columns, and the whole
+ * point of the fixed cell size is that step 5 of row 1 is directly above step 5 of row 4. So a
+ * covered cell keeps its box and loses its right border, which reads as one long note and stays in
+ * its column.
  */
 import type { CSSProperties, JSX, RefObject } from 'react';
 import { useEffect, useRef, useState } from 'react';
@@ -37,18 +61,26 @@ import { CellMenu, RowMenu, SpreadMenu } from './menus.tsx';
 import {
   type Cell,
   type CellControl,
+  type ChordEdit,
   LENGTHS,
   type Loop,
   NUDGE_DENOM,
   type Row,
+  cellDegrees,
+  cellRoot,
   headCell,
   isCustom,
   litCells,
   matchedSpread,
+  noteAt,
   rowText,
   shiftSteps,
+  slotsOf,
+  tieCells,
 } from './model.ts';
+import { type Move, type MoveClick, type Resize, Roll, type RollDrag, resizeSteps } from './Roll.tsx';
 import { SoundMenu } from './SoundMenu.tsx';
+import { melodicHint, melodicVariantCount } from './instruments.ts';
 import { sampleFile, soundHint, variantCount } from './samples.ts';
 
 export interface GridProps {
@@ -63,8 +95,37 @@ export interface GridProps {
   /** Every row temporarily muted, so the sound browser can audition against silence. */
   hushed: boolean;
   onHush: (on: boolean) => void;
-  onPaint: (id: string, index: number, on: boolean) => void;
+  /** `degs` is the pitched row's other half of a click — which notes to place. Ignored on a drum row. */
+  onPaint: (id: string, index: number, on: boolean, degs?: number[]) => void;
   onSub: (id: string, index: number, sub: number) => void;
+  /** Replace a step's notes — the number keys and the step panel. Empty clears the step. */
+  onDegrees: (id: string, index: number, degs: number[]) => void;
+  /** Add or remove one note at a step — the roll's click. */
+  onToggleDegree: (id: string, index: number, deg: number) => void;
+  /**
+   * Move **one** note of a step to another degree — the roll's vertical drag. Not `onTranspose`,
+   * which moves the whole step: dragging one note out of a chord has to leave the others alone.
+   */
+  onMoveDegree: (id: string, index: number, from: number, to: number) => void;
+  /** Relative — the wheel. Separate so the clamp sees the sum rather than the delta. */
+  onTranspose: (id: string, index: number, by: number) => void;
+  /**
+   * Set a note's length. ❗`steps` is the **total**, `1` meaning no tie — not the extra steps that
+   * `Cell.hold` stores. Every caller here is a gesture that reasons about the bar it can see, and
+   * the two units differing by one silently is the kind of thing that scores as an off-by-one in
+   * five places at once.
+   */
+  onHold: (id: string, at: number, steps: number) => void;
+  /** Every note in the row, up or down the scale. */
+  onRowTranspose: (id: string, by: number) => void;
+  /**
+   * Build, voice or take apart the chord on one step — the step panel's buttons and <kbd>C</kbd>.
+   * An edit that does not fit is declined by the model, so the panel disables the button rather
+   * than letting the press do nothing.
+   */
+  onChordStep: (id: string, index: number, edit: ChordEdit, root?: number) => void;
+  /** The same edit on every lit step of a row — a line becomes a progression. */
+  onChordRow: (id: string, edit: ChordEdit) => void;
   onCell: (id: string, index: number, patch: Partial<Cell>) => void;
   onCellClear: (id: string, index: number, key: CellControl) => void;
   onCellReset: (id: string, index: number) => void;
@@ -81,39 +142,158 @@ export interface GridProps {
 interface Hover {
   id: string;
   index: number;
+  /** The lane, when the pointer is in an open roll — `C` roots its chord there. Never set by the
+   *  compact row, where a cell is a step and nothing more. */
+  deg?: number;
 }
 
 type Menu =
-  | { kind: 'cell'; id: string; index: number; anchor: Anchor }
+  /** `deg` is set only when the panel was opened from a **roll lane**, and is the root a chord
+   *  placed at a dark step is built on. See `stackCell`. */
+  | { kind: 'cell'; id: string; index: number; anchor: Anchor; deg?: number }
   | { kind: 'row'; id: string; anchor: Anchor }
   | { kind: 'sound'; id: string; anchor: Anchor }
   | { kind: 'spread'; id: string; anchor: Anchor };
 
+/**
+ * What a drag is currently doing.
+ *
+ * ❗It carries the **degree**, not just the on/off, and that is what makes a pitched drag useful:
+ * the note is captured from the cell the drag started on, so dragging away from a placed note
+ * repeats it across the steps you sweep — which is most of what a bass line is. Starting on an
+ * empty cell repeats whatever that cell last held, so a cleared note comes back where it was.
+ */
+interface Painting {
+  on: boolean;
+  degs: number[];
+}
+
 export function Grid(props: GridProps): JSX.Element {
-  const painting = useRef<boolean | null>(null);
+  const painting = useRef<Painting | null>(null);
   const hover = useRef<Hover | null>(null);
+  const rollDrag = useRef<RollDrag | null>(null);
   const [menu, setMenu] = useState<Menu | null>(null);
+  /**
+   * Which pitched rows are expanded into a roll.
+   *
+   * ❗Component state, deliberately **not** part of `Loop`. Whether a row is open is a property of
+   * this session's attention, not of the music: it does not belong in the document, in a preset, or
+   * in the URL a loop would one day be shared by. Two people opening the same loop should not be
+   * made to inherit each other's scroll position.
+   */
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const toggleRoll = (id: string) =>
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+
+  /**
+   * The note-length drag, held as **state** so the roll can draw the result before it happens —
+   * see `Resize`. It lives here rather than in `Roll` because the release that commits it lands on
+   * the grid, and often outside the row it started in.
+   */
+  const [resize, setResize] = useState<Resize | null>(null);
+  /** The note-transpose drag, state for the same reason `resize` is — it draws before it commits. */
+  const [move, setMove] = useState<Move | null>(null);
 
   const stop = () => {
     painting.current = null;
+    // ❗Read from the render's own state, not from inside a state updater: these commit real edits,
+    // and a side effect in an updater is one React is entitled to run twice. `stop` is rebuilt every
+    // render, so the values it closes over are the current ones.
+    if (resize !== null) {
+      props.onHold(resize.id, resize.at, resizeSteps(resize));
+      setResize(null);
+    }
+    if (move !== null) {
+      // Moved, or not moved — the press on a note's body means one or the other and never both.
+      // Dragging away and back lands on `to === deg`, which is a deliberate no-op rather than the
+      // click: you did drag, and you undid it.
+      if (move.moved) {
+        if (move.to !== move.deg) props.onMoveDegree(move.id, move.at, move.deg, move.to);
+      } else if (move.click.kind === 'remove') {
+        props.onToggleDegree(move.id, move.at, move.deg);
+      } else {
+        props.onHold(move.id, move.at, move.click.steps);
+      }
+      setMove(null);
+    }
   };
 
-  // 1–9 sets the number of hits in the hovered cell; 0 clears it. Listening on the window rather
-  // than the cell keeps it working without the cell having to hold focus, which painting steals.
-  // With the step panel open the keys aim at *its* cell instead — the panel covers the grid, so
-  // there is no hover to read, and typing 3 at an open panel obviously means that step.
+  // Digits act on the hovered cell; what they mean depends on the kind of row — hits on a drum row,
+  // the degree itself on a pitched one. See the header for why `0` is allowed to differ.
+  //
+  // Listening on the window rather than the cell keeps it working without the cell having to hold
+  // focus, which painting steals. With the step panel open the keys aim at *its* cell instead — the
+  // panel covers the grid, so there is no hover to read, and typing 3 at an open panel obviously
+  // means that step.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      const target =
-        menu?.kind === 'cell' ? { id: menu.id, index: menu.index } : menu === null ? hover.current : null;
+      const target: Hover | null =
+        menu?.kind === 'cell'
+          ? { id: menu.id, index: menu.index, ...(menu.deg === undefined ? {} : { deg: menu.deg }) }
+          : menu === null
+            ? hover.current
+            : null;
       if (target === null) return;
-      if (e.key >= '1' && e.key <= '9') {
-        e.preventDefault();
-        props.onSub(target.id, target.index, Number(e.key));
-      } else if (e.key === '0' || e.key === 'Backspace' || e.key === 'Delete') {
+      const row = props.loop.rows.find((r) => r.id === target.id);
+      if (row === undefined) return;
+
+      if (e.key === 'Backspace' || e.key === 'Delete') {
         e.preventDefault();
         props.onPaint(target.id, target.index, false);
+        return;
+      }
+      if (e.key >= '0' && e.key <= '9') {
+        e.preventDefault();
+        const n = Number(e.key);
+        if (!row.pitched) {
+          // Unchanged: 1–9 are hits and 0 is "none", which is the only reading zero hits has.
+          if (n === 0) props.onPaint(target.id, target.index, false);
+          else props.onSub(target.id, target.index, n);
+          return;
+        }
+        // Shift reaches below the root without the row having to change octave. `-0` is the tonic
+        // either way, so shift on `0` is harmless rather than a special case.
+        //
+        // ❗Replaces the step rather than adding to it, chord or not: typing `5` at a step means
+        // "this step is a 5". A chord is not built by overloading the digits — `C` below stacks one
+        // on whatever the step already holds, which composes with this rather than competing: type
+        // the root, press `C`.
+        props.onDegrees(target.id, target.index, [e.shiftKey ? -n : n]);
+        return;
+      }
+      // `C` stacks a triad on the hovered step, `shift+C` takes it back to one note. Its own key for
+      // the same reason `T` has one: it is a pitched idea with no drum-row equivalent, and the two
+      // chord gestures worth having from the keyboard are "make this a chord" and "undo that".
+      if (row.pitched && (e.key === 'c' || e.key === 'C')) {
+        e.preventDefault();
+        props.onChordStep(
+          target.id,
+          target.index,
+          e.shiftKey ? { kind: 'unstack' } : { kind: 'stack', notes: 3 },
+          // In an open roll the pointer is on a pitch, so a chord placed at a rest is rooted there
+          // rather than on the tonic — the same answer right-clicking that lane gives.
+          target.deg,
+        );
+        return;
+      }
+      // A tie is the one pitched idea with no equivalent on a drum row, so it gets its own key
+      // rather than overloading one. `t` extends, `shift+T` shortens.
+      //
+      // ❗Two things it has to do that the first version did not. It aims at the **note**, not the
+      // cell under the pointer: `T` over the tail of a held note used to call `setHold` on a covered
+      // cell, which lights it — so the key that lengthens a note could cut it in two. And it counts
+      // from the note's **resolved** length rather than its stored `hold`, so a press always moves
+      // the bar on screen by one; from the request, a tie truncated to 2 by a note in the way would
+      // silently climb 5, 6, 7 with nothing changing.
+      if (row.pitched && (e.key === 't' || e.key === 'T')) {
+        e.preventDefault();
+        const { at, steps } = noteAt(row, target.index);
+        props.onHold(target.id, at, Math.max(1, steps + (e.shiftKey ? -1 : 1)));
       }
     };
     window.addEventListener('keydown', onKey);
@@ -142,6 +322,21 @@ export function Grid(props: GridProps): JSX.Element {
             base={props.loop.base}
             painting={painting}
             hover={hover}
+            rollDrag={rollDrag}
+            resize={resize?.id === row.id ? resize : null}
+            onResizeStart={(at, from) => setResize({ id: row.id, at, to: at, from, moved: false })}
+            onResizeTo={(to) => setResize((r) => (r === null ? null : { ...r, to, moved: true }))}
+            move={move?.id === row.id ? move : null}
+            onMoveStart={(at, deg, click) =>
+              setMove({ id: row.id, at, deg, to: deg, moved: false, click })
+            }
+            // ❗Only when the degree actually changes. Marking a move on *any* box entered would let
+            // a two-pixel horizontal wiggle turn "click this note to delete it" into a silent no-op.
+            onMoveTo={(deg) =>
+              setMove((m) => (m === null || m.to === deg ? m : { ...m, to: deg, moved: true }))
+            }
+            open={expanded.has(row.id)}
+            onToggleRoll={() => toggleRoll(row.id)}
             onMenu={setMenu}
           />
         ))}
@@ -151,10 +346,16 @@ export function Grid(props: GridProps): JSX.Element {
         <CellMenu
           row={open}
           index={menu.index}
+          loopKey={props.loop.key}
           anchor={menu.anchor}
           onClose={close}
           onPaint={(on) => props.onPaint(menu.id, menu.index, on)}
           onSub={(sub) => props.onSub(menu.id, menu.index, sub)}
+          onHold={(hold) => props.onHold(menu.id, menu.index, hold)}
+          onDegrees={(degs) => props.onDegrees(menu.id, menu.index, degs)}
+          onTranspose={(by) => props.onTranspose(menu.id, menu.index, by)}
+          root={menu.deg}
+          onChord={(edit) => props.onChordStep(menu.id, menu.index, edit, menu.deg)}
           onSet={(patch) => props.onCell(menu.id, menu.index, patch)}
           onClearControl={(key) => props.onCellClear(menu.id, menu.index, key)}
           onClearCell={() => props.onCellReset(menu.id, menu.index)}
@@ -164,14 +365,18 @@ export function Grid(props: GridProps): JSX.Element {
         <RowMenu
           row={open}
           base={props.loop.base}
+          loopKey={props.loop.key}
           anchor={menu.anchor}
           onClose={close}
           onRow={(patch) => props.onRow(menu.id, patch)}
+          onTranspose={(by) => props.onRowTranspose(menu.id, by)}
+          onChord={(edit) => props.onChordRow(menu.id, edit)}
         />
       )}
       {menu !== null && open !== undefined && menu.kind === 'sound' && (
         <SoundMenu
           row={open}
+          loopKey={props.loop.key}
           anchor={menu.anchor}
           hushed={props.hushed}
           onClose={close}
@@ -192,15 +397,29 @@ export function Grid(props: GridProps): JSX.Element {
 }
 
 function RowView({
+  loop,
   row,
   base,
   step,
   showText,
   painting,
   hover,
+  rollDrag,
+  resize,
+  onResizeStart,
+  onResizeTo,
+  move,
+  onMoveStart,
+  onMoveTo,
+  open,
+  onToggleRoll,
   onMenu,
   onPaint,
   onSub,
+  onDegrees,
+  onToggleDegree,
+  onTranspose,
+  onHold,
   onRow,
   onLength,
   onClear,
@@ -208,14 +427,35 @@ function RowView({
 }: GridProps & {
   row: Row;
   base: number;
-  painting: RefObject<boolean | null>;
+  painting: RefObject<Painting | null>;
   hover: RefObject<Hover | null>;
+  rollDrag: RefObject<RollDrag | null>;
+  resize: Resize | null;
+  onResizeStart: (at: number, from: number) => void;
+  onResizeTo: (to: number) => void;
+  move: Move | null;
+  onMoveStart: (at: number, deg: number, click: MoveClick) => void;
+  onMoveTo: (deg: number) => void;
+  open: boolean;
+  onToggleRoll: () => void;
   onMenu: (m: Menu) => void;
 }): JSX.Element {
   const lit = litCells(row);
-  const variants = variantCount(row.sound);
+  const variants = row.pitched ? melodicVariantCount(row.sound) : variantCount(row.sound);
   const file = sampleFile(row.sound, row.variant);
   const spread = matchedSpread(row);
+  /**
+   * The *resolved* ties — the same ones the emitter uses, and the same array the roll draws from.
+   * Not `Cell.hold`, which is only what was asked for: a tie drawn from the request would keep
+   * showing a long note after something was painted in front of it.
+   */
+  const ties = tieCells(row);
+  /** How many steps the note starting at this cell covers. Only meaningful where one starts. */
+  const span = (() => {
+    const out = new Array<number>(row.cells.length).fill(0);
+    for (const s of slotsOf(row)) out[s.at] = s.steps;
+    return out;
+  })();
   // Per-row playhead. A row shorter than the grid wraps early — that *is* the polymeter, and
   // watching two rows drift against each other is most of why per-row length is worth having.
   // A row on `every 2 cycles` advances at half speed, which is what dividing by `slow` says.
@@ -224,7 +464,7 @@ function RowView({
   const timed = row.slow > 1 || row.shift !== 0;
 
   return (
-    <div className={`row ${row.muted ? 'row--muted' : ''}`}>
+    <div className={`row ${row.muted ? 'row--muted' : ''} ${row.pitched ? 'row--pitched' : ''}`}>
       <div className="row__head">
         <button
           type="button"
@@ -242,11 +482,42 @@ function RowView({
           className="pick pick--voice"
           onClick={(e) => onMenu({ kind: 'sound', id: row.id, anchor: anchorAt(e) })}
           aria-label="sound"
-          title={`${soundHint(row.sound)}${file === undefined ? '' : ` · :${row.variant} is ${file}`} — click to browse and hear them`}
+          title={
+            row.pitched
+              ? `${melodicHint(row.sound)} — click to browse and hear them`
+              : `${soundHint(row.sound)}${file === undefined ? '' : ` · :${row.variant} is ${file}`} — click to browse and hear them`
+          }
         >
           <span className="pick__name">{row.sound}</span>
           {variants > 1 && <span className="pick__n">:{row.variant}</span>}
         </button>
+        {/* The octave is the pitched row's identity as much as its sound is — a bass and a lead can
+            be the same oscillator two octaves apart — so it sits in the head rather than three
+            clicks deep in a panel. The key it is an octave *of* is the loop's, in the transport. */}
+        {/* The roll toggle. On the row rather than in a global "show rolls" switch, because which
+            part you are working on is the thing that changes minute to minute. */}
+        {row.pitched && (
+          <button
+            type="button"
+            className={`row__roll ${open ? 'row__roll--on' : ''}`}
+            onClick={onToggleRoll}
+            aria-expanded={open}
+            title={open ? 'collapse to one line' : 'open the piano roll — place chords, drag note ends'}
+          >
+            {open ? '▾' : '▸'}
+          </button>
+        )}
+        {row.pitched && (
+          <button
+            type="button"
+            className="pick pick--oct"
+            onClick={(e) => onMenu({ kind: 'row', id: row.id, anchor: anchorAt(e) })}
+            title={`Degree 0 of this row is ${loop.key.tonic}${row.octave}. The key is set for the whole loop, up in the transport.`}
+          >
+            {loop.key.tonic}
+            {row.octave}
+          </button>
+        )}
       </div>
 
       {/* The nudge is *drawn*, not just stored: the strip slides by exactly the fraction of a cell
@@ -256,20 +527,38 @@ function RowView({
         {row.cells.map((c, i) => {
           const on = lit[i] ?? false;
           const custom = isCustom(c);
+          const degs = cellDegrees(c);
+          const deg = cellRoot(c);
+          // A cell that a tie reaches over. It keeps its box so the columns stay aligned across
+          // rows; the CSS drops its right border so the run reads as one note.
+          //
+          // ❗`joins` is per *seam*, not per note — every cell of a run except its last one. Asking
+          // instead whether a multi-step slot starts here bridged only the first seam, so a
+          // three-step note broke after two. See `tieCells`.
+          const covered = row.pitched && (ties[i]?.covered ?? false);
+          const tied = row.pitched && (ties[i]?.joins ?? false);
+          const held = span[i] ?? 1;
           return (
             <button
               key={i}
               type="button"
               className={`cell ${on ? 'cell--on' : ''} ${i === head ? 'cell--head' : ''} ${
                 i % 4 === 0 ? 'cell--accent' : ''
-              } ${custom ? 'cell--custom' : ''}`}
+              } ${custom ? 'cell--custom' : ''} ${covered ? 'cell--covered' : ''} ${
+                tied ? 'cell--tied' : ''
+              }`}
               // Where inside its own step the hit sits, drawn the same way the row's nudge is.
               style={{ '--in-step': String((c.nudge ?? 0) / NUDGE_DENOM) } as CSSProperties}
-              aria-label={`step ${i + 1}${on ? `, ${c.sub} hit${c.sub === 1 ? '' : 's'}` : ''}`}
+              aria-label={
+                row.pitched
+                  ? `step ${i + 1}${on ? `, degree${degs.length > 1 ? 's' : ''} ${degs.join(' ')}${held > 1 ? `, held ${held} steps` : ''}` : covered ? `, held from step ${(ties[i]?.start ?? 0) + 1}` : ''}`
+                  : `step ${i + 1}${on ? `, ${c.sub} hit${c.sub === 1 ? '' : 's'}` : ''}`
+              }
               aria-pressed={on}
               onPointerEnter={() => {
                 hover.current = { id: row.id, index: i };
-                if (painting.current !== null) onPaint(row.id, i, painting.current);
+                const p = painting.current;
+                if (p !== null) onPaint(row.id, i, p.on, p.degs);
               }}
               onPointerLeave={() => {
                 if (hover.current?.id === row.id && hover.current.index === i) hover.current = null;
@@ -277,8 +566,11 @@ function RowView({
               onPointerDown={(e) => {
                 if (e.button !== 0) return;
                 e.preventDefault();
-                painting.current = !on;
-                onPaint(row.id, i, !on);
+                // The notes travel with the drag — see `Painting`. Taken from this cell even when it
+                // is dark, so a cleared note comes back at the pitch it had, and a chord repeats as
+                // a chord.
+                painting.current = { on: !on, degs };
+                onPaint(row.id, i, !on, degs);
               }}
               onContextMenu={(e) => {
                 e.preventDefault();
@@ -289,16 +581,36 @@ function RowView({
                 if (!on) return;
                 // Without this the page scrolls out from under the edit on a mouse.
                 e.preventDefault();
-                onSub(row.id, i, c.sub + (e.deltaY < 0 ? 1 : -1));
+                const up = e.deltaY < 0;
+                if (!row.pitched) onSub(row.id, i, c.sub + (up ? 1 : -1));
+                // From the resolved length, for the same reason `T` is — see the key handler.
+                else if (e.shiftKey) onHold(row.id, i, Math.max(1, held + (up ? 1 : -1)));
+                else onTranspose(row.id, i, up ? 1 : -1);
               }}
               title={
-                on
-                  ? `${c.sub} hit${c.sub === 1 ? '' : 's'} — 1–9 to change, 0 to clear, right-click for more`
-                  : 'click, or drag across to paint · right-click for more'
+                row.pitched
+                  ? on
+                    ? // Keyboard first, then the roll, and the wheel last — it is the gesture most
+                      // likely to be unavailable, and leading with it read as "there is no other
+                      // way" on a laptop.
+                      `${degs.length > 1 ? `chord ${degs.join(' · ')}` : `degree ${deg}`}${held > 1 ? `, held ${held} steps` : ''} — 0–9 sets the note (shift for below the root), T holds it a step longer, shift+T shorter. Open the roll (▸) for chords and a handle on each note's end. With a wheel: scroll to move it in the scale, shift-scroll to tie.`
+                    : covered
+                      ? // Stated before the click, because a covered step looks like part of the note
+                        // rather than a place you can put one — and putting one here is what shortens it.
+                        `Held from step ${(ties[i]?.start ?? 0) + 1}. Placing a note here starts a new one and shortens that note to ${i - (ties[i]?.start ?? 0)} step${i - (ties[i]?.start ?? 0) === 1 ? '' : 's'}.`
+                      : 'click, or drag from a note to repeat it · right-click for more'
+                  : on
+                    ? `${c.sub} hit${c.sub === 1 ? '' : 's'} — 1–9 to change, 0 to clear, right-click for more`
+                    : 'click, or drag across to paint · right-click for more'
               }
             >
               {on &&
-                (c.sub <= 4 ? (
+                (row.pitched ? (
+                  // The **root** only. A cell is 1.85rem and `0·2·4` does not fit in it at a
+                  // readable size — the compact view is a summary and the roll is the full picture,
+                  // which is most of what the roll is for. The stack mark says there is more.
+                  <span className="cell__deg">{deg}</span>
+                ) : c.sub <= 4 ? (
                   <span className="cell__hits">
                     {Array.from({ length: c.sub }, (_, k) => (
                       <i key={k} />
@@ -307,6 +619,14 @@ function RowView({
                 ) : (
                   <span className="cell__count">{c.sub}</span>
                 ))}
+              {/* A sub-roll on a pitched row has no dots to show — the number is the note — so it
+                  gets a corner tick instead, which is also how it is visible that scrolling changed
+                  the pitch rather than the roll. */}
+              {on && row.pitched && c.sub > 1 && <span className="cell__sub">×{c.sub}</span>}
+              {/* Two stacked bars: "there are more notes here than the one number shown". A count
+                  would be more precise and would compete with the degree for the same glance; the
+                  point of the mark is only to say the compact view is not the whole story. */}
+              {on && row.pitched && degs.length > 1 && <span className="cell__chord" aria-hidden="true" />}
             </button>
           );
         })}
@@ -336,9 +656,12 @@ function RowView({
           className={`toggle toggle--fixed ${spread === null ? '' : 'toggle--on'}`}
           onClick={(e) => onMenu({ kind: 'spread', id: row.id, anchor: anchorAt(e) })}
           title={
-            spread === null
+            (spread === null
               ? 'Place n hits as evenly as the steps allow — a Euclidean rhythm.'
-              : `This row is ${spread} of ${row.cells.length}, spread evenly.`
+              : `This row is ${spread} of ${row.cells.length}, spread evenly.`) +
+            // On a pitched row it paints the rhythm and keeps the notes; what it does not do is
+            // adopt the `(3,8)` spelling, which would force every hit to one degree. See `rowTree`.
+            (row.pitched ? ' It places the rhythm and leaves your notes where they are.' : '')
           }
         >
           {spread === null ? 'spread' : `${spread}/${row.cells.length}`}
@@ -369,7 +692,30 @@ function RowView({
 
       {/* The grid and the text are the same object. This direction is free today — text back into
           the grid needs krill's parse tree mapped into MiniTree, which is Phase 1. */}
-      {showText && <code className="row__text">{rowText(row, base)}</code>}
+      {/* Under the row and inside it, so the roll inherits `--steps` and lines up with the compact
+          cells above it — see `Roll`'s header on why that alignment is not cosmetic. */}
+      {open && row.pitched && (
+        <Roll
+          row={row}
+          base={base}
+          step={step}
+          drag={rollDrag}
+          hover={hover}
+          resize={resize}
+          onResizeStart={onResizeStart}
+          onResizeTo={onResizeTo}
+          move={move}
+          onMoveStart={onMoveStart}
+          onMoveTo={onMoveTo}
+          onToggleDegree={onToggleDegree}
+          onHold={onHold}
+          onMenu={(index, deg, e) =>
+            onMenu({ kind: 'cell', id: row.id, index, deg, anchor: anchorAt(e) })
+          }
+        />
+      )}
+
+      {showText && <code className="row__text">{rowText(row, base, loop.key)}</code>}
     </div>
   );
 }

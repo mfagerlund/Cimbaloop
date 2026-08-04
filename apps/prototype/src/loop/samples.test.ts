@@ -23,11 +23,39 @@ import {
   soundHint,
   variantCount,
 } from './samples.ts';
+import {
+  ALL_MELODIC,
+  MELODIC_GROUPS,
+  MELODIC_LABELS,
+  SYNTHS,
+  isSynth,
+  melodicHint,
+  melodicVariantCount,
+} from './instruments.ts';
+import { evalDoc } from '@cimbaloop/loopgraph/eval';
+import { core, makeRuntime, FULL_VOCABULARY } from '../runtime.ts';
 import { PRESETS } from './presets.ts';
-import { starterLoop } from './model.ts';
+import { loopDoc, starterLoop } from './model.ts';
 import { LEVELS } from '../level.ts';
 import { SOUNDS as BOARD_SOUNDS } from '../tiles.ts';
 import { stepsOf } from '../tiles.ts';
+
+/** Just enough of a hap to read its orbit and its note. */
+interface QueryHap {
+  whole?: unknown;
+  value: Record<string, unknown>;
+}
+
+/**
+ * A voice this app can actually make a sound with.
+ *
+ * ❗**Two authorities, not one, and that is the whole reason this predicate exists.** A sample is
+ * real if the vendored pack has it. An oscillator is real if *superdough registered it*, which no
+ * amount of reading `sample-pack.ts` can tell you — `isRealSound('sawtooth')` is correctly `false`,
+ * and a gate that stopped there would either reject every synth row or, if loosened to let them
+ * through, stop checking names altogether. The synth half is checked against `node_modules` below.
+ */
+const isPlayableVoice = (s: string): boolean => isRealSound(s) || isSynth(s);
 
 describe('every sound the app can produce is in the pack', () => {
   test('the picker', () => {
@@ -35,13 +63,19 @@ describe('every sound the app can produce is in the pack', () => {
     expect(missing).toEqual([]);
   });
 
+  test('the melodic picker — every sampled voice it offers', () => {
+    // Synths are excluded here on purpose: they are not pack entries and have their own gate.
+    const missing = ALL_MELODIC.filter((s) => !isSynth(s) && !isRealSound(s));
+    expect(missing).toEqual([]);
+  });
+
   test('the starter loop', () => {
-    expect(starterLoop().rows.map((r) => r.sound).filter((s) => !isRealSound(s))).toEqual([]);
+    expect(starterLoop().rows.map((r) => r.sound).filter((s) => !isPlayableVoice(s))).toEqual([]);
   });
 
   test('every preset', () => {
     const missing = PRESETS.flatMap((p) =>
-      p.loop.rows.filter((r) => !isRealSound(r.sound)).map((r) => `${p.id}: ${r.sound}`),
+      p.loop.rows.filter((r) => !isPlayableVoice(r.sound)).map((r) => `${p.id}: ${r.sound}`),
     );
     expect(missing).toEqual([]);
   });
@@ -57,6 +91,137 @@ describe('every sound the app can produce is in the pack', () => {
       }
     }
     expect(missing).toEqual([]);
+  });
+});
+
+/**
+ * ❗**The `rim`/`oh` gate for a class of name that has no pack to be checked against.**
+ *
+ * `s("sawtoot")` fails exactly the way `s("rim")` did — a well-formed hap, a real-looking row, and
+ * silence — but `sample-pack.ts` cannot catch it, because an oscillator is not a sample and is
+ * supposed to be absent from the pack. The only thing that knows which waveform names exist is
+ * superdough's `registerSynthSounds()`, so that is what gets read.
+ *
+ * It is the same shape as the log deny-list scan below and for the same reason: the claim is
+ * *about* `node_modules`, so nothing else can settle it. It also earns its keep on a detail that
+ * would have been very reasonable to get wrong — the short aliases (`saw`, `tri`, `sqr`, `sin`) are
+ * registered in a **separate pass at the foot of the function**, not in the main loop, so a reader
+ * skimming it would conclude they do not exist.
+ *
+ * ⚠ Scanned with a Node read rather than a Bash grep on purpose: the Bash tool cannot see
+ * `node_modules` at all and returns *no matches with no error*, which in this file would read as
+ * "superdough registers nothing" — a confident wrong answer in the one place whose whole discipline
+ * is verifying against the installed package.
+ */
+describe('an oscillator is real if superdough registered it, and nothing else says so', () => {
+  const synthSource = (): string => {
+    const root = fileURLToPath(new URL('../../../../', import.meta.url));
+    return readFileSync(join(root, 'node_modules/superdough/synth.mjs'), 'utf8');
+  };
+
+  test('every name the melodic picker offers as a synth is one superdough registers', () => {
+    const src = synthSource();
+    // The two places a waveform name can be introduced: the `waveforms` list that the registration
+    // loop walks, and the alias table applied afterwards. Anything registered under a literal name
+    // (`supersaw`, `pulse`) is matched by the third pattern.
+    const listed = [...(/const waveforms = \[([^\]]*)\]/.exec(src)?.[1] ?? '').matchAll(/'([^']+)'/g)].map(
+      (m) => m[1]!,
+    );
+    const aliases = [...(/const waveformAliases = \[([\s\S]*?)\n\];/.exec(src)?.[1] ?? '').matchAll(
+      /\['([^']+)',/g,
+    )].map((m) => m[1]!);
+    const literals = [...src.matchAll(/registerSound\(\s*'([^']+)'/g)].map((m) => m[1]!);
+    const registered = new Set([...listed, ...aliases, ...literals]);
+
+    // Sanity: the scan found the file it thinks it did, so an empty result cannot pass silently.
+    expect(registered.has('sawtooth'), 'the waveform list was not found').toBe(true);
+    expect(registered.has('supersaw'), 'the literal registrations were not found').toBe(true);
+
+    expect(SYNTHS.filter((s) => !registered.has(s))).toEqual([]);
+  });
+
+  test('the aliases really are registered separately, which is why the scan looks in two places', () => {
+    const src = synthSource();
+    // If a version bump folds the aliases into `waveforms`, this fails and the scan above can be
+    // simplified. If it drops them, the scan above starts rejecting them — which is the point.
+    expect(src).toMatch(/waveformAliases\.forEach/);
+  });
+
+  test('a synth has no `:n`, and nothing offers it one', () => {
+    // `getSoundIndex` modulo-wraps a sample's index; an oscillator has no bank to index into, so
+    // the browser must not present a variant strip for one. `melodicVariantCount` is what it asks.
+    for (const s of SYNTHS) expect(melodicVariantCount(s)).toBe(1);
+  });
+});
+
+describe('the melodic labels describe what the files actually are', () => {
+  test('every melodic voice the picker offers explains itself', () => {
+    const unexplained = ALL_MELODIC.filter((s) => MELODIC_LABELS[s] === undefined);
+    expect(unexplained).toEqual([]);
+  });
+
+  /**
+   * ❗The `cr` rule, applied to the new list before it can rot: where a label makes a claim about a
+   * specific `:n`, the filename has to back it. These are the four whose folders name a pitch or an
+   * instrument, which is exactly why they were the ones picked for a melodic list at all.
+   */
+  test.each([
+    ['moog', 0, 'C2'],
+    ['moog', 1, 'C3'],
+    ['moog', 2, 'C4'],
+    ['gtr', 0, 'cleanC'],
+    ['gtr', 2, 'distC'],
+    ['juno', 0, 'raw_low'],
+    ['juno', 3, 'chorus_low'],
+    ['pad', 1, 'angelpads'],
+  ])('%s:%i is the file the label says it is', (sound, n, contains) => {
+    expect(sampleFile(sound as string, n as number)).toContain(contains as string);
+    expect(MELODIC_LABELS[sound as string]).toContain(`:${n}`);
+  });
+
+  test('a label with no evidence behind it says so', () => {
+    // `psr`, `space`, `stab` and `hoover` are folders of bare numbers. The house rule is that a
+    // description the filenames cannot corroborate ends in `?` — that distinction is the only thing
+    // separating a described sample from a guessed one, and its absence is how `cr` survived.
+    for (const s of ['psr', 'space', 'stab', 'hoover']) {
+      expect(MELODIC_LABELS[s], s).toMatch(/\?/);
+    }
+    // …and the ones whose filenames DO name a pitch must not hedge, or the `?` stops meaning
+    // anything. `moog` is `Mighty Moog C2`; there is nothing uncertain about it.
+    for (const s of ['moog', 'pluck', 'gtr', 'sitar', 'sax', 'mute']) {
+      expect(MELODIC_LABELS[s], s).not.toMatch(/\?/);
+    }
+  });
+
+  test('the hint names the voice, says what it is, and tells you if it needs loading', () => {
+    expect(melodicHint('sawtooth')).toContain('built in, nothing to load');
+    expect(melodicHint('moog')).toContain('7 samples, pick one with :n');
+  });
+
+  test('`sid` is not offered — the name promises a synth and the folder is a kit', () => {
+    // Guarding the *absence* of a decision, because "why isn't sid here" is the question a future
+    // reader asks, and re-adding it is a one-word edit that nothing else would object to.
+    expect(ALL_MELODIC).not.toContain('sid');
+    expect(sampleFile('sid', 7)).toContain('hihat');
+  });
+
+  test('the melodic and drum lists are allowed to overlap, and the labels stay separate', () => {
+    // `jvbass` is in both — it is a bass sample, usable as a drum-ish thump or played. Each list
+    // has its own label map, so this checks the overlap is deliberate rather than a copy-paste.
+    const drums = new Set(SOUND_GROUPS.flatMap((g) => g.sounds));
+    const shared = ALL_MELODIC.filter((s) => drums.has(s));
+    expect(shared).toEqual(['jvbass']);
+    expect(MELODIC_LABELS['jvbass']).toBeDefined();
+    expect(SOUND_LABELS['jvbass']).toBeDefined();
+  });
+
+  test('every melodic group leads with a voice the “add pitched” bar can use', () => {
+    // `App.tsx` adds a row using `g.sounds[0]`, so a group whose first entry is bad is a button
+    // that makes a silent row.
+    for (const g of MELODIC_GROUPS) {
+      expect(g.sounds.length, g.label).toBeGreaterThan(0);
+      expect(isPlayableVoice(g.sounds[0]!), `${g.label} leads with ${g.sounds[0]}`).toBe(true);
+    }
   });
 });
 
@@ -280,6 +445,18 @@ describe('a preset names a file, not just a folder', () => {
     'latin-tresillo': ['bd/BT0A0A7', 'rs/rytm-rs', 'hh/000_hh3closedhh'],
     'afro-bell': ['cb/rytm-cb', 'bd/BT0A0A7', 'tabla/007_hi_flick1'],
     'tabla-cycle': ['tabla/002_bass_lick1', 'bd/BT0A0A7', 'hh/000_hh3closedhh'],
+    // ❗A synth row is spelled `name/synth`, not `name/??`. It has no file by design, and the two
+    // must not look alike: `??` is what this table shows for a sample whose index does not resolve,
+    // which is the failure the snapshot exists to catch.
+    'bass-riff': ['bd/BT0A0A7', 'sd/rytm-00-hard', 'hh/000_hh3closedhh', 'sawtooth/synth'],
+    'moog-walk': ['hc/HHCD0', 'gretsch/002_brushsnare', 'moog/001_Mighty Moog C3'],
+    'pad-and-lead': [
+      'bd/BT0A0A7',
+      'cp/HANDCLP0',
+      'hh/000_hh3closedhh',
+      'triangle/synth',
+      'square/synth',
+    ],
   };
 
   test('the table covers every preset, so adding one cannot skip the gate', () => {
@@ -287,7 +464,9 @@ describe('a preset names a file, not just a folder', () => {
   });
 
   test.each(PRESETS.map((p) => [p.id, p] as const))('%s', (id, preset) => {
-    const actual = preset.loop.rows.map((r) => `${r.sound}/${sampleFile(r.sound, r.variant) ?? '??'}`);
+    const actual = preset.loop.rows.map((r) =>
+      isSynth(r.sound) ? `${r.sound}/synth` : `${r.sound}/${sampleFile(r.sound, r.variant) ?? '??'}`,
+    );
     expect(actual).toEqual(EXPECTED[id]);
   });
 
@@ -302,6 +481,10 @@ describe('a preset names a file, not just a folder', () => {
     const bad: string[] = [];
     for (const p of PRESETS) {
       for (const row of p.loop.rows) {
+        // ❗A pitched row's cells carry no voice at all — `cellVoice` returns the row's, whatever a
+        // cell says — so checking `c.sound ?? row.sound` there would be checking the row once per
+        // cell and reporting a synth name as a broken sample. The row's own voice is gated above.
+        if (row.pitched) continue;
         for (const [i, c] of row.cells.entries()) {
           const sound = c.sound ?? row.sound;
           if (!isRealSound(sound)) bad.push(`${p.id}/${row.id}[${i}]: ${sound}`);
@@ -313,11 +496,55 @@ describe('a preset names a file, not just a folder', () => {
     expect(bad).toEqual([]);
   });
 
+  test('every pitched preset row asks for a variant its voice actually has', () => {
+    // The row-level equivalent of the check above, on the axis a pitched row *does* use. `moog:1`
+    // is a real file; `moog:9` would modulo-wrap to a different one rather than going silent.
+    const over = PRESETS.flatMap((p) =>
+      p.loop.rows
+        .filter((r) => r.pitched && r.variant >= melodicVariantCount(r.sound))
+        .map((r) => `${p.id}: ${r.sound}:${r.variant} of ${melodicVariantCount(r.sound)}`),
+    );
+    expect(over).toEqual([]);
+  });
+
   test('every preset sound is one the browser can show — otherwise no chip lights up', () => {
-    const offered = new Set(SOUND_GROUPS.flatMap((g) => g.sounds));
+    // Two catalogues, and the row decides which one it will be browsed from. A pitched row on a
+    // drum-only name would open a panel with nothing selected, which is the symptom this guards.
+    const drums = new Set(SOUND_GROUPS.flatMap((g) => g.sounds));
+    const melodic = new Set(ALL_MELODIC);
     const orphans = PRESETS.flatMap((p) =>
-      p.loop.rows.filter((r) => !offered.has(r.sound)).map((r) => `${p.id}: ${r.sound}`),
+      p.loop.rows
+        .filter((r) => !(r.pitched ? melodic : drums).has(r.sound))
+        .map((r) => `${p.id}: ${r.sound}${r.pitched ? ' (pitched)' : ''}`),
     );
     expect(orphans).toEqual([]);
+  });
+
+  /**
+   * ❗**Every pitched preset row, queried — because none of the checks above would notice silence.**
+   *
+   * A preset row can have a real voice, a real variant and a well-formed grid and still emit
+   * nothing: an empty spec, a scale name tonal refuses, a tie that eats the whole row. `evalDoc`
+   * would not throw for any of those. This repo's rule is that constructing IR proves nothing about
+   * IR that runs, and a preset is the one thing here a user reaches by a single click.
+   */
+  test('every pitched preset row actually sounds, and lands on a real note', () => {
+    const silent: string[] = [];
+    for (const p of PRESETS) {
+      for (const [i, row] of p.loop.rows.entries()) {
+        if (!row.pitched) continue;
+        const { pattern } = evalDoc(loopDoc(p.loop), makeRuntime(FULL_VOCABULARY));
+        const state = new core.State(new core.TimeSpan(core.Fraction('0'), core.Fraction('1')), {});
+        const haps = (pattern as { query: (s: unknown) => QueryHap[] })
+          .query(state)
+          .filter((h) => h.whole !== undefined && h.value['orbit'] === i + 1);
+        if (haps.length === 0) silent.push(`${p.id}/${row.id}: no haps`);
+        // A note that came back `undefined` means `scale` rejected the name and logged rather than
+        // throwing — which is exactly the failure that reaches the browser as a quiet row.
+        else if (haps.some((h) => typeof h.value['note'] !== 'string'))
+          silent.push(`${p.id}/${row.id}: a hap has no note`);
+      }
+    }
+    expect(silent).toEqual([]);
   });
 });

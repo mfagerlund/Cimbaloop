@@ -56,7 +56,8 @@
  * downbeat, so it stays a ride. Same wrong-sounding name, two different right answers, decided by
  * where the hit lands rather than by what the row is called.
  */
-import { type Row, type Loop, rowFrom } from './model.ts';
+import type { Key } from './instruments.ts';
+import { type Row, type Loop, melodyRow, rowFrom } from './model.ts';
 
 /**
  * Swing a row: hold every other step back inside its own slot.
@@ -77,7 +78,17 @@ export interface Preset {
   loop: Loop;
 }
 
-const loop = (cps: number, base: number, rows: Loop['rows']): Loop => ({ cps, base, rows });
+/**
+ * A preset's loop. The key defaults to C minor because that is what a preset with no pitched row
+ * needs it to be — anything, consistently — and because it is the key the melodic presets below
+ * are written in. One with a different key passes it.
+ */
+const loop = (cps: number, base: number, rows: Loop['rows'], key: Key = { tonic: 'C', mode: 'minor' }): Loop => ({
+  cps,
+  base,
+  key,
+  rows,
+});
 
 export const PRESETS: readonly Preset[] = [
   // ── rock ──────────────────────────────────────────────────────────────────────────────────
@@ -274,6 +285,64 @@ export const PRESETS: readonly Preset[] = [
       rowFrom('r2', 'bd', 'x...x...'),
       rowFrom('r3', 'hh', 'x.x.x.x.', { gain: 0.3 }),
     ]),
+  },
+
+  // ── pitched ───────────────────────────────────────────────────────────────────────────────
+  //
+  // Written with `melodyRow`'s spec: an integer is a scale degree, `.` a rest, `-` a tie into the
+  // step that follows. Degree 0 is the tonic of the loop's key, so **every one of these transposes
+  // by changing the key picker** — nothing here is written in a particular pitch.
+  //
+  // ❗The octaves are chosen against superdough's repitching, not by taste alone: a sample is
+  // stretched from C3 by playback rate, so a bass part on `moog` at octave 2 is the file played at
+  // half speed (fat, slow attack) and the same row at octave 5 is a quarter-second blip. An
+  // oscillator has no such asymmetry, which is why the two leads below use one.
+  {
+    id: 'bass-riff',
+    genre: 'pitched',
+    name: 'bass riff — sawtooth',
+    loop: loop(0.5, 8, [
+      rowFrom('r1', 'bd', 'x...x...'),
+      rowFrom('r2', 'sd', '..x...x.'),
+      rowFrom('r3', 'hh', 'x.x.x.x.', { gain: 0.35 }),
+      // The riff sits under the kick and answers it. The lpf is what keeps a raw saw from eating
+      // the whole mix — a filtered saw at 0.5 is a bass, an unfiltered one at 0.5 is the loop.
+      melodyRow('r4', 'sawtooth', '0 - . 0 . 3 . 2', { octave: 2, gain: 0.5, lpf: 800 }),
+    ]),
+  },
+  {
+    id: 'moog-walk',
+    genre: 'pitched',
+    name: 'walking bass — moog',
+    loop: loop(0.46, 8, [
+      rowFrom('r1', 'hc', 'x.x.x.x.', { gain: 0.3 }),
+      rowFrom('r2', 'gretsch', '..x...x.', { gain: 0.5, variant: 2 }),
+      // One note per step, walking — the shape a double bass makes. `moog:1` is `Mighty Moog C3`,
+      // the file already at the pitch superdough treats as unrepitched, so octave 3 plays it as
+      // recorded and the walk stays even in timbre rather than getting thinner as it climbs.
+      melodyRow('r3', 'moog', '0 2 3 4 5 4 3 2', { variant: 1, octave: 3, gain: 0.55 }),
+    ]),
+  },
+  {
+    id: 'pad-and-lead',
+    genre: 'pitched',
+    name: 'pad and lead — dorian',
+    loop: loop(0.38, 16, [
+      rowFrom('r1', 'bd', 'x.......x.......'),
+      rowFrom('r2', 'cp', '........x.......', { gain: 0.4 }),
+      rowFrom('r3', 'hh', '..x...x...x...x.', { gain: 0.25 }),
+      // ❗Two long **chords** a bar — a comma-separated token is a stack, and the tie is what makes
+      // it a pad rather than two stabs. `0,2,4` is a triad on the root of whatever key the loop is
+      // in; in D dorian that is D–F–A, and switching the loop to major re-voices it without
+      // touching this row. Both together are the clearest demonstration of what the piano roll is
+      // for: a chord is a column, a tie is its width.
+      melodyRow('r4', 'triangle', '0,2,4 - - - - - - - 3,5,7 - - - - - - -', {
+        octave: 3,
+        gain: 0.26,
+        lpf: 1500,
+      }),
+      melodyRow('r5', 'square', '. . 7 . 6 . 4 . . . 7 . 9 - . .', { octave: 5, gain: 0.22, lpf: 3000 }),
+    ], { tonic: 'D', mode: 'dorian' }),
   },
 ];
 

@@ -30,10 +30,21 @@
  */
 import type { JSX } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { SynthHelp } from './Help.tsx';
+import { Info } from './Info.tsx';
 import { type Anchor, Popover } from './Popover.tsx';
 import { type PreviewVoice, preview } from '../audio.ts';
 import { coalesce } from '../engine.ts';
 import { SOUND_GROUPS, SOUND_LABELS, sampleFile, soundHint, variantCount } from './samples.ts';
+import {
+  type Key,
+  MELODIC_GROUPS,
+  MELODIC_LABELS,
+  isSynth,
+  melodicHint,
+  melodicVariantCount,
+  rootMidi,
+} from './instruments.ts';
 import type { Row } from './model.ts';
 
 /**
@@ -54,6 +65,7 @@ const AUDITION_MIN_MS = 140;
 
 export function SoundMenu({
   row,
+  loopKey,
   anchor,
   hushed,
   onClose,
@@ -61,14 +73,29 @@ export function SoundMenu({
   onPick,
 }: {
   row: Row;
+  /** Only to audition a pitched row at its own root rather than at superdough's default C3. */
+  loopKey: Key;
   anchor: Anchor;
   hushed: boolean;
   onClose: () => void;
   onHush: (on: boolean) => void;
   onPick: (sound: string, variant: number) => void;
 }): JSX.Element {
-  const sounds = useMemo(() => SOUND_GROUPS.flatMap((g) => g.sounds), []);
-  const variants = variantCount(row.sound);
+  /**
+   * ❗**Which catalogue this panel is browsing is decided by the row, not by a tab.**
+   *
+   * A pitched row offers oscillators and melodic samples; a drum row offers the kit. They are two
+   * disjoint lists with two label maps, and the arrow-key ring, the variant strip and the hint all
+   * have to agree about which one is in play — so it is derived once, here, rather than each of
+   * them reaching for `SOUND_GROUPS` and one of them being forgotten.
+   */
+  const groups = row.pitched ? MELODIC_GROUPS : SOUND_GROUPS;
+  const labels = row.pitched ? MELODIC_LABELS : SOUND_LABELS;
+  const hintFor = row.pitched ? melodicHint : soundHint;
+  const countOf = row.pitched ? melodicVariantCount : variantCount;
+
+  const sounds = useMemo(() => groups.flatMap((g) => g.sounds), [groups]);
+  const variants = countOf(row.sound);
   const selected = useRef<HTMLButtonElement>(null);
 
   // The row is the selection — there is no separate picker state, because every click has already
@@ -114,7 +141,15 @@ export function SoundMenu({
   // whose whole job is telling "played" from "did not", a stale "did not" is the same lie inverted.
   const hear = (sound: string, variant: number): void => {
     if (!audible) return;
-    audition.push({ sound, variant, speed: row.speed, lpf: row.lpf });
+    audition.push({
+      sound,
+      variant,
+      speed: row.speed,
+      lpf: row.lpf,
+      // A pitched row is auditioned at its own root. See `PreviewVoice.note`: for a sampled voice
+      // the octave is not a transposition of the preview, it is a different preview.
+      ...(row.pitched ? { note: rootMidi(loopKey, row.octave) } : {}),
+    });
   };
 
   const pick = (sound: string, variant: number): void => {
@@ -224,7 +259,7 @@ export function SoundMenu({
 
       <div className="browse">
         <div className="browse__sounds">
-          {SOUND_GROUPS.map((g) => (
+          {groups.map((g) => (
             <div key={g.label} className="browse__group">
               <span className="browse__glabel">{g.label}</span>
               {g.sounds.map((s) => (
@@ -233,10 +268,12 @@ export function SoundMenu({
                   type="button"
                   className={`browse__sound ${s === row.sound ? 'browse__sound--sel' : ''}`}
                   onClick={() => pick(s, 0)}
-                  title={soundHint(s)}
+                  title={hintFor(s)}
                 >
                   {s}
-                  <span className="browse__count">{variantCount(s)}</span>
+                  {/* An oscillator has no `:n` to count, and printing `1` next to it invites the
+                      reading that there is a second one. */}
+                  {!isSynth(s) && <span className="browse__count">{countOf(s)}</span>}
                 </button>
               ))}
             </div>
@@ -244,26 +281,37 @@ export function SoundMenu({
         </div>
 
         <div className="browse__variants">
-          {Array.from({ length: variants }, (_, i) => {
-            const file = sampleFile(row.sound, i);
-            const on = i === row.variant;
-            return (
-              <button
-                key={i}
-                type="button"
-                ref={on ? selected : null}
-                className={`browse__v ${on ? 'browse__v--sel' : ''}`}
-                onClick={() => pick(row.sound, i)}
-                // No `.wav` — the pack is not consistent about it (`bd/BT0A0A7.wav` but
-                // `808bd/BD0000.WAV`) and `sample-pack.ts` strips the extension, so appending one
-                // would be inventing a filename that does not exist half the time.
-                title={file === undefined ? `${row.sound}:${i}` : `${row.sound}:${i} — ${file}`}
-              >
-                <span className="browse__n">:{i}</span>
-                <span className="browse__file">{file ?? ''}</span>
-              </button>
-            );
-          })}
+          {isSynth(row.sound) ? (
+            /* The column a sample's variants would fill, so it says why it is empty — but in one
+               line, with the rest behind the ⓘ. */
+            <p className="pop__note">
+              Built in — nothing to pick, nothing to load.
+              <Info title="Oscillators">
+                <SynthHelp />
+              </Info>
+            </p>
+          ) : (
+            Array.from({ length: variants }, (_, i) => {
+              const file = sampleFile(row.sound, i);
+              const on = i === row.variant;
+              return (
+                <button
+                  key={i}
+                  type="button"
+                  ref={on ? selected : null}
+                  className={`browse__v ${on ? 'browse__v--sel' : ''}`}
+                  onClick={() => pick(row.sound, i)}
+                  // No `.wav` — the pack is not consistent about it (`bd/BT0A0A7.wav` but
+                  // `808bd/BD0000.WAV`) and `sample-pack.ts` strips the extension, so appending one
+                  // would be inventing a filename that does not exist half the time.
+                  title={file === undefined ? `${row.sound}:${i}` : `${row.sound}:${i} — ${file}`}
+                >
+                  <span className="browse__n">:{i}</span>
+                  <span className="browse__file">{file ?? ''}</span>
+                </button>
+              );
+            })
+          )}
         </div>
       </div>
 
@@ -274,7 +322,7 @@ export function SoundMenu({
       {failed !== null && <p className="pop__note pop__note--bad">{failed}</p>}
 
       <p className="pop__note">
-        {SOUND_LABELS[row.sound] ?? row.sound}
+        {labels[row.sound] ?? row.sound}
       </p>
     </Popover>
   );

@@ -90,6 +90,20 @@ export const FULL_VOCABULARY = vocabulary({
   vowel: core.vowel,
   attack: core.attack,
   release: core.release,
+  /**
+   * ❗Load-bearing for pitched **sample** rows, and not for the reason it looks like.
+   *
+   * `superdough/sampler.mjs` ends a sample at `sliceDuration` — its own natural length — unless
+   * `clip`, `loop` or `release` is set (line 313). So a melodic sample ignores the length of the
+   * note entirely: a `moog` bass rings on for its whole recording and the next note lands on top of
+   * it, which is how `moog-walk` turned into one chaotic chord. Two consequences, and the second is
+   * the one that matters here: **a tie is inaudible without this** — a longer hap plays the
+   * identical sound — so the note-length gestures would have been editing a picture of the music.
+   *
+   * Note the sampler only tests `clip != null`; the *value* is ignored, so `clip(0.5)` does not
+   * halve a sample the way it halves a synth (`synth.mjs:131`). Do not offer it as a proportion.
+   */
+  clip: core.clip,
   scale,
 
   // signals

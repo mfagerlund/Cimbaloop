@@ -24,15 +24,30 @@
  * | scroll a cell | `bd*3` | `fast` |
  * | row length ≠ the global step size | `{…}%8` | `poly` |
  * | euclid chip | `bd(3,8)` | `euclid` |
+ * | scroll a **pitched** cell | `0` → `1` | `number` |
+ * | tie a pitched cell into the next | `0@2` | `elongate` |
  *
  * The row length is a **polymeter**, not a subdivision: a 5-step row against an 8-step grid keeps
  * the step duration and wraps early, which is the drum-machine behaviour and the fun one. Spelling
  * it as `{…}%n` rather than `.fast(5/8)` keeps the emitted text something a player could have typed.
+ *
+ * ## A pitched row is the same row with a different axis
+ *
+ * `Row.pitched` switches what a cell *means* — a hit becomes a **scale degree** — and changes
+ * nothing else. Sub-rolls, nudge, per-step gain/speed/lpf, polymeter, span, shift, reverse and mute
+ * all work identically, because none of them ever cared what was in the step. The emitted shape is
+ * `n("0 ~ 3 ~").scale("C4:minor").s("sawtooth")` instead of `s("bd ~ bd ~")`.
+ *
+ * Degrees rather than note names, deliberately: every degree is in the key, so a wrong note is not
+ * reachable by any gesture (P3 at the level of the model rather than the UI), transposing the loop
+ * is one control instead of an edit per cell, and it avoids the three-spellings-of-one-pitch trap
+ * — `note("c")`, `{note:"C3"}` and `note(60)` are three different hashable keys for one sound.
  */
 import type { Arg, Chain, Doc, MiniTree, Op } from '@cimbaloop/loopgraph/ir';
-import { call, chain, doc, elongate, layer, lit, m, mfast, num, op, poly, rest, seq, step } from '@cimbaloop/loopgraph/build';
+import { call, chain, doc, elongate, layer, lit, m, mfast, mstack, num, op, poly, rest, seq, step } from '@cimbaloop/loopgraph/build';
 import { emitMini } from '@cimbaloop/loopgraph/eval';
 import { euclidOnsets } from './euclid.ts';
+import { type Key, MAX_DEGREE, MIN_DEGREE, clampDegree, isSynth, scaleName } from './instruments.ts';
 import { variantCount } from './samples.ts';
 
 /**
@@ -65,9 +80,45 @@ export interface Cell {
    * Later only. A hit that must arrive *before* its step is the row's `shift`.
    */
   nudge?: number;
+  /**
+   * The scale degrees this step sounds, on a **pitched** row only. Absent is `[0]` — the tonic.
+   *
+   * `0` is the root, `7` the octave above it, and negatives reach below the row's own octave
+   * without the row having to change it. Read through `cellDegrees`, never directly: that is where
+   * the clamp, the sort and the dedupe live, and `emitMini` will happily write a degree tonal
+   * refuses.
+   *
+   * ❗**A list, not a number, and the list is what makes the piano roll honest.** A roll's visual
+   * grammar says a column can hold more than one note; when a cell held a single `deg` it could
+   * not, so clicking in the roll would have *moved* the note rather than added one — a UI that
+   * looks polyphonic and is not. Several degrees emit as a mini stack, `[0,2,4]`, which is one
+   * slot and one onset, so ties and the per-step control alignment are untouched by it.
+   */
+  degs?: number[];
+  /**
+   * Hold this note through the next `hold` steps — a tie. `1` makes a two-step note.
+   *
+   * ❗**A nested weight, `0@2`, not a longer step and not a `sustain` control.** It has to be, for
+   * the same reason `nudge` does: the row is one chain whose slot count the per-step control
+   * patterns line up against, so anything that changes the *rhythm* has to do it from inside the
+   * mini string. `sustain` would ring the note longer without stopping the next step from firing;
+   * two stacked chains would cost an orbit (P9) and re-seed any `?` in the string (P8).
+   *
+   * It is a **request**, not a fact: `slotsOf` truncates it at the next lit step or the row end, so
+   * a tie can never swallow a note. That way shortening a row or painting a step in the middle of a
+   * tie cannot leave the model in a state that disagrees with itself.
+   */
+  hold?: number;
 }
 
-/** The per-cell overrides, as a list — the popup and `clearCellControl` both enumerate them. */
+/**
+ * The per-cell overrides, as a list — the popup and `clearCellControl` both enumerate them.
+ *
+ * ❗`deg` and `hold` are deliberately **not** here. This list means "values a step borrows from its
+ * row until it says otherwise", which is what `Inherit`'s ⤺ button and `isCustom`'s corner mark are
+ * about. A degree is not an override of anything — it is the note itself, the pitched row's
+ * equivalent of `on`, and a row has no degree to fall back to.
+ */
 export const CELL_CONTROLS = ['sound', 'variant', 'gain', 'speed', 'lpf', 'nudge'] as const;
 export type CellControl = (typeof CELL_CONTROLS)[number];
 
@@ -130,12 +181,36 @@ export interface Row {
    */
   shift: number;
   muted: boolean;
+  /**
+   * Does a cell in this row mean a **pitch** rather than a hit?
+   *
+   * The one flag that changes what the grid is. `false` is the drum row this file was written for,
+   * byte for byte — every function below takes the same path it always did — and `true` reads
+   * `Cell.deg` and emits `n(…).scale(…).s(…)`.
+   */
+  pitched: boolean;
+  /**
+   * Which octave degree 0 sits in, on a pitched row. Ignored on a drum row.
+   *
+   * Per row rather than per loop, because it is the actual difference between a bass part and a
+   * lead — the same degrees, two octaves apart. The *key* is per loop, so the two cannot disagree.
+   */
+  octave: number;
 }
 
 export interface Loop {
   cps: number;
   /** Steps per cycle. A row shorter or longer than this is a polymeter against it. */
   base: number;
+  /**
+   * The key every pitched row plays in.
+   *
+   * ❗Per **loop**, not per row, and that is a constraint rather than a shortcut. Two rows in
+   * different keys is not something anyone reaches for on purpose and is very easy to arrive at by
+   * accident; one key means transposing the whole loop is a single control, which is the edit
+   * people actually want. A row that wants to sit lower changes its `octave`.
+   */
+  key: Key;
   rows: Row[];
 }
 
@@ -206,6 +281,20 @@ export const emptyRow = (id: string, sound: string, length: number): Row => ({
   slow: 1,
   shift: 0,
   muted: false,
+  pitched: false,
+  octave: 3,
+});
+
+/**
+ * An empty **pitched** row. `octave` 3 is where the pack's samples already sit (superdough
+ * repitches from C3), so a fresh sample row starts at its natural speed rather than stretched.
+ */
+export const emptyPitchedRow = (id: string, sound: string, length: number, octave = 3): Row => ({
+  ...emptyRow(id, sound, length),
+  pitched: true,
+  octave,
+  // Quieter than a drum by default: a sustained saw at 0.8 against a kit is all anyone hears.
+  gain: 0.6,
 });
 
 /**
@@ -225,15 +314,66 @@ export function rowFrom(id: string, sound: string, spec: string, over: Partial<R
   };
 }
 
+/**
+ * Compact authoring for a **pitched** row: `'0 - . 3 . 0,2,4 5 -'`.
+ *
+ * Whitespace-separated tokens, one per step. An integer is a degree, **comma-separated integers
+ * are a chord** (`0,2,4`), `.` or `~` is a rest, and `-` ties the previous note into this step.
+ *
+ * Spaced rather than one character per step like `rowFrom`, because a degree can be `-2` — two
+ * characters — and `12` is one step rather than two. The comma is the only separator that then
+ * stays unambiguous inside a token.
+ */
+export function melodyRow(id: string, sound: string, spec: string, over: Partial<Row> = {}): Row {
+  const tokens = spec.trim().split(/\s+/).filter((t) => t.length > 0);
+  const cells: Cell[] = [];
+  /**
+   * The note a `-` would extend, or `null` if none is open.
+   *
+   * ❗A rest **closes** it. `0 . -` used to reach back over the rest and produce a three-step note,
+   * silently deleting a rest the spec had written down — the tie is "keep the note sounding", and
+   * after a rest nothing is sounding. Scanning back for "the last lit cell" is the version that got
+   * this wrong; the answer has to be about what is *currently* held, not what was most recently hit.
+   */
+  let open: number | null = null;
+  for (const t of tokens) {
+    if (t === '-') {
+      // A leading `-`, or one after a rest, has nothing to extend and is simply a rest itself —
+      // the only reading that does not require the caller to have got it right.
+      if (open !== null) cells[open] = { ...cells[open]!, hold: (cells[open]!.hold ?? 0) + 1 };
+      cells.push(cell(false, 1));
+      continue;
+    }
+    if (t === '.' || t === '~') {
+      open = null;
+      cells.push(cell(false, 1));
+      continue;
+    }
+    const parts = t.split(',').map(Number);
+    if (parts.length > 0 && parts.every((n) => Number.isFinite(n))) {
+      open = cells.length;
+      cells.push({ on: true, sub: 1, degs: [...new Set(parts.map(clampDegree))].sort((a, b) => a - b) });
+    } else {
+      open = null;
+      cells.push(cell(false, 1));
+    }
+  }
+  return { ...emptyPitchedRow(id, sound, cells.length), cells, ...over };
+}
+
 /** A kit that already sounds like something — an empty grid is a worse first impression than a beat. */
 export function starterLoop(): Loop {
   return {
     cps: 0.55,
     base: 8,
+    key: { tonic: 'C', mode: 'minor' },
     rows: [
       rowFrom('r1', 'bd', 'x...x...'),
       rowFrom('r2', 'sd', '..x...x.'),
       rowFrom('r3', 'hh', 'xxxxxxxx', { gain: 0.45 }),
+      // A bass line, so the melodic half of the editor is visible without loading a preset. One
+      // note per half-bar, held — which is also the shortest demonstration that a tie is a tie.
+      melodyRow('r4', 'sawtooth', '0 - - . 5 - . .', { octave: 2, gain: 0.5, lpf: 800 }),
     ],
   };
 }
@@ -261,7 +401,11 @@ export function applySpread(loop: Loop, id: string, hits: number | null): Loop {
     if (on.length !== steps) return r;
     return {
       ...r,
-      euclid: { hits, steps },
+      // ❗A pitched row is painted but **not** given the euclid *spelling*. `rowTree` explains why:
+      // `n("0(3,8)")` collapses every note to one degree, so recording the spelling would mean the
+      // grid showing a melody the emitted source cannot express. The cells are the rhythm either
+      // way — the spelling is only ever a shorter way to write them down.
+      euclid: r.pitched ? null : { hits, steps },
       cells: r.cells.map((c, i) => ({ ...c, on: on[i] ?? false, sub: 1 })),
     };
   });
@@ -313,10 +457,37 @@ export const clampVariant = (sound: string, variant: number): number =>
  */
 export const inheritedVariant = (row: Row, c: Cell): number => (c.sound === undefined ? row.variant : 0);
 
+/**
+ * What a step plays, after inheritance.
+ *
+ * ❗On a **pitched** row the row owns the voice outright and a cell's `sound`/`variant` are ignored.
+ * That is a real line rather than an omission: on a drum row a cell picks the *drum*, and on a
+ * pitched row a cell picks the *pitch* — the degree already occupies the one slot a step has in the
+ * mini string. Per-step timbre on a pitched row would have to be a second control pattern
+ * (`.s("saw sine saw saw")`), which is buildable and is not v1. Ignoring it here rather than only
+ * hiding it in the panel is what stops a preset setting one and silently getting nothing.
+ */
 export function cellVoice(row: Row, c: Cell): { sound: string; variant: number } {
+  if (row.pitched) return { sound: row.sound, variant: clampVariant(row.sound, row.variant) };
   const sound = c.sound ?? row.sound;
   return { sound, variant: clampVariant(sound, c.variant ?? inheritedVariant(row, c)) };
 }
+
+/**
+ * The degrees a pitched step plays — **clamped, deduplicated and low to high**.
+ *
+ * Absent is `[0]`, the tonic, which is also what an empty list means: a lit step has to sound
+ * something, and the alternative (a lit step that is silent) is a state the grid cannot draw.
+ * Sorting is not cosmetic — it is what makes `[0,2,4]` and `[4,2,0]` the same chord to every
+ * comparison downstream, and what lets the roll read the lowest note off `[0]`.
+ */
+export function cellDegrees(c: Cell): number[] {
+  const raw = c.degs === undefined || c.degs.length === 0 ? [0] : c.degs;
+  return [...new Set(raw.map(clampDegree))].sort((a, b) => a - b);
+}
+
+/** The lowest note of the step — what the compact row draws, since a cell has room for one number. */
+export const cellRoot = (c: Cell): number => cellDegrees(c)[0]!;
 
 /**
  * Every `s:n` this loop can actually sound, deduplicated — what `warm()` needs to preload.
@@ -326,7 +497,15 @@ export function cellVoice(row: Row, c: Cell): { sound: string; variant: number }
  */
 export function loopVoices(loop: Loop): { sound: string; variant: number }[] {
   const seen = new Map<string, { sound: string; variant: number }>();
-  const add = (v: { sound: string; variant: number }) => seen.set(`${v.sound}:${v.variant}`, v);
+  const add = (v: { sound: string; variant: number }) => {
+    // ❗A synth is not a sample and has nothing to fetch — superdough builds the oscillator on the
+    // spot, which is why a pitched row on `sawtooth` cannot lose its first note the way a cold
+    // sample does. `warm` would skip it anyway (it checks `data.type === 'sample'`), but this
+    // function's contract is "what needs preloading", and quietly relying on the other end to
+    // filter is how a list stops meaning what its name says.
+    if (isSynth(v.sound)) return;
+    seen.set(`${v.sound}:${v.variant}`, v);
+  };
   for (const row of loop.rows) {
     add({ sound: row.sound, variant: clampVariant(row.sound, row.variant) });
     for (const c of row.cells) if (c.on) add(cellVoice(row, c));
@@ -341,6 +520,190 @@ export const cellLpf = (row: Row, c: Cell): number | null => (c.lpf === undefine
 /** Does this cell say anything of its own? Drives the corner mark on the grid. */
 export const isCustom = (c: Cell): boolean => CELL_CONTROLS.some((k) => c[k] !== undefined);
 
+/**
+ * One emitted slot: the cell it starts at, and how many grid steps it occupies.
+ *
+ * ❗**This is the one structure the sound and the per-step controls must both be built from**, and
+ * the reason it exists rather than being folded into `rowTree`. A control pattern lines up with the
+ * sound by position — `.gain("1 .5 1 1")` gives step 2 the `.5` because it is *second*, not because
+ * anything connects them — so a tie that turns two cells into one slot has to shorten both trees by
+ * the same amount, in the same place. Emitting the sound from slots and the controls from cells was
+ * the obvious first version, and it silently moved every control value after the first tie.
+ *
+ * On a drum row every cell is its own one-step slot, which is exactly what this file emitted before
+ * ties existed.
+ */
+export interface Slot {
+  /** Index of the cell that starts this slot. */
+  at: number;
+  /** Grid steps it covers — `1` unless a tie extends it. */
+  steps: number;
+}
+
+/**
+ * Resolve the row's ties into slots.
+ *
+ * A `hold` is truncated at the next lit step and at the row's end, so **a tie can never swallow a
+ * note**. Recomputing it here rather than enforcing it on edit is the same choice `matchedSpread`
+ * makes: shortening a row or painting into the middle of a tie then cannot leave a stored value
+ * that disagrees with the grid, because there is no stored value to disagree.
+ */
+export function slotsOf(row: Row): Slot[] {
+  const out: Slot[] = [];
+  const n = row.cells.length;
+  let i = 0;
+  while (i < n) {
+    const c = row.cells[i]!;
+    let steps = 1;
+    if (row.pitched && c.on) {
+      const want = Math.max(0, Math.floor(c.hold ?? 0));
+      while (steps <= want && i + steps < n && !row.cells[i + steps]!.on) steps++;
+    }
+    out.push({ at: i, steps });
+    i += steps;
+  }
+  return out;
+}
+
+/** What one cell has to know to be drawn, once its row's ties are resolved. */
+export interface Tie {
+  /** The step whose note this cell belongs to — itself, when the cell starts one. */
+  start: number;
+  /** A continuation of an earlier step's note rather than an attack of its own. */
+  covered: boolean;
+  /** The note carries on into the next cell, so the seam between the two is bridged. */
+  joins: boolean;
+}
+
+/**
+ * Resolved ties, per cell, for **both** views to draw from.
+ *
+ * ❗It exists because they each derived it and disagreed. The compact row asked "does a slot start
+ * here and span more than one step", which marks a run's *first* seam and no others — so a
+ * three-step note drew as a two-step bar plus a loose cell, while the roll (asking "am I in a run
+ * and not at its end") drew it correctly. Neither view is the harder one to get right; deriving the
+ * same fact twice from `slotsOf` is what made a disagreement possible, and only a rendering of the
+ * *same* array can be checked headlessly.
+ *
+ * The other thing it makes explicit is the one the grid was hiding: **a tie belongs to the step, not
+ * to the note.** `hold` is a property of the cell, so a covered column is a continuation for every
+ * degree in it at once — which is why placing a note in the middle of a held one shortens it, and
+ * why `covered` has to be drawn across a lane that looks empty.
+ */
+export function tieCells(row: Row): Tie[] {
+  const start = new Array<number>(row.cells.length).fill(0);
+  for (const s of slotsOf(row)) for (let i = s.at; i < s.at + s.steps; i++) start[i] = s.at;
+  return start.map((at, i) => ({
+    start: at,
+    covered: at !== i,
+    joins: i + 1 < start.length && start[i + 1] === at,
+  }));
+}
+
+/**
+ * The lit steps a hold would have to remove to reach the length it asks for.
+ *
+ * Reported separately from the edit so the roll can draw them **before** the drag is released —
+ * "these notes go" is a thing to be shown, not discovered afterwards.
+ */
+export function clearedBy(row: Row, at: number, steps: number): number[] {
+  if (!row.pitched || !(row.cells[at]?.on ?? false)) return [];
+  const end = Math.min(row.cells.length, at + Math.max(1, Math.floor(steps)));
+  const out: number[] = [];
+  for (let i = at + 1; i < end; i++) if (row.cells[i]?.on ?? false) out.push(i);
+  return out;
+}
+
+/**
+ * Hold a note across the steps that follow, **clearing whatever is in the way**.
+ *
+ * ❗This is the *edit*; `slotsOf`'s truncation is the *resolution*, and they are not in conflict —
+ * they answer opposite directions. Dragging a note's end over a neighbour is a deliberate statement
+ * about this note's length, so the neighbour goes and there is nothing left to truncate against.
+ * Painting a note into the middle of an existing tie is a statement about that *step*, so the tie
+ * gives way instead. Both readings are "the last thing you said wins".
+ *
+ * It exists because the non-destructive version was worse than either: `setHold` alone left the drag
+ * *looking* like it was working — the pointer moved, `hold` climbed — while the bar stopped dead at
+ * the blocking note. A gesture that silently declines is indistinguishable from a broken one.
+ *
+ * A cleared cell keeps its degrees and only loses `on`, exactly as `paint(…, false)` does, so
+ * shortening the note again and clicking the step back gives its pitch back.
+ */
+export function holdOverRow(row: Row, at: number, steps: number): Row {
+  if (!row.pitched || !(row.cells[at]?.on ?? false)) return row;
+  const want = Math.max(1, Math.min(Math.floor(steps), row.cells.length - at));
+  const gone = new Set(clearedBy(row, at, want));
+  const cells = row.cells.map((c, i) => {
+    if (gone.has(i)) return { ...c, on: false };
+    if (i !== at) return c;
+    const next = { ...c };
+    if (want <= 1) delete next.hold;
+    else next.hold = want - 1;
+    return next;
+  });
+  return { ...row, cells };
+}
+
+export function holdOver(loop: Loop, id: string, at: number, steps: number): Loop {
+  return mapRow(loop, id, (r) => holdOverRow(r, at, steps));
+}
+
+/**
+ * Move **one** note of a step to another degree, leaving everything else about the step alone.
+ *
+ * ❗Not `transposeCell`, and the difference is the whole reason it exists. `transposeCell` moves the
+ * *step* — every note in it, with the clamp computed across the chord so the intervals survive — and
+ * is what the wheel and the row's ± do. This moves the one note you have hold of, so a note can be
+ * dragged out of a triad and the other two stay put.
+ *
+ * The note keeps its cell, which is what makes "a note of any length" work with no extra care:
+ * `hold` is a property of the **step**, so a vertical move cannot change how long the note sounds.
+ */
+export function moveDegreeRow(row: Row, index: number, from: number, to: number): Row {
+  const c = row.cells[index];
+  if (!row.pitched || c === undefined || !c.on) return row;
+  const degs = cellDegrees(c);
+  if (!degs.includes(from)) return row;
+  // Landing on a note the step already holds merges the two rather than stacking a duplicate —
+  // `cellDegrees` would dedupe it anyway, and a chord with two of the same note is not a thing.
+  const next = [...new Set([...degs.filter((d) => d !== from), clampDegree(to)])].sort((a, b) => a - b);
+  return { ...row, cells: row.cells.map((x, i) => (i === index ? { ...x, degs: next } : x)) };
+}
+
+export function moveDegree(loop: Loop, id: string, index: number, from: number, to: number): Loop {
+  return mapRow(loop, id, (r) => moveDegreeRow(r, index, from, to));
+}
+
+/**
+ * The note a step belongs to: where it starts, and how many steps it currently sounds.
+ *
+ * ❗What every **incremental** tie edit has to aim at, and it has to be both halves.
+ *
+ *  - **The note, not the step under the pointer.** `setHold` lights the cell it is handed, so
+ *    aiming at the hovered index turned a held note's tail into a *new* note — `T`, the key whose
+ *    whole job is holding a note longer, cut it in two whenever the pointer was over the tail.
+ *  - **The resolved length, not the stored `hold`.** `steps - 1 + 1` moves the bar on screen by one.
+ *    Counting from the request lets a tie truncated to 2 by a note in the way climb 5, 6, 7 with
+ *    nothing changing — the gesture reports itself as broken. The step panel's select is absolute
+ *    and deliberately still shows the request beside its resolution, which is where that difference
+ *    is worth seeing.
+ */
+export function noteAt(row: Row, index: number): { at: number; steps: number } {
+  const at = tieCells(row)[index]?.start ?? index;
+  return { at, steps: slotsOf(row).find((s) => s.at === at)?.steps ?? 1 };
+}
+
+/**
+ * One degree, or a chord.
+ *
+ * A single degree stays a bare `number` node rather than a one-element stack, so `n("0 3")` does
+ * not become `n("[0] [3]")` the moment chords exist. `emitMini` would read either back identically
+ * — the difference is entirely in whether the emitted source stays something a player recognises.
+ */
+const degreeTree = (degs: number[]): MiniTree =>
+  degs.length === 1 ? num(degs[0]!) : mstack(...degs.map(num));
+
 function rowTree(row: Row, base: number): MiniTree {
   const voice = (v: { sound: string; variant: number }): MiniTree => {
     // ❗Clamped here and not only in `cellVoice`. The euclid branch below passes the **row** and
@@ -351,7 +714,11 @@ function rowTree(row: Row, base: number): MiniTree {
     const n = clampVariant(v.sound, v.variant);
     return n > 0 ? step(v.sound, n) : step(v.sound);
   };
-  if (row.euclid !== null) {
+  // ❗Euclid is a **drum-row spelling**. `n("0(3,8)")` would be a legal pattern and the wrong one:
+  // it forces every hit to a single degree, so applying a spread to a melody would silently discard
+  // the notes. `applySpread` still paints the cells on a pitched row — it just leaves `euclid` null,
+  // and the row emits the sequence it can actually see.
+  if (row.euclid !== null && !row.pitched) {
     return {
       kind: 'euclid',
       child: voice(row),
@@ -359,10 +726,18 @@ function rowTree(row: Row, base: number): MiniTree {
       steps: num(row.euclid.steps),
     };
   }
-  const nodes = row.cells.map((c) => {
+  const nodes = slotsOf(row).map(({ at, steps: span }) => {
+    const c = row.cells[at]!;
     if (!c.on) return rest();
-    const v = voice(cellVoice(row, c));
-    return withNudge(c.sub > 1 ? mfast(v, num(c.sub)) : v, c.nudge ?? 0);
+    // The one difference between the two kinds of row: what goes in the slot.
+    //
+    // ❗A chord is a **mini stack**, `[0,2,4]` — one slot, one onset, several haps. That is why
+    // chords cost the tie logic and the control alignment nothing: `slotsOf` counts slots, and a
+    // stack is one. The alternative spelling, a second stacked chain, would cost an orbit (P9) and
+    // re-seed any `?` in the string (P8), for a chord that is not even polyrhythmic.
+    const head = row.pitched ? degreeTree(cellDegrees(c)) : voice(cellVoice(row, c));
+    const body = withNudge(c.sub > 1 ? mfast(head, num(c.sub)) : head, c.nudge ?? 0);
+    return span > 1 ? elongate(body, span) : body;
   });
   return wrap(nodes, row.cells.length, base);
 }
@@ -391,21 +766,67 @@ function wrap(nodes: MiniTree[], length: number, base: number): MiniTree {
   return length === base ? body : poly([body], base);
 }
 
-/** One value per cell, in the same shape as the sound, so the two line up step for step. */
-const controlTree = (values: number[], base: number): MiniTree =>
-  wrap(values.map(num), values.length, base);
+/**
+ * One value per **slot**, weighted exactly as the sound is, so the two line up step for step.
+ *
+ * ❗The weights are the whole point. `slots` comes from `slotsOf`, so a tied note that occupies two
+ * grid steps emits `0.5@2` here just as the note emits `0@2` there — same slot count, same
+ * durations, same order. Without it a row with one tie shifted every control value after it by one
+ * step, which sounds like the accents drifting and looks like nothing at all.
+ */
+const controlTree = (values: number[], slots: Slot[], base: number, total: number): MiniTree =>
+  wrap(
+    slots.map(({ at, steps }) => (steps > 1 ? elongate(num(values[at]!), steps) : num(values[at]!))),
+    total,
+    base,
+  );
 
-export function rowChain(row: Row, base: number): Chain {
+export function rowChain(row: Row, base: number, key: Key): Chain {
   const ops: Op[] = [];
+  const euclidised = row.euclid !== null && !row.pitched;
   // A euclid chip has no cells to hang an override on, and per-cell values would not line up with
   // the rhythm it generates anyway.
-  const cells = row.euclid === null ? row.cells : [];
+  const cells = euclidised ? [] : row.cells;
+  const slots = euclidised ? [] : slotsOf(row);
 
-  /** Row-level scalar unless some cell disagrees, in which case one value per step. */
+  /** Row-level scalar unless some cell disagrees, in which case one value per slot. */
   const control = (fn: string, values: number[], rowValue: number, omitAt?: number): void => {
-    if (values.some((v) => v !== rowValue)) ops.push(op(fn, m(controlTree(values, base))));
-    else if (rowValue !== omitAt) ops.push(op(fn, lit(rowValue)));
+    if (values.some((v) => v !== rowValue)) {
+      ops.push(op(fn, m(controlTree(values, slots, base, cells.length))));
+    } else if (rowValue !== omitAt) ops.push(op(fn, lit(rowValue)));
   };
+
+  /**
+   * ❗**`scale` then `s`, and swapping them loses the sample variant.**
+   *
+   * `@strudel/tonal`'s `scale` destructures `const { note, n, value, ...rest }` off the hap and
+   * rebuilds it as `{...rest, note}` — so it **consumes `n`**. That is what makes degrees safe
+   * (a degree can never be mistaken for a `:n` sample index), and it is also why `.s("moog:3")`
+   * has to come *after*: mini writes `moog:3` as `{s:'moog', n:3}`, and applied before `scale`
+   * that `n` is eaten and the row silently plays `moog:0`. A real sample, in range, wrong file —
+   * the failure mode this app keeps meeting.
+   */
+  if (row.pitched) {
+    ops.push(op('scale', lit(scaleName(key, row.octave))));
+    const variant = isSynth(row.sound) ? 0 : clampVariant(row.sound, row.variant);
+    ops.push(op('s', variant > 0 ? m(step(row.sound, variant)) : lit(row.sound)));
+    /**
+     * ❗**A melodic sample plays its whole recording unless something says otherwise**, and
+     * `superdough/sampler.mjs:313` is where: with no `clip`, `loop` or `release`, the note's
+     * duration is replaced by the sample's own. So a `moog` bass rings for seconds, the next note
+     * arrives on top of it, and eight steps later the row is a chord — which is what `moog-walk`
+     * sounded like. Nothing about it is visible in the emitted source or in the haps.
+     *
+     * The second consequence is the one that decides this belongs here rather than in a control:
+     * **a tie is inaudible without it.** A held note is a longer hap, and a longer hap plays the
+     * identical sound, so every gesture for note length would have been editing a picture. A note
+     * lasting as long as the grid says it lasts is not a preference.
+     *
+     * Oscillators are exempt — `synth.mjs` already ends its envelope at the hap — and they are most
+     * of what a pitched row plays, which is why this went unnoticed until a sample row did.
+     */
+    if (!isSynth(row.sound)) ops.push(op('clip', lit(1)));
+  }
 
   control('speed', cells.map((c) => cellSpeed(row, c)), row.speed, 1);
   control('lpf', cells.map((c) => cellLpf(row, c) ?? LPF_OPEN), row.lpf ?? LPF_OPEN, LPF_OPEN);
@@ -424,29 +845,48 @@ export function rowChain(row: Row, base: number): Chain {
   // player could have typed and understood.
   if (row.shift !== 0) ops.push(op(row.shift > 0 ? 'late' : 'early', lit(Math.abs(row.shift))));
 
-  return chain(call('s', m(rowTree(row, base))), ...ops);
+  // The source is the structure: a drum row's structure is which drum, a pitched row's is which
+  // degree. Everything above is the same for both.
+  return chain(call(row.pitched ? 'n' : 's', m(rowTree(row, base))), ...ops);
 }
 
+/**
+ * ❗**A string literal is quoted; a number is not.**
+ *
+ * It used to be `String(a.value)` for both, which was invisible until a pitched row emitted the
+ * first string-valued op this editor has ever had: the readout said `.scale(C3:minor).s(sawtooth)`
+ * — not valid JavaScript, and not something a player could have typed, which is the one promise
+ * `rowText` makes. Every drum op takes a number or a mini string, so the case simply never arose.
+ */
 const argText = (a: Arg): string =>
-  a.kind === 'literal' ? String(a.value) : a.kind === 'mini' ? `"${emitMini(a.tree)}"` : '…';
+  a.kind === 'literal'
+    ? typeof a.value === 'string'
+      ? `"${a.value}"`
+      : String(a.value)
+    : a.kind === 'mini'
+      ? `"${emitMini(a.tree)}"`
+      : '…';
 
 /**
  * The row as the source a player could have typed. Uses the **real** `emitMini`, not a display
  * approximation — the point of showing it is that the grid and the text are the same object, and a
  * readout that paraphrased would quietly stop being true.
  */
-export function rowText(row: Row, base: number): string {
-  const ops = rowChain(row, base)
-    .ops.map((o) => `.${o.fn}(${o.args.map(argText).join(', ')})`)
-    .join('');
-  return `s("${emitMini(rowTree(row, base))}")${ops}`;
+export function rowText(row: Row, base: number, key: Key): string {
+  const c = rowChain(row, base, key);
+  const ops = c.ops.map((o) => `.${o.fn}(${o.args.map(argText).join(', ')})`).join('');
+  // The source's own argument goes through `argText` too — a pitched row's is still one mini arg,
+  // but writing `s("…")` literally here is how this used to disagree with `rowChain` about which
+  // function it had called.
+  const src = c.source.kind === 'call' ? `${c.source.fn}(${c.source.args.map(argText).join(', ')})` : '…';
+  return `${src}${ops}`;
 }
 
 /** P9 — one orbit per row, always, whether or not the row is muted. */
 export function loopDoc(loop: Loop): Doc {
   return doc(
     loop.rows.map((r, i) =>
-      layer(rowChain(r, loop.base), { id: r.id, name: r.sound, orbit: i + 1, muted: r.muted }),
+      layer(rowChain(r, loop.base, loop.key), { id: r.id, name: r.sound, orbit: i + 1, muted: r.muted }),
     ),
     [{ kind: 'setcps', value: loop.cps }],
   );
@@ -467,8 +907,262 @@ const mapCell = (loop: Loop, id: string, index: number, f: (c: Cell) => Cell): L
     cells: r.cells.map((c, i) => (i === index ? f(c) : c)),
   }));
 
-export function paint(loop: Loop, id: string, index: number, on: boolean): Loop {
-  return mapCell(loop, id, index, (c) => ({ ...c, on }));
+/**
+ * Set or clear a step.
+ *
+ * `deg` is the pitched row's second half of the gesture: a drum click means "a hit", and a pitched
+ * click has to mean "a hit *of what*". The grid supplies its pen degree — the last one the player
+ * used — so dragging across a row paints a repeated note, which is what a bass line mostly is.
+ * Ignored on a drum row and when clearing.
+ */
+export function paint(loop: Loop, id: string, index: number, on: boolean, degs?: number[]): Loop {
+  return mapCell(loop, id, index, (c) => ({
+    ...c,
+    on,
+    ...(on && degs !== undefined && degs.length > 0 ? { degs: [...degs] } : {}),
+  }));
+}
+
+/**
+ * Replace a step's notes, lighting it if it was dark — the number keys and the compact wheel.
+ *
+ * Replaces rather than adds, which is the right verb for both of its callers: typing `5` at a step
+ * means "this step is a 5", not "and also a 5".
+ */
+export function setDegrees(loop: Loop, id: string, index: number, degs: number[]): Loop {
+  const kept = [...new Set(degs.map(clampDegree))].sort((a, b) => a - b);
+  if (kept.length === 0) return paint(loop, id, index, false);
+  return mapCell(loop, id, index, (c) => ({ ...c, on: true, degs: kept }));
+}
+
+/**
+ * Add or remove one note at a step — **the roll's click**.
+ *
+ * Removing the last note turns the step off rather than leaving a lit step with nothing in it: a
+ * cell that sounds nothing is a state the grid has no way to draw, and `cellDegrees` would report
+ * it as the tonic, so the click would appear to do nothing at all.
+ */
+export function toggleDegree(loop: Loop, id: string, index: number, deg: number): Loop {
+  const cellAt = loop.rows.find((r) => r.id === id)?.cells[index];
+  if (cellAt === undefined) return loop;
+  const at = clampDegree(deg);
+  const now = cellAt.on ? cellDegrees(cellAt) : [];
+  return setDegrees(loop, id, index, now.includes(at) ? now.filter((d) => d !== at) : [...now, at]);
+}
+
+/**
+ * Move a step up or down the scale, **every note in it together**. Separate from `setDegrees`
+ * because the wheel is relative and the keyboard absolute, and the clamp has to see the sum.
+ *
+ * ❗The clamp is applied to the chord as a whole, not per note: clamping each note independently
+ * would let a chord pushed against the end of the range *collapse* — `[12,14]` transposed up twice
+ * becomes `[14,14]`, i.e. a single note, and nothing brings the interval back on the way down.
+ */
+export function transposeCell(loop: Loop, id: string, index: number, by: number): Loop {
+  return mapCell(loop, id, index, (c) => {
+    if (!c.on) return c;
+    const degs = cellDegrees(c);
+    const room = Math.max(
+      MIN_DEGREE - degs[0]!,
+      Math.min(MAX_DEGREE - degs[degs.length - 1]!, Math.round(by)),
+    );
+    return room === 0 ? c : { ...c, degs: degs.map((d) => d + room) };
+  });
+}
+
+/**
+ * ## Chords are an **action**, never a mode
+ *
+ * Same rule the spread picker follows, for the same reason. A "chord mode" on a row would be a
+ * second place the music is described — the grid could show one thing and the mode emit another, and
+ * every later edit would have to keep the two agreeing. These functions write `Cell.degs` and are
+ * then done with it: the roll, the ties, the per-step controls, `transposeCell` and `emitMini` all
+ * carry on working on a list of degrees, because that is all a chord ever was
+ * (`[0,2,4]` — one slot, one onset, several haps).
+ *
+ * ## Why stacking *degrees* is the whole trick
+ *
+ * `+2` is "the next degree but one", so a triad on degree 1 in a minor key comes out diminished and
+ * one on degree 2 comes out major, with nobody choosing and nothing to get wrong. **There is no
+ * wrong chord for the same reason there is no wrong note** — P3 in the model rather than in the UI.
+ *
+ * ❗The honest limit: `+2` is a *third* only in a seven-note mode. In a pentatonic the same gesture
+ * stacks fourths and fifths, which is still in the key and still sounds deliberate, but is not a
+ * triad — so `chordName` declines to name it rather than inventing one.
+ */
+export type ChordEdit =
+  /** Replace the step with `notes` alternate degrees from its lowest — 3 is a triad, 4 a seventh. */
+  | { kind: 'stack'; notes: number }
+  /** One more degree on top of the highest. */
+  | { kind: 'add' }
+  /** Rotate: the lowest note up an octave (`1`), or the highest down one (`-1`). */
+  | { kind: 'invert'; dir: 1 | -1 }
+  /** Back to a single note — the lowest. */
+  | { kind: 'unstack' };
+
+const sameDegrees = (a: readonly number[], b: readonly number[]): boolean =>
+  a.length === b.length && a.every((d, i) => d === b[i]);
+
+/**
+ * The degrees an edit produces, or **`null` when it does not apply** — out of range, colliding with
+ * a note the step already has, or simply already true.
+ *
+ * ❗Out of range declines rather than clamps, and that is the same rule as everywhere else here: a
+ * clamp applied *inside* a structure destroys the structure. Clamping a triad against the ceiling
+ * gives `[13,14,14]` — two notes and a wrong interval, with nothing to bring it back. The caller
+ * turns a `null` into a **disabled button**, which is what keeps the decline visible; a gesture that
+ * silently does nothing is indistinguishable from a broken one.
+ */
+export function chordDegrees(degs: readonly number[], edit: ChordEdit): number[] | null {
+  if (degs.length === 0) return null;
+  const low = degs[0]!;
+  const high = degs[degs.length - 1]!;
+  const want =
+    edit.kind === 'stack'
+      ? Array.from({ length: Math.max(1, edit.notes) }, (_, i) => low + 2 * i)
+      : edit.kind === 'add'
+        ? [...degs, high + 2]
+        : edit.kind === 'unstack'
+          ? [low]
+          : edit.dir > 0
+            ? [...degs.slice(1), low + 7]
+            : [high - 7, ...degs.slice(0, -1)];
+
+  const kept = [...new Set(want)].sort((a, b) => a - b);
+  if (kept.some((d) => d < MIN_DEGREE || d > MAX_DEGREE)) return null;
+  // An inversion whose target is already in the chord would come back a note short — `[0,7]` rotated
+  // up is `[7,7]`, i.e. a single note, and the chord is gone. Declining is the only reading that
+  // does not quietly delete something.
+  if (kept.length !== want.length) return null;
+  return sameDegrees(kept, degs) ? null : kept;
+}
+
+/** `chordDegrees` on a cell. Returns the **same object** when the edit does not apply, so callers
+ *  can test for a no-op by identity — the pattern `transposeCell` already uses. */
+export function chordCell(c: Cell, edit: ChordEdit): Cell {
+  if (!c.on) return c;
+  const next = chordDegrees(cellDegrees(c), edit);
+  return next === null ? c : { ...c, degs: next };
+}
+
+/**
+ * How many alternate degrees this step is stacked into, counted from its lowest note — `3` for a
+ * triad, `4` for a seventh, `1` for a single note, `null` for anything hand-voiced.
+ *
+ * Recomputed from the degrees on every render rather than stored, exactly like `matchedSpread`: the
+ * panel highlights what the step **is**, so dragging one note out of a triad in the roll simply
+ * turns the highlight off. A remembered "this is a triad" flag would still be claiming it.
+ */
+export function stackedShape(degs: readonly number[]): number | null {
+  const low = degs[0];
+  if (low === undefined) return null;
+  return degs.every((d, i) => d === low + 2 * i) ? degs.length : null;
+}
+
+/**
+ * A chord edit aimed at **one step**, which is a different verb from the row's.
+ *
+ * ❗A stack at a *dark* step **places** one, the way a digit key does — `setDegrees` lights the step
+ * it is typed at, and pressing `triad` at an empty step plainly means "a triad here". Reported as
+ * "clicking triad doesn't seem to do anything": every pitched control in the panel was gated on
+ * `c.on`, so opening it at a rest — which is exactly where you go to *add* something — gave a panel
+ * that was entirely inert and did not look it.
+ *
+ * Deliberately **not** inside `chordCell`, because `chordRow` shares that one and "triads" across a
+ * row must not fill every rest with notes. The other edits stay declines: there is nothing to
+ * invert, thin, or add a third to at a step with no notes.
+ *
+ * `root` is where the stack starts when the step is dark — **the piano roll's lane**, which is the
+ * one surface where pointing at a place names a pitch as well as a step. Without it a chord at a
+ * rest can only be built on the tonic, which is a root nobody chose; reported as "I assumed I was
+ * supposed to pick the root note and create a chord there". A **lit** step ignores it: the notes
+ * you can see win over the lane the pointer happened to be in.
+ *
+ * Returns the same cell when nothing happens, so the panel can disable a button by identity rather
+ * than re-deriving the rule — see `tieCells` for what happens when two places compute one fact.
+ */
+export function stackCell(c: Cell, edit: ChordEdit, root?: number): Cell {
+  if (c.on) return chordCell(c, edit);
+  if (edit.kind !== 'stack') return c;
+  // Falling back to the step's own root, and no further: the grid is drawing nothing there, so
+  // building on the rest of what a cleared cell remembers would be building on a secret.
+  const next = chordDegrees([clampDegree(root ?? cellRoot(c))], edit);
+  return next === null ? c : { ...c, on: true, degs: next };
+}
+
+/** One step. Pitched rows only — a drum row's cell has no degrees to stack. */
+export function chordStep(
+  loop: Loop,
+  id: string,
+  index: number,
+  edit: ChordEdit,
+  root?: number,
+): Loop {
+  return mapRow(loop, id, (r) => {
+    const c = r.cells[index];
+    if (!r.pitched || c === undefined) return r;
+    const next = stackCell(c, edit, root);
+    return next === c ? r : { ...r, cells: r.cells.map((x, i) => (i === index ? next : x)) };
+  });
+}
+
+/**
+ * Every lit step of a row at once — **the gesture that makes chords worth having.** A four-note bass
+ * line becomes a progression in one click, and because each step stacks from its own root, the
+ * qualities come out of the key rather than out of a choice.
+ *
+ * Steps the edit cannot reach are left exactly as they are, which is what makes it safe to press on
+ * a row that is half hand-voiced.
+ */
+export function chordRow(loop: Loop, id: string, edit: ChordEdit): Loop {
+  return mapRow(loop, id, (r) => {
+    if (!r.pitched) return r;
+    let changed = false;
+    const cells = r.cells.map((c) => {
+      const next = chordCell(c, edit);
+      if (next !== c) changed = true;
+      return next;
+    });
+    return changed ? { ...r, cells } : r;
+  });
+}
+
+/**
+ * Hold a step through the following `hold` steps. `0` unties it.
+ *
+ * Stored as asked for and resolved by `slotsOf`, which truncates at the next lit step — so a tie
+ * that currently reaches two steps still remembers it wanted three, and gets it back if the step in
+ * between is cleared. Storing the truncated value instead would make the tie shrink permanently the
+ * first time something was painted in front of it.
+ */
+export function setHold(loop: Loop, id: string, index: number, hold: number): Loop {
+  return mapCell(loop, id, index, (c) => {
+    const next = { ...c, on: true };
+    if (hold <= 0) delete next.hold;
+    else next.hold = Math.floor(hold);
+    return next;
+  });
+}
+
+/**
+ * Transpose a whole row — the row menu's ± and the fastest way to fix a part.
+ *
+ * ❗The room is computed across the **whole row** before anything moves, so a line pushed against
+ * the end of the range keeps its shape instead of flattening note by note. A per-cell clamp would
+ * turn a rising phrase into a held note at the ceiling, irreversibly.
+ */
+export function transposeRow(loop: Loop, id: string, by: number): Loop {
+  return mapRow(loop, id, (r) => {
+    if (!r.pitched) return r;
+    const sounding = r.cells.filter((c) => c.on).flatMap(cellDegrees);
+    if (sounding.length === 0) return r;
+    const room = Math.max(
+      MIN_DEGREE - Math.min(...sounding),
+      Math.min(MAX_DEGREE - Math.max(...sounding), Math.round(by)),
+    );
+    if (room === 0) return r;
+    return { ...r, cells: r.cells.map((c) => (c.on ? { ...c, degs: cellDegrees(c).map((d) => d + room) } : c)) };
+  });
 }
 
 export function setSub(loop: Loop, id: string, index: number, sub: number): Loop {
@@ -548,11 +1242,12 @@ export function setSound(loop: Loop, id: string, sound: string): Loop {
   }));
 }
 
-export function addRow(loop: Loop, sound: string): Loop {
+export function addRow(loop: Loop, sound: string, pitched = false): Loop {
   const used = new Set(loop.rows.map((r) => r.id));
   let n = loop.rows.length + 1;
   while (used.has(`r${n}`)) n++;
-  return { ...loop, rows: [...loop.rows, emptyRow(`r${n}`, sound, loop.base)] };
+  const make = pitched ? emptyPitchedRow : emptyRow;
+  return { ...loop, rows: [...loop.rows, make(`r${n}`, sound, loop.base)] };
 }
 
 export function removeRow(loop: Loop, id: string): Loop {

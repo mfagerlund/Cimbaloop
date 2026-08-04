@@ -27,12 +27,18 @@ export const anchorAt = (e: { clientX: number; clientY: number }): Anchor => ({
 export function Popover({
   anchor,
   title,
+  label,
   onClose,
   children,
   wide = false,
 }: {
   anchor: Anchor;
   title: ReactNode;
+  /**
+   * The accessible name, for the panels whose title is markup rather than a string — a step's
+   * "of 8" suffix, an ⓘ beside a heading. Without it those announced as "options".
+   */
+  label?: string;
   onClose: () => void;
   children: ReactNode;
   /** The sound browser is a two-column list of 52 samples and does not fit the default 21rem. */
@@ -69,7 +75,7 @@ export function Popover({
         ref={panel}
         className={`pop ${wide ? 'pop--wide' : ''}`}
         role="dialog"
-        aria-label={typeof title === 'string' ? title : 'options'}
+        aria-label={label ?? (typeof title === 'string' ? title : 'options')}
         style={{ left: pos.x, top: pos.y }}
         onContextMenu={(e) => e.preventDefault()}
       >
