@@ -4,12 +4,17 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository state
 
-**Phase 0, one item from complete — only the vertical prototype is left. Code exists; it is not a
-git repo.**
+**Phase 0 is COMPLETE. The exit criterion — a playtest with someone who is not us — passed
+2026-08-04, and the verdict was that it works well. Phase 1 (LoopGraph IR and roundtrip, the
+keystone) is next; `docs/PLAN.md` §Phase 1 is the brief.**
+
+Git: `mfagerlund/Cimbaloop`, **private**, `main`. Initialised 2026-08-04, one commit for all of
+Phase 0. Private is not incidental — the scope guardrail below (do not show this to the Strudel
+community during the PoC) is what it enforces, and the vendored `corpus/` makes it load-bearing.
 
 ```
 npm install                          # npm workspaces: packages/*, apps/*, spikes
-npm test                             # vitest, whole workspace (418 tests)
+npm test                             # vitest, whole workspace (589 tests)
 npm run typecheck                    # tsc --noEmit over everything
 npm run check                        # typecheck + test
 npx vitest run packages/loopgraph    # one package
@@ -42,8 +47,11 @@ spikes each falsified something the specs asserted, and the corrections are reco
 **Phase 0's last item, the vertical prototype, is built** — `apps/prototype/`, spine first (audio,
 IR hot-swap, live scoring, the ghost, five authored levels through P3's winnability gate) then
 Option A's board (lanes as layers 1:1 with orbits, chains left to right, palette docked under the
-hole). `npm run prototype`. What is left is **a playtester who is not us**, which is the actual
-Phase 0 exit criterion, and no amount of green tests substitutes for it.
+hole). `npm run prototype`. **It has been playtested by someone who is not us (2026-08-04) and it
+works** — that was the actual Phase 0 exit criterion, the one no amount of green tests substitutes
+for, and it is now met. ❗The *observations* from that session are not yet written down anywhere;
+if they still exist, they belong in `docs/DECISIONS.md` under Measured before they decay, because
+they are Phase 3's brief and nothing else in the repo records them.
 Everything else is answered, and `equiv` is now **implemented** as well as specified (its 36
 vectors run against the real engine; V21 came back falsified). The corpus is vendored (Spike C's coverage gate ✅ passes, the period
 histogram ❗ falsified the 16-cycle cap), the browser spikes are run (**S1** ✅ the sandboxed frame
