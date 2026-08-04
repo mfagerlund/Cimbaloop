@@ -1,0 +1,8 @@
+Pattern.prototype.micro = function (...timestamps) {
+  const durations = timestamps.map((x, i, a) => {
+    const next = i < a.length-1 ? a[i+1] : 1;
+    return next - a[i]
+  })
+  return this.struct(timeCat(...durations.map(d => [d, 1]))).late(timestamps[0])
+}
+s('hh').micro(0, 1/6, 2/5, 2/3, 3/4)

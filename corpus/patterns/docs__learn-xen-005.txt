@@ -1,0 +1,4 @@
+i("<[0 3 1 -] [-1 4 2 8]> ~ ~,<-4 -5>".add(4))
+  .tune("iraq")
+  .mul("<c3 d3 c#3>".fmap(getFreq))
+  .freq().clip(.5).room(1).rfade(9)

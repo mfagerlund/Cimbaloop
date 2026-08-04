@@ -1,0 +1,4 @@
+"<c*2 a(3,8) f(3,8,2) e*2>"
+  .off(1/8, add(7))
+  .note().piano()
+  .jux(rev).slow(2)

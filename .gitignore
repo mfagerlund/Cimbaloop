@@ -1,0 +1,9 @@
+node_modules/
+dist/
+build/
+*.tsbuildinfo
+coverage/
+.vite/
+.DS_Store
+*.log
+spikes/**/out/

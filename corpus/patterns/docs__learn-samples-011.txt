@@ -1,0 +1,2 @@
+samples('github:tidalcycles/dirt-samples')
+s("bd sd bd sd,hh*16")

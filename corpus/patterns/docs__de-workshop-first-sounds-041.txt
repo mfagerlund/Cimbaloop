@@ -1,0 +1,5 @@
+setcpm(100/2)
+s(`jazz*2, 
+insect [crow metal] - -, 
+- space:4 - space:1,
+- wind`)

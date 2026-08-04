@@ -1,0 +1,2 @@
+setcpm(110)
+s("bd hh")

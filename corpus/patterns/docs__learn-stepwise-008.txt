@@ -1,0 +1,3 @@
+stepcat("c a f e".expand(4), "g d").note()
+  .sound("folkharp")
+  .pace(8)

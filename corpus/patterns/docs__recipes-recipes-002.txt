@@ -1,0 +1,2 @@
+n("0 2 4 7").scale("C:minor")
+.clip(2).s("gm_electric_guitar_clean")

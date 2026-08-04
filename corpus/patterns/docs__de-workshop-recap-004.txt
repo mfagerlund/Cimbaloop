@@ -1,0 +1,1 @@
+sound("bd wind [metal jazz] hh")

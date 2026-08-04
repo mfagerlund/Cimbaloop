@@ -1,0 +1,713 @@
+# Decisions
+
+Append-only log. Newest at the bottom of each section.
+
+## Settled
+
+- **D1 — Source language: Strudel.** Chosen over Sonic Pi, TidalCycles, ORCA, FoxDot.
+  Rationale: it *is* the Tidal pattern language (rich compositional operators, matches the
+  intended UI); it is JavaScript so we can execute reference loops directly rather than
+  approximating them; patterns decompose cleanly along `stack`/`$:` seams so "remove a part"
+  is a tree edit; and above all **a pattern is a queryable function `TimeSpan → Hap[]`**,
+  which hands us a deterministic, structural scoring function for free. No audio analysis
+  anywhere in this project.
+
+- **D2 — Platform: web.** Follows from D1. The engine is JS, the corpus is JS, and the
+  Strudel community already shares patterns as URL hashes, which gives us level sharing in
+  the format the source community uses. Godot buys us nothing here (no physics, no 3D).
+  A desktop/commercial pivot is deliberately deferred to Phase 7.
+
+- **D3 — Source format is code, not MIDI.** A MIDI file carries only the *what*. A coded
+  loop carries the *how* — `euclid(3,8)` is a technique, not a pile of notes. Since the goal
+  is teaching people to make loops, the corpus must be technique-bearing.
+
+- **D4 — Grade the sound, not the source.** Scoring compares queried haps, never code text.
+  `s("bd*4")` and `s("bd bd bd bd")` are both correct answers. This is a design commitment,
+  not an implementation detail: it means the game never punishes a player for finding a
+  different route to the right groove.
+
+- **D5 — The music never stops.** No evaluate/submit/preview button anywhere in the game or
+  the studio. Edits hot-swap at the next cycle boundary.
+
+- **D6 — This is a closed-source proof of concept. Licensing is out of scope.** (2026-08-02.)
+  Any corpus will do; loops can be licensed from the community later if the game turns out to
+  be fun. AGPL obligations attach to *distribution or network interaction*, so a private PoC
+  incurs none. If it works, the parts that need replacing get rewritten for the commercial
+  version; if it is a dud, it gets dropped. This closes what were O1, O2 and O3.
+
+  Practical consequences, so this does not have to be re-derived later:
+  - Corpus sourcing is unconstrained — repo tunes, docs, community patterns, anywhere.
+  - Default sample banks are fine to use as-is.
+  - **The one thing to still do now:** record `source` / `author` / `origin-url` per pattern
+    from the first commit. Not for compliance — because reconstructing provenance for a few
+    hundred loops after the fact is miserable, and a commercial rewrite would need it.
+  - Phase 7's "show it to the Strudel community" is *not* to be done during the PoC. It is
+    the one irreversible act here: third-party contributions to a codebase make a later
+    relicensing need unanimous consent.
+
+- **D7 — Toolchain: TypeScript + Vite + React, npm workspaces, vitest.** (2026-08-02, closes
+  O6.) O6 called this low-stakes and it is; the cost of leaving it open was blocking the repo
+  scaffold, so it is closed by fiat rather than by investigation. Vite because Strudel's own
+  tooling and examples are Vite-shaped and the packages are ESM. React because the tile UI is a
+  tree that re-renders from IR state, which is the boring case React is good at — Svelte would
+  have been an equally fine call and nothing in the design depends on the choice. npm workspaces
+  over pnpm because Node 22 ships npm 11 and the repo has four packages, not forty.
+
+  Two things this decision *does* constrain:
+  - **Tiles are custom DOM on CSS grid, not a node-graph library.** The layout is structured
+    columns and nested containers (P5), not free-form wires. A general graph library would be
+    fought, not used.
+  - **Strudel package versions are pinned exactly**, no ranges, and recorded in every level's
+    hermetic bundle. Phase 3's exit criterion evaluates emitted code in the official REPL "at
+    our pinned versions", which is meaningless if the versions float.
+
+- **D8 — Cimbaloop is the internal and external project name.** (Settled 2026-08-03; closes O5.)
+  Use **Cimbaloop** consistently for the project, product, and game. All project materials should
+  be updated accordingly. This decision records that requirement but deliberately does not perform
+  the wider rename, so existing headings, identifiers, filenames, and prose may still carry the
+  former working title.
+
+  **Executed 2026-08-03.** The rename has since been carried out: repo directory
+  `C:\Dev\Loophole` → `C:\Dev\Cimbaloop`, root package `loophole` → `cimbaloop`, npm scope
+  `@loophole/*` → `@cimbaloop/*`, and all headings and prose. Two categories were deliberately
+  left alone: the ordinary English word *loophole* where it means a gap in an argument, and the
+  vendored `corpus/` — it is generated, and `loophole-letters.vercel.app` is a real upstream
+  sample URL. The artefact name **LoopGraph** is not the project name and is unchanged.
+
+  A preliminary clearance pass found no actual exact-name use. It covered general web search;
+  Steam and Apple app searches; npm, PyPI, and crates.io; indexed USPTO, EUIPO, WIPO, and PRV
+  results; GitHub; Bandcamp; SoundCloud; and OpenCorporates. The only apparent exact-string hits
+  were OCR errors that joined the historical notation *cimbalo op. 1*. This is sufficient for
+  the project naming decision, but it is not professional legal clearance and must not be
+  represented as such.
+
+- **D9 — The found-corpus route does not clear its own bar. Phase 4 becomes level authoring,
+  with found loops as a supplement.** (2026-08-02.) PLAN Phase 0 pre-registered the rule and the
+  number *before* counting: fewer than 25 viable candidates and the route is abandoned. The count
+  came in at **8–12 candidate holes from 5–7 tunes**. Counting every reachable in-repo source,
+  including docs snippets, the ceiling is ~20–28 — still short, and every gate that could not be
+  measured (*inferable*, *not trivial*, audibility) only subtracts.
+
+  Recon that cannot fail is not recon. The number was set in advance and it was missed; this is
+  the pre-committed consequence, taken on schedule rather than relitigated.
+
+  **What actually killed it**, measured and in order — none of these is the licensing question
+  the plan spent its first review round on:
+  1. **The 16-cycle period cap** — 8 of 20 splittable multi-layer tunes exceed it. The good tunes
+     are *songs*, not loops: `swimming` ~51 cycles, `zeldasRescue` ~48, `belldub` ~40. The plan
+     anticipated the cap as a scoring constraint and never as a corpus filter.
+  2. **Stochastic operators (O9)** — 8 of 31 tunes, and they cluster in exactly the *best*
+     multi-layer material (`amensister`: 3 of 5 layers; `meltingsubmarine`: all 4).
+  3. **Random and continuous signals as control arguments** — 8 tunes. `perlin.range(…)` feeding
+     `cutoff` is unreproducible from a quantised palette (P3). A distinct failure from O9.
+  4. **Sparse layers** — many surviving layers are one hit per cycle and fail the ≥8-events gate.
+
+  **The cap is worth one revisit before this is final, and only one.** `specs/period.md` §7
+  independently concluded that 16 is provisional and that the cap filters on *arithmetic
+  coincidence* — coprime `slow` factors — which is uncorrelated with musical quality. Dropping the
+  cap entirely takes the count to 14 tunes / 16–24 holes. That is the single largest lever
+  available and it is not a "loosen the gate and ship unwinnable puzzles" move, because the cap
+  governs query cost rather than winnability. It still does not reach 25 with the unmeasured gates
+  applied, so it changes the mix rather than the decision.
+
+  **What this does not change.** Phases 1–3 are untouched: the corpus is still the *test* corpus
+  for the roundtrip oracle, where 31 tunes plus 475 docs snippets is ample, and representability
+  is still measured against real community code. What changes is only where *levels* come from.
+
+  **Honest limits on the evidence.** Nothing was executed, so hap counts and periods are text
+  approximations of quantities the Phase 0 spikes will compute properly. Community sources
+  beyond the repo — `bakery.astro`, the Discord, pattern-in-URL shares — were not reachable by
+  static clone and are the one direction that could still move the number. Re-running the census
+  against real haps once Spike A lands is cheap; the script is written and the method is recorded.
+
+- **D10 — Untrusted pattern evaluation runs in three tiers, and the URL format is constrained by
+  it.** (2026-08-02.) Specified in [`specs/security.md`](specs/security.md). *N — analysis*: no
+  network, no audio, in a Worker, unconditionally killable; carries the Phase 1 oracle, Phase 4's
+  filters and Phase 5's live scoring. *B — bundle playback*: samples by hash from the hermetic
+  bundle, still no network. *R — recording*: network through a parent-mediated allowlist proxy,
+  ingest only, dev machine only.
+
+  The consequence that had to be settled now rather than in Phase 3: **a pattern-in-URL link can
+  only express sample references that resolve inside the bundle**, so a shared link does not play
+  arbitrary community material. The alternative is giving every shared link a network channel.
+
+  Recorded because it is a genuinely load-bearing coincidence: Phase 4's *reproducibility*
+  requirement (hermetic bundle, hashes, no mutable network dependencies) and the *security*
+  requirement turn out to be the same rule.
+
+  **⚠️ Largely superseded by D12 (2026-08-03).** The three tiers exist because the premise was
+  "we must execute untrusted JavaScript". D12 removes the premise. What survives: the
+  *reproducibility* half above, unchanged and still load-bearing — a shared link can still only
+  express bundle-resolvable samples — and resource limits, because a safely-built pattern can
+  still be ruinously expensive. What goes: Tier N as a *security* boundary, and Tier B's frame as
+  a code-isolation device. Read D12 before implementing anything from `specs/security.md` §5–§7.
+
+- **D11 — `import.ts` parses the RAW source with acorn. It does not read transpiler output.**
+  (2026-08-02, closes O4.) Use `acorn.parse` with the *same options Strudel uses*
+  (`ecmaVersion: 2022, allowAwaitOutsideFunction: true, locations: true, onComment`), then apply
+  Strudel's desugaring as **interpretation rules in the IR builder** rather than as a text
+  rewrite. There are nine rules and each is a one-line AST predicate; four of them cover
+  everything a real corpus pattern contains.
+
+  The plan's prior lean was the opposite ("post-transpile is more faithful and less work").
+  Reading the transpiler source reversed it, on four findings:
+
+  1. **Source locations do not survive.** `escodegen.generate()` is called with no sourcemap
+     option, and formatting is normalised (`.3` → `0.3`, `1/8` → `1 / 8`, quotes swapped). Only
+     mini-notation leaves and sliders keep original offsets, via `m(value, offset)` and the
+     `miniLocations` array. For the exact construct an `Opaque` node must quote — an arrow
+     function, a `.fmap`, a custom helper — post-transpile output gives **nothing**. Locations
+     are the whole argument: `Opaque` needs to quote the user's actual text, and "this construct
+     defeated the importer" needs to point at it.
+  2. **Comments are destroyed.** `onComment` is used only to find `/* mini-off */` regions;
+     escodegen never gets `attachComment`. PLAN §3.2 has `Comment(text)` in `Stmt` and Phase 1
+     explicitly worries about comment loss — post-transpile that battle is lost before it starts,
+     and acorn's `onComment` wins it for free.
+  3. **The transpiler is all-or-nothing**, which is incompatible with P7. One non-mini
+     double-quoted string (`samples("https://…")`) throws for the *whole file*; so does a file
+     whose last statement is not an expression, so **a preamble-only file cannot be transpiled at
+     all in 1.2.6**. "Representable subset plus an opaque fallback" requires per-node failure.
+  4. ~~**It corrupts interpolated template literals silently.** Only `quasis[0]` is read, so
+     `` s(`bd ${a}`) `` becomes `s(m('bd ', 13))` with the interpolation dropped and no warning.~~
+     **Corrected 2026-08-03 by running it** (Spike C): it does not drop them, it **throws** —
+     `` s(`bd*${n} sn`) `` raises `[mini] parse error` and takes the whole file down, the same
+     failure mode as reason 3. An interpolation-free template literal transpiles fine, so it is
+     the `${}` specifically. The decision is unaffected and the reason is if anything stronger;
+     but "silently drops" describes a bug that does not exist, and an importer written against
+     that description would hunt for missing output instead of catching a throw.
+
+  **The tradeoff, honestly: we take on drift risk.** The sugar rules are upstream's to change and
+  `main` has already restructured the transpiler since 1.2.6. Three things make that acceptable:
+  versions are pinned exactly (D7); the surface is nine small rules; and **the Phase 1 roundtrip
+  harness is itself the drift alarm** — it evaluates both sides through the *real* transpiler, so
+  if our desugaring diverges the haps diverge and the harness goes red.
+
+  Two riders. **Execution still goes through the real transpiler** — `evaluate()` stays the only
+  path from text to a live pattern; this decision governs only which text we *read* to build the
+  IR. And **take `miniLocations` for free** for the studio's step-grid highlighting, which is a
+  Phase 2/3 convenience, not an import path.
+
+- **D12 — We do not execute untrusted JavaScript. LoopGraph is the execution format, and
+  `Opaque` becomes a rejection.** (2026-08-03.) Implemented:
+  [`packages/loopgraph/src/eval.ts`](../packages/loopgraph/src/eval.ts). Evidence:
+  [`spikes/a-headless/07-eval-differential.test.ts`](../spikes/a-headless/07-eval-differential.test.ts),
+  33 assertions.
+
+  A `Doc` is walked and each node becomes a call to a **whitelisted function supplied by the
+  caller**. Source text never reaches `eval`, `new Function`, the transpiler or a `<script>`.
+  Fourteen fixtures are written twice — as real Strudel source and as IR — and required to
+  produce **identical haps**; the source side goes through `evaluate()`, the IR side through
+  `evalDoc()`. They agree, including the two cases that look like they force evaluation:
+  `.off(.25, x => x.add(12))`, where the closure is one *we* construct from IR, and `jux(rev)`,
+  a bare operator reference.
+
+  **Why this was not obvious.** This document already records that writing our own runtime is
+  ~9,100 lines, and that number was doing work it should not have been. It measures reimplementing
+  `pattern.mjs`, `controls.mjs`, `signal.mjs` and krill. What D12 needs is an **interpreter over
+  the IR that drives Strudel's runtime** — a tree-walk against a function table, ~230 lines.
+  Different thing, different order of magnitude.
+
+  **The one string that survives is mini-notation**, and it goes to krill, a PEG parser that
+  produces an AST and cannot produce code. `emitMini` reconstructs the string from the tree rather
+  than building krill's AST directly, because the `?` seed is the *ordinal position of the `?` in
+  the parsed string* (P8) — the string is load-bearing state.
+
+  **What it changes.**
+  - **P7 is rewritten.** `Opaque` was a fallback that carried source text and re-executed it on
+    every load; it is now a **rejection** (`UnrepresentableError`, naming the node). That deletes
+    the **replay** entry point — the fourth one `PLAN.md` §2 calls out — because we store IR, not
+    source.
+  - **D10 collapses** to "don't execute untrusted code, plus resource limits". See the note added
+    to D10 for exactly what survives.
+  - **`vocab.ts` stops being a curriculum list and becomes the language definition.** An operator
+    not in the vocabulary is not expressible. That is the trade, and it is the right one for a
+    game: D9 already made levels *authored*, in a Studio that emits IR by construction, so
+    representability for the product is ~100% rather than the ≥90% Phase 1 gate. The corpus is
+    test material, not the curriculum.
+  - **P1 gets easier.** Graph → source → transpile → eval on every edit was always the wrong path
+    for something that must hot-swap at the next cycle boundary. Graph → Pattern is direct.
+
+  **What it costs, stated plainly.**
+  - JavaScript is still executed **once, at development time**: Phase 1's roundtrip gate is
+    `haps(source) == haps(IR)`, and proving the safe path faithful requires the unsafe one. That
+    runs on a pinned corpus in the hardened child process (`tools/ingest/period-histogram.mjs`),
+    never in the product.
+  - Mini-notation strings still reach krill. That is parser robustness on untrusted input, not
+    code execution.
+  - **Resource limits survive untouched.** `.fast(1e9)` is a denial of service from perfectly
+    safe IR. D12 removes the code-execution threat, not the cost threat.
+  - "Paste any Strudel pattern and play it" is gone. `PLAN.md` listed it as a risk, not a feature.
+
+  **Two holes the implementation had, both found by its own tests, both worth knowing because
+  they are the generic shape of this mistake.**
+  1. A vocabulary written the obvious way — `const VOCAB = { s, note }` — is an ordinary object,
+     so `VOCAB['constructor']` resolves to `Object`, and `Object.constructor` is `Function`. One
+     lookup of a name nobody added, and you have arbitrary code execution *through the mechanism
+     built to prevent it*. Fixed twice over: a `PROTOTYPE_TRAPS` refusal list, and a
+     `vocabulary()` helper backed by a `Map`, which has no prototype chain.
+  2. Reaching for `pattern[op.fn]` first — the natural implementation, since `register()` installs
+     every operator on `Pattern.prototype` — means **no whitelist at all** for operators. The test
+     suite passed while `fast`, `off` and `jux` were absent from the vocabulary it claimed to
+     enforce. The vocabulary is now consulted first and its verdict is final; the method form is
+     only a calling convention. Without this, P3's "palette constrained per level" is decorative.
+
+  **On picking an existing safe language instead.** Rejected: LoopGraph must exist anyway for the
+  graph editor, and a second notation means two translation layers. Worth recording that Strudel
+  shipped one themselves — **Mondo Notation**, found in the corpus on 2026-08-03 — which is
+  independent evidence that "patterns need not be JavaScript" is a conclusion others reach from
+  the same starting point.
+
+## Verified — research done 2026-08-02
+
+Established by direct inspection of the Strudel sources and the npm/GitHub APIs during the
+first review round. These are facts now, not open questions.
+
+- **The project has moved to Codeberg** — `codeberg.org/uzu/strudel`. Its README asks that
+  the project not be forked back to GitHub. Relevant to `tools/ingest` and to any public
+  repo we publish.
+- **Strudel is AGPL-3.0-or-later, confirmed**, across `@strudel/core` 1.2.6, `@strudel/mini`,
+  `@strudel/webaudio` 1.3.0, `@strudel/transpiler`, `@strudel/tonal`, `@strudel/soundfonts`,
+  `@strudel/draw`, `superdough`, and the transitive `@kabelsalat/web`.
+- **A Pattern is `State -> [Hap]`, not `TimeSpan -> [Hap]`.** `State = { span, controls }`,
+  and `controls` is how `randSeed` is threaded. `queryArc(begin, end)` is a convenience that
+  builds the State — and it *swallows exceptions*, returning `[]` on error.
+- **A Hap is `(whole, part, value, context, stateful)`.** `whole` may be absent (continuous
+  values); only haps where `whole.begin == part.begin` have an onset and make a sound.
+- **Randomness is deterministic** as a pure function of time and `controls.randSeed`. P8's
+  literal claim holds — but see the `?` seed problem below, which is a different failure.
+- **Mini-notation `?` carries a positional seed.** In `krill.pegjs`: `var seed = 0;` and the
+  degrade op pushes `{ amount: a, seed: seed++ }` — the *ordinal position of the `?` within
+  the parsed string*. Reordering or splitting a mini string changes which events drop.
+- **Default drum samples are unlicensed.** `ritchse/tidal-drum-machines` (Strudel's default
+  drum bank) and `tidalcycles/Dirt-Samples` both report `license: null` on the GitHub API,
+  and the former samples classic commercial drum machines. `sgossner/VCSL` is CC0.
+- **The repo's example corpus is small and encumbered.** `website/src/repl/tunes.mjs` holds
+  roughly 40 tunes; ~18 carry `// @license CC BY-NC-SA 4.0`; several are transcriptions of
+  third-party compositions the Strudel contributors cannot license at all (Koji Kondo,
+  John Coltrane, Hirokazu Tanaka). The docs examples, by contrast, are mostly single-layer
+  snippets that fail our own "≥2 layers" filter.
+
+  **Superseded in the specifics by the corpus census below** — the shape of this claim held, the
+  numbers did not: it is **31** tunes, not ~40, and **26** licence markers, not ~18.
+- **Writing our own runtime is ~9,100 lines, not "a few hundred."** Verified line counts on
+  `main`: `pattern.mjs` 4190, `controls.mjs` 3312, `signal.mjs` 1082, `mini.mjs` 261,
+  `krill.pegjs` 303 — before `superdough`, which is the actual sampler/synth engine.
+
+- **⛔ `@strudel/core@1.2.6` does not import in Node as shipped.** Its bundle imports `SalatRepl`
+  from `@kabelsalat/web@0.4.1`, which does not export it, so a clean `npm i @strudel/core@1.2.6`
+  followed by `import '@strudel/core'` fails outright. Confirmed by installing it. **Spike A hits
+  this on its first line** — expect to shim the export, vendor a patch, or pick a different
+  version, and budget for it rather than debugging it cold.
+
+- **The transpiler, read at 1.2.6** (published 2026-01-18; `main` has since diverged
+  substantially — pin the version). One `estree-walker` pass over an **acorn** ESTree AST
+  (`ecmaVersion: 2022, allowAwaitOutsideFunction: true, locations: true`), regenerated with
+  **escodegen**. The AST is local and thrown away; `transpiler()` returns only
+  `{ output, miniLocations, widgets }`. The rules: every **double-quoted** string *anywhere*
+  becomes `m(value, offset)` — the predicate is literally `node.raw[0] === '"'`, so it fires on
+  object keys and `.color("#ff0000")` alike, while **single-quoted strings are untouched**;
+  untagged template literals likewise; `LabeledStatement` becomes `.p('label')`; bare `samples(…)`
+  gains an `await`; `slider(v,min,max)` becomes `sliderWithID('slider_<offset>', …)`; the last
+  statement gains a `return`.
+
+- **`$:` is `.p()`, and it is the same construct as a top-level `stack`.** `$` is just a valid JS
+  identifier, so `$: x` parses as a label and the rule is generic over *all* labels — `drums:
+  s("bd sn")` works identically. Downstream (`core/repl.mjs`), every registered pattern is
+  `stack`ed and **that stack replaces the program's return value entirely**, so in a file with any
+  `$:` line a trailing bare expression is evaluated and discarded. A label starting or ending with
+  `_` returns `silence` — that is the mute syntax — and a key starting with `S` solos. So `$:`
+  carries mute/solo/name that a plain `stack` branch does not, and PLAN §3.2's layer rule must be
+  stated over both forms.
+
+## Measured — corpus census, 2026-08-02
+
+Static analysis of `codeberg.org/uzu/strudel` at commit `ebc25467` (2026-07-29). Counted by
+script, not by eye; no pattern was executed, so event counts and periods are text approximations.
+This is Phase 0's corpus reconnaissance, and it **corrects four claims made above and in PLAN**.
+
+| Claim as written | Measured |
+|---|---|
+| ~40 tunes in `tunes.mjs` | **31** live exports (32 with the commented-out `outroMusic`) |
+| ~18 CC BY-NC-SA markers | **26** markers, all CC BY-NC-SA 4.0 — 25 of the 31 live tunes, all `@by Felix Roos` |
+| "`$:` appears zero times in the repo corpus" | **True of `tunes.mjs` only.** Repo-wide: **78 occurrences across 18 docs files**, where it is the *dominant* layering idiom — 21 of 25 multi-layer docs examples use `$:`, only 4 use `stack` |
+| "no `jux`, no `euclid`" in the frequency data | **`jux` appears 3×.** `.euclid()` as a chained operator is genuinely 0 — but euclidean rhythm is pervasive **inside mini-notation**: 24 literals across 13 of 31 tunes, plus `euclidLegato` ×2 and `euclidLegatoRot` ×1 |
+
+**Operator frequency, measured** (top of 88 distinct; method calls and bare calls combined):
+`s` 56, `slow` 46, `add` 45, `note` 44, `gain` 39, `range` 33, `stack` 27, `delay` 23, `scale` 23,
+`color` 21, `fast` 19, `clip` 18, then `cutoff`/`n`/`room`/`struct`/`sustain` 17, `decay` 16,
+`off` 15, `samples` 13. **`every` appears once.**
+
+PLAN Phase 1's list was right in membership, wrong in order, and omitted `stack`, `color`, `n` and
+`samples`. Its *conclusion* survives and is strengthened: the corpus teaches sound design and note
+entry, not compositional operators. Correcting `jux` to 3 and finding euclid alive in mini-notation
+does not rescue the README's thesis — it relocates euclid **into the mini-notation step grid that
+P5 explicitly quarantines**.
+
+Two consequences that are not about level counts:
+
+- **`import.ts` must handle `$:` as a layering idiom, not only top-level `stack`.** The docs
+  corpus — the one useful for operator coverage — is mostly `$:`. §3.2's layer rule covers only
+  `stack` and is incomplete as written.
+- **`color` at 21 and `pianoroll` at 9 confirm the whitelist exclusion** in `specs/equiv.md` §4 is
+  load-bearing, not hypothetical: inaudible visualisation controls are all over real patterns.
+
+## Verified — Spikes A and C, running code, 2026-08-03
+
+Measured against `@strudel/core@1.2.6`, `@strudel/mini@1.2.6`, `@strudel/tonal@1.2.6`,
+`@strudel/transpiler@1.2.6`, `acorn@8.18`, Node 22.20. Full write-ups:
+[`spikes/a-headless/FINDINGS.md`](../spikes/a-headless/FINDINGS.md),
+[`spikes/c-parsing/FINDINGS.md`](../spikes/c-parsing/FINDINGS.md). **Six of these correct
+something previously recorded as verified**, which is the argument for running the spikes rather
+than reading the source twice.
+
+| Previously recorded | Measured |
+|---|---|
+| `@kabelsalat/web@0.4.1` "does not export `SalatRepl`" | **It does**, from `dist/index.mjs`. The package declares `"type": "module"` and points `main` at `dist/index.js`, an IIFE with no ESM exports. Bundlers read `module` and work; Node reads `main` and dies. Node-only, three lines of config, nothing patched. An npm `overrides` shim does **not** work — npm drops the package from the tree |
+| `Fraction`'s `n`/`d` are integers (`equiv.md` §4.3) | **BigInt**, with the sign in a third BigInt field `s`. `n` is unsigned, so `` `${n}/${d}` `` collides for ±; `toFraction()` is sign-safe |
+| — | **`Fraction(n, d)` silently ignores `d`.** Strudel's memoising wrapper takes one value, so `Fraction(1, 96)` is `1`. Use `Fraction('1/96')` |
+| — | **`queryArc` returns structural, not chronological, order.** `s("bd sn").fast(2)` → bd@0, bd@1/2, sn@1/4, sn@3/4 |
+| `.scale()` writes `note` (`equiv.md` §5.6) | True — **but `note` values are strings**. `note("c e g")` → `"c"`; `.scale()` → `"C3"`; `note(60)` → `60`. Three spellings, three keys. The normaliser must convert note names to MIDI (`c` = `c3` = 48, `c4` = 60, `cs3` = `c#3` = `db3` = 49) |
+| `lpf(x)` may write `cutoff` + `resonance` + `lpenv` (`equiv.md` §5.5) | ~~**No control writes more than one key.** 483 controls, 151 aliases, zero multi-key. §5.5 collapses to a flat rename. The colon expansion `s("bd:3:0.8")` → `{s, n, gain}` is mini-notation, not a control~~ ❗**RETRACTED 2026-08-03 — see the correction below. The original claim was right and this row was wrong.** |
+| — | **Continuous signals sample at `span.begin`**, not the midpoint (`signal.mjs:19`), and receive `state.controls` — which is how a `ref()` signal reaches live state |
+| `queryArc` swallows exceptions | Confirmed, and `Pattern.query(state)` **is** reachable and does propagate. The empty-vs-threw distinction works exactly as `equiv.md` §4.1 designed it |
+| D11 reason 4: the transpiler "silently drops template-literal interpolations" | **Wrong — it throws.** `` s(`bd*${n} sn`) `` raises `[mini] parse error` and takes the whole file with it, same failure mode as reason 3. The correction strengthens D11; the wording described a bug that does not exist |
+| D11 reasons 1–3 | All three confirmed by running the transpiler |
+
+❗**Correction, 2026-08-03 — the multi-key row above is retracted, and the way it failed is the
+lesson.** A *"Verified"* row asserted `lpf(x)` writes only `cutoff`. Measured against
+`@strudel/core@1.2.6`: `lpf(800)` → `{cutoff: 800}` but `lpf("800:0.5")` →
+`{cutoff: 800, resonance: 0.5}`. Nineteen controls are registered in the array form
+`registerControl(['cutoff','resonance','lpenv'], …)`, and `createParam` fans them out whenever
+the value arrives as an **array** — which mini-notation's `:` produces. `s("bd:3:0.8")` →
+`{s, n, gain}` is therefore control expansion, not mini-notation expansion.
+
+The spike probed each control with a **bare number**, a path that cannot reach the fan-out
+branch. It then recorded the undetectable category as empty — `"multiKey": {}` — and §5.5 was
+declared collapsed on the strength of that empty object. **A probe that cannot observe a
+category must report "not tested", never `{}`**: this row is the house style's own rule ("numbers
+are either measured or explicitly marked provisional") failing on a measurement whose method did
+not cover what it claimed to settle. `equiv.md` §5.4 now carries the real table requirement.
+
+**P-A…P-G, all seven answered** (`specs/period.md` §9). P-A slowcat uses the child-clock offset
+convention (`<bd <sn cp>>` → 4). P-B `fast`/`slow` are pure linear scalings; `fast(0)` and
+negatives yield **silence**, not an error. P-C `every`/`iter` index on the absolute cycle with no
+re-basing. P-D a patterned time argument **windows** the inner pattern rather than restarting it,
+and is sampled per cycle — §6's derivation holds, so `strictTimeArgs` now defaults off for
+`fast`/`slow` with enumerable arguments. P-E `rand` is time-hashed; `degrade` is aperiodic.
+**P-F `arrange` sections do NOT restart** — the `Σnᵢ` simplification the spec floated is wrong,
+and the conservative rule is exact. **P-G a rational `ply`/`segment` count contributes its
+denominator** — `ply(3/2)` has period 2; the tabled `T(x) ⊔ T(arg)` gives 1 and is wrong.
+
+One incidental finding with teeth: **identical cycles can differ by an ulp** — `segment(2.5)`
+emits `0.5` at cycle 0 and `0.4999999999999998` at cycle 2 for the same event. Independent
+evidence for quantising control values rather than comparing them exactly.
+
+❗**Second correction, 2026-08-03, from building `equiv`: the fan-out happens BEFORE the hap
+exists, so the retraction above over-corrected.** `createParam` runs inside `withValue`/`fmap`, so
+`equiv` never sees `{cutoff: [800, 0.5]}` — it sees `{cutoff: 800, resonance: 0.5}`, already
+canonical, exactly as it never sees the alias `lpf`. There is therefore **no one-to-many transform
+to write**. What the fan-out actually imposes is a *completeness constraint on the value-key
+whitelist*: if a primary is whitelisted, every key it can fan out to must be whitelisted or
+explicitly excluded, or an emitted `.lpf("800:.5")` silently loses its resonance and the oracle
+passes a lossy roundtrip. Enforced as a test over the enumerated 19; it found two real gaps in
+`equiv.md` §4's table, `hpenv` and `shapevol`.
+
+**`?` seeds from its ordinal position, and the FIRST one's ordinal is zero.** `equiv.md` V21
+asserted `s("bd*8?")` differs from `s("bd*8").degradeBy(0.5)`; measured, they are hap-**identical**,
+because ordinal 0 is the offset a bare `degradeBy` already uses. The vector tested nothing. The
+underlying claim is true and shows up one position later: `s("[bd*8?, hh*8?]")` differs from
+`stack(s("bd*8?"), s("hh*8?"))`, since the second `?` is offset only when the two share a string.
+**Consequence for Phase 1's `emit`: splitting or reordering a mini string silently re-seeds every
+`?` after the split** — a roundtrip bug class that no amount of hap-diffing on a *single* layer
+would catch, and a second, independent reason for O9's bar on stochastic operators.
+
+## Measured — the corpus, vendored and run, 2026-08-03
+
+The corpus is now **in the repo** ([`corpus/`](../corpus/README.md)), extracted by
+`tools/ingest/extract-corpus.mjs` from `codeberg.org/uzu/strudel@ebc25467` — the same commit as
+the 2026-08-02 census, so the numbers compare directly. **649 patterns, 541 after exact-text
+deduplication**: 31 tunes from `tunes.mjs`, 618 docs snippets from `<MiniRepl tune={…}>` tags and
+` ```strudel ` fences. Every entry carries `origin.{repo,commit,path,line,url}`, `author` and
+`license`. This unblocks the two Phase 0 gates that had no data.
+
+**Gate 1 — Spike C's coverage gate: ✅ 100% of the JS corpus parses as plain JS** under Strudel's
+own acorn options, bar three snippets in `learn/code.mdx` that are *deliberately* invalid (the
+page teaches syntax by showing what breaks). D11's premise holds. Statement census over 526
+programs: `ExpressionStatement` 593, `LabeledStatement` 72, `VariableDeclaration` 30 — `$:` is
+present in quantity, as the census said, so §3.2's layer rule really must cover both spellings.
+
+**The corpus contains a language that is not JavaScript.** `learn/mondo-notation.mdx` teaches
+**Mondo Notation**, a lisp-like standalone pattern language, through `<MiniRepl mondo …>` tags.
+Its 12 snippets read as 24 broken Strudel patterns unless the `mondo` prop is used as a
+discriminator. Nothing downstream expects a second surface language; recorded because an
+importer that meets one will produce nonsense rather than an error.
+
+**Gate 2 — the period histogram: ❗ the 16-cycle cap is falsified.** Full analysis in
+[`specs/period.md`](specs/period.md) §7.1. **2 of 27 runnable tunes (7.4%) have a period ≤ 16**,
+and the smallest period belonging to an actual composition is **20**. Seventeen tunes never
+repeat within 64 cycles, so no cap admits them. Meanwhile 93.8% of the docs snippets fit, with a
+median period of **1** — which is how 16 ever looked reasonable: it is the teaching-snippet
+number, and merging the populations lets 434 one-liners drown out the tunes. This corroborates
+D9 from the running-code side and makes it worse than the text census assumed. Raising the cap
+does not rescue it: 32 admits 7 of 27, 64 admits 10, at 4× the per-edit query cost.
+
+**A static filter now exists, and it is not a safety mechanism** —
+[`packages/loopgraph/src/sandbox/filter.ts`](../packages/loopgraph/src/sandbox/filter.ts), whose
+header says so at length. Over the corpus: **491 allow, 1 flag, 37 deny**. The denials are 32
+`samples()` calls (the D10 "bundle-resolvable samples only" population, named at last), the 3
+deliberate parse failures, and 2 recipes that monkeypatch `Pattern.prototype`. **Zero live-state
+findings in 529 patterns** — the deny-list found nothing to deny in the entire official corpus,
+which is an argument that the enumeration is cheap insurance rather than the boundary.
+
+Two corrections the corpus forced on code already written:
+
+- ❗ **`DENIED_PREFIXES` was guesswork and it misfired.** The `rot` stem denied hydra's *visual*
+  `.rotate(0.18)`. Replaced with `DENIED_MOTION`, the 51 real exports enumerated from
+  `packages/motion`; only `gamepad` survives as a prefix, because that package really does
+  generate names. The old list also denied `absOriBeta`, which does not exist — the package
+  spells it `absOriB` — so the stems were hiding their own inaccuracy in both directions.
+- ❗ **`queryArc` swallowing exceptions has a specific, flattering failure mode.** A pattern that
+  throws on every query fingerprints as identical-every-cycle and reports **period 1**.
+  `goodTimes` did exactly this and sat in an earlier histogram run as a measured result. Any
+  ingest-time period check must first establish via `Pattern.query` — which propagates — that
+  cycle 0 produced haps at all.
+
+**And the `main`/`module` packaging bug is endemic to this dependency tree, not a one-off.**
+`@strudel/soundfonts` is unusable in Node for the same reason as `@kabelsalat/web`, one layer
+down in `soundfont2` — except `soundfont2` ships no ESM build at all, so there is nothing to
+alias to and the five tunes that call `.piano()` can only be stubbed. Expect this shape again.
+
+## Measured — the vertical prototype, played, 2026-08-03
+
+Three findings, all from building `apps/prototype/` rather than from reading anything. Each was
+invisible to the specs and to every test that existed before it.
+
+- ❗ **Strudel's scheduler does not swap at a cycle boundary.** `cyclist.setPattern` replaces
+  `this.pattern` immediately and the next tick — every ~100 ms, not cycle-aligned — queries
+  whatever is there. **P1's "edits hot-swap at the next cycle boundary" is therefore a
+  requirement we implement, not a behaviour we inherit**, and implementing it costs up to one
+  whole cycle of edit-to-audible latency: 2 s at cps 0.5. `engine.ts` ships both modes because
+  which one is right is a question about feel. Note this does not contradict Spike B, which
+  measured that a *cycle-aligned* swap does not click — it swapped through `evaluate(source)`,
+  aligned by the spike's own code, on a path D12 has since deleted.
+- ❗ **P5's step view is an alternate spelling of the operator the level is teaching.** Eight hats
+  typed as eight steps is *hap-identical* to `s("hh").fast(8)` — same onsets, same values, 100% —
+  so level 1 was winnable without `fast` and P6 was decoration. The mini step view is the one
+  timeline P5 grants, and granting it hands the player a second route to every rhythm the taught
+  operator produces. Fixed with a per-level `maxSteps` cap set below the taught operator's reach;
+  `tiles.test.ts` enumerates the **entire** reachable step space and asserts none of it wins,
+  plus a companion test asserting that raising the cap to 8 *does* break it.
+- ❗ **A level can only teach an operator the score can see, and that rules out most controls.**
+  `matchPct` is the mean of tiers 1–3; tier 4 is reported and never gates a win (`equiv.md`
+  §6.4). So `gain`, `pan`, `room`, `crush` and `vowel` are **invisible to grading**, and a level
+  built on one is won by ignoring it. The authored level `quiet-hats` was exactly that: its
+  answer scored 100% with the `gain` tile never placed, and every other test passed. The
+  teachable set is the timing operators (tier 1) and the tier-3 controls — `s`, `speed`,
+  `cutoff`/`lpf`, `n`. **This constrains curriculum design well past the prototype**: dynamics
+  and space, which are most of what makes a loop sit right, cannot be level goals under the
+  current tier table. Either the curriculum stays away from them, or §8's whitelist revision
+  promotes some of them — which is a major bump and a re-run over every curated level, by
+  design. Gate: `level.test.ts`, "every operator in the target is load-bearing".
+
+- ❗ **A test that only constructs IR proves nothing about IR that runs.** Found by playing it:
+  `words("bd ~ bd ~")` built `{kind:'step', name:'~'}` rather than a `rest`, which emits correctly
+  (a step name is written verbatim; krill reads `~` back as a rest) and so built, scored and
+  round-tripped green — while `validate.ts` refused it at the runtime boundary, correctly, because
+  step names go into mini source unquoted. It reached the browser because **`renderDoc` builds a
+  `Doc` and never evaluates one**, and the test asserting the reference layers were playable called
+  only `renderDoc`. Every other test evaluated single-layer documents made from the target and the
+  player, so the reference layers, the ghost and the muted placeholder were executed by no test at
+  all. `validateLevel` now evaluates the whole playing document at three stages — empty board,
+  mid-play, solved — because those are three different documents. The narrow `STEP_NAME` charset
+  was not the bug and was not widened; widening it stays a decision, not a tweak.
+
+## Measured — the loop editor, played, 2026-08-04
+
+The tile board was rejected by playtest ("too cumbersome and not expressive enough"); the grid
+editor that replaced it was not. These are the findings from building the grid's second round —
+per-step controls, popovers, spreads.
+
+- ❗ **A control pattern applies with the *sound's* structure, so a rest in it deletes a hit.**
+  `.gain("1 .5 1 1")` is `pat.set(…)` → `_opIn` → `appLeft` (`@strudel/core/controls.mjs:48`,
+  `pattern.mjs:1115`): the left pattern's haps are kept and the right is *sampled*. Two
+  consequences, both silent. **(a)** A roll does not fragment — all three hits of `bd*3` take the
+  value at their step, which is what makes per-step controls line up with per-step subdivision at
+  all. **(b)** "No filter on *this* step" cannot be written `~`, because the hap lines up with a
+  rest and is dropped: the step goes **mute**, not unfiltered. It is written `20000` instead
+  (`LPF_OPEN`), which is above hearing. Asserted on haps in `loop/model.test.ts`, including the
+  polymeter case where the alignment could have slipped.
+- ❗ **`rev` must be applied after any per-step control pattern.** The pattern is aligned to the
+  painted cells; reversing the sound first lands every per-step value on the wrong step. For a
+  *scalar* control the order makes no difference at all, which is why the old chain order
+  (`rev` first) was fine right up until controls became per-step, and why nothing failed when it
+  stopped being fine. `rowChain` now fixes `rev` last unconditionally.
+- ❗ **P1 is a main-thread budget, not just a UI rule.** Reported from play: the music stopped
+  intermittently, with `skip query: too late 32` in the console. Strudel's scheduler wakes on an
+  interval **on the main thread**, queries the next span and hands events to the audio clock; a
+  busy thread means a late query and a dropped tick. Three ordinary-looking things were competing
+  with it — a `requestAnimationFrame` playhead setting a float 60×/s (now a step, with a bail-out
+  when it has not changed), `emitMini` recomputed per row inside those renders for a closed
+  `<details>` (now memoised), and **one full `evalDoc` per slider input event** (now coalesced to
+  one commit per 60 ms, trailing). Together roughly a 15× cut in main-thread work per second of
+  dragging. The general form is the finding: **under P1, "runs every frame" and "runs per input
+  event" are correctness questions.** Coalescing is deliberately *not* a submit button — nothing
+  waits for the user — and it is trailing-edge because a leading-edge throttle drops the final
+  value of a drag and leaves the audio disagreeing with the grid.
+- ❗ **A hover-revealed control cannot survive the click that reveals it.** The `▲▼` subdivision
+  buttons appeared on cell hover and did nothing when clicked. A `click` needs `pointerdown` and
+  `pointerup` on the *same node*; `pointerdown` painted the cell, the paint re-rendered the row,
+  and by `pointerup` the button was a different node. This is not a React quirk — any UI whose
+  controls exist only while hovered has it, and it is invisible to every headless test because the
+  model function it would have called is correct. Replaced by a right-click popover, which stays
+  open, plus the number keys that already worked.
+- **Spread is an action, not state.** A euclid *chip* overlaying the cells means the grid can show
+  one rhythm while playing another, and the earlier fix — drop the chip on any paint — kept the
+  hazard alive in the model. Applying a spread now **paints the cells** and records `(hits, steps)`
+  only as a *spelling* for the readout, cleared by any cell edit. `litCells` is therefore nothing
+  but `cells`. "Which spread is this?" is recomputed from the paint (`matchedSpread`) rather than
+  remembered, so it cannot go stale; `(k,n)` has exactly *k* onsets, so there is only ever one
+  candidate to test.
+- ❗ **`emitMini` flattened a nested sequence, and only per-step microtiming could expose it.**
+  `seq(a, seq(b, c), d)` emitted `a b c d`: four slots where the tree says three, the inner pair
+  each taking a full step, every onset after them displaced. The function's own doc comment
+  described the correct rule and the code implemented it for postfix operators only. It survived
+  because nothing in the project had ever built a nested sequence — every `MiniTree` was flat or
+  self-delimiting — until `[~ bd@2]` needed one. Fixed for `seq` and `choice`, the two kinds with
+  no delimiters of their own, as children of the three sequential parents; regression suite
+  [`packages/loopgraph/src/emit-mini.test.ts`](../packages/loopgraph/src/emit-mini.test.ts). The
+  general form: a `MiniTree` is unambiguous, a mini string is not, so **every emitter case is a
+  claim about precedence** — and `emit.ts` (Phase 1) inherits the whole class of them.
+- **Per-step microtiming is a nested slot, chosen over two other designs that both cost more.**
+  A single hit moved later inside its own step is `[~ bd@2]`, stored as `Cell.nudge` in 24ths of a
+  step (24 being the smallest denominator that makes both eighths and thirds exact integers, so the
+  emitted `@` weights need no rounding). The alternatives were considered and rejected on
+  mechanism, not taste: a **control pattern cannot carry time**, because a control is sampled at
+  the hap's onset and so cannot move it; and **splitting the row into two stacked chains** — the
+  "two Strudel lines" reading — costs an orbit under P9 and re-seeds every `?` after the split
+  (the `equiv.md` V21 finding). Nesting leaves the row one chain with an unchanged slot count,
+  which is exactly what keeps the per-step `gain`/`lpf` patterns aligned. Later only; a hit that
+  must arrive *before* its step is the row-level `shift`.
+- **A row can span cycles and sit off the grid, and both were already in the vocabulary.**
+  `.slow(n)` reads the row over *n* cycles; `.late`/`.early` slide it by a fraction of one. Two
+  things had to be got right rather than assumed. **(a)** `slow(2)` is *not* "play every other
+  cycle" — it doubles every step, so `s("bd ~ bd ~").slow(2)` still fires on every downbeat. I
+  predicted otherwise and the engine said no; the picker is therefore labelled **span**, and a row
+  that genuinely rests for a bar is one whose later steps are empty (both cases are fixtures).
+  **(b)** The playhead reads `floor(step / slow)`, which equals the true step only for **integer**
+  `slow` — so the offered set is integers, and that is a correctness constraint, not a menu. The
+  nudge is stored in cycles (what the operator takes, what the source says) but picked in fractions
+  of a *step*, capped at one, which is what lets the grid draw it: the strip slides by exactly the
+  fraction of a cell it is shifted by, so a row sitting between the beats looks like it does.
+- **Width belongs to the steps.** At sixteen steps the row's own pickers were taking more width
+  than the music. Everything used less than every few seconds moved into a popover; the cells strip
+  keeps a hittable minimum and scrolls rather than squeezing.
+
+## Open — real, and unaffected by the licensing descope
+
+- **O8 — Layer removal is not acoustically clean.** Layers sharing an orbit interact: one
+  layer's effect controls can overwrite another's, and Strudel's own docs demonstrate a
+  *muted* kick altering another layer's reverb. So `full − layer` is not the same as
+  subtracting that layer's haps, which is what level generation assumes. Resolution in PLAN
+  Phase 0 (spike) and Phase 4 (per-layer orbit isolation plus a candidate filter).
+  - **Mechanism, read from source 2026-08-03** (`superdough/superdoughoutput.mjs`): an orbit owns
+    exactly **one** reverb node and **one** delay node. `getReverb` **regenerates the shared
+    impulse response** whenever an event's `roomsize`/`roomfade`/`roomlp`/`roomdim` differ from
+    the last one's; `getDelay` does `setValueAtTime` on the shared node. Last writer wins, and a
+    `gain(0)` layer still reaches both — nothing short-circuits a silent event. O8 is therefore
+    **confirmed by construction**; what is still open is whether it is audible enough to
+    constrain level selection, and that is what the spike measures.
+  - Corollary that cost three drafts of the spike: the reverb block is gated on `room > 0` with
+    no default for `room`, so **a layer without `.room()` is not connected to the bus at all** and
+    cannot be coloured by it. "One layer with reverb, one without" is not a weak test of O8, it is
+    a test of nothing.
+  - **Measured 2026-08-03 — confirmed audibly, in the strongest available form.** Two variants
+    with *identical audible content*, differing only by a `gain(0)` layer that wants
+    `roomsize(14)` on the shared orbit: the audible kick moved from a small room into a large
+    hall. A layer the player cannot hear changed one they can. So **P9 is load-bearing**, muting
+    is not acoustic subtraction, and level generation may not treat `full − layer` as a hap
+    subtraction. Spike write-up: [`spikes/BROWSER-FINDINGS.md`](../spikes/BROWSER-FINDINGS.md).
+  - **The control passed: distinct orbits isolate.** The identical silent layer on `orbit(2)`
+    changed nothing. Taken together the two results settle the strategy — the hazard is real
+    *and* **P9 is a sufficient fix**, which neither half establishes alone.
+  - **The ghost needs its own orbit (P4).** On the player's orbit, the reference dragged the
+    player's own layer into its reverb — the scaffold colouring the thing being scored. A level
+    with N layers therefore needs **N+1** orbits, and since each orbit builds its own reverb
+    node, orbit count is a Phase 5 resource budget rather than a routing detail.
+  - ❗ **New consequence — P9's rewrite is not sound-preserving.** If orbit topology is audible
+    then changing it is audible, so a tune whose layers deliberately share a bus will not sound
+    the same once every layer gets its own. The level's reference becomes a rendition, not the
+    original. This is what the "candidate filter" below was gesturing at, and it is now exactly
+    specifiable: **a candidate is affected iff two layers share an orbit and disagree on any
+    orbit-global parameter** — `roomsize`/`roomfade`/`roomlp`/`roomdim` (plus
+    `ir`/`irspeed`/`irbegin`), `delaytime`/`delayfeedback`, `djf`, `duckorbit`. Those are exactly
+    the values `Orbit` keeps one copy of. Sharing while agreeing on all of them is harmless.
+  - **Binds on `vocab.ts` (Phase 1): `orbit` must not be player-settable.** Isolation is the
+    entire fix, so an `orbit` tile in the palette would let a player undo it and reintroduce O8
+    inside a level. `eval.ts` already pins one orbit per layer by appending the op itself; the
+    vocabulary must not offer a second way to set it. Phase 1 also owes a test that a trailing
+    `.orbit(n)` really overrides an earlier one in the imported chain, since the rewrite relies
+    on it.
+
+- **O9 — Stochastic operators cannot be graded, and the reason is not determinism.** Mini
+  notation `?` carries a seed equal to its *ordinal position in the parsed string*, so
+  `s("bd*8?")` and `s("bd*8").degradeBy(0.5)` drop different events, and reordering layers
+  changes which. For any target using `?`, the player would have to reproduce the syntactic
+  position — exactly the source-matching D4 forbids. P8's prescribed spike (query twice,
+  diff) cannot detect this, because the patterns *are* deterministic.
+
+  Working resolution: stochastic operators stay playable in backing layers but are barred
+  from removable layers and from the taught vocabulary. Revisit only if a level design
+  genuinely needs them.
+
+*(O1–O3 closed by D6. O4 closed by D11. O5 closed by D8. O6 closed by D7. O7 closed by
+[`specs/equiv.md`](specs/equiv.md), which pins both relations; its residual
+dependencies are Spike A confirmations, marked ⚠ in the spec.)*
+
+---
+
+## D13 — The vocabulary is enforced at three points, and the `Doc` is validated before any of them
+
+*(Settled 2026-08-03, after an adversarial cross-model review of the whole project. Not a new
+direction: D12 unchanged, this is D12 actually holding.)*
+
+D12 says `vocab.ts` is the language definition and "an operator not in the vocabulary is not
+expressible". Review found that false as implemented, in two independent ways, plus a missing
+boundary. All three are now closed, with regression tests named in
+[`../spikes/a-headless/07-eval-differential.test.ts`](../spikes/a-headless/07-eval-differential.test.ts)
+and [`../packages/loopgraph/src/validate.test.ts`](../packages/loopgraph/src/validate.test.ts).
+
+- **Identity, not spelling.** `applyOp` consulted the vocabulary for the *name* and then invoked
+  `pattern[op.fn]`, so the receiver's prototype chain chose the implementation. `PROTOTYPE_TRAPS`
+  does not cover it — the collision is with the builtins one layer out. `every`, `filter`,
+  `slice`, `splice` are registered Strudel operators *and* `Array.prototype` methods; `slice` is
+  on `String.prototype`, and `evalSource` returns a bare `literal` unwrapped, so
+  `chain(lit('bd'), op('slice', …))` reached `String.prototype.slice` and produced the string
+  `"d"` where a Pattern belonged. **`applyOp` now calls the function the vocabulary returned**,
+  in `register()`'s curried standalone form. The 14 hap-identity fixtures still pass, so the
+  method path bought nothing.
+
+- **Mini-notation is not a bypass.** `evalArg`/`evalSource` handed the `MiniTree` to krill with
+  no vocabulary consultation anywhere, so the entire grammar shipped with every level regardless
+  of palette: `bd*4` without `fast`, `[bd, hh]` without `stack`, `bd(3,8)` without `euclid` — the
+  dominant spelling of euclid in this corpus — and `bd*8?` in defiance of O9. **`MINI_CAPABILITY`
+  maps each construct to the operator it is** and checks the one vocabulary. Bare sequencing,
+  `!`, `@` and `..` are exempt: step weights and enumerations, not time transforms.
+
+- **`validate.ts`, called unconditionally by `evalDoc`.** Under D12 the graph replaced source
+  text as the untrusted input and nothing checked it. This is `security.md` §7's AST depth (64)
+  and node count (20 000) rows, which had been measured over source text and had no code. Plus
+  finite literals, well-formed identifiers, bounded expansion factors, and a **narrow step-name
+  charset**, because `emitMini` writes `step.name` verbatim into mini source — so
+  `{kind:'step', name:'bd*999999999'}` was a hap bomb requiring no operator, no vocabulary and no
+  JavaScript. Not an optional wrapper, per `PLAN.md` §3.4's own rule.
+
+**Consequence for `vocab.ts` (Phase 1):** it must now enumerate mini-notation's operators —
+`fast`, `slow`, `stack`, `slowcat`, `polymeter`, `randcat`, `degrade`, `euclid` — or ordinary
+patterns become unplayable. This makes P6 ("one new operator per level") bind on the punctuation
+as well as the method spelling, which is the intended reading.
+
+**Still open, and not closed by this decision:** pinning a layer's orbit requires `orbit` to be
+*in* the vocabulary, since `evalLayer` appends it as an ordinary op — which is also what lets a
+player chain their own `.orbit(…)`. O8's note above says the vocabulary must not offer a second
+way to set it. Both cannot hold as written; the fix is a mechanism that pins the orbit without
+exposing the name, and it is owed before Phase 4.

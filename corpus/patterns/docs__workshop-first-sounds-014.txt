@@ -1,0 +1,1 @@
+sound("bd [hh rim]*2 bd [hh rim]*1.5")

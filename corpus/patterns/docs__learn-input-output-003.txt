@@ -1,0 +1,3 @@
+$:stack(
+  midicmd("clock*48,<start stop>/2").midi('IAC Driver')
+)

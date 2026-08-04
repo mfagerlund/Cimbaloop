@@ -1,0 +1,2 @@
+s("bd*2 [[~ lt] sd:3] lt:1 [ht mt*2]")
+.every(2, early("<.25 .125 .5>")).slow(2)

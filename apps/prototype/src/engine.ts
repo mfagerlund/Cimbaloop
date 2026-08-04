@@ -1,0 +1,268 @@
+/**
+ * The audio spine. **The one thing in the prototype that has never been done before.**
+ *
+ * Spike B proved a hot-swap does not click — but it swapped by calling `evaluate(source)`, which
+ * runs the transpiler and `new Function`. D12 deleted that path from the product. What replaces it
+ * is `Doc -> evalDoc -> scheduler.setPattern`, and *that* has never run with audio going.
+ *
+ * ## The swap-timing finding, and why this file has two modes
+ *
+ * P1 says "edits hot-swap at the next cycle boundary". **Strudel's scheduler does not do that.**
+ * `cyclist.setPattern` replaces `this.pattern` immediately, and the next clock tick — every
+ * ~100 ms, not cycle-aligned — queries whichever pattern is there. So "at the next cycle boundary"
+ * is a requirement we have to *implement*, and implementing it costs up to one whole cycle of
+ * edit-to-audible latency: **2 s at the default cps 0.5.**
+ *
+ * Which is right is a question about *feel*, not about analysis:
+ *
+ *  - `immediate` is responsive and can change a rhythm mid-bar, which reads as a glitch even
+ *    though no sample is cut off.
+ *  - `cycle` is musically clean and may feel broken — you place a tile and nothing happens.
+ *
+ * So both are here and switchable, and the playtester decides. This is exactly the open item
+ * Spike B's findings recorded and did not answer.
+ *
+ * ## ❗Immediate does not mean once per event
+ *
+ * `commit` parses every row's mini string through krill and rebuilds the pattern — a few
+ * milliseconds for a full kit. Dragging a gain slider fires an input event per pixel, and each one
+ * was a full rebuild, on the same thread Strudel's scheduler wakes on. The scheduler misses its
+ * deadline and drops the tick: `skip query: too late`, which is the music stopping. So `immediate`
+ * is coalesced to at most one commit per `IMMEDIATE_MIN_MS`, trailing, and the last value always
+ * lands. This is not a submit button (P1) — nothing waits for the user, and 60 ms is below the
+ * threshold at which an edit reads as not having taken.
+ */
+import type { Doc } from '@cimbaloop/loopgraph/ir';
+import { type Runtime, evalDoc } from '@cimbaloop/loopgraph/eval';
+import { ensureAudio } from './audio.ts';
+import { core } from './runtime.ts';
+
+export type SwapMode = 'immediate' | 'cycle';
+
+/**
+ * Floor on the gap between two immediate swaps. Low enough to feel instant, high enough that a
+ * slider drag costs ~16 rebuilds a second instead of 60.
+ */
+export const IMMEDIATE_MIN_MS = 60;
+
+export interface Coalescer<T> {
+  /** Take a value. Runs now if enough time has passed, otherwise schedules the newest one. */
+  push(value: T): void;
+  /** Run any pending value immediately. */
+  flush(): void;
+  cancel(): void;
+}
+
+/**
+ * Rate-limit with a **trailing** edge: the newest value always runs, at most one per `minMs`.
+ *
+ * Extracted and exported because it is the fix for a bug that only shows up under audio, where it
+ * cannot be tested — a leading-edge-only throttle would drop the final position of a slider drag
+ * and leave the loop sounding like something the UI is not showing.
+ */
+export function coalesce<T>(minMs: number, run: (value: T) => void, clock = () => performance.now()): Coalescer<T> {
+  let pending: { value: T } | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let lastRun = -Infinity;
+
+  const fire = () => {
+    timer = null;
+    const held = pending;
+    pending = null;
+    if (held === null) return;
+    lastRun = clock();
+    run(held.value);
+  };
+
+  return {
+    push(value) {
+      pending = { value };
+      if (timer !== null) return;
+      const since = clock() - lastRun;
+      if (since >= minMs) fire();
+      else timer = setTimeout(fire, minMs - since);
+    },
+    flush() {
+      if (timer !== null) clearTimeout(timer);
+      fire();
+    },
+    cancel() {
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+      pending = null;
+    },
+  };
+}
+
+export interface EngineEvents {
+  /** Milliseconds from the edit to the moment the new pattern is actually live. */
+  onSwap?: (latencyMs: number, mode: SwapMode) => void;
+  onError?: (err: unknown) => void;
+}
+
+export interface Engine {
+  /**
+   * Replace the playing document. Honours the current swap mode.
+   *
+   * ❗`urgent` bypasses cycle alignment. Cycle mode defers a swap to the next boundary — up to a
+   * whole cycle, **2.5 s at `jazz-brushes`' cps 0.4** — which is right for a musical edit and wrong
+   * for a mute: the sound browser's hush would keep playing for two seconds after you asked for
+   * silence, and, far worse, the loop would stay silent for two seconds *after the panel had
+   * closed*, which is indistinguishable from the music having died. A mute is not an edit to the
+   * music; it is an edit to whether you can hear it.
+   */
+  setDoc(doc: Doc, urgent?: boolean): void;
+  setSwapMode(mode: SwapMode): void;
+  swapMode(): SwapMode;
+  setCps(cps: number): void;
+  cps(): number;
+  /** Current cycle position, for the UI's playhead. `0` before the first start. */
+  now(): number;
+  stop(): void;
+}
+
+interface Repl {
+  scheduler: { now(): number; cps: number; stop(): void; started: boolean };
+  setPattern(pattern: unknown, autostart?: boolean): Promise<unknown>;
+  setCps(cps: number): void;
+}
+
+/**
+ * Boot audio. Must be called from a user gesture — browsers will not start an `AudioContext`
+ * otherwise, which is the autoplay requirement P1's "playing from the instant the level opens"
+ * currently ignores. The prototype has a Start button and is honest about it.
+ */
+export async function boot(runtime: Runtime, events: EngineEvents = {}): Promise<Engine> {
+  // Shared with the sound browser's preview, which needs the context and the pack without needing
+  // a scheduler. Idempotent, so whichever of the two the player reaches first pays for it.
+  const webaudio = await ensureAudio();
+
+  // ❗No `transpiler` option, and no `evaluate` call anywhere in this file. That absence is D12.
+  const instance = core.repl({
+    defaultOutput: webaudio.webaudioOutput,
+    getTime: () => webaudio.getAudioContext().currentTime,
+  }) as unknown as Repl;
+
+  let mode: SwapMode = 'cycle';
+  let cps = 0.5;
+  let pendingTimer: ReturnType<typeof setTimeout> | null = null;
+  let pendingDoc: Doc | null = null;
+  let requestedAt = 0;
+
+  const nowMs = () => performance.now();
+
+  const commit = (doc: Doc) => {
+    try {
+      const { pattern, cps: docCps } = evalDoc(doc, runtime);
+      if (docCps !== undefined && docCps !== cps) {
+        cps = docCps;
+        instance.setCps(cps);
+      }
+      // ❗Not `void`. `setPattern` is async — it starts the scheduler on `autostart` — so a
+      // rejection here lands outside the `try` below and used to reach nothing at all: the UI would
+      // show Stop, animate a playhead, and play no music, with the reason discarded.
+      //
+      // ❗`onSwap` fires **after** it resolves, and its two inputs are captured **before**. The
+      // metric is documented as "the moment the new pattern is actually live", and reporting it on
+      // the line above measured up to the moment it was *asked for* — the one await in the swap
+      // path excluded from the number whose whole purpose is to price that path. The capture is the
+      // other half and the opposite discipline to the apps' boot callback: `requestedAt` and `mode`
+      // identify *this* commit, so a later edit or a mode change must not rewrite them, whereas a
+      // callback describing current state must read it live. Which of the two applies is the
+      // question to ask at every await in this codebase.
+      const at = requestedAt;
+      const committedMode = mode;
+      void instance.setPattern(pattern, true).then(
+        () => events.onSwap?.(nowMs() - at, committedMode),
+        (err: unknown) => events.onError?.(err),
+      );
+    } catch (err) {
+      // `evalDoc` throws rather than degrading — an unrepresentable node or a name outside the
+      // palette. The caller decides what that means; here it must not kill the audio loop.
+      events.onError?.(err);
+    }
+  };
+
+  const immediate = coalesce<Doc>(IMMEDIATE_MIN_MS, commit, nowMs);
+
+  const setDoc = (doc: Doc, urgent = false) => {
+    // ❗Stamped on **every** call, including while a cycle swap is already pending — and a round of
+    // review talked this into the opposite, which was wrong. A burst of edits inside one cycle
+    // commits only `pendingDoc`, i.e. the *newest* one, so the newest edit is exactly the one whose
+    // latency `onSwap` should report. Stamping only the first made the number describe an edit that
+    // never played.
+    //
+    // Note the loop editor does not pass `onSwap` at all — only `board/App.tsx` does — so nothing
+    // currently reads this. It is kept correct because it is the measurement P1's immediate-vs-cycle
+    // question is supposed to be settled on, and a metric that is wrong when it is finally wired up
+    // is worse than no metric.
+    requestedAt = nowMs();
+
+    if (urgent) {
+      // Nothing queued may outlive an urgent doc: a pending cycle swap or a trailing coalescer
+      // value would land *after* it and restore exactly the state the caller just cancelled — an
+      // unhush followed 2 s later by the hush it replaced.
+      if (pendingTimer !== null) clearTimeout(pendingTimer);
+      pendingTimer = null;
+      pendingDoc = null;
+      immediate.cancel();
+      commit(doc);
+      return;
+    }
+
+    if (mode === 'immediate' || !instance.scheduler.started) {
+      immediate.push(doc);
+      return;
+    }
+
+    // Coalesce: a burst of edits inside one cycle produces ONE swap, at the boundary, carrying
+    // the latest document. Without this, dragging a tile would queue a swap per mouse-move.
+    pendingDoc = doc;
+    if (pendingTimer !== null) return;
+
+    const position = instance.scheduler.now();
+    const untilBoundary = (Math.floor(position) + 1 - position) / cps;
+    pendingTimer = setTimeout(
+      () => {
+        pendingTimer = null;
+        const d = pendingDoc;
+        pendingDoc = null;
+        if (d) commit(d);
+      },
+      Math.max(0, untilBoundary * 1000),
+    );
+  };
+
+  return {
+    setDoc,
+    setSwapMode: (m) => {
+      mode = m;
+      if (m === 'immediate' && pendingTimer !== null) {
+        clearTimeout(pendingTimer);
+        pendingTimer = null;
+        if (pendingDoc) {
+          const d = pendingDoc;
+          pendingDoc = null;
+          commit(d);
+        }
+      }
+      // Switching *to* cycle must not strand a doc the coalescer is still holding.
+      if (m === 'cycle') immediate.flush();
+    },
+    swapMode: () => mode,
+    setCps: (v) => {
+      cps = v;
+      instance.setCps(v);
+    },
+    cps: () => cps,
+    now: () => (instance.scheduler.started ? instance.scheduler.now() : 0),
+    stop: () => {
+      if (pendingTimer !== null) clearTimeout(pendingTimer);
+      pendingTimer = null;
+      // The one field the three other cancellation sites clear and this one did not.
+      pendingDoc = null;
+      immediate.cancel();
+      instance.scheduler.stop();
+    },
+  };
+}

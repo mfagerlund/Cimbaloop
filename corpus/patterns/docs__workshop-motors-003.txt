@@ -1,0 +1,2 @@
+
+$: move(sine.range(-30, 30).segment(16)).motor("0").slow(2).robot('x');

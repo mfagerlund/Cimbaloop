@@ -1,0 +1,5 @@
+setcpm(110*2)
+s(`<
+[bd hh rim]@3
+[bd hh rim sd]@4
+>`)

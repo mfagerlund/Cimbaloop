@@ -1,0 +1,604 @@
+/*
+ * Option A: lanes as layers, chains running left to right.
+ *
+ * The visual grammar has one job — make the board read as a **signal path, not a timeline** (P5).
+ * So: no ruler, no bars, no playhead sweeping across the lanes. What runs horizontally is the
+ * chain, and the arrow between tiles is the only thing that suggests direction. The cycle pulse is
+ * a single dot in the transport, deliberately not a line moving over the board.
+ *
+ * Lanes map 1:1 onto orbits (P9), and the orbit number is on the lane rather than hidden, because
+ * the isolation it buys is a thing the player can hear when it breaks.
+ */
+
+:root {
+  color-scheme: dark;
+
+  --ground: #101210;
+  --panel: #191c18;
+  --panel-lift: #22261f;
+  --line: #2c312a;
+  --line-strong: #3d4339;
+
+  --ink: #e8eae2;
+  --ink-dim: #8e948a;
+  --ink-faint: #616658;
+
+  --accent: #d8a247;
+  --accent-ink: #1a1509;
+  --good: #86c06a;
+  --bad: #d2705a;
+
+  --lane-h: 3.4rem;
+  --radius: 7px;
+
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font: 15px/1.55 var(--sans);
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ── shell ──────────────────────────────────────────────────────────────────────────────── */
+
+.shell {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 1.4rem clamp(1rem, 3vw, 2rem) 3rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+}
+
+.eyebrow {
+  font: 600 0.68rem/1 var(--mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+/* ── transport ──────────────────────────────────────────────────────────────────────────── */
+
+.transport {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.6rem 0.8rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.btn {
+  font: 0.82rem var(--mono);
+  background: var(--panel-lift);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  padding: 0.4rem 0.75rem;
+  transition: border-color 120ms ease, color 120ms ease;
+}
+
+.btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.btn--primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+.btn--primary:hover:not(:disabled) {
+  color: var(--accent-ink);
+  filter: brightness(1.08);
+}
+
+.transport select {
+  font: 0.78rem var(--mono);
+  background: var(--panel-lift);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  padding: 0.35rem 0.5rem;
+}
+
+.transport .spacer {
+  flex: 1;
+}
+
+.readout {
+  font: 0.75rem var(--mono);
+  color: var(--ink-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The cycle pulse. A dot, not a line — a line sweeping the board would make it read as a timeline. */
+.pulse {
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  background: var(--line-strong);
+  transition: background-color 90ms linear, box-shadow 90ms linear;
+}
+
+.pulse--on {
+  background: var(--accent);
+  box-shadow: 0 0 0 3px rgb(216 162 71 / 0.18);
+}
+
+/* ── level bar ──────────────────────────────────────────────────────────────────────────── */
+
+.levels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.chip {
+  font: 0.78rem var(--mono);
+  padding: 0.3rem 0.65rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  color: var(--ink-dim);
+}
+
+.chip[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: rgb(216 162 71 / 0.08);
+}
+
+.brief {
+  margin: 0;
+  max-width: 62ch;
+  color: var(--ink-dim);
+}
+
+.brief strong {
+  color: var(--ink);
+}
+
+/* ── board ──────────────────────────────────────────────────────────────────────────────── */
+
+.board {
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.lane {
+  display: grid;
+  grid-template-columns: 8.5rem 1fr;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: var(--lane-h);
+  padding: 0.5rem 0.9rem;
+  border-top: 1px solid var(--line);
+}
+
+.lane:first-child {
+  border-top: none;
+}
+
+.lane__id {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.lane__orbit {
+  flex: none;
+  width: 1.45rem;
+  height: 1.45rem;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+  font: 600 0.68rem/1 var(--mono);
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.lane__name {
+  font: 0.82rem var(--mono);
+  color: var(--ink-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The chain. `overflow-x: auto` per lane so a long chain scrolls in place and the page never does. */
+.lane__chain {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  overflow-x: auto;
+  padding: 0.15rem 0;
+  scrollbar-width: thin;
+}
+
+.lane--player {
+  background: linear-gradient(90deg, rgb(216 162 71 / 0.07), transparent 60%);
+  border-top-color: var(--accent);
+  border-bottom: 1px solid var(--line);
+}
+
+.lane--player .lane__orbit {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.lane--player .lane__name {
+  color: var(--accent);
+}
+
+.lane--ghost {
+  font-style: italic;
+}
+
+.lane__hint {
+  color: var(--ink-faint);
+  font: 0.8rem var(--sans);
+}
+
+/* ── tiles ──────────────────────────────────────────────────────────────────────────────── */
+
+.tile {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex: none;
+  padding: 0.32rem 0.55rem;
+  background: var(--panel-lift);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  font: 0.82rem var(--mono);
+  white-space: nowrap;
+}
+
+.tile--source {
+  border-color: #4a5142;
+}
+
+.tile--read {
+  background: transparent;
+  color: var(--ink-dim);
+}
+
+.tile--live {
+  cursor: grab;
+}
+
+.tile--live:active {
+  cursor: grabbing;
+}
+
+.tile--dragging {
+  opacity: 0.35;
+}
+
+.tile__fn {
+  color: var(--ink);
+}
+
+.tile--read .tile__fn {
+  color: var(--ink-dim);
+}
+
+.tile__args {
+  color: var(--ink-faint);
+}
+
+.tile__x {
+  color: var(--ink-faint);
+  font-size: 0.9rem;
+  line-height: 1;
+  padding: 0 0.1rem;
+}
+
+.tile__x:hover {
+  color: var(--bad);
+}
+
+.arrow {
+  flex: none;
+  color: var(--ink-faint);
+  font: 0.75rem var(--mono);
+}
+
+/* A slot: value plus its two steppers. Closed sets only — there is nothing to type. */
+.slot {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+  background: var(--ground);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0.05rem 0.15rem;
+}
+
+.slot__val {
+  min-width: 2.7rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+
+.slot__step {
+  color: var(--ink-faint);
+  padding: 0 0.15rem;
+  font-size: 0.75rem;
+}
+
+.slot__step:hover {
+  color: var(--accent);
+}
+
+/* The step view — the ONE place a time-ordered grid is legitimate (P5), inside mini-notation. */
+.steps {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+
+.step {
+  width: 2.1rem;
+  height: 1.7rem;
+  display: grid;
+  place-items: center;
+  background: var(--ground);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font: 0.72rem var(--mono);
+  color: var(--ink);
+}
+
+.step:hover {
+  border-color: var(--accent);
+}
+
+.step--rest {
+  color: var(--ink-faint);
+  background: transparent;
+}
+
+.steps__count {
+  color: var(--ink-faint);
+  padding: 0 0.15rem;
+  font-size: 0.8rem;
+}
+
+.steps__count:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+/* Insertion marker while dragging. */
+.gap {
+  flex: none;
+  width: 0.3rem;
+  align-self: stretch;
+  border-radius: 2px;
+}
+
+.gap--active {
+  background: var(--accent);
+}
+
+/* ── palette ────────────────────────────────────────────────────────────────────────────── */
+
+.palette {
+  display: grid;
+  grid-template-columns: 8.5rem 1fr;
+  gap: 0.75rem;
+  padding: 0.7rem 0.9rem 0.9rem;
+  background: rgb(216 162 71 / 0.03);
+  border-top: 1px dashed var(--line-strong);
+}
+
+.palette__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.palette__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.palette__label {
+  font: 0.68rem var(--mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  margin-right: 0.2rem;
+}
+
+.ptile {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  padding: 0.35rem 0.6rem;
+  background: var(--panel-lift);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  font: 0.82rem var(--mono);
+  cursor: grab;
+  transition: border-color 120ms ease, transform 120ms ease;
+}
+
+.ptile:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+
+.ptile:disabled {
+  opacity: 0.35;
+  cursor: default;
+  transform: none;
+}
+
+.ptile__blurb {
+  font: 0.72rem var(--sans);
+  color: var(--ink-faint);
+}
+
+/* ── score ──────────────────────────────────────────────────────────────────────────────── */
+
+.score {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1.2rem;
+  padding: 0.8rem 0.9rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.score__pct {
+  font: 600 2.1rem/1 var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  min-width: 5.5rem;
+}
+
+.score__pct--won {
+  color: var(--good);
+}
+
+.score__pct--none {
+  color: var(--ink-faint);
+}
+
+.tiers {
+  display: flex;
+  gap: 0.9rem;
+}
+
+.tier {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 4.6rem;
+}
+
+.tier__label {
+  font: 0.66rem var(--mono);
+  color: var(--ink-faint);
+  letter-spacing: 0.06em;
+}
+
+.tier__bar {
+  height: 0.32rem;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.tier__fill {
+  height: 100%;
+  background: var(--accent);
+  transition: width 160ms ease;
+}
+
+.tier--advisory .tier__fill {
+  background: var(--line-strong);
+}
+
+.score__meta {
+  margin-left: auto;
+  text-align: right;
+  font: 0.72rem var(--mono);
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.score__over {
+  color: var(--bad);
+}
+
+/* ── footer ─────────────────────────────────────────────────────────────────────────────── */
+
+.notes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr));
+  gap: 0.9rem;
+}
+
+.note {
+  padding: 0.8rem 0.9rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: 0.83rem;
+  color: var(--ink-dim);
+}
+
+.note p {
+  margin: 0.4rem 0 0;
+}
+
+.note code,
+.source-line {
+  font-family: var(--mono);
+  color: var(--ink);
+}
+
+.source-line {
+  display: block;
+  font-size: 0.82rem;
+  word-break: break-all;
+}
+
+.log {
+  font: 0.72rem/1.7 var(--mono);
+  color: var(--ink-faint);
+  max-height: 8rem;
+  overflow-y: auto;
+}

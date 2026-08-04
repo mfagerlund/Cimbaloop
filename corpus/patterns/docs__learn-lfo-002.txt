@@ -1,0 +1,4 @@
+
+s("saw")
+  .lpf(800).lfo() 
+  ._spectrum({height: 300, width: 800})

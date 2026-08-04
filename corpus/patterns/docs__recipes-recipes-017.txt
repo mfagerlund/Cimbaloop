@@ -1,0 +1,1 @@
+s("<bd rim, hh hh oh>*4")

@@ -1,0 +1,3 @@
+note("c3 bb2 f3 eb3")
+.sound("sawtooth").lpf(600)
+.adsr(".1:.1:.5:.2")

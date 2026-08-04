@@ -1,0 +1,1 @@
+note("<c eb g f>").s("bd").loop(1).loopEnd(.05).gain(.2)

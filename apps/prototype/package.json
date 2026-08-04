@@ -1,0 +1,16 @@
+{
+  "name": "@cimbaloop/prototype",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Phase 0's vertical prototype. Disposable by intent — it exists to answer whether the core interaction is comprehensible and fun, before four phases of infrastructure are built on the assumption that it is.",
+  "dependencies": {
+    "@cimbaloop/loopgraph": "*",
+    "@strudel/core": "1.2.6",
+    "@strudel/mini": "1.2.6",
+    "@strudel/tonal": "1.2.6",
+    "@strudel/webaudio": "1.3.0",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8"
+  }
+}

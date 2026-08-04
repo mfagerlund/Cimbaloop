@@ -1,0 +1,3 @@
+note("<c4 bb f eb>*8")
+.add(note(perlin.range(0,.5))) // <------ warble
+.clip(2).s("gm_electric_guitar_clean")

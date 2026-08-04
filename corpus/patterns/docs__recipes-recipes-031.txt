@@ -1,0 +1,2 @@
+samples('github:bubobubobubobubo/dough-waveforms')
+note("c2*8").s("wt_dbass").n(run(8)).fast(2)

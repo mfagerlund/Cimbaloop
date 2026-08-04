@@ -1,0 +1,4157 @@
+{
+  "note": "Observed period by cycle-fingerprint repetition. Patterns denied by the static filter (incl. all samples() users) are not executed.",
+  "corpus": {
+    "repo": "https://codeberg.org/uzu/strudel",
+    "commit": "ebc25467c0f117a7e7b9b11378e21cac94d730fd"
+  },
+  "maxCyclesProbed": 128,
+  "summary": {
+    "maxCyclesProbed": 128,
+    "all": {
+      "scanned": 524,
+      "ran": 461,
+      "repeated": 420,
+      "neverRepeatedWithin": 41,
+      "threw": 59,
+      "queryThrew": 2,
+      "silent": 2,
+      "notAPattern": 0,
+      "withinCap": {
+        "1": 230,
+        "2": 277,
+        "4": 359,
+        "8": 402,
+        "16": 409,
+        "32": 417
+      },
+      "fractionWithin16": 0.8872,
+      "medianPeriod": 1
+    },
+    "tunes": {
+      "scanned": 31,
+      "ran": 27,
+      "repeated": 10,
+      "neverRepeatedWithin": 17,
+      "threw": 2,
+      "queryThrew": 1,
+      "silent": 1,
+      "notAPattern": 0,
+      "withinCap": {
+        "1": 0,
+        "2": 0,
+        "4": 2,
+        "8": 2,
+        "16": 2,
+        "32": 7
+      },
+      "fractionWithin16": 0.0741,
+      "medianPeriod": 32
+    },
+    "docs": {
+      "scanned": 493,
+      "ran": 434,
+      "repeated": 410,
+      "neverRepeatedWithin": 24,
+      "threw": 57,
+      "queryThrew": 1,
+      "silent": 1,
+      "notAPattern": 0,
+      "withinCap": {
+        "1": 230,
+        "2": 277,
+        "4": 357,
+        "8": 400,
+        "16": 407,
+        "32": 410
+      },
+      "fractionWithin16": 0.9378,
+      "medianPeriod": 1
+    }
+  },
+  "histogram": {
+    "1": 230,
+    "2": 47,
+    "3": 20,
+    "4": 62,
+    "5": 5,
+    "6": 5,
+    "7": 1,
+    "8": 32,
+    "9": 1,
+    "11": 1,
+    "12": 1,
+    "16": 4,
+    "20": 1,
+    "24": 4,
+    "32": 3,
+    "48": 1,
+    "51": 1,
+    "64": 1
+  },
+  "results": [
+    {
+      "id": "tunes/swimming",
+      "kind": "tune",
+      "status": "ok",
+      "period": 51,
+      "ms": 120,
+      "slow": false
+    },
+    {
+      "id": "tunes/giantSteps",
+      "kind": "tune",
+      "status": "ok",
+      "period": 20,
+      "ms": 157,
+      "slow": false
+    },
+    {
+      "id": "tunes/zeldasRescue",
+      "kind": "tune",
+      "status": "ok",
+      "period": 48,
+      "ms": 99,
+      "slow": false
+    },
+    {
+      "id": "tunes/caverave",
+      "kind": "tune",
+      "status": "over-cap",
+      "period": null,
+      "ms": 347,
+      "slow": false
+    },
+    {
+      "id": "tunes/sampleDrums",
+      "kind": "tune",
+      "status": "ok",
+      "period": 4,
+      "ms": 21,
+      "slow": false
+    },
+    {
+      "id": "tunes/barryHarris",
+      "kind": "tune",
+      "status": "ok",
+      "period": 64,
+      "ms": 52,
+      "slow": false
+    },
+    {
+      "id": "tunes/blippyRhodes",
+      "kind": "tune",
+      "status": "ok",
+      "period": 32,
+      "ms": 194,
+      "slow": false
+    },
+    {
+      "id": "tunes/wavyKalimba",
+      "kind": "tune",
+      "status": "over-cap",
+      "period": null,
+      "ms": 231,
+      "slow": false
+    },
+    {
+      "id": "tunes/festivalOfFingers",
+      "kind": "tune",
+      "status": "query-threw",
+      "error": "Scale name C is incomplete. Make sure to use \":\" instead of spaces, example: .scale(\"C:major\")"
+    },
+    {
+      "id": "tunes/undergroundPlumber",
+      "kind": "tune",
+      "status": "ok",
+      "period": 24,
+      "ms": 114,
+      "slow": false
+    },
+    {
+      "id": "tunes/goodTimes",
+      "kind": "tune",
+      "status": "silent"
+    },
+    {
+      "id": "tunes/echoPiano",
+      "kind": "tune",
+      "status": "ok",
+      "period": 4,
+      "ms": 417,
+      "slow": false
+    },
+    {
+      "id": "tunes/sml1",
+      "kind": "tune",
+      "status": "ok",
+      "period": 24,
+      "ms": 56,
+      "slow": false
+    },
+    {
+      "id": "tunes/randomBells",
+      "kind": "tune",
+      "status": "over-cap",
+      "period": null,
+      "ms": 72,
+      "slow": false
+    },
+    {
+      "id": "tunes/waa2",
+      "kind": "tune",
+      "status": "over-cap",
+      "period": null,
+      "ms": 194,
+      "slow": false
+    },
+    {
+      "id": "tunes/festivalOfFingers3",
+      "kind": "tune",
+      "status": "over-cap",
+      "period": null,
+      "ms": 270,
+      "slow": false
+    },
+    {
+      "id": "tunes/meltingsubmarine",
+      "kind": "tune",
+      "status": "over-cap",
+      "period": null,
+      "ms": 1359,
+      "slow": false
+    },
+    {
+      "id": "tunes/bassFuge",
+      "kind": "tune",
+      "status": "over-cap",
+      "period": null,
+      "ms": 1418,
+      "slow": false
+    },
+    {
+      "id": "tunes/chop",
+      "kind": "tune",
+      "status": "ok",
+      "period": 32,
+      "ms": 546,
+      "slow": false
+    },
+    {
+      "id": "tunes/delay",
+      "kind": "tune",
+      "status": "over-cap",
+      "period": null,
+      "ms": 326,
+      "slow": false
+    },
+    {
+      "id": "tunes/orbit",
+      "kind": "tune",
+      "status": "over-cap",
+      "period": null,
+      "ms": 257,
+      "slow": false
+    },
+    {
+      "id": "tunes/belldub",
+      "kind": "tune",
+      "status": "over-cap",
+      "period": null,
+      "ms": 1455,
+      "slow": false
+    },
+    {
+      "id": "tunes/dinofunk",
+      "kind": "tune",
+      "status": "over-cap",
+      "period": null,
+      "ms": 1474,
+      "slow": false
+    },
+    {
+      "id": "tunes/sampleDemo",
+      "kind": "tune",
+      "status": "over-cap",
+      "period": null,
+      "ms": 981,
+      "slow": false
+    },
+    {
+      "id": "tunes/holyflute",
+      "kind": "tune",
+      "status": "over-cap",
+      "period": null,
+      "ms": 677,
+      "slow": false
+    },
+    {
+      "id": "tunes/flatrave",
+      "kind": "tune",
+      "status": "over-cap",
+      "period": null,
+      "ms": 1773,
+      "slow": false
+    },
+    {
+      "id": "tunes/amensister",
+      "kind": "tune",
+      "status": "over-cap",
+      "period": null,
+      "ms": 4357,
+      "slow": false
+    },
+    {
+      "id": "tunes/juxUndTollerei",
+      "kind": "tune",
+      "status": "over-cap",
+      "period": null,
+      "ms": 886,
+      "slow": false
+    },
+    {
+      "id": "tunes/csoundDemo",
+      "kind": "tune",
+      "status": "threw",
+      "error": "loadCsound is not defined"
+    },
+    {
+      "id": "tunes/loungeSponge",
+      "kind": "tune",
+      "status": "threw",
+      "error": "loadOrc is not defined"
+    },
+    {
+      "id": "tunes/arpoon",
+      "kind": "tune",
+      "status": "over-cap",
+      "period": null,
+      "ms": 1096,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-effects-001",
+      "kind": "docs",
+      "status": "ok",
+      "period": 8,
+      "ms": 86,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-effects-002",
+      "kind": "docs",
+      "status": "ok",
+      "period": 8,
+      "ms": 81,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-effects-003",
+      "kind": "docs",
+      "status": "ok",
+      "period": 8,
+      "ms": 86,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-effects-004",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 148,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-effects-005",
+      "kind": "docs",
+      "status": "ok",
+      "period": 8,
+      "ms": 346,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-effects-006",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 36,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-effects-007",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 46,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-effects-008",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 106,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-effects-009",
+      "kind": "docs",
+      "status": "ok",
+      "period": 16,
+      "ms": 45,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-effects-010",
+      "kind": "docs",
+      "status": "ok",
+      "period": 16,
+      "ms": 123,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-effects-011",
+      "kind": "docs",
+      "status": "ok",
+      "period": 16,
+      "ms": 184,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-effects-012",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 59,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-effects-013",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 59,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-effects-014",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 12,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-effects-015",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 52,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-effects-016",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 68,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-effects-017",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 80,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-effects-018",
+      "kind": "docs",
+      "status": "ok",
+      "period": 8,
+      "ms": 106,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-effects-019",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 68,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-effects-020",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 84,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-effects-021",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 74,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-effects-022",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 24,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-effects-023",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 17,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-effects-024",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 34,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-effects-025",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 45,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-effects-026",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 103,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-notes-001",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 32,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-notes-002",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 37,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-notes-003",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 44,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-notes-004",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 61,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-notes-005",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 58,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-notes-006",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 69,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-notes-007",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 95,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-notes-008",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 64,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-notes-009",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 26,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-notes-010",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 20,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-notes-011",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 37,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-notes-012",
+      "kind": "docs",
+      "status": "ok",
+      "period": 8,
+      "ms": 71,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-notes-013",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 35,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-notes-014",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 65,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-notes-015",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 87,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-notes-016",
+      "kind": "docs",
+      "status": "ok",
+      "period": 8,
+      "ms": 99,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-notes-017",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 26,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-notes-018",
+      "kind": "docs",
+      "status": "ok",
+      "period": 8,
+      "ms": 87,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-notes-019",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 46,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-notes-020",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 17,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-notes-021",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 19,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-notes-022",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 15,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-notes-023",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 33,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-notes-024",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 49,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-notes-025",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 81,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-notes-026",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 42,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-notes-027",
+      "kind": "docs",
+      "status": "ok",
+      "period": 8,
+      "ms": 84,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-notes-028",
+      "kind": "docs",
+      "status": "ok",
+      "period": 8,
+      "ms": 108,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-notes-030",
+      "kind": "docs",
+      "status": "ok",
+      "period": 8,
+      "ms": 252,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-001",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 6,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-003",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 10,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-004",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 28,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-005",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 41,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-006",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 24,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-007",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 49,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-008",
+      "kind": "docs",
+      "status": "ok",
+      "period": 8,
+      "ms": 16,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-009",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 53,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-010",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 41,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-011",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 20,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-012",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 36,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-013",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 33,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-014",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 127,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-015",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 51,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-016",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 159,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-017",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 41,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-018",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 37,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-019",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 48,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-020",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 34,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-021",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 62,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-022",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 81,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-023",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 76,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-024",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 26,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-025",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 46,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-026",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 28,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-027",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 37,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-028",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 34,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-029",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 34,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-030",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 34,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-031",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 13,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-032",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 23,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-033",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 19,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-034",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 41,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-035",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 49,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-036",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 62,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-037",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 37,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-038",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 109,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-039",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 316,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-040",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 432,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-first-sounds-041",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 98,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-getting-started-001",
+      "kind": "docs",
+      "status": "over-cap",
+      "period": null,
+      "ms": 1488,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-pattern-effects-001",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 98,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-pattern-effects-002",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 118,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-pattern-effects-003",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 124,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-pattern-effects-004",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 163,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-pattern-effects-005",
+      "kind": "docs",
+      "status": "ok",
+      "period": 6,
+      "ms": 148,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-pattern-effects-006",
+      "kind": "docs",
+      "status": "ok",
+      "period": 6,
+      "ms": 188,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-pattern-effects-007",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 197,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-pattern-effects-008",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 261,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-pattern-effects-009",
+      "kind": "docs",
+      "status": "ok",
+      "period": 8,
+      "ms": 238,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-pattern-effects-010",
+      "kind": "docs",
+      "status": "ok",
+      "period": 8,
+      "ms": 508,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-pattern-effects-011",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 70,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-pattern-effects-012",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 69,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-pattern-effects-013",
+      "kind": "docs",
+      "status": "ok",
+      "period": 8,
+      "ms": 180,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-pattern-effects-014",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 184,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-pattern-effects-015",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 68,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-pattern-effects-016",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 142,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-pattern-effects-017",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 116,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-pattern-effects-018",
+      "kind": "docs",
+      "status": "ok",
+      "period": 3,
+      "ms": 70,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-pattern-effects-019",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 111,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-recap-001",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 28,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-recap-003",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 28,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-recap-005",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 41,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-recap-006",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 42,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-recap-027",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 21,
+      "slow": false
+    },
+    {
+      "id": "docs/de-workshop-recap-028",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 11,
+      "slow": false
+    },
+    {
+      "id": "docs/functions-intro-001",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 20,
+      "slow": false
+    },
+    {
+      "id": "docs/functions-intro-002",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 20,
+      "slow": false
+    },
+    {
+      "id": "docs/functions-intro-003",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 163,
+      "slow": false
+    },
+    {
+      "id": "docs/functions-intro-004",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 20,
+      "slow": false
+    },
+    {
+      "id": "docs/functions-intro-005",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 15,
+      "slow": false
+    },
+    {
+      "id": "docs/functions-intro-006",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 33,
+      "slow": false
+    },
+    {
+      "id": "docs/functions-value-modifiers-001",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 129,
+      "slow": false
+    },
+    {
+      "id": "docs/functions-value-modifiers-002",
+      "kind": "docs",
+      "status": "ok",
+      "period": 3,
+      "ms": 12,
+      "slow": false
+    },
+    {
+      "id": "docs/functions-value-modifiers-003",
+      "kind": "docs",
+      "status": "ok",
+      "period": 3,
+      "ms": 15,
+      "slow": false
+    },
+    {
+      "id": "docs/functions-value-modifiers-004",
+      "kind": "docs",
+      "status": "ok",
+      "period": 3,
+      "ms": 6,
+      "slow": false
+    },
+    {
+      "id": "docs/functions-value-modifiers-005",
+      "kind": "docs",
+      "status": "ok",
+      "period": 3,
+      "ms": 11,
+      "slow": false
+    },
+    {
+      "id": "docs/functions-value-modifiers-006",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 73,
+      "slow": false
+    },
+    {
+      "id": "docs/functions-value-modifiers-007",
+      "kind": "docs",
+      "status": "ok",
+      "period": 3,
+      "ms": 80,
+      "slow": false
+    },
+    {
+      "id": "docs/functions-value-modifiers-008",
+      "kind": "docs",
+      "status": "ok",
+      "period": 3,
+      "ms": 84,
+      "slow": false
+    },
+    {
+      "id": "docs/functions-value-modifiers-009",
+      "kind": "docs",
+      "status": "ok",
+      "period": 3,
+      "ms": 87,
+      "slow": false
+    },
+    {
+      "id": "docs/functions-value-modifiers-010",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 10,
+      "slow": false
+    },
+    {
+      "id": "docs/functions-value-modifiers-011",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 19,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-code-001",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 67,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-code-005",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 38,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-code-006",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 72,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-code-007",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 78,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-csound-001",
+      "kind": "docs",
+      "status": "threw",
+      "error": "loadOrc is not defined"
+    },
+    {
+      "id": "docs/learn-csound-002",
+      "kind": "docs",
+      "status": "threw",
+      "error": "loadOrc is not defined"
+    },
+    {
+      "id": "docs/learn-csound-003",
+      "kind": "docs",
+      "status": "threw",
+      "error": "loadCsound is not defined"
+    },
+    {
+      "id": "docs/learn-effects-001",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 25,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-effects-002",
+      "kind": "docs",
+      "status": "threw",
+      "error": "s(...).decay(...).n(...).scale(...).room(...).roomsize(...).p is not a function"
+    },
+    {
+      "id": "docs/learn-effects-003",
+      "kind": "docs",
+      "status": "threw",
+      "error": "s(...).decay(...).n(...).scale(...).room(...).roomsize(...).p is not a function"
+    },
+    {
+      "id": "docs/learn-effects-004",
+      "kind": "docs",
+      "status": "threw",
+      "error": "s(...).decay(...).n(...).scale(...).room(...).roomsize(...).orbit(...).p is not a function"
+    },
+    {
+      "id": "docs/learn-effects-005",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 21,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-effects-006",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 236,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-effects-007",
+      "kind": "docs",
+      "status": "over-cap",
+      "period": null,
+      "ms": 2938,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-effects-008",
+      "kind": "docs",
+      "status": "ok",
+      "period": 32,
+      "ms": 454,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-effects-009",
+      "kind": "docs",
+      "status": "ok",
+      "period": 16,
+      "ms": 3394,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-faq-001",
+      "kind": "docs",
+      "status": "threw",
+      "error": "s(...).bank(...).p is not a function"
+    },
+    {
+      "id": "docs/learn-faq-002",
+      "kind": "docs",
+      "status": "threw",
+      "error": "s(...).bank(...).p is not a function"
+    },
+    {
+      "id": "docs/learn-faq-003",
+      "kind": "docs",
+      "status": "threw",
+      "error": "arrange(...).p is not a function"
+    },
+    {
+      "id": "docs/learn-faq-004",
+      "kind": "docs",
+      "status": "threw",
+      "error": "m(...).pick(...).p is not a function"
+    },
+    {
+      "id": "docs/learn-faq-005",
+      "kind": "docs",
+      "status": "ok",
+      "period": 8,
+      "ms": 201,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-getting-started-001",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 19,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-getting-started-002",
+      "kind": "docs",
+      "status": "over-cap",
+      "period": null,
+      "ms": 1390,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-hydra-001",
+      "kind": "docs",
+      "status": "threw",
+      "error": "initHydra is not defined"
+    },
+    {
+      "id": "docs/learn-hydra-002",
+      "kind": "docs",
+      "status": "threw",
+      "error": "initHydra is not defined"
+    },
+    {
+      "id": "docs/learn-hydra-003",
+      "kind": "docs",
+      "status": "threw",
+      "error": "initHydra is not defined"
+    },
+    {
+      "id": "docs/learn-hydra-004",
+      "kind": "docs",
+      "status": "threw",
+      "error": "initHydra is not defined"
+    },
+    {
+      "id": "docs/learn-input-output-001",
+      "kind": "docs",
+      "status": "threw",
+      "error": "chord(...).voicing(...).midi is not a function"
+    },
+    {
+      "id": "docs/learn-input-output-002",
+      "kind": "docs",
+      "status": "threw",
+      "error": "note(...).midi is not a function"
+    },
+    {
+      "id": "docs/learn-input-output-003",
+      "kind": "docs",
+      "status": "threw",
+      "error": "midicmd(...).midi is not a function"
+    },
+    {
+      "id": "docs/learn-input-output-004",
+      "kind": "docs",
+      "status": "threw",
+      "error": "note(...).control(...).midi is not a function"
+    },
+    {
+      "id": "docs/learn-input-output-005",
+      "kind": "docs",
+      "status": "threw",
+      "error": "note(...).ccn(...).ccv(...).midi is not a function"
+    },
+    {
+      "id": "docs/learn-input-output-006",
+      "kind": "docs",
+      "status": "threw",
+      "error": "note(...).midi is not a function"
+    },
+    {
+      "id": "docs/learn-input-output-007",
+      "kind": "docs",
+      "status": "threw",
+      "error": "progNum(...).midi is not a function"
+    },
+    {
+      "id": "docs/learn-input-output-008",
+      "kind": "docs",
+      "status": "threw",
+      "error": "note(...).sysex(...).midi is not a function"
+    },
+    {
+      "id": "docs/learn-input-output-009",
+      "kind": "docs",
+      "status": "threw",
+      "error": "note(...).midibend(...).midi is not a function"
+    },
+    {
+      "id": "docs/learn-input-output-010",
+      "kind": "docs",
+      "status": "threw",
+      "error": "note(...).miditouch(...).midi is not a function"
+    },
+    {
+      "id": "docs/learn-input-output-011",
+      "kind": "docs",
+      "status": "threw",
+      "error": "s(...).osc is not a function"
+    },
+    {
+      "id": "docs/learn-input-output-012",
+      "kind": "docs",
+      "status": "threw",
+      "error": "m(...).mqtt is not a function"
+    },
+    {
+      "id": "docs/learn-input-output-013",
+      "kind": "docs",
+      "status": "threw",
+      "error": "sound(...).speed(...).mqtt is not a function"
+    },
+    {
+      "id": "docs/learn-lfo-001",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 17,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-lfo-002",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 16,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-lfo-003",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 19,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-lfo-004",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 11,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-lfo-005",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 23,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-lfo-006",
+      "kind": "docs",
+      "status": "threw",
+      "error": "s(...).bank(...).postgain(...).p is not a function"
+    },
+    {
+      "id": "docs/learn-lfo-007",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 28,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-lfo-008",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 13,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-lfo-009",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 26,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-lfo-010",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 31,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-lfo-011",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 21,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-lfo-012",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 40,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-lfo-013",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 25,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-lfo-014",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 100,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-lfo-015",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 262,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-lfo-016",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 31,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-lfo-017",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 63,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-lfo-018",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 50,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-001",
+      "kind": "docs",
+      "status": "ok",
+      "period": 8,
+      "ms": 163,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-002",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 27,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-003",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 49,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-004",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 53,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-005",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 64,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-006",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 15,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-007",
+      "kind": "docs",
+      "status": "ok",
+      "period": 11,
+      "ms": 22,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-008",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 16,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-009",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 14,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-010",
+      "kind": "docs",
+      "status": "ok",
+      "period": 5,
+      "ms": 15,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-011",
+      "kind": "docs",
+      "status": "ok",
+      "period": 6,
+      "ms": 16,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-012",
+      "kind": "docs",
+      "status": "ok",
+      "period": 3,
+      "ms": 54,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-013",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 45,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-014",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 51,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-015",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 65,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-016",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 79,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-017",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 94,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-018",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 53,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-019",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 10,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-020",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 8,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-021",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 46,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-022",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 23,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-023",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 43,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-024",
+      "kind": "docs",
+      "status": "over-cap",
+      "period": null,
+      "ms": 49,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-025",
+      "kind": "docs",
+      "status": "over-cap",
+      "period": null,
+      "ms": 94,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-026",
+      "kind": "docs",
+      "status": "over-cap",
+      "period": null,
+      "ms": 20,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-027",
+      "kind": "docs",
+      "status": "ok",
+      "period": 5,
+      "ms": 37,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-028",
+      "kind": "docs",
+      "status": "ok",
+      "period": 3,
+      "ms": 48,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-029",
+      "kind": "docs",
+      "status": "ok",
+      "period": 3,
+      "ms": 40,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-030",
+      "kind": "docs",
+      "status": "ok",
+      "period": 3,
+      "ms": 41,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-031",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 27,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-034",
+      "kind": "docs",
+      "status": "over-cap",
+      "period": null,
+      "ms": 27,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-035",
+      "kind": "docs",
+      "status": "over-cap",
+      "period": null,
+      "ms": 34,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-036",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 39,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-037",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 27,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-038",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 111,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-039",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 46,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-040",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 48,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-041",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 57,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-042",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 64,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-043",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 34,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-045",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 79,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-046",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 47,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-047",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 69,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-048",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 57,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mini-notation-049",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 4,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mondo-notation-003",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 15,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mondo-notation-007",
+      "kind": "docs",
+      "status": "ok",
+      "period": 5,
+      "ms": 193,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mondo-notation-009",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 24,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-mondo-notation-011",
+      "kind": "docs",
+      "status": "over-cap",
+      "period": null,
+      "ms": 257,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-notes-001",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 36,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-notes-002",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 34,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-notes-003",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 38,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-notes-006",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 30,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-notes-008",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 34,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-notes-009",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 36,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-notes-010",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 27,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-notes-011",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 32,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-samples-001",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 93,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-samples-002",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 7,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-samples-003",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 39,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-samples-004",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 108,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-samples-005",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 182,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-samples-006",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 121,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-samples-007",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 172,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-samples-008",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 143,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-samples-009",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 68,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-samples-010",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 49,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-samples-011",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 63,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-samples-012",
+      "kind": "docs",
+      "status": "ok",
+      "period": 3,
+      "ms": 30,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-samples-013",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 111,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-samples-014",
+      "kind": "docs",
+      "status": "ok",
+      "period": 8,
+      "ms": 126,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-samples-015",
+      "kind": "docs",
+      "status": "threw",
+      "error": "n(...).s(...).p is not a function"
+    },
+    {
+      "id": "docs/learn-samples-016",
+      "kind": "docs",
+      "status": "threw",
+      "error": "s(...).chop(...).speed(...).p is not a function"
+    },
+    {
+      "id": "docs/learn-sounds-001",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 26,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-sounds-002",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 26,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-sounds-003",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 35,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-sounds-004",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 34,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-sounds-005",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 50,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-sounds-006",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 143,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-stepwise-001",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 161,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-stepwise-002",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 77,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-stepwise-003",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 47,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-stepwise-004",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 52,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-stepwise-005",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 86,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-stepwise-006",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 82,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-stepwise-007",
+      "kind": "docs",
+      "status": "ok",
+      "period": 5,
+      "ms": 62,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-stepwise-008",
+      "kind": "docs",
+      "status": "ok",
+      "period": 9,
+      "ms": 50,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-stepwise-009",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 419,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-stepwise-010",
+      "kind": "docs",
+      "status": "ok",
+      "period": 6,
+      "ms": 245,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-strudel-vs-tidal-001",
+      "kind": "docs",
+      "status": "threw",
+      "error": "n(...).scale(...).p is not a function"
+    },
+    {
+      "id": "docs/learn-synths-001",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 104,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-synths-002",
+      "kind": "docs",
+      "status": "ok",
+      "period": 3,
+      "ms": 9,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-synths-003",
+      "kind": "docs",
+      "status": "ok",
+      "period": 3,
+      "ms": 118,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-synths-004",
+      "kind": "docs",
+      "status": "ok",
+      "period": 3,
+      "ms": 23,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-synths-005",
+      "kind": "docs",
+      "status": "ok",
+      "period": 8,
+      "ms": 90,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-synths-006",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 354,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-synths-007",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 141,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-synths-008",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 297,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-synths-009",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 590,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-synths-010",
+      "kind": "docs",
+      "status": "over-cap",
+      "period": null,
+      "ms": 102,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-synths-011",
+      "kind": "docs",
+      "status": "over-cap",
+      "period": null,
+      "ms": 340,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-synths-012",
+      "kind": "docs",
+      "status": "over-cap",
+      "period": null,
+      "ms": 1373,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-synths-013",
+      "kind": "docs",
+      "status": "over-cap",
+      "period": null,
+      "ms": 1938,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-synths-014",
+      "kind": "docs",
+      "status": "ok",
+      "period": 5,
+      "ms": 317,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-tonal-001",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 807,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-tonal-002",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 75,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-tonal-003",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 69,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-tonal-004",
+      "kind": "docs",
+      "status": "query-threw",
+      "error": "note \"E3\" is not in scale \"bebop\""
+    },
+    {
+      "id": "docs/learn-tonal-005",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 21,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-tonal-006",
+      "kind": "docs",
+      "status": "over-cap",
+      "period": null,
+      "ms": 569,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-visual-feedback-001",
+      "kind": "docs",
+      "status": "over-cap",
+      "period": null,
+      "ms": 279,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-visual-feedback-002",
+      "kind": "docs",
+      "status": "over-cap",
+      "period": null,
+      "ms": 363,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-visual-feedback-003",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 54,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-visual-feedback-004",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 52,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-visual-feedback-005",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 63,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-visual-feedback-006",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 68,
+      "slow": false
+    },
+    {
+      "id": "docs/learn-xen-001",
+      "kind": "docs",
+      "status": "threw",
+      "error": "i is not defined"
+    },
+    {
+      "id": "docs/learn-xen-002",
+      "kind": "docs",
+      "status": "threw",
+      "error": "i is not defined"
+    },
+    {
+      "id": "docs/learn-xen-003",
+      "kind": "docs",
+      "status": "threw",
+      "error": "i is not defined"
+    },
+    {
+      "id": "docs/learn-xen-004",
+      "kind": "docs",
+      "status": "threw",
+      "error": "i is not defined"
+    },
+    {
+      "id": "docs/learn-xen-005",
+      "kind": "docs",
+      "status": "threw",
+      "error": "i is not defined"
+    },
+    {
+      "id": "docs/learn-xen-006",
+      "kind": "docs",
+      "status": "threw",
+      "error": "i is not defined"
+    },
+    {
+      "id": "docs/learn-xen-007",
+      "kind": "docs",
+      "status": "threw",
+      "error": "i is not defined"
+    },
+    {
+      "id": "docs/learn-xen-008",
+      "kind": "docs",
+      "status": "threw",
+      "error": "i is not defined"
+    },
+    {
+      "id": "docs/learn-xen-009",
+      "kind": "docs",
+      "status": "threw",
+      "error": "i is not defined"
+    },
+    {
+      "id": "docs/recipes-arpeggios-001",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 26,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-arpeggios-002",
+      "kind": "docs",
+      "status": "ok",
+      "period": 8,
+      "ms": 28,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-arpeggios-003",
+      "kind": "docs",
+      "status": "ok",
+      "period": 8,
+      "ms": 53,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-arpeggios-004",
+      "kind": "docs",
+      "status": "ok",
+      "period": 8,
+      "ms": 76,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-arpeggios-005",
+      "kind": "docs",
+      "status": "ok",
+      "period": 8,
+      "ms": 159,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-arpeggios-006",
+      "kind": "docs",
+      "status": "ok",
+      "period": 8,
+      "ms": 385,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-microrhythms-001",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 50,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-microrhythms-002",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 42,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-recipes-001",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 56,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-recipes-002",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 86,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-recipes-003",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 165,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-recipes-004",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 132,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-recipes-005",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 108,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-recipes-006",
+      "kind": "docs",
+      "status": "over-cap",
+      "period": null,
+      "ms": 424,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-recipes-007",
+      "kind": "docs",
+      "status": "over-cap",
+      "period": null,
+      "ms": 192,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-recipes-008",
+      "kind": "docs",
+      "status": "over-cap",
+      "period": null,
+      "ms": 153,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-recipes-009",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 56,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-recipes-010",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 101,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-recipes-011",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 69,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-recipes-012",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 16,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-recipes-013",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 25,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-recipes-014",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 43,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-recipes-015",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 24,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-recipes-016",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 12,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-recipes-017",
+      "kind": "docs",
+      "status": "ok",
+      "period": 3,
+      "ms": 60,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-recipes-018",
+      "kind": "docs",
+      "status": "over-cap",
+      "period": null,
+      "ms": 221,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-recipes-019",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 92,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-recipes-020",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 87,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-recipes-021",
+      "kind": "docs",
+      "status": "over-cap",
+      "period": null,
+      "ms": 211,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-recipes-022",
+      "kind": "docs",
+      "status": "over-cap",
+      "period": null,
+      "ms": 162,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-recipes-023",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 81,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-recipes-024",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 102,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-recipes-025",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 104,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-recipes-026",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 86,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-recipes-027",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 82,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-recipes-028",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 85,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-recipes-029",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 27,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-recipes-030",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 63,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-recipes-031",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 218,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-recipes-032",
+      "kind": "docs",
+      "status": "over-cap",
+      "period": null,
+      "ms": 418,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-rhythms-001",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 17,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-rhythms-002",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 15,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-rhythms-003",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 27,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-rhythms-004",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 63,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-rhythms-005",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 68,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-rhythms-006",
+      "kind": "docs",
+      "status": "ok",
+      "period": 12,
+      "ms": 88,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-rhythms-007",
+      "kind": "docs",
+      "status": "ok",
+      "period": 24,
+      "ms": 179,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-rhythms-008",
+      "kind": "docs",
+      "status": "ok",
+      "period": 24,
+      "ms": 384,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-rhythms-009",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 41,
+      "slow": false
+    },
+    {
+      "id": "docs/recipes-rhythms-010",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 50,
+      "slow": false
+    },
+    {
+      "id": "docs/technical-manual-patterns-001",
+      "kind": "docs",
+      "status": "silent"
+    },
+    {
+      "id": "docs/technical-manual-repl-001",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 39,
+      "slow": false
+    },
+    {
+      "id": "docs/technical-manual-repl-002",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 72,
+      "slow": false
+    },
+    {
+      "id": "docs/technical-manual-repl-003",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 22,
+      "slow": false
+    },
+    {
+      "id": "docs/technical-manual-sounds-001",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 52,
+      "slow": false
+    },
+    {
+      "id": "docs/understand-cycles-001",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 4,
+      "slow": false
+    },
+    {
+      "id": "docs/understand-cycles-002",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 30,
+      "slow": false
+    },
+    {
+      "id": "docs/understand-cycles-003",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 38,
+      "slow": false
+    },
+    {
+      "id": "docs/understand-cycles-004",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 20,
+      "slow": false
+    },
+    {
+      "id": "docs/understand-cycles-005",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 49,
+      "slow": false
+    },
+    {
+      "id": "docs/understand-cycles-006",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 39,
+      "slow": false
+    },
+    {
+      "id": "docs/understand-cycles-008",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 76,
+      "slow": false
+    },
+    {
+      "id": "docs/understand-cycles-009",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 37,
+      "slow": false
+    },
+    {
+      "id": "docs/understand-cycles-010",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 44,
+      "slow": false
+    },
+    {
+      "id": "docs/understand-cycles-011",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 64,
+      "slow": false
+    },
+    {
+      "id": "docs/understand-cycles-012",
+      "kind": "docs",
+      "status": "ok",
+      "period": 7,
+      "ms": 22,
+      "slow": false
+    },
+    {
+      "id": "docs/understand-cycles-013",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 39,
+      "slow": false
+    },
+    {
+      "id": "docs/understand-pitch-001",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 99,
+      "slow": false
+    },
+    {
+      "id": "docs/understand-pitch-002",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 23,
+      "slow": false
+    },
+    {
+      "id": "docs/understand-pitch-003",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 29,
+      "slow": false
+    },
+    {
+      "id": "docs/understand-pitch-004",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 44,
+      "slow": false
+    },
+    {
+      "id": "docs/understand-voicings-001",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 33,
+      "slow": false
+    },
+    {
+      "id": "docs/understand-voicings-002",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 30,
+      "slow": false
+    },
+    {
+      "id": "docs/understand-voicings-003",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 38,
+      "slow": false
+    },
+    {
+      "id": "docs/understand-voicings-004",
+      "kind": "docs",
+      "status": "threw",
+      "error": "note(...).room(...)._pitchwheel is not a function"
+    },
+    {
+      "id": "docs/understand-voicings-005",
+      "kind": "docs",
+      "status": "ok",
+      "period": 8,
+      "ms": 75,
+      "slow": false
+    },
+    {
+      "id": "docs/understand-voicings-006",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 50,
+      "slow": false
+    },
+    {
+      "id": "docs/understand-voicings-007",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 41,
+      "slow": false
+    },
+    {
+      "id": "docs/understand-voicings-008",
+      "kind": "docs",
+      "status": "ok",
+      "period": 3,
+      "ms": 48,
+      "slow": false
+    },
+    {
+      "id": "docs/understand-voicings-009",
+      "kind": "docs",
+      "status": "ok",
+      "period": 8,
+      "ms": 126,
+      "slow": false
+    },
+    {
+      "id": "docs/understand-voicings-010",
+      "kind": "docs",
+      "status": "ok",
+      "period": 8,
+      "ms": 44,
+      "slow": false
+    },
+    {
+      "id": "docs/understand-voicings-011",
+      "kind": "docs",
+      "status": "ok",
+      "period": 8,
+      "ms": 299,
+      "slow": false
+    },
+    {
+      "id": "docs/understand-voicings-012",
+      "kind": "docs",
+      "status": "ok",
+      "period": 8,
+      "ms": 149,
+      "slow": false
+    },
+    {
+      "id": "docs/understand-voicings-013",
+      "kind": "docs",
+      "status": "over-cap",
+      "period": null,
+      "ms": 396,
+      "slow": false
+    },
+    {
+      "id": "docs/understand-voicings-014",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 296,
+      "slow": false
+    },
+    {
+      "id": "docs/understand-voicings-015",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 211,
+      "slow": false
+    },
+    {
+      "id": "docs/understand-voicings-016",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 221,
+      "slow": false
+    },
+    {
+      "id": "docs/understand-voicings-017",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 228,
+      "slow": false
+    },
+    {
+      "id": "docs/understand-voicings-018",
+      "kind": "docs",
+      "status": "threw",
+      "error": "n(...).set(...).voicing(...).dec(...).p is not a function"
+    },
+    {
+      "id": "docs/workshop-first-effects-001",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 125,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-effects-002",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 185,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-effects-003",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 54,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-effects-004",
+      "kind": "docs",
+      "status": "threw",
+      "error": "sound(...).gain(...).p is not a function"
+    },
+    {
+      "id": "docs/workshop-first-effects-005",
+      "kind": "docs",
+      "status": "threw",
+      "error": "sound(...).gain(...).p is not a function"
+    },
+    {
+      "id": "docs/workshop-first-effects-006",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 79,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-effects-007",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 90,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-effects-008",
+      "kind": "docs",
+      "status": "threw",
+      "error": "note(...).sound(...).delay(...).p is not a function"
+    },
+    {
+      "id": "docs/workshop-first-effects-009",
+      "kind": "docs",
+      "status": "ok",
+      "period": 8,
+      "ms": 47,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-effects-010",
+      "kind": "docs",
+      "status": "threw",
+      "error": "note(...).sound(...).delay(...).p is not a function"
+    },
+    {
+      "id": "docs/workshop-first-effects-011",
+      "kind": "docs",
+      "status": "threw",
+      "error": "note(...).sound(...).delay(...).p is not a function"
+    },
+    {
+      "id": "docs/workshop-first-effects-012",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 70,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-effects-013",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 90,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-effects-014",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 14,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-effects-015",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 59,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-effects-017",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 94,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-effects-018",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 137,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-effects-019",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 67,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-effects-021",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 184,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-effects-022",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 38,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-effects-023",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 33,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-effects-024",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 54,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-effects-025",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 81,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-effects-026",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 59,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-notes-011",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 80,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-notes-013",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 92,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-notes-014",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 96,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-notes-015",
+      "kind": "docs",
+      "status": "ok",
+      "period": 8,
+      "ms": 106,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-notes-017",
+      "kind": "docs",
+      "status": "ok",
+      "period": 8,
+      "ms": 112,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-notes-018",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 81,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-notes-020",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 40,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-notes-025",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 151,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-notes-026",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 178,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-notes-028",
+      "kind": "docs",
+      "status": "threw",
+      "error": "note(...).sound(...).lpf(...).p is not a function"
+    },
+    {
+      "id": "docs/workshop-first-sounds-011",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 44,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-sounds-012",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 101,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-sounds-013",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 69,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-sounds-014",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 63,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-sounds-015",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 225,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-sounds-016",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 62,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-sounds-026",
+      "kind": "docs",
+      "status": "ok",
+      "period": 6,
+      "ms": 24,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-sounds-028",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 78,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-sounds-031",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 28,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-sounds-032",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 44,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-sounds-033",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 32,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-sounds-034",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 85,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-sounds-035",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 103,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-sounds-036",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 96,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-sounds-038",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 110,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-sounds-039",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 247,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-first-sounds-040",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 499,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-motors-001",
+      "kind": "docs",
+      "status": "threw",
+      "error": "move is not defined"
+    },
+    {
+      "id": "docs/workshop-motors-002",
+      "kind": "docs",
+      "status": "threw",
+      "error": "move is not defined"
+    },
+    {
+      "id": "docs/workshop-motors-003",
+      "kind": "docs",
+      "status": "threw",
+      "error": "move is not defined"
+    },
+    {
+      "id": "docs/workshop-motors-004",
+      "kind": "docs",
+      "status": "threw",
+      "error": "move is not defined"
+    },
+    {
+      "id": "docs/workshop-motors-005",
+      "kind": "docs",
+      "status": "threw",
+      "error": "move is not defined"
+    },
+    {
+      "id": "docs/workshop-pattern-effects-001",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 155,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-pattern-effects-002",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 162,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-pattern-effects-003",
+      "kind": "docs",
+      "status": "threw",
+      "error": "n(...).sound(...).pan(...).p is not a function"
+    },
+    {
+      "id": "docs/workshop-pattern-effects-004",
+      "kind": "docs",
+      "status": "threw",
+      "error": "n(...).sound(...).pan(...).color(...).p is not a function"
+    },
+    {
+      "id": "docs/workshop-pattern-effects-005",
+      "kind": "docs",
+      "status": "ok",
+      "period": 3,
+      "ms": 229,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-pattern-effects-006",
+      "kind": "docs",
+      "status": "threw",
+      "error": "note(...).s(...).slow(...).color(...).p is not a function"
+    },
+    {
+      "id": "docs/workshop-pattern-effects-007",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 179,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-pattern-effects-008",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 240,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-pattern-effects-009",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 280,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-pattern-effects-010",
+      "kind": "docs",
+      "status": "threw",
+      "error": "n(...).scale(...).sound(...).room(...).delay(...).p is not a function"
+    },
+    {
+      "id": "docs/workshop-pattern-effects-011",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 152,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-pattern-effects-012",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 116,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-pattern-effects-013",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 415,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-pattern-effects-014",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 838,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-pattern-effects-015",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 106,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-pattern-effects-016",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 211,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-pattern-effects-017",
+      "kind": "docs",
+      "status": "ok",
+      "period": 4,
+      "ms": 179,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-pattern-effects-018",
+      "kind": "docs",
+      "status": "ok",
+      "period": 3,
+      "ms": 110,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-pattern-effects-019",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 170,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-recap-001",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 70,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-recap-017",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 68,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-recap-019",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 181,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-recap-024",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 203,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-recap-025",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 32,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-recap-026",
+      "kind": "docs",
+      "status": "ok",
+      "period": 1,
+      "ms": 75,
+      "slow": false
+    },
+    {
+      "id": "docs/workshop-recap-027",
+      "kind": "docs",
+      "status": "ok",
+      "period": 2,
+      "ms": 20,
+      "slow": false
+    }
+  ]
+}

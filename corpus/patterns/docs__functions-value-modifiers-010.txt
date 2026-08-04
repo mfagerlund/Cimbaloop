@@ -1,0 +1,2 @@
+let x = createParam('x')
+x(sine.range(0, 200))

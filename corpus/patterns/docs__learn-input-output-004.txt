@@ -1,0 +1,1 @@
+note("c a f e").control([74, sine.slow(4)]).midi()

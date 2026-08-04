@@ -1,0 +1,1 @@
+sound("hh hh, bd rim [~ cp] rim").bank("RolandTR707").ply(2)

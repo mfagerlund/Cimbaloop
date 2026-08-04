@@ -1,0 +1,2 @@
+sound("bd*2,<white pink brown>*8")
+.decay(.04).sustain(0)._scope()

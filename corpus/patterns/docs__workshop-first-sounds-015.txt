@@ -1,0 +1,1 @@
+sound("bd hh*32 rim hh*16")

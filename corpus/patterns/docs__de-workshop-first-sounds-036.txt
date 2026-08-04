@@ -1,0 +1,1 @@
+sound("bd*2, - cp, [- hh]*2").bank("RolandTR909")

@@ -1,0 +1,281 @@
+/**
+ * The sound browser — **the thing that replaces a `<select>` of 52 numbers.**
+ *
+ * ## Why the dropdown had to go
+ *
+ * `sn` has 52 samples named `ST0T0S0` … `STATASA`. A native `<select>` shows them as `:0 … :51`,
+ * collapses the moment one is chosen, and plays nothing until it has. So choosing a snare was:
+ * open, scroll, guess, close, listen, repeat — one audition per four gestures, with no way to
+ * compare two. That is not a picker, it is a lottery with a preview delay.
+ *
+ * Three things fix it, and all three are the point of this panel:
+ *
+ * - **It stays open.** Every click is a selection *and* an audition, and the next click is one
+ *   gesture away. Arrow keys walk the list, so holding `→` plays every snare in the pack in order.
+ * - **The samples are named.** `sample-file.ts`'s basenames are the pack's only self-description,
+ *   and they are frequently the whole answer: `cr:0` is `RIDED0` — a *ride*, under a name everyone
+ *   reads as crash — and `gretsch:2` is `brushsnare`, which is exactly what a jazz preset was
+ *   looking for while it used a ROM snare instead.
+ * - **Hush.** A kick auditioned against a running loop is a kick you cannot hear. The toggle mutes
+ *   every row without stopping the transport, so the playhead keeps running and unhushing costs no
+ *   cycle boundary. **Closing the panel always unhushes** — a hush that outlived its panel would
+ *   look exactly like the bug where the music stops.
+ *   ❗It silences the *pattern*, not the audio graph: hits already handed to the Web Audio clock,
+ *   and any sample still decaying, play out. So hush is quiet within a tick or two rather than
+ *   instantly, and a long cymbal can ring under the first audition. Stopping those would mean
+ *   tracking every live voice, which is a bigger change than the isolation is worth here.
+ *
+ * The preview is a direct `superdough` call on its own orbit (`audio.ts`), not a pattern, so none
+ * of this reaches the scheduler.
+ */
+import type { JSX } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { type Anchor, Popover } from './Popover.tsx';
+import { type PreviewVoice, preview } from '../audio.ts';
+import { coalesce } from '../engine.ts';
+import { SOUND_GROUPS, SOUND_LABELS, sampleFile, soundHint, variantCount } from './samples.ts';
+import type { Row } from './model.ts';
+
+/**
+ * Floor on the gap between two auditions.
+ *
+ * Holding an arrow key repeats at ~30 Hz. `coalesce` is **trailing**, which is the property that
+ * matters: whichever variant the key stops on is always the one you hear.
+ *
+ * ❗It is *not* the same number as `IMMEDIATE_MIN_MS`, and the earlier version saying so was
+ * reasoning from the wrong analogy. A slider drag's cost is CPU, so 60 ms is a throughput floor. An
+ * audition's cost is **audible overlap**, and superdough plays a sample for its whole file length
+ * regardless of the duration passed (`audio.ts`) — so at 60 ms a held arrow key stacks sixteen
+ * full-length one-shots a second. `audio.ts` now cuts each preview off with the next, which fixes
+ * the pile-up; this is separately raised to a tempo a human can actually distinguish one sample
+ * from the next at.
+ */
+const AUDITION_MIN_MS = 140;
+
+export function SoundMenu({
+  row,
+  anchor,
+  hushed,
+  onClose,
+  onHush,
+  onPick,
+}: {
+  row: Row;
+  anchor: Anchor;
+  hushed: boolean;
+  onClose: () => void;
+  onHush: (on: boolean) => void;
+  onPick: (sound: string, variant: number) => void;
+}): JSX.Element {
+  const sounds = useMemo(() => SOUND_GROUPS.flatMap((g) => g.sounds), []);
+  const variants = variantCount(row.sound);
+  const selected = useRef<HTMLButtonElement>(null);
+
+  // The row is the selection — there is no separate picker state, because every click has already
+  // been applied. That is what "no submit button" means here (P1), and it is why closing the panel
+  // needs no confirmation and no revert.
+  const [audible, setAudible] = useState(true);
+
+  const [failed, setFailed] = useState<string | null>(null);
+
+  const audition = useMemo(
+    () =>
+      coalesce<PreviewVoice>(AUDITION_MIN_MS, (v) => {
+        void preview(v, setFailed).then((ok) => {
+          if (ok) setFailed(null);
+        });
+      }),
+    [],
+  );
+  useEffect(() => () => audition.cancel(), [audition]);
+
+  /**
+   * ❗Unhush on unmount, not only in `close()`.
+   *
+   * Every deliberate way out — the scrim, Escape, the `×` — routes through `close()`, but the panel
+   * can also *vanish*: `Grid` renders it only while its row still exists, so removing the row
+   * unmounts it with `close()` never called, leaving `hushed` true and no control on screen to undo
+   * it. That is the "looks exactly like the music died" failure this file's header warns about,
+   * reachable by a route the header did not consider. Tying the unhush to the component's lifetime
+   * makes it structural rather than a property of one code path.
+   */
+  useEffect(() => () => onHush(false), []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /**
+   * Apply and hear.
+   *
+   * The row's speed and filter come along so the sample is auditioned as the row will play it.
+   * Its **gain does not** — comparing a hat at 0.22 against a kick at 1.0 tells you about the mix,
+   * not about the samples, so `preview` uses a fixed level. (The comment here used to claim both.)
+   */
+  // ❗Clearing on *success*, not only on the next `pick`. The note used to be cleared in one place
+  // — `pick`, after its no-op early return — so a sample that failed cold and then played perfectly
+  // on Space, or on an arrow at the end of the list, kept saying it had not played. In the panel
+  // whose whole job is telling "played" from "did not", a stale "did not" is the same lie inverted.
+  const hear = (sound: string, variant: number): void => {
+    if (!audible) return;
+    audition.push({ sound, variant, speed: row.speed, lpf: row.lpf });
+  };
+
+  const pick = (sound: string, variant: number): void => {
+    // ❗A no-op must stay a no-op. Holding → at the end of the list, or ↑↓ onto the current sound,
+    // used to call `onPick` at the key-repeat rate: a new `Loop`, a rebuilt `Doc` and a full
+    // re-render, ~30 times a second, on the thread the scheduler wakes on — which is `engine.ts`'s
+    // documented way of stopping the music, arrived at by pressing a key that changes nothing.
+    if (sound === row.sound && variant === row.variant) return;
+    onPick(sound, variant);
+    hear(sound, variant);
+  };
+
+  // Keeping the current sample on screen is the whole reason the arrow keys are usable: 52 chips do
+  // not fit, and a selection that scrolls out of view is a selection you have to hunt for again.
+  // ❗Deferred a frame, not called inline. `scrollIntoView` forces a synchronous layout of a
+  // 52-item grid, and a held arrow key changes the selection ~30 times a second — on the thread
+  // the scheduler wakes on, which is `engine.ts`'s documented way of losing a tick and stopping the
+  // music. One frame coalesces the whole burst into one layout.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => selected.current?.scrollIntoView({ block: 'nearest' }));
+    return () => cancelAnimationFrame(frame);
+  }, [row.sound, row.variant]);
+
+  /**
+   * ← → walks the samples, ↑ ↓ walks the sounds — which is the direction each list runs on screen.
+   *
+   * On `window` rather than the panel because nothing here holds focus: clicking a chip focuses
+   * that chip, and the next arrow press would otherwise be a button-to-button focus move.
+   */
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      // ❗Space and Enter belong to whatever is focused. Swallowing them on `window` made every
+      // button in this panel keyboard-dead — pressing Space on the focused `hush` button
+      // re-auditioned the current sample instead of hushing, because `preventDefault` on the
+      // keydown suppresses the button's synthesised click. In a panel that advertises keyboard
+      // navigation, that is a contradiction rather than an accessibility footnote.
+      const onAControl = e.target instanceof HTMLElement && e.target.closest('.pop__bar') !== null;
+      const at = sounds.indexOf(row.sound);
+      const step = (d: number) => {
+        e.preventDefault();
+        pick(row.sound, Math.max(0, Math.min(variants - 1, row.variant + d)));
+      };
+      const jump = (d: number) => {
+        e.preventDefault();
+        // Wraps, so ↑ from the first sound lands on the last rather than doing nothing. The list is
+        // a ring of forty names, not a document. `at === -1` means the row is on a real pack sound
+        // that the picker does not offer — no chip is lit, so start from the top rather than from
+        // whatever index the modulo happens to produce.
+        const next = at === -1 ? sounds[0] : sounds[(at + d + sounds.length) % sounds.length];
+        if (next !== undefined) pick(next, 0);
+      };
+      if (e.key === 'ArrowRight') step(1);
+      else if (e.key === 'ArrowLeft') step(-1);
+      else if (e.key === 'ArrowDown') jump(1);
+      else if (e.key === 'ArrowUp') jump(-1);
+      else if ((e.key === ' ' || e.key === 'Enter') && !onAControl) {
+        // Replay the current one. `pick` would see no change and correctly do nothing, so this
+        // goes straight to the audition.
+        e.preventDefault();
+        hear(row.sound, row.variant);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  const close = () => {
+    // ❗Unconditionally. See the header: a hush that survives its panel is indistinguishable from
+    // the loop having died, and the player has no control left on screen to undo it.
+    onHush(false);
+    onClose();
+  };
+
+  return (
+    <Popover
+      anchor={anchor}
+      wide
+      title={
+        <>
+          sound — {row.sound}
+          <span className="pop__of">:{row.variant}</span>
+        </>
+      }
+      onClose={close}
+    >
+      <div className="pop__bar">
+        <button
+          type="button"
+          className={`toggle ${hushed ? 'toggle--on' : ''}`}
+          onClick={() => onHush(!hushed)}
+          title="Mute every row so you can hear the sample by itself. The loop keeps running, and closing this panel always unmutes."
+        >
+          {hushed ? 'hushed' : 'hush the loop'}
+        </button>
+        <button
+          type="button"
+          className={`toggle ${audible ? 'toggle--on' : ''}`}
+          onClick={() => setAudible(!audible)}
+          title="Play each sample as you select it."
+        >
+          {audible ? 'audition' : 'silent picking'}
+        </button>
+        <span className="spacer" />
+        <span className="pop__note">← → sample · ↑ ↓ sound</span>
+      </div>
+
+      <div className="browse">
+        <div className="browse__sounds">
+          {SOUND_GROUPS.map((g) => (
+            <div key={g.label} className="browse__group">
+              <span className="browse__glabel">{g.label}</span>
+              {g.sounds.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  className={`browse__sound ${s === row.sound ? 'browse__sound--sel' : ''}`}
+                  onClick={() => pick(s, 0)}
+                  title={soundHint(s)}
+                >
+                  {s}
+                  <span className="browse__count">{variantCount(s)}</span>
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
+
+        <div className="browse__variants">
+          {Array.from({ length: variants }, (_, i) => {
+            const file = sampleFile(row.sound, i);
+            const on = i === row.variant;
+            return (
+              <button
+                key={i}
+                type="button"
+                ref={on ? selected : null}
+                className={`browse__v ${on ? 'browse__v--sel' : ''}`}
+                onClick={() => pick(row.sound, i)}
+                // No `.wav` — the pack is not consistent about it (`bd/BT0A0A7.wav` but
+                // `808bd/BD0000.WAV`) and `sample-pack.ts` strips the extension, so appending one
+                // would be inventing a filename that does not exist half the time.
+                title={file === undefined ? `${row.sound}:${i}` : `${row.sound}:${i} — ${file}`}
+              >
+                <span className="browse__n">:{i}</span>
+                <span className="browse__file">{file ?? ''}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* ❗A failed audition says so. It used to be silence, which in a panel whose entire job is
+          to make samples audible is the one message that cannot be distinguished from a working
+          sample you happen not to like. `preview` hands over superdough's own sentence — including
+          "sound X not found! Is it loaded?", the `rim`/`oh` bug naming itself. */}
+      {failed !== null && <p className="pop__note pop__note--bad">{failed}</p>}
+
+      <p className="pop__note">
+        {SOUND_LABELS[row.sound] ?? row.sound}
+      </p>
+    </Popover>
+  );
+}

@@ -1,0 +1,1 @@
+s("bd*2 [[~ lt] sd:3] lt:1 [ht mt*2]").slow(2)

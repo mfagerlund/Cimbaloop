@@ -1,0 +1,2 @@
+sound("bd*2, ~ <sd cp>, [~ hh]*2")
+.bank("RolandTR909")

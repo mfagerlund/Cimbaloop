@@ -1,0 +1,4 @@
+"<C^7 A7b13 Dm7 G7>*2".layer(
+  x => x.voicings('lefthand').struct("[~ x]*2").note(),
+  x => x.rootNotes(2).note().s('sawtooth').cutoff(800)
+)

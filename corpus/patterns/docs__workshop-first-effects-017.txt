@@ -1,0 +1,1 @@
+sound("hh*16").lpf(saw.range(500, 2000))

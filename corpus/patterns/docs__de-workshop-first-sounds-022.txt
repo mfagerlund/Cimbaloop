@@ -1,0 +1,1 @@
+sound("jazz:0 jazz:1 [jazz:4 jazz:2] jazz:3*2")

@@ -1,0 +1,3 @@
+// livecode.orc by Steven Yi
+await loadOrc('github:kunstmusik/csound-live-code/master/livecode.orc')
+note("c a f e").csound('FM1')

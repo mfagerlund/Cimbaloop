@@ -1,0 +1,1 @@
+s("bd sd [~ bd] sd, hh*8").off(1/16, x=>x.speed(2))

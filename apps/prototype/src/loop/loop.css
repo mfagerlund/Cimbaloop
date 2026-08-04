@@ -1,0 +1,835 @@
+/*
+ * The loop editor.
+ *
+ * Instrument, not document: dense, high-contrast, everything reachable without scrolling. The lit
+ * cell is the only saturated colour on the page, so a pattern reads as shape at a glance.
+ */
+
+:root {
+  color-scheme: dark;
+
+  --ground: #0e100e;
+  --panel: #171a16;
+  --panel-lift: #1f231d;
+  --line: #292e26;
+  --line-strong: #3a4034;
+
+  --ink: #e9ebe3;
+  --ink-dim: #8f958a;
+  --ink-faint: #5f6558;
+
+  --lit: #e0a33f;
+  --lit-soft: #7a5a20;
+  --head: #6fb2d8;
+  --bad: #d2705a;
+
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font: 15px/1.5 var(--sans);
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--lit);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}
+
+/* No fixed measure. A step sequencer is as wide as its steps, and the row that reads comfortably
+   at eight cells is unusable at sixteen inside 78rem. The cap is only there to stop a 4-cell row
+   from stretching across an ultrawide. */
+.shell {
+  max-width: 140rem;
+  margin: 0 auto;
+  padding: 1.2rem clamp(0.8rem, 2.5vw, 2rem) 3rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.top h1 {
+  font: 600 1.15rem/1.2 var(--mono);
+  margin: 0 0 0.3rem;
+}
+
+.sub {
+  margin: 0;
+  color: var(--ink-dim);
+  max-width: 70ch;
+  font-size: 0.88rem;
+}
+
+.sub strong {
+  color: var(--ink);
+}
+
+/* ── transport ──────────────────────────────────────────────────────────────────────────── */
+
+.transport,
+.add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.6rem 0.8rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.btn {
+  font: 0.85rem var(--mono);
+  background: var(--panel-lift);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  padding: 0.45rem 0.9rem;
+}
+
+.btn--primary {
+  background: var(--lit);
+  color: #17130a;
+  border-color: var(--lit);
+  font-weight: 600;
+}
+
+.btn--primary:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Pickers, never steppers — walking a closed set with ‹ › was the playtest's first complaint. */
+.pick {
+  font: 0.8rem var(--mono);
+  background: var(--panel-lift);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  padding: 0.25rem 0.35rem;
+}
+
+.pick--sound {
+  min-width: 4.6rem;
+  color: var(--lit);
+}
+
+.pick--preset {
+  min-width: 9rem;
+}
+
+/* The row's sample, as one button opening the browser. Fixed width, so `sd` and `industrial` leave
+   the row's controls in exactly the same places — the same discipline as `.toggle--fixed`, and it
+   matters more here because the label carries a `:n` that appears and disappears. */
+.pick--voice {
+  flex: none;
+  width: 8rem;
+  display: flex;
+  align-items: baseline;
+  gap: 0.3rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pick--voice:hover {
+  border-color: var(--lit-soft);
+}
+
+.pick__name {
+  color: var(--lit);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pick__n {
+  color: var(--ink-dim);
+  margin-left: auto;
+}
+
+/* Same reason as the two above: `2` and `32` are different widths and the row length changes. */
+.pick--steps {
+  flex: none;
+  width: 3.5rem;
+}
+
+.pick--variant {
+  padding-inline: 0.15rem;
+  color: var(--ink-dim);
+}
+
+.pick--variant:disabled {
+  opacity: 0.35;
+}
+
+kbd {
+  font: 0.75rem var(--mono);
+  background: var(--panel-lift);
+  border: 1px solid var(--line-strong);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  padding: 0 0.28rem;
+  color: var(--ink);
+}
+
+.slider {
+  accent-color: var(--lit);
+  width: 4.5rem;
+  vertical-align: middle;
+}
+
+.tool {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.tool--wide .slider {
+  width: 9rem;
+}
+
+.tool__label {
+  font: 0.65rem var(--mono);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.readout {
+  font: 0.75rem var(--mono);
+  color: var(--ink-dim);
+  font-variant-numeric: tabular-nums;
+  min-width: 3.8rem;
+}
+
+.toggle {
+  font: 0.72rem var(--mono);
+  background: var(--panel-lift);
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  padding: 0.25rem 0.5rem;
+  color: var(--ink-dim);
+}
+
+/* A tool button whose label changes with the row's state — `spread` ↔ `3/8`, `⋯` ↔ `/2 ›`.
+   Sized once for the longest label so the buttons after it do not slide sideways when a row is
+   edited, which made two rows' tools disagree about where anything was. */
+.toggle--fixed {
+  min-width: 4rem;
+  text-align: center;
+}
+
+.toggle:hover {
+  border-color: var(--lit);
+  color: var(--ink);
+}
+
+.toggle--on {
+  border-color: var(--lit);
+  color: var(--lit);
+  background: rgb(224 163 63 / 0.12);
+}
+
+.toggle--danger:hover {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+
+.error {
+  display: flex;
+  gap: 0.7rem;
+  align-items: center;
+  padding: 0.5rem 0.8rem;
+  border: 1px solid var(--bad);
+  border-radius: 6px;
+  color: var(--bad);
+  font: 0.8rem var(--mono);
+}
+
+/* ── grid ───────────────────────────────────────────────────────────────────────────────── */
+
+.grid {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  /* Painting means dragging across cells; without this the browser starts a text selection. */
+  user-select: none;
+  touch-action: none;
+
+  /* One scroller for the whole grid, not one per row: rows have to stay in vertical register, and
+     independent scroll positions would break that the moment two rows had different lengths. */
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding-bottom: 0.2rem;
+
+  --cell: 1.85rem;
+  --cell-gap: 0.25rem;
+  --steps: 8;
+  /* The step column, identical on every row — the longest row's width, set from `--steps`. */
+  --strip: calc(var(--steps) * (var(--cell) + var(--cell-gap)) - var(--cell-gap));
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 10.5rem var(--strip) minmax(max-content, 1fr);
+  grid-template-areas:
+    'head cells tools'
+    'head text  text';
+  align-items: center;
+  gap: 0.2rem 0.7rem;
+  padding: 0.5rem 0.8rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  min-width: max-content;
+}
+
+.row--muted {
+  opacity: 0.45;
+}
+
+.row__head {
+  grid-area: head;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.row__mute {
+  width: 1.5rem;
+  height: 1.5rem;
+  flex: none;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+  color: var(--ink-faint);
+  font: 0.6rem var(--mono);
+  display: grid;
+  place-items: center;
+}
+
+.row__mute--on {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+
+.row__tools {
+  grid-area: tools;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.row__text {
+  grid-area: text;
+  font: 0.72rem var(--mono);
+  color: var(--ink-faint);
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+/* ── cells ──────────────────────────────────────────────────────────────────────────────── */
+
+/* ❗Fixed, never elastic. A cell that stretches to fill the row makes its width depend on
+   everything *beside* the row — a longer sound name, `spread` growing to `spread 3/8` — and rows
+   that no longer line up vertically are worse than a scrollbar. */
+.cells {
+  grid-area: cells;
+  display: flex;
+  gap: var(--cell-gap);
+  /* A nudged row slides off the grid by exactly the fraction of a step it is late or early. */
+  --nudge: 0;
+  transform: translateX(calc(var(--nudge) * (var(--cell) + var(--cell-gap))));
+}
+
+.cell {
+  --in-step: 0;
+  position: relative;
+  flex: 0 0 var(--cell);
+  height: 2.6rem;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: var(--panel-lift);
+  display: grid;
+  place-items: center;
+  transition: background-color 70ms linear, border-color 70ms linear;
+}
+
+/* A step that says something of its own — its own sample, an accent, a filter. Deliberately a
+   corner mark and not a colour: the saturated fill already means "this step sounds". */
+.cell--custom::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  border-top: 5px solid var(--head);
+  border-left: 5px solid transparent;
+}
+
+.cell--on.cell--custom::after {
+  border-top-color: #17130a;
+}
+
+.cell__count {
+  font: 700 0.8rem var(--mono);
+  color: #17130a;
+}
+
+/* A hit nudged inside its own step slides from the middle of the cell toward its right edge —
+   `--in-step` is 0…1 of the step, so it never leaves the cell it belongs to. */
+.cell__hits,
+.cell__count {
+  position: absolute;
+  top: 50%;
+  left: calc(50% + var(--in-step) * 50%);
+  transform: translate(-50%, -50%);
+}
+
+/* Every fourth cell reads a touch brighter, so the beat is countable without a ruler. */
+.cell--accent {
+  border-color: var(--line-strong);
+  background: #24291f;
+}
+
+.cell:hover {
+  border-color: var(--lit-soft);
+}
+
+.cell--on {
+  background: var(--lit);
+  border-color: var(--lit);
+}
+
+/* The playhead is per row: a short row wraps early, and watching two rows drift apart is the
+   whole point of letting rows have different lengths. */
+.cell--head {
+  box-shadow: inset 0 0 0 2px var(--head);
+}
+
+.cell__hits {
+  display: flex;
+  gap: 2px;
+}
+
+.cell__hits i {
+  width: 3px;
+  height: 12px;
+  border-radius: 1px;
+  background: #17130a;
+}
+
+/* ── source ─────────────────────────────────────────────────────────────────────────────── */
+
+.source {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.6rem 0.9rem;
+}
+
+.source summary {
+  cursor: pointer;
+  font: 0.75rem var(--mono);
+  color: var(--ink-dim);
+  letter-spacing: 0.05em;
+}
+
+.source pre {
+  font: 0.8rem/1.6 var(--mono);
+  color: var(--ink);
+  overflow-x: auto;
+  margin: 0.7rem 0;
+}
+
+.source code {
+  font-family: var(--mono);
+  color: var(--ink);
+}
+
+/* ── popovers ───────────────────────────────────────────────────────────────────────────── */
+
+.pop__scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+}
+
+.pop {
+  position: fixed;
+  z-index: 11;
+  width: 21rem;
+  max-width: calc(100vw - 1rem);
+  max-height: calc(100vh - 1rem);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.7rem 0.85rem 0.8rem;
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  box-shadow: 0 14px 40px rgb(0 0 0 / 0.55);
+}
+
+.pop--wide {
+  width: 34rem;
+}
+
+.pop__title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font: 600 0.85rem var(--mono);
+  padding-bottom: 0.35rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.pop__of {
+  color: var(--ink-faint);
+  font-weight: 400;
+}
+
+.pop__close {
+  font: 1rem/1 var(--mono);
+  color: var(--ink-faint);
+  padding: 0 0.2rem;
+}
+
+.pop__close:hover {
+  color: var(--ink);
+}
+
+.pop__field {
+  display: grid;
+  grid-template-columns: 3.2rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.pop__label {
+  font: 0.7rem var(--mono);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.pop__control {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+/* The panel is where the fiddly values live — nudges, cutoffs, ratios — and it is the one place
+   with room to spare, so everything in it is set a step larger than the same widget in the row.
+   The row's controls stay compact because they sit beside the steps and compete with them; a
+   popover competes with nothing. */
+.pop__control .pick,
+.pop__control .readout,
+.pop__control .toggle {
+  font-size: 0.88rem;
+}
+
+.pop__control .pick {
+  min-width: 0;
+  flex: 1 1 auto;
+  padding-block: 0.3rem;
+}
+
+.pop__control .pick--variant {
+  flex: 0 0 auto;
+}
+
+.pop__control .slider {
+  flex: 1 1 auto;
+  width: auto;
+}
+
+/* ── the sound browser ──────────────────────────────────────────────────────────────────────
+ *
+ * Two lists side by side, and the axis each one runs on is the axis its arrow keys use: sounds
+ * vertical (↑ ↓), samples flowing left to right (← →). That correspondence is the only thing
+ * making 52 chips navigable without looking at them, which is the point — you are listening.
+ */
+
+.pop__bar {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.browse {
+  display: grid;
+  grid-template-columns: 7.5rem minmax(0, 1fr);
+  gap: 0.6rem;
+  /* Bounded rather than free: the panel must not grow past the viewport when `sn` (52) is open,
+     and the two columns scroll independently so walking samples never moves the sound list. */
+  height: 20rem;
+}
+
+.browse__sounds,
+.browse__variants {
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.25rem;
+  background: var(--ground);
+}
+
+.browse__group {
+  display: flex;
+  flex-direction: column;
+}
+
+.browse__glabel {
+  font: 0.6rem var(--mono);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  padding: 0.35rem 0.3rem 0.15rem;
+}
+
+.browse__sound {
+  display: flex;
+  align-items: baseline;
+  gap: 0.3rem;
+  font: 0.8rem var(--mono);
+  color: var(--ink);
+  text-align: left;
+  padding: 0.2rem 0.35rem;
+  border-radius: 4px;
+}
+
+.browse__sound:hover {
+  background: var(--panel-lift);
+}
+
+.browse__sound--sel {
+  background: var(--lit-soft);
+  color: var(--ink);
+}
+
+.browse__count {
+  margin-left: auto;
+  font-size: 0.7rem;
+  color: var(--ink-faint);
+}
+
+.browse__sound--sel .browse__count {
+  color: var(--ink-dim);
+}
+
+.browse__variants {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  align-content: start;
+  gap: 0.15rem;
+}
+
+.browse__v {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  min-width: 0;
+  font: 0.78rem var(--mono);
+  padding: 0.22rem 0.35rem;
+  border-radius: 4px;
+  text-align: left;
+}
+
+.browse__v:hover {
+  background: var(--panel-lift);
+}
+
+.browse__v--sel {
+  background: var(--lit);
+  color: var(--ground);
+}
+
+.browse__n {
+  flex: none;
+  color: var(--ink-faint);
+}
+
+.browse__v--sel .browse__n {
+  color: var(--ground);
+  opacity: 0.7;
+}
+
+/* The pack's filename, which is usually the only description of the sample there is. Ellipsised
+   rather than wrapped: a chip that grows a second line would reflow the whole grid on selection. */
+.browse__file {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-dim);
+}
+
+.browse__v--sel .browse__file {
+  color: var(--ground);
+}
+
+/* A preview that failed says so. In a panel whose entire job is to make samples audible, silence
+   is the one message that cannot be told apart from a working sample you happen not to like. */
+.pop__note--bad {
+  color: var(--bad);
+  font-family: var(--mono);
+  word-break: break-word;
+}
+
+.pop__reset {
+  flex: none;
+  font: 0.8rem/1 var(--mono);
+  color: var(--ink-faint);
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 0.2rem 0.3rem;
+}
+
+.pop__reset:hover:not(:disabled) {
+  color: var(--lit);
+  border-color: var(--line-strong);
+}
+
+.pop__reset:disabled {
+  opacity: 0.25;
+  cursor: default;
+}
+
+.pop__blurb,
+.pop__note {
+  margin: 0;
+  font-size: 0.76rem;
+  color: var(--ink-dim);
+}
+
+.pop__note {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  color: var(--ink-faint);
+}
+
+.pop__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-top: 0.4rem;
+  border-top: 1px solid var(--line);
+}
+
+/* hits — the ▲▼ replacement, and the reason the panel exists at all */
+.hits {
+  display: flex;
+  gap: 2px;
+  flex: 1 1 auto;
+}
+
+.hits__b {
+  flex: 1 1 0;
+  font: 0.85rem var(--mono);
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  padding: 0.2rem 0;
+  color: var(--ink-dim);
+  text-align: center;
+}
+
+.hits__b:hover {
+  border-color: var(--lit-soft);
+  color: var(--ink);
+}
+
+.hits__b--sel {
+  background: var(--lit);
+  border-color: var(--lit);
+  color: #17130a;
+  font-weight: 700;
+}
+
+/* spreads */
+.spreads {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.spread {
+  display: grid;
+  grid-template-columns: 2.8rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0.35rem;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  text-align: left;
+}
+
+.spread:hover {
+  border-color: var(--line-strong);
+  background: var(--panel-lift);
+}
+
+.spread--matched {
+  border-color: var(--lit);
+  background: rgb(224 163 63 / 0.1);
+}
+
+.spread__n {
+  font: 0.85rem var(--mono);
+  color: var(--ink-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.spread--matched .spread__n {
+  color: var(--lit);
+}
+
+.spread__dots {
+  display: flex;
+  gap: 2px;
+}
+
+.spread__dots i {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 2px;
+  background: var(--line-strong);
+}
+
+.spread__dots i.on {
+  background: var(--lit);
+}
+
+.spread__name {
+  grid-column: 2;
+  font-size: 0.76rem;
+  color: var(--ink-faint);
+}
+
+.spread__name:empty {
+  display: none;
+}

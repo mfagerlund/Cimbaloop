@@ -1,0 +1,1 @@
+setcpm(45); sound("bd sd [- bd] sd")

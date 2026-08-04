@@ -1,0 +1,2 @@
+setcpm(100/2)
+sound("bd sd, hh*4").bank("RolandTR505")

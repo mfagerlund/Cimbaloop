@@ -1,0 +1,4 @@
+samples('github:yaxu/clean-breaks')
+s("amen")
+  .splice(8, "<0 1 2 3 4*2 5 6 [6 7]>*2")
+  .cut(1).rarely(ply("2"))

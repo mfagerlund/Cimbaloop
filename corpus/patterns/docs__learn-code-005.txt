@@ -1,0 +1,1 @@
+s("piano").note("c a f e")

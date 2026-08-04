@@ -1,0 +1,1 @@
+sound("bd [sd hh]*2")

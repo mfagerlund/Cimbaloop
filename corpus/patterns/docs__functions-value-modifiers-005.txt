@@ -1,0 +1,1 @@
+cat('c', 'e', 'g').note().log()

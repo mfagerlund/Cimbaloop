@@ -1,0 +1,2 @@
+note("48 67 63 [62, 58]")
+.sound("piano gm_electric_guitar_muted")

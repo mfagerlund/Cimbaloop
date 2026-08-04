@@ -1,0 +1,1 @@
+anchor("<c4 g4 c5 g5>").chord("C").voicing().room(.5)

@@ -1,0 +1,537 @@
+{
+  "note": "Static triage only. NOT a safety certificate — see packages/loopgraph/src/sandbox/filter.ts.",
+  "corpus": {
+    "repo": "https://codeberg.org/uzu/strudel",
+    "commit": "ebc25467c0f117a7e7b9b11378e21cac94d730fd"
+  },
+  "scanned": 529,
+  "byVerdict": {
+    "allow": 491,
+    "flag": 1,
+    "deny": 37
+  },
+  "byRule": {
+    "network": 34,
+    "parse-error": 3,
+    "computed-access": 7,
+    "host-escape": 4
+  },
+  "byName": {
+    "network:samples": 34,
+    "computed-access:[computed]": 7,
+    "host-escape:prototype": 4,
+    "parse-error:Unexpected token (1:7)": 1,
+    "parse-error:Unexpected token (1:15)": 1,
+    "parse-error:Unexpected token (1:17)": 1
+  },
+  "denied": [
+    {
+      "id": "tunes/sampleDrums",
+      "verdict": "deny",
+      "url": "https://codeberg.org/uzu/strudel/src/commit/ebc25467c0f117a7e7b9b11378e21cac94d730fd/website/src/repl/tunes.mjs#L169",
+      "findings": [
+        {
+          "rule": "network",
+          "name": "samples",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "tunes/blippyRhodes",
+      "verdict": "deny",
+      "url": "https://codeberg.org/uzu/strudel/src/commit/ebc25467c0f117a7e7b9b11378e21cac94d730fd/website/src/repl/tunes.mjs#L193",
+      "findings": [
+        {
+          "rule": "network",
+          "name": "samples",
+          "line": 5
+        }
+      ]
+    },
+    {
+      "id": "tunes/wavyKalimba",
+      "verdict": "deny",
+      "url": "https://codeberg.org/uzu/strudel/src/commit/ebc25467c0f117a7e7b9b11378e21cac94d730fd/website/src/repl/tunes.mjs#L236",
+      "findings": [
+        {
+          "rule": "network",
+          "name": "samples",
+          "line": 7
+        }
+      ]
+    },
+    {
+      "id": "tunes/undergroundPlumber",
+      "verdict": "deny",
+      "url": "https://codeberg.org/uzu/strudel/src/commit/ebc25467c0f117a7e7b9b11378e21cac94d730fd/website/src/repl/tunes.mjs#L289",
+      "findings": [
+        {
+          "rule": "network",
+          "name": "samples",
+          "line": 6
+        }
+      ]
+    },
+    {
+      "id": "tunes/randomBells",
+      "verdict": "deny",
+      "url": "https://codeberg.org/uzu/strudel/src/commit/ebc25467c0f117a7e7b9b11378e21cac94d730fd/website/src/repl/tunes.mjs#L387",
+      "findings": [
+        {
+          "rule": "network",
+          "name": "samples",
+          "line": 5
+        }
+      ]
+    },
+    {
+      "id": "tunes/meltingsubmarine",
+      "verdict": "deny",
+      "url": "https://codeberg.org/uzu/strudel/src/commit/ebc25467c0f117a7e7b9b11378e21cac94d730fd/website/src/repl/tunes.mjs#L455",
+      "findings": [
+        {
+          "rule": "network",
+          "name": "samples",
+          "line": 5
+        }
+      ]
+    },
+    {
+      "id": "tunes/bassFuge",
+      "verdict": "deny",
+      "url": "https://codeberg.org/uzu/strudel/src/commit/ebc25467c0f117a7e7b9b11378e21cac94d730fd/website/src/repl/tunes.mjs#L532",
+      "findings": [
+        {
+          "rule": "network",
+          "name": "samples",
+          "line": 5
+        },
+        {
+          "rule": "network",
+          "name": "samples",
+          "line": 7
+        }
+      ]
+    },
+    {
+      "id": "tunes/chop",
+      "verdict": "deny",
+      "url": "https://codeberg.org/uzu/strudel/src/commit/ebc25467c0f117a7e7b9b11378e21cac94d730fd/website/src/repl/tunes.mjs#L562",
+      "findings": [
+        {
+          "rule": "network",
+          "name": "samples",
+          "line": 5
+        }
+      ]
+    },
+    {
+      "id": "tunes/belldub",
+      "verdict": "deny",
+      "url": "https://codeberg.org/uzu/strudel/src/commit/ebc25467c0f117a7e7b9b11378e21cac94d730fd/website/src/repl/tunes.mjs#L604",
+      "findings": [
+        {
+          "rule": "network",
+          "name": "samples",
+          "line": 5
+        }
+      ]
+    },
+    {
+      "id": "tunes/dinofunk",
+      "verdict": "deny",
+      "url": "https://codeberg.org/uzu/strudel/src/commit/ebc25467c0f117a7e7b9b11378e21cac94d730fd/website/src/repl/tunes.mjs#L644",
+      "findings": [
+        {
+          "rule": "network",
+          "name": "samples",
+          "line": 8
+        }
+      ]
+    },
+    {
+      "id": "tunes/amensister",
+      "verdict": "deny",
+      "url": "https://codeberg.org/uzu/strudel/src/commit/ebc25467c0f117a7e7b9b11378e21cac94d730fd/website/src/repl/tunes.mjs#L739",
+      "findings": [
+        {
+          "rule": "network",
+          "name": "samples",
+          "line": 5
+        }
+      ]
+    },
+    {
+      "id": "tunes/arpoon",
+      "verdict": "deny",
+      "url": "https://codeberg.org/uzu/strudel/src/commit/ebc25467c0f117a7e7b9b11378e21cac94d730fd/website/src/repl/tunes.mjs#L850",
+      "findings": [
+        {
+          "rule": "network",
+          "name": "samples",
+          "line": 7
+        }
+      ]
+    },
+    {
+      "id": "docs/learn-code-002",
+      "verdict": "deny",
+      "url": "https://codeberg.org/uzu/strudel/src/commit/ebc25467c0f117a7e7b9b11378e21cac94d730fd/website/src/pages/learn/code.mdx#L23",
+      "findings": [
+        {
+          "rule": "parse-error",
+          "name": "Unexpected token (1:7)",
+          "line": 0
+        }
+      ]
+    },
+    {
+      "id": "docs/learn-code-003",
+      "verdict": "deny",
+      "url": "https://codeberg.org/uzu/strudel/src/commit/ebc25467c0f117a7e7b9b11378e21cac94d730fd/website/src/pages/learn/code.mdx#L25",
+      "findings": [
+        {
+          "rule": "parse-error",
+          "name": "Unexpected token (1:15)",
+          "line": 0
+        }
+      ]
+    },
+    {
+      "id": "docs/learn-code-004",
+      "verdict": "deny",
+      "url": "https://codeberg.org/uzu/strudel/src/commit/ebc25467c0f117a7e7b9b11378e21cac94d730fd/website/src/pages/learn/code.mdx#L27",
+      "findings": [
+        {
+          "rule": "parse-error",
+          "name": "Unexpected token (1:17)",
+          "line": 0
+        }
+      ]
+    },
+    {
+      "id": "docs/learn-getting-started-002",
+      "verdict": "deny",
+      "url": "https://codeberg.org/uzu/strudel/src/commit/ebc25467c0f117a7e7b9b11378e21cac94d730fd/website/src/pages/learn/getting-started.mdx#L50",
+      "findings": [
+        {
+          "rule": "network",
+          "name": "samples",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "docs/learn-samples-009",
+      "verdict": "deny",
+      "url": "https://codeberg.org/uzu/strudel/src/commit/ebc25467c0f117a7e7b9b11378e21cac94d730fd/website/src/pages/learn/samples.mdx#L127",
+      "findings": [
+        {
+          "rule": "network",
+          "name": "samples",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "docs/learn-samples-010",
+      "verdict": "deny",
+      "url": "https://codeberg.org/uzu/strudel/src/commit/ebc25467c0f117a7e7b9b11378e21cac94d730fd/website/src/pages/learn/samples.mdx#L157",
+      "findings": [
+        {
+          "rule": "network",
+          "name": "samples",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "docs/learn-samples-011",
+      "verdict": "deny",
+      "url": "https://codeberg.org/uzu/strudel/src/commit/ebc25467c0f117a7e7b9b11378e21cac94d730fd/website/src/pages/learn/samples.mdx#L205",
+      "findings": [
+        {
+          "rule": "network",
+          "name": "samples",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "docs/learn-samples-012",
+      "verdict": "deny",
+      "url": "https://codeberg.org/uzu/strudel/src/commit/ebc25467c0f117a7e7b9b11378e21cac94d730fd/website/src/pages/learn/samples.mdx#L255",
+      "findings": [
+        {
+          "rule": "network",
+          "name": "samples",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "docs/learn-samples-013",
+      "verdict": "deny",
+      "url": "https://codeberg.org/uzu/strudel/src/commit/ebc25467c0f117a7e7b9b11378e21cac94d730fd/website/src/pages/learn/samples.mdx#L271",
+      "findings": [
+        {
+          "rule": "network",
+          "name": "samples",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "docs/learn-samples-014",
+      "verdict": "deny",
+      "url": "https://codeberg.org/uzu/strudel/src/commit/ebc25467c0f117a7e7b9b11378e21cac94d730fd/website/src/pages/learn/samples.mdx#L283",
+      "findings": [
+        {
+          "rule": "network",
+          "name": "samples",
+          "line": 2
+        }
+      ]
+    },
+    {
+      "id": "docs/learn-samples-015",
+      "verdict": "deny",
+      "url": "https://codeberg.org/uzu/strudel/src/commit/ebc25467c0f117a7e7b9b11378e21cac94d730fd/website/src/pages/learn/samples.mdx#L307",
+      "findings": [
+        {
+          "rule": "network",
+          "name": "samples",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "docs/learn-samples-016",
+      "verdict": "deny",
+      "url": "https://codeberg.org/uzu/strudel/src/commit/ebc25467c0f117a7e7b9b11378e21cac94d730fd/website/src/pages/learn/samples.mdx#L319",
+      "findings": [
+        {
+          "rule": "network",
+          "name": "samples",
+          "line": 1
+        },
+        {
+          "rule": "network",
+          "name": "samples",
+          "line": 2
+        }
+      ]
+    },
+    {
+      "id": "docs/learn-synths-013",
+      "verdict": "deny",
+      "url": "https://codeberg.org/uzu/strudel/src/commit/ebc25467c0f117a7e7b9b11378e21cac94d730fd/website/src/pages/learn/synths.mdx#L188",
+      "findings": [
+        {
+          "rule": "network",
+          "name": "samples",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "docs/recipes-microrhythms-003",
+      "verdict": "deny",
+      "url": "https://codeberg.org/uzu/strudel/src/commit/ebc25467c0f117a7e7b9b11378e21cac94d730fd/website/src/pages/recipes/microrhythms.mdx#L48",
+      "findings": [
+        {
+          "rule": "host-escape",
+          "name": "prototype",
+          "line": 1
+        },
+        {
+          "rule": "host-escape",
+          "name": "prototype",
+          "line": 1
+        },
+        {
+          "rule": "computed-access",
+          "name": "[computed]",
+          "line": 3
+        },
+        {
+          "rule": "computed-access",
+          "name": "[computed]",
+          "line": 4
+        },
+        {
+          "rule": "computed-access",
+          "name": "[computed]",
+          "line": 6
+        }
+      ]
+    },
+    {
+      "id": "docs/recipes-microrhythms-004",
+      "verdict": "deny",
+      "url": "https://codeberg.org/uzu/strudel/src/commit/ebc25467c0f117a7e7b9b11378e21cac94d730fd/website/src/pages/recipes/microrhythms.mdx#L64",
+      "findings": [
+        {
+          "rule": "host-escape",
+          "name": "prototype",
+          "line": 1
+        },
+        {
+          "rule": "host-escape",
+          "name": "prototype",
+          "line": 1
+        },
+        {
+          "rule": "computed-access",
+          "name": "[computed]",
+          "line": 3
+        },
+        {
+          "rule": "computed-access",
+          "name": "[computed]",
+          "line": 4
+        },
+        {
+          "rule": "computed-access",
+          "name": "[computed]",
+          "line": 6
+        }
+      ]
+    },
+    {
+      "id": "docs/recipes-recipes-005",
+      "verdict": "deny",
+      "url": "https://codeberg.org/uzu/strudel/src/commit/ebc25467c0f117a7e7b9b11378e21cac94d730fd/website/src/pages/recipes/recipes.mdx#L63",
+      "findings": [
+        {
+          "rule": "network",
+          "name": "samples",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "docs/recipes-recipes-006",
+      "verdict": "deny",
+      "url": "https://codeberg.org/uzu/strudel/src/commit/ebc25467c0f117a7e7b9b11378e21cac94d730fd/website/src/pages/recipes/recipes.mdx#L74",
+      "findings": [
+        {
+          "rule": "network",
+          "name": "samples",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "docs/recipes-recipes-007",
+      "verdict": "deny",
+      "url": "https://codeberg.org/uzu/strudel/src/commit/ebc25467c0f117a7e7b9b11378e21cac94d730fd/website/src/pages/recipes/recipes.mdx#L85",
+      "findings": [
+        {
+          "rule": "network",
+          "name": "samples",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "docs/recipes-recipes-008",
+      "verdict": "deny",
+      "url": "https://codeberg.org/uzu/strudel/src/commit/ebc25467c0f117a7e7b9b11378e21cac94d730fd/website/src/pages/recipes/recipes.mdx#L96",
+      "findings": [
+        {
+          "rule": "network",
+          "name": "samples",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "docs/recipes-recipes-019",
+      "verdict": "deny",
+      "url": "https://codeberg.org/uzu/strudel/src/commit/ebc25467c0f117a7e7b9b11378e21cac94d730fd/website/src/pages/recipes/recipes.mdx#L216",
+      "findings": [
+        {
+          "rule": "network",
+          "name": "samples",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "docs/recipes-recipes-020",
+      "verdict": "deny",
+      "url": "https://codeberg.org/uzu/strudel/src/commit/ebc25467c0f117a7e7b9b11378e21cac94d730fd/website/src/pages/recipes/recipes.mdx#L227",
+      "findings": [
+        {
+          "rule": "network",
+          "name": "samples",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "docs/recipes-recipes-021",
+      "verdict": "deny",
+      "url": "https://codeberg.org/uzu/strudel/src/commit/ebc25467c0f117a7e7b9b11378e21cac94d730fd/website/src/pages/recipes/recipes.mdx#L235",
+      "findings": [
+        {
+          "rule": "network",
+          "name": "samples",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "docs/recipes-recipes-030",
+      "verdict": "deny",
+      "url": "https://codeberg.org/uzu/strudel/src/commit/ebc25467c0f117a7e7b9b11378e21cac94d730fd/website/src/pages/recipes/recipes.mdx#L302",
+      "findings": [
+        {
+          "rule": "network",
+          "name": "samples",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "docs/recipes-recipes-031",
+      "verdict": "deny",
+      "url": "https://codeberg.org/uzu/strudel/src/commit/ebc25467c0f117a7e7b9b11378e21cac94d730fd/website/src/pages/recipes/recipes.mdx#L310",
+      "findings": [
+        {
+          "rule": "network",
+          "name": "samples",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "id": "docs/recipes-recipes-032",
+      "verdict": "deny",
+      "url": "https://codeberg.org/uzu/strudel/src/commit/ebc25467c0f117a7e7b9b11378e21cac94d730fd/website/src/pages/recipes/recipes.mdx#L318",
+      "findings": [
+        {
+          "rule": "network",
+          "name": "samples",
+          "line": 1
+        }
+      ]
+    }
+  ],
+  "flagged": [
+    {
+      "id": "docs/learn-hydra-003",
+      "verdict": "flag",
+      "url": "https://codeberg.org/uzu/strudel/src/commit/ebc25467c0f117a7e7b9b11378e21cac94d730fd/website/src/pages/learn/hydra.mdx#L64",
+      "findings": [
+        {
+          "rule": "computed-access",
+          "name": "[computed]",
+          "line": 5
+        }
+      ]
+    }
+  ]
+}

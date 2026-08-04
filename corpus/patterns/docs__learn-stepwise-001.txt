@@ -1,0 +1,1 @@
+fastcat("bd hh hh", "bd hh hh cp hh").sound()

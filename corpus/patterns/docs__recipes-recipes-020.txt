@@ -1,0 +1,2 @@
+samples('bubo:fox')
+n(run(8)).s("ftabla").early(2/8)

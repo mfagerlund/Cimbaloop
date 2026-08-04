@@ -1,0 +1,1 @@
+setcpm(90); sound("bd sd")

@@ -1,0 +1,3 @@
+
+$ def melody [0 1 2 3]
+$ n melody # scale C:minor

@@ -1,0 +1,2 @@
+"<c a f e>".off(1/8, add(7))
+  .note().piano().slow(2)

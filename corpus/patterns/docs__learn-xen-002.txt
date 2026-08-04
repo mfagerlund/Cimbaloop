@@ -1,0 +1,3 @@
+i("4 8 9 10 - - 5 7 9 11 - -").tune("tranh3")
+    .mul(getFreq('c3'))
+    .freq().clip(.5).room(1)

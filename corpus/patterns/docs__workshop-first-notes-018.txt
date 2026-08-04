@@ -1,0 +1,2 @@
+setcpm(60)
+note("c!2 [eb,<g a bb a>]").sound("piano")

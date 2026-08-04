@@ -1,0 +1,1 @@
+sound("bd [hh hh] rim [hh hh]")

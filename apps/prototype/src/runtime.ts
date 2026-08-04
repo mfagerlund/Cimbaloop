@@ -1,0 +1,135 @@
+/**
+ * The two injected boundaries, in one place: `eval.ts`'s `Runtime` and `equiv`'s `Clock`.
+ *
+ * Both exist because `packages/loopgraph` does not import Strudel. This file is where Strudel
+ * actually gets imported, and it is the only such file in the prototype.
+ *
+ * ## This is the prototype's stand-in for `vocab.ts`
+ *
+ * D12 makes the vocabulary the language definition: `eval.ts` consults it first and its verdict is
+ * final, which is how P3's per-level palette binds at execution rather than merely in the UI. The
+ * real `vocab.ts` is Phase 1 and carries arity, arg types, teaching blurbs and difficulty weights;
+ * this carries only the binding, because that is all the prototype needs to be honest.
+ *
+ * Two rules it must not break, both learned the hard way (`CLAUDE.md`, D12's four escapes):
+ *
+ *  - **`vocabulary()`, not an object literal.** A plain object resolves `VOCAB['constructor']` to
+ *    `Object`, and `Object.constructor` is `Function`. The helper is `Map`-backed.
+ *  - **Never reach for `pattern[op.fn]`.** `register()` puts every operator on
+ *    `Pattern.prototype`, so indexing the receiver authorises a *name* while the prototype chain
+ *    picks the *implementation*. `applyOp` calls the function the vocabulary returned; nothing
+ *    here should undo that.
+ */
+import * as core from '@strudel/core';
+import { mini } from '@strudel/mini';
+// ❗A side-effect import is NOT enough. It registers `.scale` on `Pattern.prototype`, which is
+// exactly the route D12 forbids: `applyOp` calls the function the vocabulary returned and never
+// indexes the receiver. So the *standalone* export is what has to be named here — and because a
+// missing name fails closed (`lookup` → `undefined` → `VocabularyError`), getting this wrong is
+// silent. `core.scale` is `undefined`; `scale` lives in `@strudel/tonal`.
+import { scale } from '@strudel/tonal';
+import { type Runtime, vocabulary } from '@cimbaloop/loopgraph/eval';
+import type { Clock } from '@cimbaloop/loopgraph/equiv';
+import { toString } from '@cimbaloop/loopgraph/rational';
+
+// Without this, `s("bd sn")` is ONE hap holding the literal string "bd sn". No error, plausible
+// output, and every measurement downstream silently degrades. Spike A asserts it with a negative
+// control; here it just has to happen before anything is built.
+core.setStringParser(mini);
+
+/**
+ * Everything the prototype's levels can reach. Deliberately small — P3 says ugly must be
+ * unreachable, and the per-level palette narrows this further at the UI layer.
+ *
+ * ❗`orbit` is here because it has to be: `evalLayer` pins a layer's orbit by appending an
+ * ordinary `orbit` op, dispatched through `applyOp`, so its absence throws `VocabularyError` for
+ * every document. That is the contradiction D13 flags as still open — being in the vocabulary is
+ * also exactly what lets a player chain their own `.orbit(…)` and undo P9's isolation. The
+ * prototype does not expose it in any palette, which is a UI-level fix and therefore not a fix.
+ */
+export const FULL_VOCABULARY = vocabulary({
+  // sources
+  s: core.s,
+  sound: core.sound,
+  note: core.note,
+  n: core.n,
+  silence: core.silence,
+  stack: core.stack,
+  cat: core.cat,
+  slowcat: core.slowcat,
+  fastcat: core.fastcat,
+
+  // time
+  fast: core.fast,
+  slow: core.slow,
+  rev: core.rev,
+  early: core.early,
+  late: core.late,
+  iter: core.iter,
+  ply: core.ply,
+  segment: core.segment,
+  euclid: core.euclid,
+  euclidRot: core.euclidRot,
+  off: core.off,
+  every: core.every,
+  jux: core.jux,
+  polymeter: core.polymeter,
+  degrade: core.degrade,
+  degradeBy: core.degradeBy,
+
+  // controls
+  gain: core.gain,
+  pan: core.pan,
+  lpf: core.lpf,
+  cutoff: core.cutoff,
+  hpf: core.hpf,
+  room: core.room,
+  delay: core.delay,
+  speed: core.speed,
+  crush: core.crush,
+  vowel: core.vowel,
+  attack: core.attack,
+  release: core.release,
+  scale,
+
+  // signals
+  sine: core.sine,
+  saw: core.saw,
+  tri: core.tri,
+  square: core.square,
+
+  // ❗see the note above — required by evalLayer, exposed in no palette
+  orbit: core.orbit,
+});
+
+/**
+ * Narrow the vocabulary to a level's palette. **This is where P3 binds.** Anything outside the
+ * list is not merely hidden from the UI — it fails to execute, which is the difference between a
+ * constraint and a suggestion.
+ *
+ * `orbit` is always admitted, for the reason in `FULL_VOCABULARY`'s note.
+ */
+export function paletteVocabulary(allowed: readonly string[]): (name: string) => unknown {
+  const permitted = new Set([...allowed, 'orbit', 'silence', 'stack']);
+  return (name: string) => (permitted.has(name) ? FULL_VOCABULARY(name) : undefined);
+}
+
+export function makeRuntime(lookup: (name: string) => unknown): Runtime {
+  return {
+    lookup,
+    mini: (source: string) => mini(source),
+    stack: (patterns: unknown[]) => core.stack(...(patterns as never[])),
+    silence: core.silence,
+  };
+}
+
+/**
+ * `equiv`'s injected boundary. Note `Fraction(toString(q))` — the **string** form. Strudel's
+ * `Fraction` wrapper silently ignores a second argument, so `Fraction(1, 96)` is `1`.
+ */
+export const clock: Clock = {
+  makeState: (begin, end, controls) =>
+    new core.State(new core.TimeSpan(core.Fraction(toString(begin)), core.Fraction(toString(end))), controls),
+};
+
+export { core };

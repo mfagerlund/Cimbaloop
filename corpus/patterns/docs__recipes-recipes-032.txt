@@ -1,0 +1,4 @@
+samples('github:bubobubobubobubo/dough-waveforms')
+note("c2*8").s("wt_dbass").n(run(8))
+.lpf(perlin.range(100,1000).slow(8))
+.lpenv(-3).lpa(.1).room(.5).fast(2)

@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Spike B — hot-swap and timing</title>
+    <style>
+      body { font: 15px/1.6 system-ui, sans-serif; max-width: 54rem; margin: 2rem auto; padding: 0 1rem; }
+      button { font: inherit; padding: 0.4em 0.9em; margin: 0 0.4rem 0.4rem 0; }
+      textarea { width: 100%; font: 13px/1.5 ui-monospace, monospace; padding: 0.5rem; }
+      table { border-collapse: collapse; margin-top: 1rem; width: 100%; }
+      td, th { border: 1px solid #ccc; padding: 0.3rem 0.6rem; text-align: left; }
+      th { background: #f4f4f4; }
+      .note { color: #666; }
+      .big { font-size: 1.6rem; font-variant-numeric: tabular-nums; }
+      #log { font: 12px/1.4 ui-monospace, monospace; max-height: 14rem; overflow: auto; background: #fafafa; border: 1px solid #ddd; padding: 0.5rem; }
+    </style>
+  </head>
+  <body>
+    <h1>Spike B — the music never stops (P1)</h1>
+    <p class="note">
+      Three questions, and the first one is the single most important feel requirement in the
+      project. <b>Use headphones and listen</b> — the numbers below cannot tell you whether the
+      swap clicked.
+    </p>
+    <ol class="note">
+      <li><b>P1.</b> Does swapping the pattern take effect at the next cycle boundary with no audible gap or click?</li>
+      <li><b>Phase 2's budget.</b> Onset error against the audio clock: p50 ≤ 1 frame, p95 ≤ 2 frames, drift ≤ 1 frame over 5 minutes.</li>
+      <li><b>The default tempo.</b> <code>cps = 0.5</code> is <b>2 seconds per cycle</b>. Is edit-to-audible at that tempo tolerable, or does the studio need a faster default?</li>
+    </ol>
+
+    <p>
+      <button id="start">Start audio (needs a gesture)</button>
+      <button id="swapA">Swap → A</button>
+      <button id="swapB">Swap → B</button>
+      <button id="stop">Stop</button>
+      <label>cps <input id="cps" type="number" value="0.5" step="0.05" min="0.1" style="width: 5rem" /></label>
+    </p>
+
+    <p>Time to audible after last swap: <span class="big" id="latency">—</span></p>
+
+    <textarea id="patA" rows="3">
+$: s("bd*4").bank("RolandTR909")
+$: s("~ hh ~ hh").gain(.6)</textarea
+    >
+    <textarea id="patB" rows="3">
+$: s("bd*4").bank("RolandTR909")
+$: s("hh*8").gain(.4)
+$: note("c2 ~ eb2 g2").s("sawtooth").cutoff(700)</textarea
+    >
+
+    <table>
+      <thead><tr><th>Measurement</th><th>Value</th><th>Budget</th></tr></thead>
+      <tbody>
+        <tr><td>Onsets measured</td><td id="n">0</td><td>≥ 100</td></tr>
+        <tr><td>Onset error p50</td><td id="p50">—</td><td>≤ 1 frame</td></tr>
+        <tr><td>Onset error p95</td><td id="p95">—</td><td>≤ 2 frames</td></tr>
+        <tr><td>Drift, first minute vs last</td><td id="drift">—</td><td>≤ 1 frame over 5 min</td></tr>
+        <tr><td>Frame @ 60 Hz</td><td>16.7 ms</td><td>—</td></tr>
+        <tr><td>AudioContext outputLatency</td><td id="outlat">—</td><td>reported, not budgeted</td></tr>
+      </tbody>
+    </table>
+
+    <div id="log"></div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>S1 — killing a spinning sandboxed frame</title>
+    <style>
+      body { font: 15px/1.6 system-ui, sans-serif; max-width: 52rem; margin: 2rem auto; padding: 0 1rem; }
+      button { font: inherit; padding: 0.4em 0.9em; margin-right: 0.5rem; }
+      table { border-collapse: collapse; margin-top: 1.5rem; width: 100%; }
+      td, th { border: 1px solid #ccc; padding: 0.35rem 0.6rem; text-align: left; vertical-align: top; }
+      th { background: #f4f4f4; }
+      .yes { color: #0a7d28; font-weight: 600; }
+      .no { color: #b00020; font-weight: 600; }
+      #beat { display: inline-block; width: 1.2rem; }
+      .note { color: #666; }
+      iframe { width: 100%; height: 3rem; border: 1px solid #ddd; }
+    </style>
+  </head>
+  <body>
+    <h1>S1 — is a spinning cross-origin frame killable from a responsive parent?</h1>
+    <p class="note">
+      <code>specs/security.md</code> §7 names this as the load-bearing unknown for Tiers B and R.
+      A tight <code>while(true){}</code> never yields, so no cooperative deadline inside the frame
+      ever runs and the killer must be a different thread. Tier N puts the victim in a Worker,
+      where <code>terminate()</code> is unconditional. Tiers B/R cannot: the victim is the iframe's
+      main thread, because <code>AudioContext</code> lives there. The only kill is
+      <code>iframe.remove()</code> <em>from the parent</em>, which needs the parent to still be
+      running — i.e. the frame to be on a different event loop.
+    </p>
+    <p>
+      Parent heartbeat: <span id="beat">·</span> <span id="beatcount">0</span> ticks,
+      longest stall <span id="stall">0</span> ms
+    </p>
+    <p class="note">
+      <strong>How to run it:</strong> click one button, wait ~11 s for its row to appear, then
+      click the next. Each case spins for 10 s and kills at 2 s. <strong>Do not switch tabs while
+      one is running</strong> — a background tab throttles the heartbeat to ~1 Hz and the parent
+      looks frozen when it is only throttled. Overlapping clicks are now refused rather than
+      producing a scrambled row.
+    </p>
+    <p>
+      <button id="worker">Spin a Worker, then terminate()</button>
+      <button id="frame">Spin a sandboxed iframe, then remove()</button>
+      <button id="reset">Reset</button>
+      <span id="status" class="note">idle</span>
+    </p>
+    <p class="note">Browser: <code id="ua"></code></p>
+    <div id="host"></div>
+    <table id="results">
+      <thead>
+        <tr><th>Case</th><th>Parent kept running</th><th>Kill worked</th><th>Longest parent stall</th></tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

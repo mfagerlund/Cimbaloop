@@ -1,0 +1,1 @@
+sound("bd*2,~ rim").slow(2)

@@ -1,0 +1,4 @@
+setcpm(60)
+n("<0 -3>, 2 4 <[6,8] [7,9]>")
+.scale("<C:major D:mixolydian>/4")
+.sound("piano")

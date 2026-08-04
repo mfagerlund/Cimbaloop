@@ -1,0 +1,5 @@
+i("[0 1 2 3 4 5 6]@0.3 -"
+  .add("<2 5 8 1>"))
+  .tune("sanza")
+  .mul(getFreq('c3')).freq()
+  .legato("3").room(1).rfade(5)

@@ -1,0 +1,40 @@
+const cello = note(
+  "<[d3 a2 b2 f#2] [g2 d3 g2 a2]>")
+  .color("grey").sound("gm_tremolo_strings:3")
+ const violin_p1 = note(
+  "<[f#5 e5 d5 c#5] [b4 a4 b4 c#5]>")
+  .color("blue")
+ const violin_p2 = note(
+  "<[d5 c#5 b4 a4] [ g4 f#4 g4 f#4]>")
+ .color("green")
+ const violin_p3 = note(
+  "<[d4 f#4 a4 g4 f#4 d4 f#4 e4] [d4 b3 d4 a4 g4 b4 a4 g4]>")
+  .color("purple")
+ const violin_p4 = note(
+  "<[f#4 d4 e4 c#5 d5 f#5 a5 a4] [b4 g4 a4 f#4 d4 d5 [d5@3 c#5]@2]>")
+  .color("red")
+
+cello$: arrange(
+  [2, silence],
+  [18,cello])
+ violin1$: arrange(
+[4,silence],
+[2,violin_p1], [2,violin_p2],
+[2,violin_p3], [2,violin_p4],
+[2,violin_p1], [2,violin_p2],
+[2,violin_p3], [2,violin_p4]
+).sound("gm_tremolo_strings:0")
+violin2$: arrange(
+  [6,silence], [2,violin_p1], 
+  [2,violin_p2], [2,violin_p3], 
+  [2,violin_p4], [2,violin_p1], 
+  [2,violin_p2], [2,violin_p3] 
+  ).sound("gm_tremolo_strings:1")
+ violin3$: arrange(
+[8,silence],
+[2,violin_p1], [2,violin_p2],
+[2,violin_p3], [2,violin_p4],
+[2,violin_p1], [2,violin_p2]
+).sound("gm_tremolo_strings:2")
+
+    all(x => x.release(.2))

@@ -1,0 +1,4 @@
+note("c2 <eb2 <g2 g1>>".fast(2))
+.sound("sawtooth")
+.partials([1, 1, "<1 0>", "<1 0>", "<1 0>", "<1 0>", "<1 0>"])
+._scope()

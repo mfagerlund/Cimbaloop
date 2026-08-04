@@ -1,0 +1,2 @@
+soundAlias('RolandTR808_bd', 'kick')
+s("kick")

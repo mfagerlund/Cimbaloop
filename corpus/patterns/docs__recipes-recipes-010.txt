@@ -1,0 +1,4 @@
+note("g1 bb1 <c2 eb2> d2")
+  .s("sawtooth").lpq(8)
+  .lpf(400).lpa(.2).lpenv(4)
+  .scope()

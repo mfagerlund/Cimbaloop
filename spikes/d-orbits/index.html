@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Spike D — orbit isolation (O8) and the ghost</title>
+    <style>
+      body { font: 15px/1.6 system-ui, sans-serif; max-width: 56rem; margin: 2rem auto; padding: 0 1rem; }
+      button { font: inherit; padding: 0.4em 0.9em; margin: 0 0.4rem 0.4rem 0; }
+      button.active { background: #1d4ed8; color: #fff; border-color: #1d4ed8; }
+      pre { background: #f6f6f6; padding: 0.6rem; font-size: 12px; overflow-x: auto; }
+      code { background: #f0f0f0; padding: 0 0.2em; }
+      .case { border: 1px solid #ddd; padding: 0.8rem 1rem; margin: 1.2rem 0; }
+      .case h3 { margin: 0 0 0.4rem; font-size: 1rem; }
+      .why { color: #555; margin: 0.3rem 0; }
+      .listen { margin: 0.5rem 0; }
+      .note { color: #666; }
+      .mech { background: #fffbe6; border: 1px solid #e8d98a; padding: 0.7rem 1rem; }
+      #buses { font: 12px/1.7 ui-monospace, monospace; background: #f6f6f6; padding: 0.6rem; }
+      #buses .contested { color: #a30000; }
+      #log { margin-top: 1rem; }
+    </style>
+  </head>
+  <body>
+    <h1>Spike D — orbit isolation, and where the ghost goes</h1>
+
+    <p class="note">
+      <b>Headphones.</b> Each case is an <b>A/B</b> in which the only difference is which
+      <em>orbit</em> the second layer is on. Start the audio, play A, then click B — Strudel
+      hot-swaps at the next cycle boundary, so the change happens <em>in the music</em> and you
+      never have to compare two memories. Click back and forth as often as you like.
+    </p>
+
+    <div class="mech">
+      <p style="margin: 0 0 0.5rem">
+        <b>What an orbit shares, and why the earlier version of this page was unanswerable.</b>
+        An orbit owns exactly <b>one</b> reverb node and <b>one</b> delay node. Every event on that
+        orbit writes its own parameters into them — a differing <code>roomsize</code> regenerates
+        the shared impulse response, last writer wins. So O8 is layers <b>fighting over shared
+        effect parameters</b>.
+      </p>
+      <p style="margin: 0">
+        But <code>superdough</code> gates the entire reverb block behind <code>room &gt; 0</code>,
+        and <code>room</code> has no default — <b>a layer with no <code>.room()</code> never touches
+        the reverb node at all.</b> The first two drafts of this page pitted a reverbed layer
+        against a <em>dry</em> one (D1&rsquo;s bare <code>bd</code>, D6/D7&rsquo;s bare hats) and
+        asked whether the dry one changed. It could not, whether or not O8 is real. Every case
+        below gives <b>both</b> layers a send to the contested effect.
+      </p>
+    </div>
+
+    <p>
+      <button id="start">Start audio</button>
+      <button id="stop">Stop</button>
+      <span class="note" id="instrumented"></span>
+    </p>
+
+    <div id="cases"></div>
+
+    <h2 style="font-size: 1rem">Shared reverb buses — observed, not inferred</h2>
+    <p class="note">
+      One line per impulse response superdough has built. A single IR that has been regenerated to
+      <b>two different roomsize values</b> is two layers clobbering each other on one bus: O8 as a
+      printed fact, with the ear left to judge only whether it <em>matters</em>. Counts accumulate
+      across every case you play; reload to reset.
+    </p>
+    <div id="buses"></div>
+
+    <div id="log" class="note"></div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

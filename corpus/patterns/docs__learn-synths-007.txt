@@ -1,0 +1,4 @@
+note("c2 <eb2 <g2 g1>>".fast(2))
+.sound("user")
+.partials([1, 0, 0.3, 0, 0.1, 0, 0, 0.3])
+._scope()

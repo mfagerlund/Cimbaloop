@@ -1,0 +1,4 @@
+setcpm(60)
+note("c2 [eb3,g3] ".add("<0 <1 -1>>"))
+.color("<cyan <magenta yellow>>").adsr("[.1 0]:.2:[1 0]")
+.sound("gm_acoustic_bass").room(.5)

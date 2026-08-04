@@ -1,0 +1,2 @@
+
+s("supersaw").seg(16).lpf(tri.range(100, 5000).slow(2))

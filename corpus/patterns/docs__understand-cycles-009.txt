@@ -1,0 +1,2 @@
+setcpm(110/2)
+s("bd <sd rim*<1 2>>,hh*4")

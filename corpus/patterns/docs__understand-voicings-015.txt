@@ -1,0 +1,1 @@
+mode("<below above duck root>").chord("C").anchor("c5").voicing().room(.5)

@@ -1,0 +1,4 @@
+samples('github:yaxu/clean-breaks')
+s("amen/4").fit().chop(16).cut(1)
+.sometimesBy(.5, ply("2"))
+.sometimesBy(.25, mul(speed("-1")))

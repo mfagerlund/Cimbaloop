@@ -1,0 +1,2 @@
+samples('github:bubobubobubobubo/dough-waveforms')
+note("c eb g bb").s("wt_dbass").clip(2)

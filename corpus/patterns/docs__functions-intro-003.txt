@@ -1,0 +1,4 @@
+stack(
+  note("c2 eb2(3,8)").s('sawtooth').cutoff(800),
+  s("bd(5,8), hh*8")
+)

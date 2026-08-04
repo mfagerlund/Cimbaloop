@@ -1,0 +1,20 @@
+{
+  "name": "@cimbaloop/loopgraph",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The IR: Strudel source <-> editable graph, plus the equivalence oracle and static period computation.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./equiv": "./src/equiv/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -b"
+  },
+  "dependencies": {
+    "acorn": "^8.18.0",
+    "fraction.js": "^5.3.4"
+  }
+}

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Cimbaloop — Phase 0 browser spikes</title>
+    <style>
+      body { font: 15px/1.6 system-ui, sans-serif; max-width: 46rem; margin: 3rem auto; padding: 0 1rem; }
+      h1 { font-size: 1.3rem; }
+      li { margin: 0.9rem 0; }
+      code { background: #eee; padding: 0 0.25em; border-radius: 3px; }
+      .note { color: #666; }
+    </style>
+  </head>
+  <body>
+    <h1>Phase 0 browser spikes</h1>
+    <p class="note">
+      These answer questions that cannot be asserted headlessly. Spikes A and C are vitest suites:
+      <code>npx vitest run spikes</code>.
+    </p>
+    <ul>
+      <li>
+        <a href="/b-hotswap/">Spike B — hot-swap and timing</a><br />
+        <span class="note"
+          >P1: does an edit take effect at the next cycle boundary with no audible gap or click?
+          Also measures Phase 2's latency budget and the 2 s/cycle default. <b>Needs headphones.</b></span
+        >
+      </li>
+      <li>
+        <a href="/d-orbits/">Spike D — orbit isolation (O8)</a><br />
+        <span class="note"
+          >Does a muted layer alter its neighbour's reverb on a shared orbit? And the two
+          configurations that decide P4: where does the ghost's orbit go? <b>Needs headphones.</b></span
+        >
+      </li>
+      <li>
+        <a href="/s1-kill/">S1 — is a spinning sandboxed frame killable?</a><br />
+        <span class="note"
+          >security.md §7 names this as the load-bearing unknown for Tiers B/R. No audio.</span
+        >
+      </li>
+    </ul>
+  </body>
+</html>

@@ -1,0 +1,2 @@
+note("c eb g c4")
+.clip(2).s("gm_electric_guitar_clean")

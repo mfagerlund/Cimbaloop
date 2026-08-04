@@ -1,0 +1,2 @@
+samples('https://raw.githubusercontent.com/tidalcycles/Dirt-Samples/master/strudel.json')
+s("bd sd bd sd,hh*16")
