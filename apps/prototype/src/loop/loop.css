@@ -701,6 +701,35 @@ kbd {
   place-items: center;
 }
 
+/**
+ * The track panel's door, drawn only in zen — see the zen block at the foot, and `Grid.tsx`.
+ *
+ * ❗**Sized off `.row__mute`, not off the chip it replaces.** It stands in a row of 1.5–1.6rem
+ * controls, and the `⋯` chip's own dimensions come from being a *readout* — text-width padding, a
+ * label and a value. Reusing them put a wide pill in a line of round buttons, which is the version
+ * that got reported. A square is also the only shape that reads as an icon rather than as a word
+ * that happens to be short.
+ */
+.row__gear {
+  display: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  flex: none;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink-dim);
+  font-size: 0.85rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.row__gear:hover {
+  color: var(--ink);
+  border-color: var(--lit-soft);
+}
+
 .row__mute--on {
   border-color: var(--bad);
   color: var(--bad);
@@ -1777,27 +1806,35 @@ kbd {
 }
 
 /**
- * ❗**The readouts go; the `⋯` stays.** This hid `.row__stats` whole, and that took the only route
- * into a **drum** track's panel with it — span, nudge, speed, filter, reverse, order, clear and
- * delete, all unreachable without leaving the mode. It was invisible because a *pitched* track has a
- * second door: its octave chip is in `.row__id` and opens the same panel, so the one kind of track
- * anyone tests a melody mode on was fine. Reported as exactly that asymmetry.
+ * ❗**The readouts go and the door moves — it does not survive in place.** Hiding `.row__stats`
+ * whole took the `⋯` with the three numbers, and with it the only route into a **drum** track's
+ * panel: span, nudge, speed, filter, reverse, order, clear, delete, none of them reachable without
+ * leaving the mode. It was invisible because a *pitched* track has a second door in `.row__id` — its
+ * octave chip opens the same panel — so the one kind of track a melody mode gets tried on was fine.
  *
- * The distinction zen is actually drawing is **readout versus route** — the same one that keeps ▶
- * and the zen switch itself on screen. `len`, `hits` and `gain` are numbers you can do without for a
- * stretch; `⋯` is a door, and a mode that closes a door is a trap whichever door it is.
+ * The first fix simply spared the chip, and that was right about the principle and wrong about the
+ * result: alone in `.row__stats` it became a wide pill on a line of its own under the track name.
+ * A readout's shape is not an icon's. So `.row__gear` takes the route, square and mute-sized in the
+ * line where the other controls are, and the chip goes with the rest of the numbers.
+ *
+ * The distinction zen is drawing is **readout versus route** — the same one that keeps ▶ and the zen
+ * switch on screen. Numbers can go for a stretch; a door cannot, whichever door it is.
  */
 .shell--zen .top__bar,
 .shell--zen .transport__stats,
 .shell--zen .add__b,
-.shell--zen .row__stats .chip:not(.chip--more),
+.shell--zen .row__stats,
 .shell--zen .row__file {
   display: none;
 }
 
-/* The head's second line is a single `⋯` now, so the row's height comes from the music — which is
-   the whole idea. It would be a line shorter still with the chip gone, and that is exactly the trade
-   the rule above refuses: a tighter head is not worth a track you cannot open. */
+.shell--zen .row__gear {
+  display: grid;
+  place-items: center;
+}
+
+/* The head is one line now — the numbers are gone and the gear joined the line that was already
+   there — so the row's height comes from the music, which is the whole idea. */
 .shell--zen .row {
   padding-block: 0.25rem;
 }

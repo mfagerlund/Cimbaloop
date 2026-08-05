@@ -362,22 +362,59 @@ describe('zen hides chrome without moving the music', () => {
     expect(bad, 'zen would move step 1 — the grid jumps sideways on the toggle').toEqual([]);
   });
 
-  /**
-   * ❗**A door, not just the way out.** This started as "zen must not hide its own switch" and that
-   * was too narrow by exactly one case: `.shell--zen .row__stats` hid a **drum** track's only route
-   * into its panel — span, nudge, speed, filter, reverse, order, clear, delete — while a *pitched*
-   * track kept a second door in its octave chip and looked fine. So the list is every route, not
-   * every exit, and `.row__stats` is named because hiding the container is how the `⋯` inside it
-   * went; the rule that replaced it hides the three readouts and spares the chip.
-   */
-  test('it does not hide the transport, ▶, the switch that leaves it, or a track’s way into its panel', () => {
+  test('it does not hide the transport, ▶, or the switch that leaves it', () => {
     const hidden = ZEN.filter((r) => /display: none/.test(r.body)).flatMap((r) =>
       r.selector.split(',').map((s) => s.trim()),
     );
-    const trapped = hidden.filter((s) =>
-      /(\.transport|\.btn--play|\.toggle|\.row__stats|\.chip--more)$/.test(s),
+    const trapped = hidden.filter((s) => /(\.transport|\.btn--play|\.toggle)$/.test(s));
+    expect(trapped, 'zen hides its own way out — the mode cannot be left').toEqual([]);
+  });
+
+  /**
+   * ❗**A door, not just the way out — and this is the second attempt at saying so.**
+   *
+   * Zen hides `.row__stats`, which is the three readouts *and* the `⋯` that opens the track panel:
+   * span, nudge, speed, filter, reverse, order, clear, delete. On a **pitched** track that costs
+   * nothing, because its octave chip is a second door in a different container — so the one kind of
+   * track a melody mode gets tried on looked fine, and a drum track had no way in at all.
+   *
+   * The first guard for it was a deny-list naming `.row__stats`, which fixed the case and not the
+   * class: `.row__gear` now carries the route instead, so hiding `.row__stats` became correct again
+   * and the deny-list would have blocked the right answer. What has to be true is a *pairing* — if
+   * zen hides the chips, something else must be visible in zen and must open the same panel — and
+   * that is what this checks, in the stylesheet and in the markup, because either half alone is a
+   * control that is drawn and does nothing, or a handler nobody can reach.
+   */
+  test('hiding a track’s numbers hands the panel to something else', () => {
+    const hidden = ZEN.filter((r) => /display: none/.test(r.body)).flatMap((r) =>
+      r.selector.split(',').map((s) => s.trim()),
     );
-    expect(trapped, 'zen closes a door — something is unreachable inside the mode').toEqual([]);
+    if (!hidden.some((s) => /\.row__stats$/.test(s))) return; // the chips are still there to click
+
+    const shown = ZEN.find((r) => /\.row__gear$/.test(r.selector));
+    expect(shown, 'zen hides the chips and nothing takes over the panel').toBeDefined();
+    expect(shown!.body, '.row__gear is handed the route and then not drawn').not.toMatch(
+      /display: none/,
+    );
+    expect(ruleBody('.row__gear'), 'the gear is drawn outside zen too — two doors, one head').toContain(
+      'display: none',
+    );
+
+    const grid = readFileSync(fileURLToPath(new URL('./Grid.tsx', HERE)), 'utf8');
+    // Lazy, so it stops at this button's own close — the window only has to be wide enough for the
+    // longest the element can get, and buttons do not nest.
+    const gear = /className="row__gear"[\s\S]{0,1400}?<\/button>/.exec(grid);
+    expect(gear, 'nothing in the grid renders a .row__gear').not.toBeNull();
+    expect(gear![0], 'the gear does not open the track panel').toMatch(/onOpen\(\{\s*kind:\s*'row'/);
+    // Not inside a `row.pitched &&` branch — a route only drum tracks lack is the bug itself.
+    expect(
+      grid.slice(Math.max(0, gear!.index - 600), gear!.index),
+      'the gear is behind a pitched-only branch, which is the asymmetry it exists to fix',
+    ).not.toMatch(/row\.pitched && \($/);
+
+    // Both codepoints. U+FE0E is invisible in the source and is what keeps the gear from rendering
+    // as a colour emoji, so a paste that drops it leaves a glyph that still renders and is wrong.
+    expect(gear![0], 'the gear glyph lost its text-presentation selector').toContain('⚙︎');
   });
 });
 

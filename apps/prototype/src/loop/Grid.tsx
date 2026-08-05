@@ -544,6 +544,29 @@ function RowView({
           >
             {row.muted ? 'M' : '●'}
           </button>
+          {/* ❗**The panel's door in zen, and it is rendered always and shown only there.**
+              `.row__stats` — the three readouts *and* the `⋯` that opens this panel — is hidden in
+              zen, and hiding the readouts is the whole idea while hiding the `⋯` closed the only
+              route a drum track had. The first fix kept the chip and it landed on a line of its
+              own, a wide pill under the track name: correct, and ugly enough to be reported.
+
+              So the route moves rather than surviving in place. Square, mute-sized, beside the mute
+              — and CSS decides when it is drawn, because exactly one of the two is visible at a
+              time and which one is a question about the *mode*, not about this component. */}
+          <button
+            type="button"
+            className="row__gear"
+            onClick={(e) => onOpen({ kind: 'row', id: row.id, anchor: anchorAt(e) })}
+            aria-label="track settings"
+            title="gain, span, nudge, speed, filter, reverse — and order, clear, delete"
+          >
+            {/* ❗**Two characters, and the second one is invisible.** U+FE0E after the gear asks for
+                text presentation; without it a gear is a colour emoji on every platform that has
+                one, sitting beside a 0.6rem monochrome dot. Nothing about the source shows it is
+                there, so `css.test.ts` asserts the codepoints — an editor or a paste that drops a
+                variation selector leaves a glyph that still renders and renders wrong. */}
+            {'⚙︎'}
+          </button>
           {/* ❗One button, not two `<select>`s. The pair cost the same width and could not do the one
               thing choosing a sample requires — let you hear it. `sn` has 52 samples with names like
               `ST3T7SA`; picking from that list blind was the complaint that produced `SoundMenu`. */}

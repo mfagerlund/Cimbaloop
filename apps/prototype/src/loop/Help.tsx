@@ -248,8 +248,9 @@ export function EditorHelp(): JSX.Element {
       <p>
         <kbd>zen</kbd> hides everything that is not the grid — the title, the readouts, the add
         buttons, each track&rsquo;s own numbers — for the stretch where you are writing the parts
-        rather than setting the piece up. Every track keeps its <kbd>⋯</kbd>, so nothing becomes
-        unreachable; what goes is the readouts, not the ways in. It only ever hides and tightens:
+        rather than setting the piece up. What goes is the readouts, not the ways in: each
+        track&rsquo;s <kbd>⋯</kbd> is replaced by a <kbd>⚙</kbd> beside its mute, so everything the
+        panel holds is still one click away. It only ever hides and tightens:
         nothing moves, so step 1 is in the same place either way and the toggle costs you no
         re-orientation.
       </p>
