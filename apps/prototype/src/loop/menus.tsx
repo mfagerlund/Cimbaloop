@@ -14,22 +14,27 @@ import { Info } from './Info.tsx';
 import { type Anchor, Field, Popover } from './Popover.tsx';
 import { SoundOptions } from './SoundOptions.tsx';
 import { euclidOnsets, spreadName } from './euclid.ts';
+import { PRESETS } from './presets.ts';
 import { sampleFile, soundHint, variantCount } from './samples.ts';
 import {
   MAX_DEGREE,
   MIN_DEGREE,
+  MODES,
   OCTAVES,
+  TONICS,
   type Key,
   chordName,
   degreeNotes,
   scaleName,
 } from './instruments.ts';
 import {
+  BASES,
   CELL_NUDGES,
   CUTOFFS,
   type Cell,
   type CellControl,
   type ChordEdit,
+  type Loop,
   MAX_LENGTH,
   MAX_SUB,
   NUDGES,
@@ -784,6 +789,165 @@ export function RowMenu({
           delete track
         </button>
       </div>
+    </Popover>
+  );
+}
+
+/**
+ * The loop's own panel — everything that is true of the whole piece rather than of one track.
+ *
+ * ❗**This is a bar that became a panel.** Tempo, grid, key, mode, preset, the source switch and the
+ * swap selector were seven controls laid across the top of the editor, above the instrument, at full
+ * width, permanently. Six of them are set once at the start of a loop and then left; two of them
+ * (`source`, `swap`) exist for us rather than for a player. What a transport actually has to *show*
+ * is the state — 120 bpm, 8/cycle, C minor — and that is four readouts, each of which is the button
+ * that opens this. The same trade the track head made when its numbers became chips, one level up.
+ *
+ * ❗Swap mode stays offered rather than being settled, because it is the one genuinely open question
+ * in the prototype: `immediate` can change a rhythm mid-bar, `cycle` costs up to a whole cycle
+ * before you hear the cell you clicked (P1's cost, measured in feel and not in tests).
+ */
+export function LoopMenu({
+  loop,
+  preset,
+  showText,
+  swapMode,
+  anchor,
+  onClose,
+  onLoop,
+  onPreset,
+  onShowText,
+  onSwapMode,
+}: {
+  loop: Loop;
+  /** Which preset id is selected, or `''` — kept so ↓/↑ can walk the list one beat at a time. */
+  preset: string;
+  showText: boolean;
+  swapMode: string;
+  anchor: Anchor;
+  onClose: () => void;
+  onLoop: (patch: Partial<Loop>) => void;
+  /** The id and the loop it names — the panel does not know how presets are stored. */
+  onPreset: (id: string, found: Loop | undefined) => void;
+  onShowText: (on: boolean) => void;
+  onSwapMode: (mode: string) => void;
+}): JSX.Element {
+  return (
+    <Popover anchor={anchor} title="loop" onClose={onClose}>
+      <Field
+        label="tempo"
+        hint="Cycles per second, shown as the bpm of a four-beat bar. It is the one number here that is a feel rather than a setting, so it is a slider."
+      >
+        <input
+          className="slider"
+          type="range"
+          min={0.25}
+          max={1.1}
+          step={0.01}
+          value={loop.cps}
+          onChange={(e) => onLoop({ cps: Number(e.target.value) })}
+        />
+        <span className="readout">{Math.round(loop.cps * 60 * 4)} bpm</span>
+      </Field>
+
+      <Field
+        label="grid"
+        hint="How many steps one cycle is divided into. It is what the strongest grid rule is drawn on, and what a track's own length is a polymeter against — a 12-step track on an 8-step grid wraps four steps late."
+      >
+        <select
+          className="pick"
+          value={loop.base}
+          onChange={(e) => onLoop({ base: Number(e.target.value) })}
+        >
+          {BASES.map((n) => (
+            <option key={n} value={n}>
+              {n}/cycle
+            </option>
+          ))}
+        </select>
+      </Field>
+
+      {/* ❗The key is a **loop** control, not a track one, and that is what makes degrees safe as a
+          grid axis: every pitched track is read in it, so transposing the whole piece — or trying it
+          in dorian — is one gesture and cannot leave two tracks disagreeing. A track's own octave is
+          on the track, because that is the one thing tracks are *supposed* to differ on. */}
+      <Field
+        label="key"
+        hint="The root every pitched track is read from. Change it and the whole loop transposes; nothing has to be re-entered."
+      >
+        <select
+          className="pick pick--tonic"
+          value={loop.key.tonic}
+          aria-label="key"
+          onChange={(e) => onLoop({ key: { ...loop.key, tonic: e.target.value } })}
+        >
+          {TONICS.map((t) => (
+            <option key={t} value={t}>
+              {t}
+            </option>
+          ))}
+        </select>
+        <select
+          className="pick pick--mode"
+          value={loop.key.mode}
+          aria-label="mode"
+          onChange={(e) => onLoop({ key: { ...loop.key, mode: e.target.value } })}
+        >
+          {MODES.map((m) => (
+            <option key={m.name} value={m.name} title={m.hint}>
+              {m.name}
+            </option>
+          ))}
+        </select>
+      </Field>
+
+      {/* The select keeps its selection rather than snapping back to "load…", which is what makes
+          ↓/↑ walk the list one beat at a time — the fastest way to hear all fourteen. The panel
+          stays open while you do it, the same way the sound browser does. */}
+      <Field
+        label="preset"
+        hint="Load a beat. Keep the focus here and press ↓ / ↑ to hear the next one — presets carry their own grid and tempo, so loading one replaces the whole loop."
+      >
+        <select
+          className="pick pick--preset"
+          value={preset}
+          onChange={(e) => onPreset(e.target.value, PRESETS.find((p) => p.id === e.target.value)?.loop)}
+        >
+          <option value="">load…</option>
+          {[...new Set(PRESETS.map((p) => p.genre))].map((genre) => (
+            <optgroup key={genre} label={genre}>
+              {PRESETS.filter((p) => p.genre === genre).map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+      </Field>
+
+      <Field
+        label="source"
+        hint="Show each track's Strudel source under it. The whole loop is at the foot of the page either way."
+      >
+        <button
+          type="button"
+          className={`toggle ${showText ? 'toggle--on' : ''}`}
+          onClick={() => onShowText(!showText)}
+        >
+          {showText ? 'shown' : 'hidden'}
+        </button>
+      </Field>
+
+      <Field
+        label="swap"
+        hint="When an edit reaches the audio. Immediate can change a rhythm mid-bar; at the cycle boundary costs up to a whole cycle before you hear the cell you clicked. Both are here because it is a question about feel."
+      >
+        <select className="pick" value={swapMode} onChange={(e) => onSwapMode(e.target.value)}>
+          <option value="immediate">immediate</option>
+          <option value="cycle">at cycle boundary</option>
+        </select>
+      </Field>
     </Popover>
   );
 }

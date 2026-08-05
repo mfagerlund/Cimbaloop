@@ -288,6 +288,41 @@ describe('the track head fits its column', () => {
 });
 
 /**
+ * ❗**A control whose label changes with its own state must not change size with it.**
+ *
+ * The play button read `▶ start`, then `■ stop`, then `loading samples…` — three widths on one
+ * button, at the head of a flex row, so every press shoved the tempo, the key and the add buttons
+ * sideways and back, twice per play/stop cycle. It is the same failure `.chip--more` has a
+ * `min-width` for, and the same one `.pick--voice` is a fixed 8rem for: nothing in this editor may
+ * resize because of what it currently says.
+ *
+ * Two halves, and each is useless alone — a fixed box around a growing label clips it, and a
+ * one-glyph label in an elastic box still moves. So both are asserted, on opposite sides of the seam.
+ */
+describe('pressing play does not move the transport', () => {
+  test('the button is a fixed square that cannot flex', () => {
+    const rule = ruleBody('.btn--play');
+    expect(rule, 'no fixed width — the label decides the size again').toMatch(
+      /(?:^| )width: [\d.]+rem/,
+    );
+    expect(rule, 'no fixed height').toMatch(/(?:^| )height: [\d.]+rem/);
+    expect(rule, 'a flex item that may grow or shrink is not a fixed width').toContain('flex: none');
+  });
+
+  test('each state is a single glyph, so the words have to be in the title', () => {
+    const app = readFileSync(fileURLToPath(new URL('./App.tsx', HERE)), 'utf8');
+    const at = /PLAY_GLYPH = \{([^}]*)\}/.exec(app);
+    expect(at, 'App.tsx has no PLAY_GLYPH — the states are spelled inline and unguarded').not.toBeNull();
+    const glyphs = [...at![1]!.matchAll(/'([^']*)'/g)].map((m) => m[1]!);
+    expect(glyphs.length, 'expected the three states').toBe(3);
+    // By code point, not by `.length`: a two-unit surrogate pair is still one glyph, and a word is
+    // not. What is being ruled out is a *label*.
+    const wide = glyphs.filter((g) => [...g].length !== 1);
+    expect(wide, 'a play button state wide enough to move everything after it').toEqual([]);
+  });
+});
+
+/**
  * Relative luminance of a `#rrggbb`, per WCAG — the only ordering that matches what an eye does.
  *
  * ❗It **throws** on anything that is not six hex digits, rather than returning `NaN`. The comparison
@@ -318,8 +353,9 @@ function luminance(colour: string): number {
  * So it is asserted where it can be: on the tokens. These four are the readouts that are the **only
  * place a fact appears** — no other surface says how long a row is, how many steps sound, how loud
  * it is, or which file a drum key resolves to. That is the line: an annotation beside a big control
- * may be faint (`.tool__label` is, deliberately), a sole carrier may not. 3:1 is WCAG's floor for
- * large text and for anything non-textual; these are small, so it is a floor and not a target.
+ * may be faint (`.pop__label` is, deliberately — the word "gain" next to a slider), a sole carrier
+ * may not. 3:1 is WCAG's floor for large text and for anything non-textual; these are small, so it is
+ * a floor and not a target.
  */
 describe('a readout that is the only copy of a fact is legible', () => {
   const colourOf = (selector: string): string => {

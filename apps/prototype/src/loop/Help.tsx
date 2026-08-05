@@ -140,6 +140,19 @@ export function SynthHelp(): JSX.Element {
 export function EditorHelp(): JSX.Element {
   return (
     <>
+      {/* ❗The paragraph that used to be printed under the page title, verbatim, now that it is
+          here instead. It was the last of three, kept out on the surface as the one thing a
+          first-time player cannot do without — but a sentence printed permanently over an
+          instrument is read once and occupies the page forever, and every gesture it names is also
+          on the control that performs it, as a tooltip, at the moment it is wanted. */}
+      <h3>In one paragraph</h3>
+      <p>
+        Click a cell; <strong>drag across cells to paint</strong>.{' '}
+        <strong>Right-click a step</strong>, or <strong>click a track&rsquo;s name</strong>, for
+        everything else — including <strong>chords</strong>, which stack out of the key so there is
+        no wrong one. Every edit is live; there is no apply button.
+      </p>
+
       <h3>The grid</h3>
       <p>
         Click a cell. <strong>Drag across cells to paint.</strong> Hover one and press <kbd>1</kbd>–
@@ -157,10 +170,26 @@ export function EditorHelp(): JSX.Element {
         <strong>
           <kbd>+ drum</kbd> and <kbd>+ pitched</kbd>
         </strong>{' '}
-        add a track and open that same browser on it, so the whole kit is in reach at the moment you
-        are choosing — not eight names now and the rest later. The new track starts on four evenly
-        spread hits, which is what lets you hear the sound <em>in the loop</em> rather than only as a
-        one-shot; <kbd>clr</kbd> empties it in one click when you know what you want.
+        in the transport add a track and open that same browser on it, so the whole kit is in reach
+        at the moment you are choosing — not eight names now and the rest later. The new track starts
+        on four evenly spread hits, which is what lets you hear the sound <em>in the loop</em> rather
+        than only as a one-shot; <kbd>⋯</kbd> › <kbd>clear steps</kbd> empties it when you know what
+        you want.
+      </p>
+      <p>
+        The transport shows what is true of the whole loop — <kbd>bpm</kbd>, <kbd>grid</kbd>,{' '}
+        <kbd>key</kbd> and which <kbd>preset</kbd> is loaded — as four readouts, and clicking any of
+        them opens the panel that sets all of it, along with the source switch and when an edit
+        reaches the audio. The <em>key</em> is a property of the loop rather than of a track: every
+        pitched track is read in it, so changing it transposes the whole piece at once and cannot
+        leave two tracks disagreeing.
+      </p>
+      <p>
+        A track&rsquo;s <kbd>⋯</kbd> also holds <strong>order</strong> — up and down the grid — and
+        the two things that destroy something, <strong>clear steps</strong> and{' '}
+        <strong>delete track</strong>. Tracks are stacked rather than chained, so re-ordering them
+        changes nothing at all about the sound; it is there so you can put the drums together and
+        find the kick without reading.
       </p>
       <p>
         <strong>Every track carries its own numbers under its name</strong> — <kbd>len</kbd> how many

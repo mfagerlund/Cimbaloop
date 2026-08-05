@@ -11,14 +11,15 @@ import { type JSX, useEffect, useMemo, useRef, useState } from 'react';
 import { isRoutineLog, onStrudelLog, warm } from '../audio.ts';
 import { type Engine, type SwapMode, boot } from '../engine.ts';
 import { FULL_VOCABULARY, makeRuntime } from '../runtime.ts';
-import { Grid } from './Grid.tsx';
+import { Grid, type Menu } from './Grid.tsx';
 import { EditorHelp } from './Help.tsx';
 import { Info } from './Info.tsx';
+import { LoopMenu } from './menus.tsx';
+import { anchorAt } from './Popover.tsx';
 import { PRESETS } from './presets.ts';
 import { DEFAULT_DRUM } from './samples.ts';
-import { DEFAULT_MELODIC, MODES, TONICS } from './instruments.ts';
+import { DEFAULT_MELODIC } from './instruments.ts';
 import {
-  BASES,
   type Loop,
   addRow,
   applySpread,
@@ -48,6 +49,17 @@ import {
   updateRow,
 } from './model.ts';
 
+/**
+ * The play button's three states.
+ *
+ * ❗**One glyph each, and that is a layout invariant rather than a style.** These were `▶ start`,
+ * `■ stop` and `loading samples…` — three widths on one button, in a flex row, so every press moved
+ * the tempo, the key and the add buttons sideways and back. The words live in the `title`, where
+ * they cost no layout. `css.test.ts` asserts both halves: a fixed square in the stylesheet, and one
+ * code point per state here.
+ */
+const PLAY_GLYPH = { idle: '▶', running: '■', booting: '◌' } as const;
+
 export function App(): JSX.Element {
   const [loop, setLoop] = useState<Loop>(starterLoop);
   const [booting, setBooting] = useState(false);
@@ -57,6 +69,15 @@ export function App(): JSX.Element {
   const [step, setStep] = useState<number | null>(null);
   const [hushed, setHushed] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /**
+   * Which panel is open — see `Menu`.
+   *
+   * ❗Here rather than inside `Grid`, and the add buttons are why. Adding a track opens the sound
+   * browser **on it**, which needs the new row's id in the same event that created it — so while
+   * this state lived in `Grid`, those two buttons had to live there too, in a bar under the grid.
+   * They belong in the transport, with everything else that acts on the loop rather than on a track.
+   */
+  const [menu, setMenu] = useState<Menu | null>(null);
   /**
    * ❗**State, not a ref, and the three mirror refs that used to live here are gone with it.**
    *
@@ -213,6 +234,25 @@ export function App(): JSX.Element {
     setEngine(null);
   };
 
+  /**
+   * Add a track and hand back its id, so the sound browser can be opened **on it**.
+   *
+   * ❗Returning the id is the whole reason this is a function rather than two `setLoop` calls. The
+   * add buttons used to be one per sound group, labelled with that group's first name — which
+   * offered 8 of the 38 drum voices and made `hh` unreachable at the moment you are choosing an
+   * instrument. The browser is the tool for choosing one: it stays open, it names every sample, it
+   * auditions on selection. So adding a track opens it, and that needs the new row's id in the same
+   * event that created it — which means computing the next loop here rather than passing an updater.
+   */
+  const add = (pitched: boolean): string => {
+    const next = addRow(loop, pitched ? DEFAULT_MELODIC : DEFAULT_DRUM, pitched);
+    setLoop(next);
+    return next.rows[next.rows.length - 1]!.id;
+  };
+
+  /** The loaded preset's name, or `null` — the chip's readout, and what lights it. */
+  const presetName = PRESETS.find((p) => p.id === preset)?.name ?? null;
+
   // Memoised for the same reason the playhead reports steps: `rowText` runs the real `emitMini` per
   // row, and it used to do so on every animation frame to fill a `<details>` that is usually shut.
   const source = useMemo(
@@ -223,151 +263,115 @@ export function App(): JSX.Element {
 
   return (
     <div className="shell">
-      {/* ❗One line, and the rest behind the ⓘ. This was three paragraphs — a manual printed over
-          the instrument, which is the opposite of what the surface is arguing. What stays out here
-          is only what a first-time player cannot do without: the click, the drag, and the two
-          right-click targets that hold everything else. See `Help.tsx`. */}
-      <header className="top">
-        <div className="top__bar">
-          <h1>Cimbaloop — loop editor</h1>
-          <Info title="How the loop editor works" label="how it works">
-            <EditorHelp />
-          </Info>
-        </div>
-        <p className="sub">
-          Click a cell; <strong>drag across cells to paint</strong>.{' '}
-          <strong>Right-click a step</strong>, or <strong>click a row&rsquo;s name</strong>, for
-          everything else — including <strong>chords</strong>, which stack out of the key so there is
-          no wrong one. Every edit is live; there is no apply button.
-        </p>
+      {/* ❗**No prose out here at all now.** It was three paragraphs, then one, and one was still one
+          too many: a sentence printed permanently over an instrument is read once and occupies the
+          surface forever. Everything it said is the opening of `EditorHelp`, behind the ⓘ in the
+          transport — which is labelled, because a bare ⓘ is a button nobody presses. */}
+      <header className="top__bar">
+        <h1>Cimbaloop — loop editor</h1>
       </header>
 
+      {/**
+        * ❗**Readouts, not controls.** This was seven widgets across the full width of the page —
+        * a tempo slider, three selects, a toggle and a second select — above the instrument,
+        * permanently. Six of them are set once at the start of a loop and then left alone. What the
+        * bar has to *show* is the state, and that is four numbers; each one is the button that opens
+        * the panel that sets it, which is the same trade the track head made when its length, hits
+        * and gain became chips. The two switches that are for us rather than for a player (`source`,
+        * `swap`) are in there too, with no readout, because they have nothing to report.
+        */}
       <div className="transport">
+        {/* Icon only, and a fixed square — see `PLAY_GLYPH` and `.btn--play`. */}
         <button
           type="button"
-          className="btn btn--primary"
+          className={`btn btn--play ${booting ? 'btn--busy' : ''}`}
           onClick={running ? stop : start}
           disabled={booting}
+          aria-label={booting ? 'loading samples' : running ? 'stop' : 'start'}
+          title={
+            booting
+              ? 'loading samples…'
+              : running
+                ? 'stop — the audio context stays up, so starting again is instant'
+                : 'start'
+          }
         >
-          {booting ? 'loading samples…' : running ? '■ stop' : '▶ start'}
+          {booting ? PLAY_GLYPH.booting : running ? PLAY_GLYPH.running : PLAY_GLYPH.idle}
         </button>
 
-        <label className="tool tool--wide">
-          <span className="tool__label">tempo</span>
-          <input
-            className="slider"
-            type="range"
-            min={0.25}
-            max={1.1}
-            step={0.01}
-            value={loop.cps}
-            onChange={(e) => setLoop({ ...loop, cps: Number(e.target.value) })}
-          />
-          <span className="readout">{Math.round(loop.cps * 60 * 4)} bpm</span>
-        </label>
+        <div className="transport__stats">
+          <button
+            type="button"
+            className="chip"
+            onClick={(e) => setMenu({ kind: 'loop', anchor: anchorAt(e) })}
+            title="The tempo, as the bpm of a four-beat bar. Click for the slider — and for the grid, the key, the presets and the two switches."
+          >
+            <span className="chip__k">bpm</span>
+            <span className="chip__v">{Math.round(loop.cps * 60 * 4)}</span>
+          </button>
 
-        <label className="tool">
-          <span className="tool__label">grid</span>
-          <select
-            className="pick"
-            value={loop.base}
-            onChange={(e) => setLoop({ ...loop, base: Number(e.target.value) })}
+          <button
+            type="button"
+            className="chip"
+            onClick={(e) => setMenu({ kind: 'loop', anchor: anchorAt(e) })}
+            title="Steps per cycle. It is what the strongest grid rule is drawn on, and what every track's own length is a polymeter against."
           >
-            {BASES.map((n) => (
-              <option key={n} value={n}>
-                {n}/cycle
-              </option>
-            ))}
-          </select>
-        </label>
+            <span className="chip__k">grid</span>
+            <span className="chip__v">{loop.base}</span>
+          </button>
 
-        {/* ❗The key is a **loop** control, not a row one, and living in the transport is what says
-            so. Every pitched row is read in it, so transposing the whole piece — or trying it in
-            dorian — is one gesture and cannot leave two rows disagreeing. A row's own octave is on
-            the row, because that is the one thing rows are *supposed* to differ on. */}
-        <label className="tool">
-          <span className="tool__label">key</span>
-          <select
-            className="pick pick--tonic"
-            value={loop.key.tonic}
-            aria-label="key"
-            title="The root every pitched row is read from. Change it and the whole loop transposes; nothing has to be re-entered."
-            onChange={(e) => setLoop({ ...loop, key: { ...loop.key, tonic: e.target.value } })}
+          <button
+            type="button"
+            className="chip"
+            onClick={(e) => setMenu({ kind: 'loop', anchor: anchorAt(e) })}
+            title="The scale every pitched track is read in. Change it and the whole loop transposes; nothing has to be re-entered, and every degree is still in the key."
           >
-            {TONICS.map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </select>
-          <select
-            className="pick pick--mode"
-            value={loop.key.mode}
-            aria-label="mode"
-            title="Which scale the degrees are degrees of. Every degree is in it, so there is no wrong note to land on."
-            onChange={(e) => setLoop({ ...loop, key: { ...loop.key, mode: e.target.value } })}
-          >
-            {MODES.map((m) => (
-              <option key={m.name} value={m.name} title={m.hint}>
-                {m.name}
-              </option>
-            ))}
-          </select>
-        </label>
+            <span className="chip__k">key</span>
+            <span className="chip__v">
+              {loop.key.tonic} {loop.key.mode}
+            </span>
+          </button>
 
-        {/* The select keeps its selection rather than snapping back to "load…", which is what makes
-            ↓/↑ walk the list one beat at a time — the fastest way to hear all fourteen. */}
-        <label className="tool">
-          <span className="tool__label">preset</span>
-          <select
-            className="pick pick--preset"
-            value={preset}
-            title="Load a beat. Keep the focus here and press ↓ / ↑ to hear the next one."
-            onChange={(e) => {
-              setPreset(e.target.value);
-              const found = PRESETS.find((p) => p.id === e.target.value);
-              // Presets carry their own grid and tempo — a 12-step jazz ride is not the same rhythm
-              // read on an 8-step grid, so loading one replaces the whole loop.
-              if (found) setLoop(found.loop);
-            }}
+          <button
+            type="button"
+            className={`chip ${presetName === null ? '' : 'chip--on'}`}
+            onClick={(e) => setMenu({ kind: 'loop', anchor: anchorAt(e) })}
+            title="Load a beat. Fourteen of them, and with the panel open ↓ / ↑ walk the list one at a time."
           >
-            <option value="">load…</option>
-            {[...new Set(PRESETS.map((p) => p.genre))].map((genre) => (
-              <optgroup key={genre} label={genre}>
-                {PRESETS.filter((p) => p.genre === genre).map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
-        </label>
+            <span className="chip__k">preset</span>
+            <span className="chip__v">{presetName ?? '—'}</span>
+          </button>
+        </div>
 
         <span className="spacer" />
 
+        {/* ❗The add buttons, up here at last. They were a bar of their own under the grid — not
+            because that is where adding a track belongs, but because adding one opens the sound
+            browser *on it*, and the popover state used to live in `Grid`. It lives here now, so
+            they can sit with the rest of what acts on the whole loop.
+
+            The anchor is taken before `addRow`, not after: it is the click's own position, and the
+            add is what re-renders. `addRow` appends, so the new track is the last one. */}
         <button
           type="button"
-          className={`toggle ${showText ? 'toggle--on' : ''}`}
-          onClick={() => setShowText(!showText)}
-          title="Show each row's Strudel source under it. The whole loop is at the foot of the page either way."
+          className="add__b add__b--drum"
+          onClick={(e) => setMenu({ kind: 'sound', id: add(false), anchor: anchorAt(e) })}
+          title="A new drum track, with the sound browser open on it — every kit, every sample, each one played as you pick it. It starts on four evenly spread hits so you can hear it in the loop; ⋯ › clear steps empties it."
         >
-          row source
+          + drum
+        </button>
+        <button
+          type="button"
+          className="add__b add__b--pitched"
+          onClick={(e) => setMenu({ kind: 'sound', id: add(true), anchor: anchorAt(e) })}
+          title="A new pitched track — cells are scale degrees rather than hits. Opens the browser on it: oscillators first, then the melodic samples."
+        >
+          + pitched
         </button>
 
-        {/* Still unsettled, and painting live is exactly where it bites: `immediate` can change a
-            rhythm mid-bar, `cycle` costs up to a whole cycle before you hear the cell you clicked. */}
-        <label className="tool">
-          <span className="tool__label">swap</span>
-          <select
-            className="pick"
-            value={swapMode}
-            onChange={(e) => setSwapMode(e.target.value as SwapMode)}
-          >
-            <option value="immediate">immediate</option>
-            <option value="cycle">at cycle boundary</option>
-          </select>
-        </label>
+        <Info title="How the loop editor works" label="how it works">
+          <EditorHelp />
+        </Info>
       </div>
 
       {error !== null && (
@@ -412,18 +416,31 @@ export function App(): JSX.Element {
         onMove={(id, by) => setLoop((l) => moveRow(l, id, by))}
         onClear={(id) => setLoop((l) => clearRow(l, id))}
         onRemove={(id) => setLoop((l) => removeRow(l, id))}
-        // ❗The one handler that computes the next loop rather than passing an updater, because the
-        // caller needs the **id** back in the same event — `Grid` opens the sound browser on the
-        // track this made. `addRow` appends, so the new row is the last one.
-        onAdd={(pitched) => {
-          const next = addRow(loop, pitched ? DEFAULT_MELODIC : DEFAULT_DRUM, pitched);
-          setLoop(next);
-          return next.rows[next.rows.length - 1]!.id;
-        }}
+        menu={menu}
+        onMenu={setMenu}
       />
 
-      {/* The add bar lives in `Grid` now — it has to, since adding a track opens the sound browser
-          on it and `Grid` is what owns the popover. See `GridProps.onAdd`. */}
+      {/* The one panel that is about the loop rather than a track, so `Grid` falls through it and
+          this renders it. Everything it holds used to be laid across the top of the page. */}
+      {menu !== null && menu.kind === 'loop' && (
+        <LoopMenu
+          loop={loop}
+          preset={preset}
+          showText={showText}
+          swapMode={swapMode}
+          anchor={menu.anchor}
+          onClose={() => setMenu(null)}
+          onLoop={(patch) => setLoop((l) => ({ ...l, ...patch }))}
+          onPreset={(id, found) => {
+            setPreset(id);
+            // Presets carry their own grid and tempo — a 12-step jazz ride is not the same rhythm
+            // read on an 8-step grid, so loading one replaces the whole loop.
+            if (found !== undefined) setLoop(found);
+          }}
+          onShowText={setShowText}
+          onSwapMode={(m) => setSwapMode(m as SwapMode)}
+        />
+      )}
 
       {/* ❗No note under it any more. It explained why the panel is read-only in terms of
           `emitMini`, krill's parse tree and `import.ts` — three names that mean something to whoever

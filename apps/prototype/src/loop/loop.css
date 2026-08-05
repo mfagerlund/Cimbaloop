@@ -77,6 +77,10 @@ button {
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
+    /* `.btn--busy` is the only animation in here, and switching it off does not cost the message:
+       booting is `◌` where idle is `▶`, so the glyph says it and the pulse only emphasises it. An
+       indicator that is *only* motion would have to stay. */
+    animation: none !important;
   }
 }
 
@@ -96,29 +100,16 @@ button {
   display: flex;
   align-items: center;
   gap: 0.7rem;
-  margin-bottom: 0.3rem;
 }
 
-.top h1 {
+.top__bar h1 {
   font: 600 1.15rem/1.2 var(--mono);
   margin: 0;
 }
 
-.sub {
-  margin: 0;
-  color: var(--ink-dim);
-  max-width: 70ch;
-  font-size: 0.88rem;
-}
-
-.sub strong {
-  color: var(--ink);
-}
-
 /* ── transport ──────────────────────────────────────────────────────────────────────────── */
 
-.transport,
-.add {
+.transport {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -127,6 +118,14 @@ button {
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 8px;
+}
+
+/* The loop's numbers, in the same language as the track head's — see `.chip`. Tighter than the
+   bar's own gap, so they read as one group of readouts rather than four more buttons. */
+.transport__stats {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
 }
 
 .spacer {
@@ -141,16 +140,42 @@ button {
   padding: 0.45rem 0.9rem;
 }
 
-.btn--primary {
+/**
+ * ❗**A square, and the square is the feature.** This button said `▶ start`, then `■ stop`, then
+ * `loading samples…` — three widths on one control, so every press shoved the tempo, the key and the
+ * add buttons sideways and back. A label that changes with the control's own state must not change
+ * its size with it, and the shortest way to guarantee that is to not have a label: the glyph is one
+ * character wide in all three states and the words are in the `title`, where they cost no layout.
+ */
+.btn--play {
+  flex: none;
+  width: 2.4rem;
+  height: 2.4rem;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  font-size: 0.9rem;
   background: var(--lit);
   color: #17130a;
   border-color: var(--lit);
   font-weight: 600;
 }
 
-.btn--primary:disabled {
-  opacity: 0.5;
+.btn--play:disabled {
   cursor: default;
+}
+
+/* Booting is a fetch of the whole sample pack and can take seconds — with the words gone, this is
+   the only thing saying so. A pulse rather than a spin: it costs one property, cannot be mistaken
+   for a control, and `prefers-reduced-motion` switches it off with the transitions. */
+.btn--busy {
+  animation: pulse 1.1s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.45;
+  }
 }
 
 /* Pickers, never steppers — walking a closed set with ‹ › was the playtest's first complaint. */
@@ -230,23 +255,6 @@ kbd {
   accent-color: var(--lit);
   width: 4.5rem;
   vertical-align: middle;
-}
-
-.tool {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-}
-
-.tool--wide .slider {
-  width: 9rem;
-}
-
-.tool__label {
-  font: 0.65rem var(--mono);
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  color: var(--ink-faint);
 }
 
 .readout {

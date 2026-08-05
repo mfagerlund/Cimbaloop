@@ -140,16 +140,9 @@ export interface GridProps {
   onMove: (id: string, by: number) => void;
   onClear: (id: string) => void;
   onRemove: (id: string) => void;
-  /**
-   * Add a track and hand back its id, so the sound browser can be opened **on it**.
-   *
-   * ❗Returning the id is the whole reason this is shaped like this. The add buttons used to live in
-   * `App`, one per sound group, labelled with that group's first name — which offered 8 of the 38
-   * drum voices and made `hh` unreachable at the moment you are choosing an instrument. The browser
-   * is the tool for choosing one: it stays open, it names every sample, it auditions on selection.
-   * So adding a track opens it, and that needs the new row's id in the same event that created it.
-   */
-  onAdd: (pitched: boolean) => string;
+  /** Which panel is open — see `Menu`. State, so that anything anywhere can open one. */
+  menu: Menu | null;
+  onMenu: (m: Menu | null) => void;
 }
 
 /** Which cell the pointer is over, so a number key knows what it is talking about. */
@@ -161,14 +154,27 @@ interface Hover {
   deg?: number;
 }
 
-type Menu =
+/**
+ * Which panel is open, and over what.
+ *
+ * ❗**Owned by `App`, not by this component**, and the reason is the add buttons. Adding a track
+ * opens the sound browser *on it*, which needs the new row's id in the same event that made it — so
+ * for as long as this state lived here, the buttons had to live here too, in a bar under the grid,
+ * because that is where the popover was. They belong in the transport with everything else that acts
+ * on the loop rather than on a track. Held one level up, a panel can be opened from anywhere.
+ *
+ * `loop` is the odd one out: every other kind names a row, and `App` renders that one itself.
+ */
+export type Menu =
   /** `deg` is set only when the panel was opened from a **roll lane**, and is the root a chord
    *  placed at a dark step is built on. See `stackCell`. */
   | { kind: 'cell'; id: string; index: number; anchor: Anchor; deg?: number }
   | { kind: 'row'; id: string; anchor: Anchor }
   | { kind: 'sound'; id: string; anchor: Anchor }
   | { kind: 'spread'; id: string; anchor: Anchor }
-  | { kind: 'length'; id: string; anchor: Anchor };
+  | { kind: 'length'; id: string; anchor: Anchor }
+  /** The loop's own panel — tempo, grid, key, preset, and the two switches. No row. */
+  | { kind: 'loop'; anchor: Anchor };
 
 /**
  * What a drag is currently doing.
@@ -187,7 +193,7 @@ export function Grid(props: GridProps): JSX.Element {
   const painting = useRef<Painting | null>(null);
   const hover = useRef<Hover | null>(null);
   const rollDrag = useRef<RollDrag | null>(null);
-  const [menu, setMenu] = useState<Menu | null>(null);
+  const { menu, onMenu: setMenu } = props;
   /**
    * Which pitched rows are expanded into a roll.
    *
@@ -315,7 +321,12 @@ export function Grid(props: GridProps): JSX.Element {
     return () => window.removeEventListener('keydown', onKey);
   }, [props, menu]);
 
-  const open = menu === null ? undefined : props.loop.rows.find((r) => r.id === menu.id);
+  // The row a panel is open over — `undefined` for the loop's own panel, which `App` renders and
+  // which every guard below therefore falls through.
+  const open =
+    menu === null || menu.kind === 'loop'
+      ? undefined
+      : props.loop.rows.find((r) => r.id === menu.id);
   const close = () => setMenu(null);
   // The step column is the same width on every row — the longest row's — so the columns line up
   // vertically whatever else a row happens to be carrying.
@@ -359,44 +370,9 @@ export function Grid(props: GridProps): JSX.Element {
             }
             open={expanded.has(row.id)}
             onToggleRoll={() => toggleRoll(row.id)}
-            onMenu={setMenu}
+            onOpen={setMenu}
           />
         ))}
-      </div>
-
-      {/* ❗One line and two buttons, where this was two full bars of eight and six name buttons.
-          Those offered the first sound of each group and nothing else — so `hh`, a kit with a closed
-          hat, an open hat and a ride in it, could not be reached at all until after a track existed.
-          Lengthening the list was the wrong fix: the *browser* is how a voice gets chosen, because
-          it stays open, names every sample and plays each one as you select it. Adding a track now
-          opens it, on the track it just made, with the whole catalogue in reach.
-
-          The anchor is taken before `onAdd`, not after: it is the click's own position and the add
-          is what re-renders. */}
-      <div className="add">
-        <span className="tool__label">add</span>
-        <button
-          type="button"
-          className="add__b add__b--drum"
-          onClick={(e) => {
-            const anchor = anchorAt(e);
-            setMenu({ kind: 'sound', id: props.onAdd(false), anchor });
-          }}
-          title="A new drum track, with the sound browser open on it — every kit, every sample, each one played as you pick it. It starts on four evenly spread hits so you can hear it in the loop; ⋯ › clear steps empties it."
-        >
-          + drum
-        </button>
-        <button
-          type="button"
-          className="add__b add__b--pitched"
-          onClick={(e) => {
-            const anchor = anchorAt(e);
-            setMenu({ kind: 'sound', id: props.onAdd(true), anchor });
-          }}
-          title="A new pitched track — cells are scale degrees rather than hits. Opens the browser on it: oscillators first, then the melodic samples."
-        >
-          + pitched
-        </button>
       </div>
 
       {menu !== null && open !== undefined && menu.kind === 'cell' && (
@@ -487,7 +463,7 @@ function RowView({
   onMoveTo,
   open,
   onToggleRoll,
-  onMenu,
+  onOpen,
   onPaint,
   onSub,
   onDegrees,
@@ -509,7 +485,8 @@ function RowView({
   onMoveTo: (deg: number) => void;
   open: boolean;
   onToggleRoll: () => void;
-  onMenu: (m: Menu) => void;
+  /** Open a panel over this row. Narrower than `GridProps.onMenu`, which can also close one. */
+  onOpen: (m: Menu) => void;
 }): JSX.Element {
   const lit = litCells(row);
   /** How many steps of this row sound — the density readout, true of any paint. */
@@ -559,7 +536,7 @@ function RowView({
           <button
             type="button"
             className="pick pick--voice"
-            onClick={(e) => onMenu({ kind: 'sound', id: row.id, anchor: anchorAt(e) })}
+            onClick={(e) => onOpen({ kind: 'sound', id: row.id, anchor: anchorAt(e) })}
             aria-label="sound"
             title={
               row.pitched
@@ -598,7 +575,7 @@ function RowView({
             <button
               type="button"
               className="pick pick--oct"
-              onClick={(e) => onMenu({ kind: 'row', id: row.id, anchor: anchorAt(e) })}
+              onClick={(e) => onOpen({ kind: 'row', id: row.id, anchor: anchorAt(e) })}
               title={`Degree 0 of this row is ${loop.key.tonic}${row.octave}. The key is set for the whole loop, up in the transport.`}
             >
               {loop.key.tonic}
@@ -618,7 +595,7 @@ function RowView({
           <button
             type="button"
             className="chip"
-            onClick={(e) => onMenu({ kind: 'length', id: row.id, anchor: anchorAt(e) })}
+            onClick={(e) => onOpen({ kind: 'length', id: row.id, anchor: anchorAt(e) })}
             title={`${row.cells.length} steps. Shorter than the grid and the row wraps early — two rows of different lengths drift against each other. Click for the lengths, and for ×2 and ×3.`}
           >
             <span className="chip__k">len</span>
@@ -631,7 +608,7 @@ function RowView({
           <button
             type="button"
             className={`chip ${spread === null ? '' : 'chip--on'}`}
-            onClick={(e) => onMenu({ kind: 'spread', id: row.id, anchor: anchorAt(e) })}
+            onClick={(e) => onOpen({ kind: 'spread', id: row.id, anchor: anchorAt(e) })}
             title={
               `${hits} of ${row.cells.length} steps sound. ` +
               (spread === null
@@ -653,7 +630,7 @@ function RowView({
           <button
             type="button"
             className="chip"
-            onClick={(e) => onMenu({ kind: 'row', id: row.id, anchor: anchorAt(e) })}
+            onClick={(e) => onOpen({ kind: 'row', id: row.id, anchor: anchorAt(e) })}
             title={`How loud this row is, before any step overrides it. Click for the slider — and for span, nudge, speed, filter and reverse.`}
           >
             <span className="chip__k">gain</span>
@@ -663,7 +640,7 @@ function RowView({
           <button
             type="button"
             className={`chip chip--more ${timed ? 'chip--on' : ''}`}
-            onClick={(e) => onMenu({ kind: 'row', id: row.id, anchor: anchorAt(e) })}
+            onClick={(e) => onOpen({ kind: 'row', id: row.id, anchor: anchorAt(e) })}
             // ❗Names `order`, `clear` and `delete` explicitly. They used to be two buttons parked
             // past the end of the track and are now only in this panel, so this tooltip is the one
             // thing standing between "it is one click away" and "it is gone".
@@ -735,7 +712,7 @@ function RowView({
               onContextMenu={(e) => {
                 e.preventDefault();
                 painting.current = null;
-                onMenu({ kind: 'cell', id: row.id, index: i, anchor: anchorAt(e) });
+                onOpen({ kind: 'cell', id: row.id, index: i, anchor: anchorAt(e) });
               }}
               onWheel={(e) => {
                 if (!on) return;
@@ -817,7 +794,7 @@ function RowView({
           onToggleDegree={onToggleDegree}
           onHold={onHold}
           onMenu={(index, deg, e) =>
-            onMenu({ kind: 'cell', id: row.id, index, deg, anchor: anchorAt(e) })
+            onOpen({ kind: 'cell', id: row.id, index, deg, anchor: anchorAt(e) })
           }
         />
       )}
