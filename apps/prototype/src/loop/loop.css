@@ -1740,7 +1740,7 @@ kbd {
  * Everything that is not the music, gone — for the stretch of work where you are writing the parts
  * rather than setting the piece up. What goes: the page title, the four loop readouts, the add
  * buttons, each track's own numbers, the drum track's filename, and the Strudel panel at the foot.
- * What stays: ▶, the way back out, the manual, and the grid.
+ * What stays: ▶, the way back out, the manual, every track's `⋯`, and the grid.
  *
  * ❗**It hides and it tightens; it must never *move* anything.** Not one rule here touches
  * `--head-w`, `--cell`, `--cell-gap` or `--row-pad`, because those are what put step 1 at a
@@ -1764,17 +1764,29 @@ kbd {
   padding-top: 0.5rem;
 }
 
+/**
+ * ❗**The readouts go; the `⋯` stays.** This hid `.row__stats` whole, and that took the only route
+ * into a **drum** track's panel with it — span, nudge, speed, filter, reverse, order, clear and
+ * delete, all unreachable without leaving the mode. It was invisible because a *pitched* track has a
+ * second door: its octave chip is in `.row__id` and opens the same panel, so the one kind of track
+ * anyone tests a melody mode on was fine. Reported as exactly that asymmetry.
+ *
+ * The distinction zen is actually drawing is **readout versus route** — the same one that keeps ▶
+ * and the zen switch itself on screen. `len`, `hits` and `gain` are numbers you can do without for a
+ * stretch; `⋯` is a door, and a mode that closes a door is a trap whichever door it is.
+ */
 .shell--zen .top__bar,
 .shell--zen .source,
 .shell--zen .transport__stats,
 .shell--zen .add__b,
-.shell--zen .row__stats,
+.shell--zen .row__stats .chip:not(.chip--more),
 .shell--zen .row__file {
   display: none;
 }
 
-/* The head is one line now, and one line is shorter than a cell — so the row's height comes from the
-   music, which is the whole idea. */
+/* The head's second line is a single `⋯` now, so the row's height comes from the music — which is
+   the whole idea. It would be a line shorter still with the chip gone, and that is exactly the trade
+   the rule above refuses: a tighter head is not worth a track you cannot open. */
 .shell--zen .row {
   padding-block: 0.25rem;
 }

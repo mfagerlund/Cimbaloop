@@ -362,12 +362,22 @@ describe('zen hides chrome without moving the music', () => {
     expect(bad, 'zen would move step 1 — the grid jumps sideways on the toggle').toEqual([]);
   });
 
-  test('it does not hide the transport, ▶, or the switch that leaves it', () => {
+  /**
+   * ❗**A door, not just the way out.** This started as "zen must not hide its own switch" and that
+   * was too narrow by exactly one case: `.shell--zen .row__stats` hid a **drum** track's only route
+   * into its panel — span, nudge, speed, filter, reverse, order, clear, delete — while a *pitched*
+   * track kept a second door in its octave chip and looked fine. So the list is every route, not
+   * every exit, and `.row__stats` is named because hiding the container is how the `⋯` inside it
+   * went; the rule that replaced it hides the three readouts and spares the chip.
+   */
+  test('it does not hide the transport, ▶, the switch that leaves it, or a track’s way into its panel', () => {
     const hidden = ZEN.filter((r) => /display: none/.test(r.body)).flatMap((r) =>
       r.selector.split(',').map((s) => s.trim()),
     );
-    const trapped = hidden.filter((s) => /(\.transport|\.btn--play|\.toggle)$/.test(s));
-    expect(trapped, 'zen hides its own way out — the mode cannot be left').toEqual([]);
+    const trapped = hidden.filter((s) =>
+      /(\.transport|\.btn--play|\.toggle|\.row__stats|\.chip--more)$/.test(s),
+    );
+    expect(trapped, 'zen closes a door — something is unreachable inside the mode').toEqual([]);
   });
 });
 
