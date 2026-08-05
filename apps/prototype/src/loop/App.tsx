@@ -692,6 +692,39 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
         </div>
 
         <div className="transport__stats">
+          {/**
+            * ❗**The song's own name, and it is first.** It was nowhere on screen at all: the editor
+            * showed a tempo, a grid, a key and a preset, so the thing you were working on read as
+            * *the* loop rather than as one named document among several — and with nothing saying
+            * you had a song, there was no reason to go looking for a shelf of them. Reported, on the
+            * day the library shipped, as "how do I switch between songs? where's the list?", with
+            * the button visible in this very bar.
+            *
+            * A chip rather than a fifth `.toggle` for the reason the other four are chips: a readout
+            * *is* the button that opens the panel behind it. `zen`/`strudel`/ⓘ are modes and prose;
+            * this is a fact about the document, which is what this group is.
+            */}
+          <button
+            type="button"
+            className={`chip chip--song ${shelf ? 'chip--on' : ''}`}
+            onClick={() => {
+              // ❗Re-list on opening, not on every save. A save happens once a second while editing
+              // and only patches the row it wrote, so its size is one edit stale and another tab's
+              // work is invisible — both fine until somebody is actually *looking* at the list.
+              if (!shelf) library.refresh();
+              setShelf(!shelf);
+            }}
+            title={`“${song.name}” — the song you have open. Click for every song this browser is holding: open another, rename, copy, delete, or start a new one. Saving is automatic; export from the bpm panel to keep a file.`}
+          >
+            <span className="chip__k">song</span>
+            <span className="chip__v">{song.name}</span>
+            {/* ❗The count only appears when there is somewhere to go. "song untitled 1" invites the
+                question "one what?" on the first run, which is the one run nobody has a library. */}
+            {library.ready && library.rows.length > 1 && (
+              <span className="chip__n">of {library.rows.length}</span>
+            )}
+          </button>
+
           <button
             type="button"
             className="chip"
@@ -808,25 +841,6 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
             the one button here that says `.toggle--on` while its panel is up — the modal is the
             only surface that covers the grid, so unlike a popover you can lose track of what opened
             it. */}
-        {/* ❗It says how many, and that is the whole discoverability argument. A button labelled
-            "songs" is a place you go when you already believe there is something there; one that
-            says "songs 3" is the fact itself, and it is the fact somebody reloading the page after
-            an hour's work most wants to see before they touch anything. */}
-        <button
-          type="button"
-          className={`toggle ${shelf ? 'toggle--on' : ''}`}
-          // ❗Re-list on opening, not on every save. A save happens once a second while editing and
-          // only patches the row it wrote, so its `bytes` is one edit stale and another tab's work
-          // is invisible — both of which are fine until somebody is *looking* at the list.
-          onClick={() => {
-            if (!shelf) library.refresh();
-            setShelf(!shelf);
-          }}
-          title="Every song this browser is holding — open one, rename, copy or delete. Saved on this machine only; export a file to move a song anywhere else."
-        >
-          songs {library.ready ? library.rows.length : '…'}
-        </button>
-
         <button
           type="button"
           className={`toggle ${source ? 'toggle--on' : ''}`}

@@ -309,11 +309,12 @@ export function LibraryHelp(): JSX.Element {
         working on, at the section you were editing.
       </p>
       <p>
-        <kbd>songs</kbd> in the transport is <strong>everything this browser is holding</strong>, with
-        a count on it. Click a song to open it, <kbd>✎</kbd> to rename, <kbd>✕</kbd> to delete,
-        and <kbd>+ new song</kbd> to start another one — the one you were on is saved first, so
-        switching costs nothing. <strong>Deleting is the one thing here that ctrl+Z does not undo</strong>,
-        which is why it asks.
+        The first readout in the transport is <strong>the song you have open</strong> —{' '}
+        <kbd>song first beat</kbd> — and it reads <kbd>of 3</kbd> when there are others. Click it for{' '}
+        <strong>everything this browser is holding</strong>: click a song to open it, <kbd>✎</kbd> to
+        rename, <kbd>✕</kbd> to delete, <kbd>+ new song</kbd> to start another. The one you were on
+        is saved first, so switching costs nothing.{' '}
+        <strong>Deleting is the one thing here that ctrl+Z does not undo</strong>, which is why it asks.
       </p>
       <p>
         <kbd>duplicate this one</kbd> copies the song you have open and switches to the copy, leaving

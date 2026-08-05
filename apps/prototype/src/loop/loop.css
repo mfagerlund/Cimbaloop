@@ -1271,6 +1271,34 @@ kbd {
   color: var(--lit);
 }
 
+/**
+ * The song chip — the one readout whose value is a name rather than a number.
+ *
+ * ❗**Capped and ellipsised**, because a song name is up to 60 characters and this sits at the head
+ * of a flex row with four fixed readouts and two buttons after it. Every other control in this
+ * editor is barred from resizing because of what it currently says (`.btn--play`, `.chip--more`,
+ * `.pick--voice`); a name is the one value that genuinely varies, so it is the box that has to hold
+ * still instead. The full name is in the title, and the library lists it in full.
+ */
+.chip--song {
+  max-width: 15rem;
+}
+
+.chip--song .chip__v {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  /* A name is not a number — tabular figures are for the columns that are read against each other. */
+  font-variant-numeric: normal;
+}
+
+/* "of 3". `--ink-dim` and not `--ink-faint`: it is the only place the count of songs appears, and a
+   sole carrier of a fact has to be legible — the rule `css.test.ts` asserts for the row readouts. */
+.chip__n {
+  font: 0.58rem var(--mono);
+  color: var(--ink-dim);
+}
+
 /* What the number is a number of. Dimmer than the value and never smaller than this: it is the only
    thing that says whether `4/16` is a density or a length. */
 .chip__k {
