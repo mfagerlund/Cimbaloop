@@ -99,6 +99,57 @@ export function plan(tick: number): Action | null {
   return null;
 }
 
+/**
+ * ❗**The scheduler's own numbers, read off `zyklus.mjs` and `cyclist.mjs` rather than guessed.**
+ *
+ * `Cyclist` builds its clock with `createClock(getTime, cb, interval, 0.1, 0.1, …)` — the 4th and
+ * 5th arguments are the poll period and the overlap, both **hardcoded**, so the clock wakes every
+ * **100 ms** and calls back for every phase inside `t + 0.1 + 0.1`. `repl.mjs` passes no `interval`,
+ * so the phase step is zyklus's default `duration` of **50 ms**.
+ *
+ * `cyclist.mjs:55` skips a query iff `phase < t`, and a tick leaves `phase ≥ t + 0.2`. So a tick is
+ * dropped **iff the main thread is blocked for more than the 200 ms lookahead in one synchronous
+ * go**, and roughly one more per further 50 ms.
+ *
+ * That is the finding, and it reframes what the soak measures. Sustained load does *not* drop ticks
+ * — hundreds of separate commits each yield to the event loop, and the clock catches up on the next
+ * 100 ms wake. **`late` is a single-block-duration measure, not a throughput one.** It is why the
+ * cached and uncached runs both read 0 while their parse counts differed 8.4×, and why the cache had
+ * to be judged on parses.
+ */
+export const LOOKAHEAD_MS = 200;
+export const PHASE_MS = 50;
+
+/**
+ * Block the main thread synchronously for `ms` — the soak's **positive control**.
+ *
+ * ❗The uncached run was a control for the *cache*, not for the *instrument*. It confirmed the cache
+ * (via parses) and said nothing about whether the harness could have seen a dropped tick, because
+ * `late: 0` from a working editor and `late: 0` from a monitor that never counts the string are the
+ * same reading. This is the missing control: block for longer than the lookahead and the scheduler
+ * **must** report, so a run that stays clean has a blind instrument rather than a fast machine.
+ *
+ * Deliberately not an `Action`: `plan` is the schedule of what a *person* does, and no person blocks
+ * a thread for 400 ms on purpose. The driver applies this beside the plan, not inside it.
+ */
+export function block(ms: number, now: () => number = () => performance.now()): number {
+  const until = now() + ms;
+  let spins = 0;
+  while (now() < until) spins += 1;
+  return spins;
+}
+
+/** How many ticks a block of `ms` should cost. The prediction the positive control is checked against. */
+export function expectedLate(ms: number): number {
+  return ms <= LOOKAHEAD_MS ? 0 : Math.floor((ms - LOOKAHEAD_MS) / PHASE_MS) + 1;
+}
+
+/**
+ * Where in the cycle the stall lands — inside the quiet window, so it is a block on an *idle* thread
+ * and not a block plus whatever a gesture was doing. The control tests one variable.
+ */
+export const STALL_AT = 460;
+
 /** What `perform` did. `found: false` means the selector matched nothing — see the header. */
 export interface Outcome {
   kind: Action['kind'];

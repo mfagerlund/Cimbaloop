@@ -37,10 +37,13 @@ import { type Counting, FULL_VOCABULARY, counting, makeRuntime } from '../runtim
 import { STORAGE_KEY, serialiseSong } from '../loop/storage.ts';
 import { SOAK_SHAPE, soakSong } from './fixture.ts';
 import { type Monitor, monitor } from './monitor.ts';
-import { type Run, format, verdict } from './report.ts';
-import { CYCLE_TICKS, TICK_MS, perform, plan } from './workload.ts';
+import { type Outcome, type Run, format, verdict } from './report.ts';
+import { CYCLE_TICKS, LOOKAHEAD_MS, STALL_AT, TICK_MS, block, expectedLate, perform, plan } from './workload.ts';
 
 type Phase = 'idle' | 'booting' | 'running' | 'done';
+
+/** Outcomes that are the *intended* result of the run that produced them. */
+const OK: ReadonlySet<Outcome> = new Set<Outcome>(['pass', 'control-failed', 'instrument-ok']);
 
 interface Counts {
   /** Attempts and hits per action kind — see the header on why misses void a run. */
@@ -57,6 +60,8 @@ export function Soak(): JSX.Element {
   const [phase, setPhase] = useState<Phase>('idle');
   const [cached, setCached] = useState(true);
   const [minutes, setMinutes] = useState(2);
+  /** 0 for a normal run. Above `LOOKAHEAD_MS` it is the positive control — see `Run.stallMs`. */
+  const [stallMs, setStallMs] = useState(0);
   const [mounted, setMounted] = useState(false);
   const [note, setNote] = useState('');
   const [counts, setCounts] = useState<Counts>(EMPTY);
@@ -138,6 +143,11 @@ export function Soak(): JSX.Element {
         const seen = tally.current.attempts[out.kind] ?? { tried: 0, found: 0 };
         tally.current.attempts[out.kind] = { tried: seen.tried + 1, found: seen.found + (out.found ? 1 : 0) };
       }
+      // ❗The positive control, applied **beside** the plan rather than inside it: no person blocks
+      // a thread on purpose, and `plan` is the schedule of what a person does. Once per cycle, in
+      // the quiet window, so the block is the only variable.
+      if (stallMs > 0 && tick % CYCLE_TICKS === STALL_AT) block(stallMs);
+
       tally.current.ticks = tick;
       tick += 1;
 
@@ -162,7 +172,7 @@ export function Soak(): JSX.Element {
     }, TICK_MS);
 
     return () => clearInterval(id);
-  }, [phase, minutes]);
+  }, [phase, minutes, stallMs]);
 
   /**
    * ❗**The run's deliverable, and it is a document rather than a readout.** R0's signoff asks for
@@ -186,6 +196,7 @@ export function Soak(): JSX.Element {
     late,
     parses,
     seen: mon.current?.seen ?? 0,
+    stallMs,
     attempts: counts.attempts,
     lines: mon.current?.lines ?? [],
   };
@@ -222,6 +233,19 @@ export function Soak(): JSX.Element {
           />
           evaluator cache {cached ? 'on' : 'OFF — control run'}
         </label>
+        <label title={`The positive control. A block longer than the scheduler's ${LOOKAHEAD_MS} ms lookahead MUST drop ticks, so a clean run at this setting means the monitor is blind rather than the machine fast.`}>
+          stall
+          <input
+            type="number"
+            min={0}
+            max={2000}
+            step={50}
+            value={stallMs}
+            disabled={phase === 'running' || phase === 'booting'}
+            onChange={(e) => setStallMs(Math.max(0, Math.min(2000, Number(e.target.value) || 0)))}
+          />
+          ms {stallMs === 0 ? '— off' : `→ predicts ~${expectedLate(stallMs)} drops`}
+        </label>
         <button type="button" onClick={() => void start()} disabled={phase === 'running' || phase === 'booting'}>
           {phase === 'idle' ? 'run' : phase === 'done' ? 'run again — reload first' : '…'}
         </button>
@@ -231,7 +255,8 @@ export function Soak(): JSX.Element {
 
       <div className="soak__nums">
         <Num k="elapsed" v={`${(elapsed / 1000).toFixed(0)}s`} />
-        <Num k="late ticks" v={String(late)} bad={late > 0 && cached} />
+        {/* ❗Under a stall run a dropped tick is the *desired* result — it is what proves the monitor. */}
+        <Num k="late ticks" v={String(late)} bad={late > 0 && cached && stallMs === 0} />
         <Num k="parses" v={String(parses)} />
         <Num k="console lines" v={String(mon.current?.seen ?? 0)} bad={(mon.current?.seen ?? 0) === 0 && phase === 'done'} />
         <Num k="cycles" v={String(Math.floor(counts.ticks / CYCLE_TICKS))} />
@@ -243,7 +268,7 @@ export function Soak(): JSX.Element {
       {call !== null && (
         <>
           <p
-            className={`soak__verdict ${call.outcome === 'pass' || call.outcome === 'control-failed' ? 'soak__verdict--ok' : 'soak__verdict--bad'}`}
+            className={`soak__verdict ${OK.has(call.outcome) ? 'soak__verdict--ok' : 'soak__verdict--bad'}`}
           >
             {call.text}
           </p>
@@ -287,8 +312,9 @@ function download(text: string, run: Run): void {
   const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown' }));
   const a = document.createElement('a');
   a.href = url;
-  // The two runs differ in one thing, so the filenames must differ in that thing.
-  a.download = `soak-${run.cached ? 'cached' : 'control'}-${run.at.replace(/[:.]/g, '-')}.md`;
+  // The runs differ in one thing each, so the filenames must differ in that thing.
+  const kind = run.stallMs > 0 ? `stall${run.stallMs}` : run.cached ? 'cached' : 'control';
+  a.download = `soak-${kind}-${run.at.replace(/[:.]/g, '-')}.md`;
   a.click();
   URL.revokeObjectURL(url);
 }

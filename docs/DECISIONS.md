@@ -804,3 +804,50 @@ independent reviewers were asked what a "mixer" could be and both answered well,
 the question to "several lpf values on a track", and the corrected reading — a drawn per-step lane —
 was still wrong. Neither the reviewers nor the correction was the check that caught it; the corpus
 was, and only because the owner said to interrogate it.
+
+## Measured — the browser soak, both runs, 2026-08-05
+
+`npm run soak`, Firefox 152 on `asus2024` (12 cores), cps 0.5, 6 sections × 6 tracks, 12
+occurrences, ~130 s each, every gesture finding its target in both runs.
+
+| | cached | control (cache off) |
+|---|---|---|
+| krill parses | **250** | **2098** |
+| dropped ticks (`skip query: too late`) | 0 | 0 |
+| duration | 129 s | 131 s |
+| console lines seen | — (field added after) | 40 |
+
+- **The cache is confirmed, on the parse count: 8.4×.** That is the deterministic integer measure
+  the house discipline asks for, and it is the number that discriminated. Note the uncached run
+  keeps the `partChain` memo — what it loses is the `Chain → Pattern` reuse — so 8.4× is the
+  evaluator cache alone, not both mechanisms.
+
+- ❗**The dropped-tick gate did not discriminate, and the reason is structural rather than a
+  property of this workload.** Read off `zyklus.mjs` and `cyclist.mjs`: the clock wakes on a fixed
+  **100 ms** `setInterval` and calls back for every phase inside `t + interval + overlap`, both
+  hardcoded `0.1` in `Cyclist`'s `createClock` call, so the lookahead is **200 ms** at any tempo;
+  `repl.mjs` passes no `interval`, so the phase step is zyklus's default **50 ms**. A query is
+  skipped iff `phase < t`, and a tick leaves `phase ≥ t + 0.2`. **A tick is therefore dropped iff
+  the main thread blocks for more than 200 ms in one synchronous go**, and roughly one more per
+  further 50 ms. Sustained load does not do it: 2098 parses spread across hundreds of separate
+  commits each yield to the event loop, and the clock catches up on the next wake.
+
+  So `late` is a **single-block-duration** measure, not a throughput one. `coalesce()`'s 60 ms floor
+  and the memos keep every commit far under the lookahead, which is why the historical
+  `skip query: too late 32` needed a genuinely long block — a `setState` per input event on a
+  document that re-parsed wholesale — and not merely a busy one.
+
+- ❗**The uncached run was a control for the cache, not for the instrument.** `late: 0` from a
+  working editor and `late: 0` from a monitor that never counts the string are the same reading, and
+  nothing in the report could tell them apart. `seen: 40` proves the console patch is installed; it
+  does not prove the string is ever matched. The missing control is a **positive** one — block the
+  main thread past the lookahead and the scheduler *must* report — and it comes with a prediction
+  (`expectedLate`) rather than being a knob, so a stall run checks the model as well as the monitor.
+  Built: `workload.ts`'s `block`/`expectedLate`/`LOOKAHEAD_MS`, the `stall` input on the soak page,
+  and `instrument-ok`/`instrument-blind` in `verdict`, which **outrank both other gates**. Not yet
+  run — until it is, every clean sheet above is an unfalsified claim rather than a result.
+
+- The drag contributes ~0 parses and that is correct, not a hole: `gain` emits as a **scalar** op,
+  so no mini string changes and `rt.mini` is never called. It still exercises `evalDoc` plus a full
+  React reconcile per coalesced commit, which is what it is there for. Roughly 224 of the cached
+  run's 250 parses are the painting (16 paints × 14 cycles).

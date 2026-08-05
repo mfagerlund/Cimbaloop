@@ -16,7 +16,7 @@ import { MAX_OCCURRENCES, MAX_SECTIONS, MAX_TRACKS, checkSong, songDoc, songFits
 import { ALL_SOUNDS, isRealSound } from '../loop/samples.ts';
 import { readSong, serialiseSong } from '../loop/storage.ts';
 import { SOAK_SHAPE, soakSong } from './fixture.ts';
-import { CYCLE_TICKS, SELECTORS, plan } from './workload.ts';
+import { CYCLE_TICKS, LOOKAHEAD_MS, PHASE_MS, SELECTORS, STALL_AT, block, expectedLate, plan } from './workload.ts';
 import { type Run, format, verdict } from './report.ts';
 
 describe('the fixture is the document the claim is about', () => {
@@ -151,6 +151,7 @@ describe('the report', () => {
     late: 0,
     parses: 900,
     seen: 42,
+    stallMs: 0,
     attempts: { paint: { tried: 100, found: 100 }, slide: { tried: 900, found: 900 } },
     lines: [],
   };
@@ -185,6 +186,82 @@ describe('the report', () => {
   test('a clean control run is inconclusive, not a pass', () => {
     expect(verdict({ ...run, cached: false }).outcome).toBe('inconclusive');
     expect(verdict({ ...run, cached: false, late: 40 }).outcome).toBe('control-failed');
+  });
+
+  /**
+   * ❗**What the clean control actually established**, measured 2026-08-05: 250 parses cached against
+   * 2098 uncached, `late: 0` both ways. The verdict must not claim the cached run proved nothing —
+   * the parse count discriminated 8.4× — and must name why the drop count could not: it is a
+   * single-block measure, and no commit in either run blocked past the lookahead.
+   */
+  test('the clean control blames the measure, not the cache', () => {
+    const text = verdict({ ...run, cached: false, parses: 2098 }).text;
+    expect(text).toContain('2098 parses');
+    expect(text).toContain(`${LOOKAHEAD_MS} ms lookahead`);
+    expect(text).not.toContain('too light');
+  });
+
+  /**
+   * ❗**The control the first pair of runs did not have.** Cache-on and cache-off both came back
+   * `late: 0`, which is what a working editor looks like *and* what a monitor that never counts the
+   * string looks like. Nothing in the report could tell them apart, so the stall run outranks both
+   * gates: until a block produces the line, every clean sheet here is an unfalsified claim.
+   */
+  describe('the positive control', () => {
+    const stall = { ...run, stallMs: 400 };
+
+    test('a stall that drops ticks proves the monitor, whatever else the run says', () => {
+      expect(verdict({ ...stall, late: 5 }).outcome).toBe('instrument-ok');
+      // Even on a cache-off run, where `late > 0` would otherwise read as the cache control failing.
+      expect(verdict({ ...stall, cached: false, late: 5 }).outcome).toBe('instrument-ok');
+    });
+
+    test('a stall past the lookahead that drops nothing means the instrument is blind', () => {
+      expect(verdict(stall).outcome).toBe('instrument-blind');
+      expect(verdict(stall).text).toContain('void until this is fixed');
+    });
+
+    /** ❗A stall inside the lookahead predicts zero, so a clean run confirms the model and proves nothing. */
+    test('a stall inside the lookahead is inconclusive rather than damning', () => {
+      expect(verdict({ ...run, stallMs: LOOKAHEAD_MS }).outcome).toBe('inconclusive');
+      expect(verdict({ ...run, stallMs: LOOKAHEAD_MS + PHASE_MS }).outcome).toBe('instrument-blind');
+    });
+
+    /**
+     * ❗The gate and the prediction must agree, or the report can call a run blind while predicting
+     * it would drop nothing. `expectedLate` is read off `cyclist.mjs`: a tick leaves `phase ≥ t+0.2`,
+     * so a block is free until it exceeds the lookahead and then costs one per phase step.
+     */
+    test('the prediction is the same boundary the verdict uses', () => {
+      expect(expectedLate(0)).toBe(0);
+      expect(expectedLate(LOOKAHEAD_MS)).toBe(0);
+      expect(expectedLate(LOOKAHEAD_MS + 1)).toBe(1);
+      expect(expectedLate(400)).toBe(5);
+      for (const ms of [50, 200, 201, 400, 1000]) {
+        const blind = verdict({ ...run, stallMs: ms }).outcome === 'instrument-blind';
+        expect(blind, `${ms} ms`).toBe(expectedLate(ms) > 0);
+      }
+    });
+
+    test('the stall lands in the quiet window, so the block is the only variable', () => {
+      expect(plan(STALL_AT)).toBeNull();
+      expect(STALL_AT).toBeLessThan(CYCLE_TICKS);
+    });
+
+    /** It really blocks — on a fake clock, so the assertion is about the loop and not about a machine. */
+    test('block spins until the clock says the time has passed', () => {
+      let now = 0;
+      const spins = block(400, () => (now += 10));
+      expect(now).toBeGreaterThanOrEqual(400);
+      expect(spins).toBeGreaterThan(0);
+      expect(block(0, () => now)).toBe(0);
+    });
+
+    test('the report names the run so three files cannot be confused', () => {
+      expect(format(stall)).toContain('POSITIVE CONTROL, 400 ms stall');
+      expect(format(stall)).toContain('predicting ~5 drops');
+      expect(format(run)).toContain('| induced stall | none |');
+    });
   });
 
   test('the markdown carries what R0 asks to be recorded', () => {

@@ -285,10 +285,29 @@ it found anything), `monitor.ts` patches the console because `skip query: too la
 - The **playtest**: a person builds a two-minute arrangement from four sections without opening the
   source panel.
 
+❗**Both runs are in and the gate as written cannot be met — see `DECISIONS.md`, "the browser soak,
+both runs".** Cached 250 parses, uncached 2098, **zero dropped ticks either way**. The cache is
+confirmed on the parse count (8.4×, the deterministic measure); the drop count could not confirm it,
+because a tick is dropped only by a **single synchronous block longer than the scheduler's 200 ms
+lookahead** — a hardcoded `0.1 + 0.1` in `Cyclist`'s `createClock` call — and hundreds of separate
+commits, however many parses they total, never block that long. `late` is a single-block measure,
+not a throughput one.
+
+That makes the uncached run a control for the **cache**, not for the **instrument**: `late: 0` from
+a healthy editor and `late: 0` from a monitor that never matches the string read identically. The
+signoff below therefore asks for a **positive control** instead — block the thread past the lookahead
+and the scheduler must report — which is built (`workload.ts`'s `block`/`expectedLate`, the `stall`
+input, `instrument-ok`/`instrument-blind` in `verdict`) and not yet run.
+
 **Signoff**
 
-- [ ] Soak run recorded: device, cps, section count, duration, console captured, zero `skip query: too late`.
-- [ ] Control run recorded and **failed**, with the numbers.
+- [x] Soak run recorded: device, cps, section count, duration, console captured, zero `skip query: too late`.
+- [x] Control run recorded, with the numbers. ❗It did **not** fail, and the replacement for
+      "expected to fail" is the parse count: 250 against 2098. The original wording assumed the drop
+      count was sensitive to load, which the scheduler's source says it is not.
+- [ ] ❗**Positive control run and passed** — a stall above 200 ms produces `skip query: too late` in
+      the count. Until this run exists, both clean sheets above are unfalsified claims, and a
+      `instrument-blind` result voids them.
 - [ ] Playtest run by someone who is not us; observations written into `DECISIONS.md` under Measured.
 - [ ] ❗The Phase 0 playtest observations from 2026-08-04, which `CLAUDE.md` records as never
       written down, are recovered or declared lost.

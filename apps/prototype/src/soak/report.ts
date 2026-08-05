@@ -14,6 +14,8 @@
  * exactly one thing.
  */
 
+import { LOOKAHEAD_MS, expectedLate } from './workload.ts';
+
 export interface Attempt {
   tried: number;
   found: number;
@@ -47,11 +49,28 @@ export interface Run {
    * engine and sees **zero** console lines has a dead monitor rather than a quiet one.
    */
   seen: number;
+  /**
+   * Milliseconds the driver blocks the main thread once per cycle, or 0 for a normal run.
+   *
+   * ❗**The positive control, and the one the first pair of runs was missing.** Cache-on and
+   * cache-off both read `late: 0`, which is consistent with a working editor *and* with a monitor
+   * that never counts the string — the readings are identical. A block longer than the scheduler's
+   * 200 ms lookahead **must** produce the line, so this is the run that decides which of the two the
+   * clean sheet was. See `workload.ts`'s `LOOKAHEAD_MS` for where the number comes from.
+   */
+  stallMs: number;
   attempts: Record<string, Attempt>;
   lines: readonly { at: number; text: string }[];
 }
 
-export type Outcome = 'void' | 'pass' | 'fail' | 'inconclusive' | 'control-failed';
+export type Outcome =
+  | 'void'
+  | 'pass'
+  | 'fail'
+  | 'inconclusive'
+  | 'control-failed'
+  | 'instrument-ok'
+  | 'instrument-blind';
 
 /**
  * ❗**A run with a missed selector is `void`, and that is checked before anything else.** If a step
@@ -74,9 +93,34 @@ export function verdict(run: Run): { outcome: Outcome; text: string } {
       text: `VOID — ${missed.map(([k]) => k).join(', ')} found no target, so the workload drove nothing. Fix the selectors in \`workload.ts\` and run again.`,
     };
   }
+  // ❗The positive control outranks both gates, because it is not asking about this document at all
+  // — it is asking whether a dropped tick would have been *seen*. Until one run answers yes, every
+  // `late: 0` in this file is an unfalsified claim.
+  if (run.stallMs > 0) {
+    const want = expectedLate(run.stallMs);
+    if (run.late > 0) {
+      return {
+        outcome: 'instrument-ok',
+        text: `INSTRUMENT PROVEN — a ${run.stallMs} ms block produced ${run.late} dropped tick${run.late === 1 ? '' : 's'} (predicted ~${want}). The monitor can see the failure it exists to see, so a clean run is a real result.`,
+      };
+    }
+    return run.stallMs > LOOKAHEAD_MS
+      ? {
+          outcome: 'instrument-blind',
+          text: `INSTRUMENT BLIND — ${run.stallMs} ms is past the scheduler's ${LOOKAHEAD_MS} ms lookahead, so ~${want} ticks should have been dropped and none was counted. Either the monitor is not seeing the line or the block did not land on the scheduler's thread. Every other clean run in this file is void until this is fixed.`,
+        }
+      : {
+          outcome: 'inconclusive',
+          text: `INCONCLUSIVE — a ${run.stallMs} ms block is inside the ${LOOKAHEAD_MS} ms lookahead, so zero dropped ticks is the predicted result and proves nothing. Raise the stall above ${LOOKAHEAD_MS} ms.`,
+        };
+  }
+
   if (run.cached) {
     return run.late === 0
-      ? { outcome: 'pass', text: 'PASS — no tick was dropped. Now run it again with the cache OFF; that run must fail.' }
+      ? {
+          outcome: 'pass',
+          text: 'PASS — no tick was dropped. Now the control run with the cache OFF, and a stall run to prove the monitor can see a drop at all.',
+        }
       : {
           outcome: 'fail',
           text: `FAIL — ${run.late} dropped tick${run.late === 1 ? '' : 's'}, i.e. that many holes in the music.`,
@@ -85,7 +129,7 @@ export function verdict(run: Run): { outcome: Outcome; text: string } {
   return run.late === 0
     ? {
         outcome: 'inconclusive',
-        text: 'INCONCLUSIVE — the control run was supposed to fail. With no evaluator cache the workload is still too light to drop a tick, so the cached run proves nothing about the cache.',
+        text: `INCONCLUSIVE on dropped ticks — the control was expected to fail and did not. That is a fact about the *measure*, not about the cache: a tick is dropped only by a single block longer than the ${LOOKAHEAD_MS} ms lookahead, and ${run.parses} parses spread over hundreds of separate commits never blocks that long. Judge the cache on the parse count against the cached run, and prove the monitor with a stall run.`,
       }
     : {
         outcome: 'control-failed',
@@ -101,8 +145,15 @@ export function format(run: Run): string {
   const seconds = run.elapsedMs / 1000;
   const kinds = Object.keys(run.attempts).sort();
 
+  const title =
+    run.stallMs > 0
+      ? `POSITIVE CONTROL, ${run.stallMs} ms stall per cycle`
+      : run.cached
+        ? 'cached'
+        : 'CONTROL, evaluator cache off';
+
   return [
-    `## Soak — ${run.cached ? 'cached' : 'CONTROL, evaluator cache off'} — ${run.at}`,
+    `## Soak — ${title} — ${run.at}`,
     '',
     `**${v.text}**`,
     '',
@@ -117,6 +168,7 @@ export function format(run: Run): string {
     `| cps | ${run.cps} |`,
     `| workload cycles | ${Math.floor(run.ticks / run.cycleTicks)} |`,
     `| evaluator cache | ${run.cached ? 'on' : 'OFF (control)'} |`,
+    `| induced stall | ${run.stallMs === 0 ? 'none' : `${run.stallMs} ms once per cycle, predicting ~${expectedLate(run.stallMs)} drops`} |`,
     `| cores | ${run.cores === 0 ? 'unreported' : run.cores} |`,
     '',
     '### Gestures — found / attempted',
