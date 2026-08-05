@@ -762,6 +762,15 @@ Two things that are not obvious from the plan:
   reintroducing it.
 - **`here` is per section and `mute` is per song**, drawn differently on purpose. Collapsing them was
   the reading §2.3 refuses, and it round-trips wrong: unmuting in the verse would unmute the chorus.
+- ❗**`Section.shelf` is what makes `here` a toggle rather than a delete.** Setting a slot to `null`
+  leaves the part orphaned in `song.parts`, and un-silencing had no way to tell *which* orphan of
+  that track belonged to *this* section — so the first version made a fresh empty part and the bass
+  line was gone on the second press. `shelf` records what was silenced and is read by nothing else:
+  `resolve`, `sectionDoc` and `songDoc` do not know it exists, so `parts` remains the only answer to
+  "what plays here". Painting into a silenced slot **spends** the entry, a duplicate copies it (so
+  the copy can restore its own version), and a dangling one falls back to an empty part rather than
+  throwing. Undo covers all of this and was not sufficient: "drop the bass for the intro, actually
+  bring it back" is something a person does forty edits apart.
 
 ❗**The exit is not met and cannot be met by this session** — it is "a person builds a two-minute
 arrangement from four sections without opening the source panel, and no `skip query: too late`

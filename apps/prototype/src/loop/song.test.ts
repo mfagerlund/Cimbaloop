@@ -356,6 +356,81 @@ describe('sections', () => {
     expect(song.parts[shared]).toBeDefined();
   });
 
+  /**
+   * ❗**The `here` toggle must round-trip, and the first version did not.** Silencing leaves the part
+   * orphaned in `song.parts`, and un-silencing had no way to know *which* orphan of that track
+   * belonged to *this* section — so it made a fresh empty one and the bass line was gone. Undo
+   * covers it and undo is not the answer: "drop the bass for the intro, actually bring it back" is
+   * something a person does ten minutes and forty edits apart.
+   */
+  describe('here — silent for this section only', () => {
+    const withBass = () => {
+      let song = starterSong();
+      const track = song.tracks[0]!;
+      song = editPart(song, first(song), track.id, (r) => paint(loopOf(r), r.id, 5, true).rows[0]!);
+      return { song, track };
+    };
+
+    test('turning it off and on again gives the same part back', () => {
+      let { song, track } = withBass();
+      const was = song.sections[0]!.parts[track.id]!;
+      song = applyEdit(song, { kind: 'section.silence', sectionId: first(song), trackId: track.id, silent: true });
+      expect(song.sections[0]!.parts[track.id]).toBeNull();
+      expect(resolve(song, first(song)).silent.has(track.id)).toBe(true);
+
+      song = applyEdit(song, { kind: 'section.silence', sectionId: first(song), trackId: track.id, silent: false });
+      expect(song.sections[0]!.parts[track.id]).toBe(was);
+      expect(song.parts[was]!.cells[5]!.on).toBe(true);
+      expect(checkSong(song)).toEqual([]);
+    });
+
+    test('and it is a section-level fact, not the track mute', () => {
+      let { song, track } = withBass();
+      song = applyEdit(song, { kind: 'section.silence', sectionId: first(song), trackId: track.id, silent: true });
+      expect(song.tracks[0]!.muted).toBe(false);
+      // Only this section: another one still plays it.
+      const dup = duplicateSection(song, first(song));
+      expect(resolve(dup.song, dup.sectionId!).silent.has(track.id)).toBe(true);
+    });
+
+    test('painting into a silenced track spends the shelf rather than leaving it to fire later', () => {
+      let { song, track } = withBass();
+      const was = song.sections[0]!.parts[track.id]!;
+      song = applyEdit(song, { kind: 'section.silence', sectionId: first(song), trackId: track.id, silent: true });
+      // A fresh part through the painting door…
+      song = editPart(song, first(song), track.id, (r) => paint(loopOf(r), r.id, 1, true).rows[0]!);
+      const now = song.sections[0]!.parts[track.id]!;
+      expect(now).not.toBe(was);
+      expect(song.sections[0]!.shelf).toBeUndefined();
+      // …and silencing again shelves *that* one, not the one from before.
+      song = applyEdit(song, { kind: 'section.silence', sectionId: first(song), trackId: track.id, silent: true });
+      song = applyEdit(song, { kind: 'section.silence', sectionId: first(song), trackId: track.id, silent: false });
+      expect(song.sections[0]!.parts[track.id]).toBe(now);
+    });
+
+    test('a duplicate of a silenced section can bring the same part back', () => {
+      let { song, track } = withBass();
+      const was = song.sections[0]!.parts[track.id]!;
+      song = applyEdit(song, { kind: 'section.silence', sectionId: first(song), trackId: track.id, silent: true });
+      const { song: two, sectionId } = duplicateSection(song, first(song));
+      song = applyEdit(two, { kind: 'section.silence', sectionId: sectionId!, trackId: track.id, silent: false });
+      const restored = song.sections.find((s) => s.id === sectionId)!.parts[track.id]!;
+      // A copy, not the original — §4.4: a duplicate's parts diverge.
+      expect(restored).not.toBe(was);
+      expect(song.parts[restored]!.cells[5]!.on).toBe(true);
+      expect(checkSong(song)).toEqual([]);
+    });
+
+    test('and a shelf naming a part that is gone falls back to an empty one rather than throwing', () => {
+      let { song, track } = withBass();
+      song = applyEdit(song, { kind: 'section.silence', sectionId: first(song), trackId: track.id, silent: true });
+      song = { ...song, sections: song.sections.map((s) => ({ ...s, shelf: { [track.id]: 'pnothere' } })) };
+      song = applyEdit(song, { kind: 'section.silence', sectionId: first(song), trackId: track.id, silent: false });
+      expect(song.sections[0]!.parts[track.id]).not.toBeNull();
+      expect(checkSong(song)).toEqual([]);
+    });
+  });
+
   test('unshare gives this section its own copy', () => {
     let song = starterSong();
     song = addSection(song).song;

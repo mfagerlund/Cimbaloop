@@ -778,17 +778,12 @@ export function App(): JSX.Element {
         hushed={hushed}
         onHush={setHushed}
         silent={silent}
-        onSilence={(id, off) => {
-          if (off) {
-            command({ kind: 'section.setPart', sectionId: live, trackId: id, partId: null });
-            return;
-          }
-          // ❗Un-silencing is `editRow` with the identity verb, which reads oddly and is exactly
-          // right: `editPart` creates the part when the slot is empty, whatever the gesture was. So
-          // this is the same door painting a step goes through, and there is no second code path
-          // that could disagree with it about what a fresh part looks like.
-          setSong((s) => editRow(s, live, id, (l) => l));
-        }}
+        // ❗One command, both directions, because the two are not independent: silencing **shelves**
+        // the part so that un-silencing gives it back. Two callbacks would have been two chances to
+        // let the toggle destroy work on its second press — which is what the first version did.
+        onSilence={(id, off) =>
+          command({ kind: 'section.silence', sectionId: live, trackId: id, silent: off })
+        }
         onPaint={(id, i, on, degs) => edit(id, (l, r) => paint(l, r, i, on, degs))}
         onSub={(id, i, sub) => edit(id, (l, r) => setSub(l, r, i, sub))}
         onDegrees={(id, i, degs) => edit(id, (l, r) => setDegrees(l, r, i, degs))}

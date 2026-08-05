@@ -193,12 +193,30 @@ function shapeSection(v: unknown): Section | null {
     if (partId === null) return null;
     parts[trackId] = partId;
   }
-  return {
+  /**
+   * ❗The shelf is **dropped when it is malformed, never refused** — unlike `parts`, which is
+   * refused. The difference is what each one costs if it is wrong: a bad `parts` entry is a document
+   * that plays the wrong thing or throws, while a bad shelf entry costs one `here` toggle giving
+   * back an empty part instead of the old one. Refusing a whole song over a recovery hint would be
+   * the strictness that loses work rather than the strictness that protects it.
+   */
+  const shelf: Record<string, string> = {};
+  if (isRecord(v['shelf'])) {
+    for (const [k, p] of Object.entries(v['shelf'])) {
+      const trackId = id(k);
+      const partId = id(p);
+      if (trackId !== null && partId !== null) shelf[trackId] = partId;
+    }
+  }
+  const section: Section = {
     id: sectionId,
     name: typeof v['name'] === 'string' ? v['name'].slice(0, 24) : '?',
     bars: int(v['bars'], 1, 1, MAX_BARS),
     parts,
   };
+  // Omitted when empty, or a load is not the identity of the save that preceded it — see
+  // `withShelf`. The key is optional and `{}` would appear from nowhere on every round trip.
+  return Object.keys(shelf).length > 0 ? { ...section, shelf } : section;
 }
 
 function shapeSong(v: Record<string, unknown>): Song | null {

@@ -118,6 +118,20 @@ export interface Section {
   bars: number;
   /** `null` = this track is deliberately silent here. Exactly one entry per track (§5.1). */
   parts: Record<TrackId, PartId | null>;
+  /**
+   * What a silenced track was playing here, so turning it back on gives the part back.
+   *
+   * ❗**A recovery slot, not a second answer to "what plays here".** `parts` is still the only thing
+   * any document ever reads — `resolve`, `sectionDoc` and `songDoc` do not know this field exists.
+   * It is written when a slot is set to `null` and read only by `unsilenceTrack`.
+   *
+   * It is here because without it the `here` toggle destroys work on the second press: silencing
+   * leaves the part orphaned in `song.parts`, and un-silencing had no way to know *which* orphan of
+   * that track belonged to *this* section, so it made a fresh empty one. Undo covers it and undo is
+   * not the answer — "drop the bass for the intro, actually bring it back" is a thing a person does
+   * ten minutes and forty edits apart, and in every sequencer ever built the clip is still there.
+   */
+  shelf?: Record<TrackId, PartId>;
 }
 
 /** One pass of one section. `intro ×2` is two occurrences, not a count (§4.3). */
@@ -681,9 +695,14 @@ export function editPart(
     parts: { ...song.parts, [nextPart.id]: nextPart },
     sections:
       existing === undefined
-        ? song.sections.map((x) =>
-            x.id === s.id ? { ...x, parts: { ...x.parts, [track.id]: nextPart.id } } : x,
-          )
+        ? song.sections.map((x) => {
+            if (x.id !== s.id) return x;
+            // The shelf is "what to restore"; the slot now holds something newer, so the entry is
+            // spent. Same rule `setPart` follows — this is the other door into an empty slot.
+            const shelf = { ...x.shelf };
+            delete shelf[track.id];
+            return withShelf({ ...x, parts: { ...x.parts, [track.id]: nextPart.id } }, shelf);
+          })
         : song.sections,
   };
 }
@@ -746,6 +765,8 @@ export type SongEdit =
   | { kind: 'section.remove'; sectionId: SectionId }
   | { kind: 'section.update'; sectionId: SectionId; patch: Partial<Pick<Section, 'name' | 'bars'>> }
   | { kind: 'section.setPart'; sectionId: SectionId; trackId: TrackId; partId: PartId | null }
+  /** The `here` toggle — silence a track for this section only, and give it back on the way out. */
+  | { kind: 'section.silence'; sectionId: SectionId; trackId: TrackId; silent: boolean }
   | { kind: 'song.insert'; sectionId: SectionId; at: number }
   | { kind: 'song.remove'; occurrenceId: OccurrenceId }
   | { kind: 'song.reorder'; occurrenceId: OccurrenceId; by: number }
@@ -787,12 +808,11 @@ export function applyEdit(song: Song, edit: SongEdit): Song {
       };
     }
     case 'section.setPart':
-      return {
-        ...song,
-        sections: song.sections.map((s) =>
-          s.id === edit.sectionId ? { ...s, parts: { ...s.parts, [edit.trackId]: edit.partId } } : s,
-        ),
-      };
+      return setPart(song, edit.sectionId, edit.trackId, edit.partId);
+    case 'section.silence':
+      return edit.silent
+        ? setPart(song, edit.sectionId, edit.trackId, null)
+        : unsilenceTrack(song, edit.sectionId, edit.trackId);
     case 'song.insert': {
       if (song.song.length >= MAX_OCCURRENCES) return song;
       if (!song.sections.some((s) => s.id === edit.sectionId)) return song;
@@ -872,7 +892,9 @@ export function removeTrack(song: Song, trackId: TrackId): Song {
     sections: song.sections.map((s) => {
       const next = { ...s.parts };
       delete next[trackId];
-      return { ...s, parts: next };
+      const shelf = { ...s.shelf };
+      delete shelf[trackId];
+      return withShelf({ ...s, parts: next }, shelf);
     }),
   };
 }
@@ -959,26 +981,39 @@ export function duplicateSection(song: Song, sectionId: SectionId): { song: Song
   const id = newId('s');
   const parts = { ...song.parts };
   const slots: Record<TrackId, PartId | null> = {};
+  const shelf: Record<TrackId, PartId> = {};
+  // Deep enough: `Cell` is treated immutably everywhere, but `degs` is an array and sharing it would
+  // work until the first thing that writes through one. Same rule as `repeatRow`.
+  const copyOf = (p: Part): Part => {
+    const copy: Part = {
+      ...p,
+      id: newId('p'),
+      cells: p.cells.map((c) => (c.degs === undefined ? { ...c } : { ...c, degs: [...c.degs] })),
+    };
+    parts[copy.id] = copy;
+    return copy;
+  };
   for (const t of song.tracks) {
     const from = src.parts[t.id] ?? null;
     const p = from === null ? undefined : song.parts[from];
     if (p === undefined) {
       slots[t.id] = null;
+      // ❗A silenced track's shelf is copied too, so the duplicate is a duplicate: turning `here`
+      // back on in the copy gives the same part the original would have given, not an empty one.
+      const shelved = src.shelf?.[t.id];
+      const kept = shelved === undefined ? undefined : song.parts[shelved];
+      if (kept !== undefined) shelf[t.id] = copyOf(kept).id;
       continue;
     }
-    const copy: Part = {
-      ...p,
-      id: newId('p'),
-      // Deep enough: `Cell` is treated immutably everywhere, but `degs` is an array and sharing it
-      // would work until the first thing that writes through one. Same rule as `repeatRow`.
-      cells: p.cells.map((c) => (c.degs === undefined ? { ...c } : { ...c, degs: [...c.degs] })),
-    };
-    parts[copy.id] = copy;
-    slots[t.id] = copy.id;
+    slots[t.id] = copyOf(p).id;
   }
   const at = song.sections.findIndex((s) => s.id === sectionId);
   const sections = [...song.sections];
-  sections.splice(at + 1, 0, { id, name: nextSectionName(song), bars: src.bars, parts: slots });
+  sections.splice(
+    at + 1,
+    0,
+    withShelf({ id, name: nextSectionName(song), bars: src.bars, parts: slots }, shelf),
+  );
   return {
     song: { ...song, parts, sections, song: [...song.song, { id: newId('o'), sectionId: id }] },
     sectionId: id,
@@ -995,11 +1030,17 @@ export function removeSection(song: Song, sectionId: SectionId): Song {
   if (song.sections.length <= 1) return song;
   const doomed = song.sections.find((s) => s.id === sectionId);
   if (doomed === undefined) return song;
-  const gone = new Set(Object.values(doomed.parts).filter((p): p is PartId => p !== null));
-  // A part still referenced by another section is shared (§4.4) and stays.
+  const gone = new Set([
+    ...Object.values(doomed.parts).filter((p): p is PartId => p !== null),
+    ...Object.values(doomed.shelf ?? {}),
+  ]);
+  // A part still referenced by another section is shared (§4.4) and stays — and a part another
+  // section has **shelved** stays too, or deleting the verse would quietly empty the chorus's
+  // `here` toggle on the way back.
   for (const s of song.sections) {
     if (s.id === sectionId) continue;
     for (const p of Object.values(s.parts)) if (p !== null) gone.delete(p);
+    for (const p of Object.values(s.shelf ?? {})) gone.delete(p);
   }
   const parts: Record<PartId, Part> = {};
   for (const [id, p] of Object.entries(song.parts)) if (!gone.has(id)) parts[id] = p;
@@ -1033,6 +1074,69 @@ const defaultSectionBars = (song: Song): number =>
  */
 export function partUsage(song: Song, partId: PartId): Section[] {
   return song.sections.filter((s) => Object.values(s.parts).includes(partId));
+}
+
+/**
+ * Point a section's slot at a part, or at nothing.
+ *
+ * ❗Setting it to `null` **shelves** whatever was there (see `Section.shelf`); setting it to a part
+ * clears the shelf, because the shelf's whole meaning is "what to restore", and restoring something
+ * the player has since replaced would be worse than restoring nothing.
+ */
+export function setPart(
+  song: Song,
+  sectionId: SectionId,
+  trackId: TrackId,
+  partId: PartId | null,
+): Song {
+  return {
+    ...song,
+    sections: song.sections.map((s) => {
+      if (s.id !== sectionId) return s;
+      const was = s.parts[trackId] ?? null;
+      const shelf = { ...s.shelf };
+      if (partId === null) {
+        if (was !== null) shelf[trackId] = was;
+      } else {
+        delete shelf[trackId];
+      }
+      return withShelf({ ...s, parts: { ...s.parts, [trackId]: partId } }, shelf);
+    }),
+  };
+}
+
+/**
+ * ❗**An empty shelf is no shelf at all**, and the difference shows up in the file.
+ *
+ * `shelf` is optional, so a section that has never had one carries no key — and a section whose
+ * shelf has just been emptied has to carry no key either, or a save-and-load round trip is not the
+ * identity. Caught by `storage.test.ts`'s "exactly" assertion, which is the only test that would
+ * ever have noticed a `{}` appearing from nowhere.
+ */
+function withShelf(section: Section, shelf: Record<TrackId, PartId>): Section {
+  if (Object.keys(shelf).length > 0) return { ...section, shelf };
+  const out = { ...section };
+  delete out.shelf;
+  return out;
+}
+
+/**
+ * Give a silenced track its part back — the shelved one if it survived, otherwise a fresh empty one.
+ *
+ * ❗"If it survived" is not paranoia: a part can be deleted out from under the shelf by
+ * `removeTrack`, and a song loaded from a file may carry a shelf entry naming nothing. The fallback
+ * is the same empty part `editPart` would have made, so there is exactly one shape a fresh part has.
+ */
+export function unsilenceTrack(song: Song, sectionId: SectionId, trackId: TrackId): Song {
+  const s = sectionAt(song, sectionId);
+  const track = song.tracks.find((t) => t.id === trackId);
+  if (s === undefined || track === undefined || (s.parts[trackId] ?? null) !== null) return song;
+  const shelved = s.shelf?.[trackId];
+  const kept = shelved === undefined ? undefined : song.parts[shelved];
+  if (kept !== undefined) return setPart(song, s.id, trackId, kept.id);
+  // No shelf, or the shelved part is gone: the identity verb through `editPart`, which is the one
+  // door that creates a part, so a restored slot and a painted one cannot differ.
+  return editPart(song, s.id, trackId, (row) => row);
 }
 
 /** Give this section its own copy of a shared part, so an edit here stops affecting the others. */
