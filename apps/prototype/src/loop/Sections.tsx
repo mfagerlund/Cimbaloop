@@ -12,6 +12,12 @@
  * A single row of chips with a `×2` badge would put a repeat count in the model, and a repeat count
  * is a second fact about "which pass are we in" that the transport would then have to agree with.
  *
+ * ❗**That decision costs the chip its bare numbers.** A section chip reading `intro 4` beside a
+ * strip of blocks was read as *four passes of intro* on first sight — the one meaning the model
+ * deliberately does not have. So every number on this surface is spelled with its unit (`4 bars`),
+ * and the gesture that does make three passes lives on the block it repeats, not only in the
+ * palette. Rejecting a repeat count in the model obliges the surface to say what it counts instead.
+ *
  * ❗**The song strip is proportional.** A 2-bar intro next to an 8-bar chorus is a quarter of the
  * width, because that is the one thing a strip can show that a list cannot — the *shape* of an
  * arrangement, read at a glance. The playhead is a position within it, and both come from
@@ -137,6 +143,23 @@ export function Sections(props: SectionsProps): JSX.Element {
                 >
                   ▸
                 </button>
+                {/* ❗**The repeat gesture, where the repeat is.** Appending from the palette works and
+                    nobody found it: "three of A" is a statement about *this block*, so the button for
+                    it belongs on this block and inserts the new pass immediately after — which is
+                    what makes A A A B B A A four clicks rather than a hunt. Same glyph as the
+                    palette's `+`, and it means the same thing there: one more pass. */}
+                <button
+                  type="button"
+                  className="strip__t"
+                  onClick={() =>
+                    props.onEdit({ kind: 'song.insert', sectionId: p.occurrence.sectionId, at: i + 1 })
+                  }
+                  disabled={song.song.length >= MAX_OCCURRENCES}
+                  aria-label="repeat this pass"
+                  title="Another pass of this section, right after this one."
+                >
+                  +
+                </button>
                 <button
                   type="button"
                   className="strip__t strip__t--kill"
@@ -160,8 +183,10 @@ export function Sections(props: SectionsProps): JSX.Element {
             </div>
           ))}
         </div>
+        {/* Spelled with its unit. Every other bare number on this line is a length too, and a lone
+            digit beside a section's name reads as a count — which is exactly how it was read. */}
         <span className="arr__len" title="How long the arrangement is, in bars.">
-          {total}
+          {total} {total === 1 ? 'bar' : 'bars'}
         </span>
       </div>
     </div>
@@ -241,7 +266,7 @@ function SectionChip({
       >
         {barsOptions(section.bars).map((n) => (
           <option key={n} value={String(n)}>
-            {n}
+            {n} {n === 1 ? 'bar' : 'bars'}
           </option>
         ))}
       </select>

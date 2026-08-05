@@ -309,15 +309,16 @@ export function ArrangeHelp(): JSX.Element {
         The upper strip is <strong>every section that exists</strong>. Click one to edit it — the
         grid below is always showing exactly one section. <kbd>+</kbd> appends another pass of it to
         the song, <kbd>⧉</kbd> makes a copy <em>with copies of its parts</em>, so editing the copy
-        will not change the original, and the number beside the name is <strong>how many bars</strong>{' '}
-        it lasts.
+        will not change the original, and <kbd>4 bars</kbd> is <strong>how long the section is</strong>,
+        not how many times it plays.
       </p>
       <p>
         The lower strip is <strong>the song</strong>: each block is one pass, in order, drawn to its
         own length — so a 2-bar intro next to an 8-bar chorus is a quarter of the width and the shape
         of the arrangement is readable without counting. <kbd>◂</kbd> <kbd>▸</kbd> move a pass,{' '}
-        <kbd>×</kbd> removes it. The same section twice is <em>two blocks</em>, because it is two
-        passes.
+        <kbd>+</kbd> adds another pass of the same section right after it, and <kbd>×</kbd> removes
+        it. <strong>Three of A is three blocks</strong> — there is no repeat count, because a repeat
+        is a pass like any other, and each one can be moved or dropped on its own.
       </p>
       <p>
         <kbd>loop</kbd> plays the one section you are editing, over and over — what you want while

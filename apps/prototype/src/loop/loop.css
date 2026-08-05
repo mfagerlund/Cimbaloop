@@ -469,8 +469,9 @@ kbd {
   font: 0.7rem var(--mono);
   color: var(--ink-dim);
   font-variant-numeric: tabular-nums;
-  min-width: 2rem;
+  min-width: 3.6rem;
   text-align: right;
+  white-space: nowrap;
 }
 
 /**
@@ -605,7 +606,9 @@ kbd {
 .strip__b {
   --bars: 1;
   flex: var(--bars) 1 0;
-  min-width: 4.4rem;
+  /* Four tools at 1.1rem plus a name that must still show a letter or two. Raised from 4.4rem when
+     the block gained its own repeat button — a tool that is clipped out of the block is not a route. */
+  min-width: 5.9rem;
   position: relative;
   display: flex;
   align-items: center;
