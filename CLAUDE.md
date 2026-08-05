@@ -17,6 +17,18 @@ once. Measured justification, from the vendored corpus: **24 of 31 real tunes us
 `.scale()`, 17 use a built-in waveform — and 0 use a `gm_` soundfont**, so soundfonts are a docs
 feature; chords/voicings were the next real gap at 8 of 31 and are now in.
 
+**The editor edits a SONG, not a loop** (2026-08-05). `docs/SONG-MODEL.md` is the brief and all five
+of its stages are built. Fixed **tracks** (what the sound *is*), per-track **parts** (what it
+plays), **sections** that pick one part per track, and an ordered list of **occurrences** — a repeat
+is a second occurrence with its own id, never a `repeats: 2`. `resolve(song, sectionId)` hands the
+grid today's `Loop`, and `editRow` lifts any `Loop → Loop` verb from `model.ts` onto the current
+section's part, which is the entire reason the grid, the roll, the panels and their tests carried
+over untouched. Two documents, not a switcher: `sectionDoc` loops what you are editing, `songDoc`
+emits one `arrange` layer per track with every entry `ribbon(0, bars)`. **Orbit is now a field on
+`Track`**, assigned at creation and never from array position — reordering is a reading order, not a
+routing change. Open decisions 1, 2, 4, 9 and 10 are closed by what was built; 3 (structural edits
+mid-play re-map absolute time) is the one that is now *reachable*.
+
 **A pitched row expands into a piano roll** (`Roll.tsx`, ▸ in the row head) — a *transposed
 rendering of the same cells*, no roll state and nothing to keep in sync. It exists for the three
 things the compact row genuinely cannot do: show contour, show a chord (a cell is 1.85rem and
@@ -56,6 +68,7 @@ node tools/ingest/period-histogram.mjs                    # ~1 min, EXECUTES the
 | `corpus/` | The vendored Strudel corpus + `manifest.json`, `filter-report.json`, `period-histogram.json`. **Generated** — read `corpus/README.md`, never hand-edit |
 | `apps/prototype/` | Phase 0's vertical prototype, **built**. `runtime.ts` is the only file that imports Strudel and doubles as the stand-in for `vocab.ts`; `engine.ts` is the IR hot-swap; `tiles.ts` is the board's model — every edit is a pure `Chain → Chain`, so `tiles.test.ts` tests the board without a browser; `board/` is React (Option A). `level.test.ts` runs P3's winnability gate headlessly |
 | `apps/prototype/src/loop/` | The loop editor — the surface that replaced the board after the playtest. `model.ts` is the whole model (no React, no audio: rows in, `Doc` out); `samples.ts` is the curated drum half of the pack and `instruments.ts` the melodic half (oscillators + melodic samples + the key/mode/octave vocabulary). **A row is `pitched` or not**, and that one flag decides whether a cell is a hit or a scale degree |
+| `apps/prototype/src/loop/song.ts` | The song model — `Track`/`Part`/`Section`/`Occurrence`, `resolve`, `editRow`/`editPart`, `applyEdit`, `sectionDoc`/`songDoc`, `checkSong`, `songFits`. `Sections.tsx` is the two strips, `history.ts` undo, `storage.ts` the load boundary. `rebuild.test.ts` is the parse-count benchmark |
 | `tools/ingest/` | `extract-corpus.mjs` (text only), `period-histogram.mjs` (executes patterns, hardened child), `strudel-node-resolver.mjs`, `extract-samples.mjs` (→ `sample-pack.ts`) |
 
 **Read the three `FINDINGS.md` files before touching the specs.** Spikes A, C and the browser
@@ -785,6 +798,55 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
   its `keydown` listener is **capture-phase on `window` and stops propagation on every key**,
   because `Grid` and `Popover` both listen bubble-phase on the same node — otherwise Escape closes
   the modal *and* the panel under it, and a digit typed while reading paints the hovered cell.
+
+- **🛑 A cache the code was written *for* can still hit zero, and only a COUNT will say so.**
+  `SONG-MODEL.md` §7.1 prescribed two mechanisms — memoise `partChain` so an unedited track's
+  subtree is the same object, and a `Chain → Pattern` cache in `eval.ts` — and both were built and
+  both were correct. There was a third thing: **`evalLayer` minted a fresh wrapper chain on every
+  call** to append the orbit op, so the evaluator's cache missed *unconditionally at every layer
+  root*. In `songDoc` that is invisible, because the memoised chain is reached one level down
+  through an `arrange` arg and hits fine; in `sectionDoc` the layer root **is** the part chain, so
+  the document you actually edit against re-parsed everything, for ever, while the benchmark's other
+  numbers looked perfect. The fix is a `WeakMap<Chain, Map<orbit, Chain>>` — it memoises **IR, not a
+  compiled `Pattern`**, so it is not the D12 surface the other cache is. Generalisations, both
+  transferable: **the last hop before the cache is where identity is lost**, and a performance claim
+  is only a claim if the primary number is deterministic and integer-valued (`rebuild.test.ts`
+  counts `rt.mini` calls; a wall-clock mean would have reported success either way, and its
+  **uncached control run** is what distinguishes a working cache from a gentle workload).
+
+- **🛑 The vocabulary is an object, so put the cache on that object.** `SONG-MODEL.md`'s open
+  decision 9 asked whether a `Chain → Pattern` cache should be keyed on vocabulary identity or sit
+  behind the check — because a cache that hands back a pre-built `Pattern` is a path to the engine
+  that never consulted the whitelist, D12 escape shape 3 exactly. The answer that cannot be
+  forgotten: **the cache is a field of `Runtime`, beside the `lookup` that *is* the vocabulary.**
+  `paletteVocabulary` narrows by building a *new* runtime, so it gets a new `WeakMap` for free and
+  there is no key anyone could omit. The second condition is easy to lose and is enforced at the one
+  call site: **never cache while `ctx.scope` is non-empty**, since a chain under a lambda compiles
+  differently per binding.
+
+- **A verb whose whole job is copying can drop the copies, and the spread is where it happens.**
+  `duplicateSection` built `parts = {...song.parts}`, filled in every copied part, and then returned
+  `{...song, sections, song: […]}` — **without `parts`**. Every copied part existed for the duration
+  of the function. Four tests failed four unrelated-looking ways (a missing `.cells`, a silent
+  section, a "references missing part" from the validator), and the shape is worth naming: a
+  builder that accumulates into several locals and returns one object literal has as many chances to
+  forget a field as it has locals, and every symptom is downstream. `checkSong` is what turned it
+  into one sentence.
+
+- **🛑 Restore state in the INITIALISER, never in an effect — an effect makes the load an edit.**
+  Reading the autosave in a `useEffect` renders the starter beat first and replaces it a frame
+  later, which is a visible flash of somebody else's music over the player's work *and*, worse, is
+  one `setSong` — so it lands in the undo stack and **ctrl+Z takes them back to the starter loop**.
+  `useState(loadSong)` makes it simply what the session started as. Same family one door along:
+  importing a file uses `reset`, not `set`, because undo crossing between two different pieces of
+  music lands every later redo in whichever one the pointer happened to be in.
+
+- **The playhead problem has a third answer: report the step, and let CSS interpolate.** The song
+  strip's sweep glides at 60fps while React commits four to eight times a second, because the
+  marker's position is a custom property with `transition: left 110ms linear`. This is the same
+  scheduler constraint that killed the float-per-frame playhead, and the reflex fix (smooth = state
+  per frame) would have reintroduced it for a visual nicety. `linear`, not `ease` — a marker that
+  accelerates between beats lies about where the beat is.
 
 ## Working on the docs
 
