@@ -137,6 +137,14 @@ Per-section `base` is listed in §11 as an open decision, and reopening it requi
 the grid, the roll, `rowChain`, `rowText`, `slotsOf` and `tieCells` keep working against it. But
 `resolve` is only half the adapter, and the first draft shipped only that half; see §8 Stage 1.
 
+❗**`Loop` cannot express a `null` slot, and the two obvious readings are both wrong.** `Loop.rows`
+is `Row[]`, so a track that is deliberately silent in this section (§2, §4.5) resolves either to a
+row that is *absent* — the track vanishes from the grid and there is no way to un-silence it — or to
+a **muted** row, which collapses `Track.muted` and "silent here" into one field that then means two
+different things and round-trips wrong. So `resolve` returns `{ loop, silent: Set<TrackId> }`, or
+`Row` grows a derived `absent` flag that never persists. Stage 1's "behaves identically on a
+one-section song" exit cannot catch this, because a one-section song has no reason to hold a `null`.
+
 ## 3. Playback: the arrangement is a pattern
 
 The obvious implementation is a timer that watches `engine.now()` and swaps documents at section
@@ -247,9 +255,13 @@ section starts at `now mod 8`. "Boundary-aligned" in `cycle` mode means *the nex
 not the section's start.
 
 This is the reverse side of §3's central argument: position is preserved *too well* and cannot be
-set. The available fixes are `.late(origin − now)` recomputed at each swap — one number of mutable
-state, not a section index — or accepting live-transport semantics as the product's model. Open
-decision §11; it does not block Stages 0–2.
+set. Three fixes, not the two first listed: `.late(origin − now)` recomputed at each swap — one
+number of mutable state, not a section index; **a scheduler stop/start**, since `stop()` sets
+`lastEnd = 0` and `start()` does not restore it (`cyclist.mjs:120`, `:101–104`), so the transport
+genuinely restarts at cycle 0 and `engine.ts` already exposes it — at the cost of a gap in the
+audio, which trades against P1 rather than being unavailable; or accepting live-transport semantics
+as the product's model. Open decision §11. It does not block Stages 0–2, but it **does** block
+Stage 3, which ships the *play the song* button that has nowhere to start.
 
 ### 3.5 ❗A silent slot must still emit a timed entry
 
@@ -268,6 +280,14 @@ drifts against every other track and the drift compounds each pass. This is the 
 to break a song and it is invisible in the model — the section says "bass: silent", which is exactly
 what the player asked for. Stage 2's test is a three-section song with a middle `null`, asserting
 both the silence *and* the third section's alignment on the second pass.
+
+❗The obvious spelling does not work. `core.silence` is a **`Pattern`, not a function**, and
+`eval.ts`'s `callable` requires `typeof f === 'function'` (`:241–246`) — so
+`section(bars, chain(call('silence')))` throws `VocabularyError: silence` despite `silence` being in
+`FULL_VOCABULARY` (`runtime.ts:56`). The working form is `chain(signal('silence'))`: `evalSource`'s
+`signal` case returns the looked-up value directly (`:281–286`) and `'silence'` satisfies
+`checkSource`'s identifier test. Worth stating, because it fails at exactly the boundary this
+section exists to defend.
 
 ## 4. Length, periodicity and repeats
 
@@ -304,43 +324,57 @@ nothing is indistinguishable from a broken one.
 
 Three notes on the cost:
 
-- **The constraint is invisible until you use polymeter.** A row whose length divides `base` with
-  `slow: 1` has period 1, and every length is legal. Only a polymetric or `slow`ed part raises the
-  floor, and it raises it to that part's own length — which is the number the player already has in
-  mind.
-- **`period()` is total and may return `unknown`** (`period.ts`). An unknown period cannot be
-  guaranteed, so such a part is refused **as soon as the song has a second section**. A one-section
-  song is exempt and must be: `stepcat` short-circuits on a single entry (`pattern.mjs:2903`), so
-  `arrange([n,p])` is `p.fast(n).slow(n)` and gains no restart boundary at all — measured,
-  `arrange([4, {a b c d e}%4])` has period 5, not 4. Today's single-loop editor is that case, so a
-  constraint applied universally would retroactively outlaw documents that play correctly now.
-  §5.1 states the rule with that exemption.
-- It makes §3's playhead claim true: with `period | bars`, the part's phase at absolute cycle `t` is
-  `(t − start_i) mod period`, so the grid playhead is a pure function of `t`. Without the constraint
-  it is wrong on every pass after the first.
+- ❗**The floor is the `lcm` across every part in the section, and it can exceed every legal value.**
+  The first draft of this bullet said it "raises it to that part's own length — the number the player
+  already has in mind", which is true only for a section with **one** polymetric part. The rule is a
+  multiple of *every* part's period, so with several it is their lcm. Measured: a section holding a
+  5-step and a 7-step row (base 16) repeats only at **35** bars — 4, 5, 7, 8 and 16 all leave one of
+  them drifting. The editor's own `LENGTHS` have period > 1 for **nine of sixteen** offered row
+  lengths (`3→3 5→5 6→3 7→7 9→9 10→5 11→11 12→3 14→7 20→5 24→3 32→2`), and `Part.slow` multiplies on
+  top. A section with 5-, 7-, 9- and 11-step rows needs `bars` a multiple of **3465**, and
+  `checkCount` caps section cycles at `maxRepeat` 1000 (`validate.ts:112–118`, `:54`) — so **the
+  legal-lengths list is empty and the section cannot exist.** The plan owes an answer for that case;
+  "offer the legal lengths" assumes there are some.
 
-### 4.1.1 ❗`period.ts`'s own `arrange` rule is wrong, and it fails in the familiar shape
+  ❗This changes the cost of open decision 0. Stated as "one polymetric row raises the floor to its
+  own length", the constraint is cheap. Measured, **any two coprime polymetric rows in one section
+  make the musically ordinary lengths — 4, 8, 16 — illegal**, and enough of them make the section
+  unbuildable. `CLAUDE.md` calls polymeter this app's signature feature; against that, `ribbon`'s
+  cost (one truncated supercycle) is the smaller one. Stage 0 decides against these numbers, not
+  against the first draft's.
+- ❗**`period()` does not return a number, and three of its four verdicts are not `unknown`.** It
+  returns `{kind:'exact'|'exceeds'|'unbounded'|'unknown'}` (`period.ts:42–46`), and the useful field
+  is **`window: bigint`**, not `cycles: Rational` — for exactly the rows this constraint exists for,
+  `cycles` is *sub-cycle*: a 5-step row at base 16 has `cycles = 5/16` and `window = 5`. Writing
+  `period(part) | bars` against `cycles` gets the permissive wrong answer and every test written on
+  non-polymetric fixtures passes. Two more traps: **`exceeds` carries a correct `window`** and is
+  returned whenever it passes the default `cap` of **16n** (`:645`) — an 11-step row with `slow: 2`
+  is `exceeds`, not `exact`, so `kind !== 'exact' → refuse` throws away parts whose period is known,
+  while `kind === 'unknown' → refuse` lets `unbounded` through. So: read `.window`, pass an explicit
+  `cap`, and enumerate all four verdicts (§5.1). `CLAUDE.md` records the 16 cap as falsified and
+  provisional; this is the first consumer that has to pick a number.
+- **Refusal begins at the second *occurrence*, not the second section** (§4.3 changed the unit).
+  `stepcat` short-circuits on a single **entry** (`pattern.mjs:2903`), and `songDoc` emits one entry
+  per occurrence — so a one-section song with two occurrences has two entries and no exemption.
+  Measured: `arrange([4,{a b c d e}%4],[4,{a b c d e}%4])` has period **40**, not 8, and ❗both
+  occurrences are *identical in pass 0* and drift together in pass 1 — so pressing `×2` produces
+  something that sounds right the first time round and wrong the second. That is the cheapest
+  reachable form of this hazard and the exemption as first written declared it legal. The condition
+  is `song.length > 1`. A genuinely single-occurrence song stays exempt and must: `arrange([4, {a b
+  c d e}%4])` has period 5, not 4, and that is today's editor, which plays correctly.
+- It makes §3's playhead claim true — with the `mod total` the first draft dropped. The part's phase
+  at absolute cycle `t` is `((t mod total) − startᵢ) mod period`, where `startᵢ` is the entry's
+  offset within the song. Without the outer `mod`, §4.1's own legal example is wrong on every pass
+  but the first: `arrange([5,{a b c d e}%4],[4,z])` at `t = 9` measures phase 0 and the bare formula
+  gives 4. Without the constraint it is wrong regardless.
 
-`period.ts:447–458` returns `(Σnᵢ) · lcm(P₁…Pₙ)` and its comment calls that **exact**. It is not.
-Each entry's child advances `nᵢ` of its own cycles per song pass, so it returns to phase 0 after
-`Pᵢ / gcd(Pᵢ, nᵢ)` passes, and the true period is `(Σnᵢ) · lcm(Pᵢ / gcd(Pᵢ, nᵢ))`. Measured against
-the installed engine:
+### 4.1.1 `period.ts`'s `arrange` rule — **fixed**
 
-| pattern | measured | `period.ts` |
-|---|---|---|
-| `arrange([5, {a b c d e}%4], [4, z])` — this document's own legal example | **9** | 45 |
-| `arrange([2, <a b c d>], [1, z])` | **6** | 12 |
-| `arrange([2, <a b c>], [1, z])` — the existing test at `04-period-semantics.test.ts:125` | 9 | 9 ✅ |
-
-It over-estimates, so it is safe under `period.md` §9 (which forbids under-estimates) and nothing
-currently mis-plays because of it — but "exact" is a false claim, and under §4.1 every quotient is 1
-and it should return `Σnᵢ`. **The third row is why it survived**: `gcd(3, 2) = 1`, so the only
-`arrange` fixture in the suite is one where the wrong formula and the right one agree. That is
-precisely the failure this codebase has already recorded for `iter`/`chunk`/`every` — *"the lcm form
-agrees with the truth exactly when `gcd(n, iT(x)) = 1`, which is every fixture with a one-cycle
-operand"* — the same mistake, the same blind spot, one operator over. Fixtures with a **period≠1
-child in a non-coprime entry length** are the ones that discriminate, and there are none. Fixed and
-tested in Stage 0, since this song model is the first consumer of that rule.
+It returned `(Σnᵢ)·lcm(Pᵢ)` and called itself exact; the exact rule divides each child period by
+`gcd(Pᵢ, nᵢ)`. Corrected in `period.ts`, `period.md` §5, and five discriminating fixtures
+(`period.test.ts`, `04-period-semantics.test.ts`) — the suite's only `arrange` case was coprime, so
+both readings passed it. Nothing else here depends on the detail; the constraint below reads
+`period()` and now gets the right answer.
 
 ### 4.2 ❗`repeats` are separate entries, not a multiplied length
 
@@ -395,10 +429,18 @@ into in section 2 is a track that looks broken.
 `rN` (`model.ts:1379–1388`) — not a persistent counter, but two peers applying it to the same state
 still mint the same id, and the collision silently merges two tracks.
 
-- `newId()` uses `globalThis.crypto?.randomUUID`. ❗`Crypto.randomUUID` is **restricted to secure
-  contexts** (MDN); `localhost` qualifies, `vite --host` on a LAN address does not — and the
-  collaborative plan explicitly targets people in the same room. Feature-detect and fall back to
+- A `newId()` built on `globalThis.crypto?.randomUUID` (there is none today — this is a
+  prescription, not a description). ❗`Crypto.randomUUID` is **restricted to secure contexts** (MDN);
+  `localhost` qualifies, `vite --host` on a LAN address does not — and the collaborative plan
+  explicitly targets people in the same room. Feature-detect and fall back to
   `crypto.getRandomValues`, never to `Math.random`.
+- ❗**A raw UUID is not a legal id, because a `TrackId` becomes an IR layer id.** `checkLayer` runs
+  `checkName(l.id, …, IDENTIFIER, 'layer id')` with `IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/`
+  (`validate.ts:67`, `:311`), and a UUID's hyphens fail it — so **every song would throw
+  `InvalidDocError: layer id is not well-formed` on its first `evalDoc`**. Today's `r1`…`r5` pass
+  only by virtue of the scheme this section proposes to delete. `newId()` therefore emits an
+  identifier-safe form (a letter prefix, hyphens stripped), and it is worth one test, because the
+  failure is total and arrives at the moment the first song plays.
 - **Orbit is a field on `Track`, assigned at creation and never derived from position** (§1). It
   needs an allocation rule and reclamation on delete; `maxLayers` is 64 (`validate.ts:53`).
 - Ids are opaque at runtime; fixtures and presets may keep readable ones.
@@ -426,8 +468,10 @@ is reachable from the editor before it is ever saved.
 - `Part.trackId` matches the track whose slot references it (§2.1).
 - No orphan parts; deleting a section or a track defines what happens to the parts it referenced.
 - At least one occurrence, or there is no song to play.
-- `bars ≥ 1`, integer, and — **once the song has a second section** (§4.1) — `period(part) | bars`
-  for every part in it, with an `unknown` period refused.
+- `bars ≥ 1`, integer, and — **once `song.length > 1`**, i.e. from the second *occurrence*, not the
+  second section (§4.1) — `lcm(window of every part in the section)` divides `bars`. All four
+  `period()` verdicts are enumerated, not just `unknown`: `exact` and `exceeds` both yield a usable
+  `window`; `unbounded` and `unknown` are refusals. The `cap` passed is stated, not defaulted.
 - `bars` within the IR validator's own limit: `checkCount` requires an integer in **1..1000**
   (`validate.ts:112–118`), and the song's track count within `maxLayers` 64.
 - ❗**The generated `songDoc` fits the IR budget as a whole.** `evalDoc` calls `validateDoc`
@@ -446,7 +490,7 @@ type SongEdit =
   | { kind: 'track.setVoice'; trackId: TrackId; sound: string; variant: number }   // ❗fans out
   | { kind: 'track.update'; trackId: TrackId; patch: Partial<TrackMix> }           // ❗not Track
   | { kind: 'track.add' | 'track.remove' | 'track.reorder'; … }
-  | { kind: 'part.update'; partId: PartId; patch: Partial<Part> }
+  | { kind: 'part.update'; partId: PartId; patch: Partial<PartShape> }             // ❗not Part
   | { kind: 'section.add' | 'section.duplicate' | 'section.remove' | 'section.setBars'; … }
   | { kind: 'song.insert'; sectionId: SectionId; at: number }
   | { kind: 'song.remove' | 'song.reorder'; occurrenceId: OccurrenceId; … }
@@ -476,8 +520,31 @@ changes them:
 - **`song.setBase` is likewise not a patch** — it re-periods every part and can invalidate §4.1
   across sections, so it needs the check §2.2 describes.
 
-The general rule: **a field that changes what existing data *means* does not get a generic patch.**
-`gain`, `speed`, `lpf`, `octave`, `muted` and `soloed` are pure mix state and do.
+❗**And `Partial<Part>` re-opens both of the things just closed.** Having made that argument for
+`Track`, the plan left `part.update` taking the whole of `Part` — which is `{id, trackId, cells,
+euclid, rev, slow, shift}`:
+
+- **`patch.trackId` *is* cross-track assignment**, §2.1's central correction and §9's "not deferred,
+  **excluded**", available in one command. `patch.id` orphans every `Section.parts` reference to it.
+  `PartShape = Omit<Part, 'id' | 'trackId'>`.
+- **`cells`, `slow` and `euclid` all re-period the part**, and §2.2 gave `song.setBase` its own
+  command precisely because re-periodding can break §4.1 in sections the player is not looking at.
+  Changing a row's *length* does the same thing and is the far commoner gesture — `setLength`
+  (`model.ts:1315`), `repeatRow`/`×2` (`:1300`) and `applySpread`'s euclid steps (`:411`) are all
+  live in today's UI. A 4-step row taken to 5 goes from period 1 to period 5 and silently invalidates
+  every section it appears in, including — per §4.4 — sections that merely *share* it. **The
+  re-period check belongs to any edit that changes a period**, not to `setBase` as a special case.
+
+The general rule: **a field that changes what existing data *means*, or what it repeats at, does not
+get a generic patch.** `gain`, `speed`, `lpf`, `octave`, `muted` and `soloed` are pure mix state and
+do — with the caveat below.
+
+❗**`soloed` is a new field with document-level semantics, not mix state.** `Row` has fourteen fields
+and none of them is `soloed` (`model.ts:150–199`); §2's `Track` adds it, and `evalDoc` implements
+solo by **dropping every non-soloed layer from the stack** (`eval.ts:400–402`). That is a change to
+what the document *is*, so grouping it with `gain` is wrong even though the patch happens to be
+safe. Stage 1's exit asserts layer id/name/orbit/**mute** and must assert solo too — it is the one
+new field with runtime meaning and currently the one nothing tests.
 
 ❗**A command is not its own inverse, and "the parts it touched" is not a sufficient pre-image.**
 Several edits are resolvers rather than stored facts — `hold` is a request truncated by `slotsOf`,
@@ -575,11 +642,7 @@ song, and the panel's promise is "the thing you are hearing, ready to paste".
   the late/early shift, the overhanging tie, and `period(part) | bars` in both directions.
 - Do **not** re-derive P-F; cite `specs/period.md` §5 and extend
   `04-period-semantics.test.ts` instead.
-- ❗**Fix `period.ts`'s `arrange` rule** to `(Σnᵢ) · lcm(Pᵢ / gcd(Pᵢ, nᵢ))` (§4.1.1), correct the
-  comment that calls the current formula exact, and add the two discriminating fixtures — the suite's
-  only existing `arrange` case is coprime and passes either way. Also add the `stepcat` single-entry
-  short-circuit as its own case. This is a `packages/loopgraph` change and it is a prerequisite: the
-  editor computes legal `bars` from `period()`, and §4.1's whole constraint is only as good as it.
+- ~~Fix `period.ts`'s `arrange` rule~~ — **done**, §4.1.1.
 - Decide §3.2's consequence 1 (negative `shift` muting a section's first hit): compensate, refuse,
   or display.
 - Decide §3.2's consequence 3: **`ribbon(0, bars, part)` per entry, or §4.1's length constraint.**

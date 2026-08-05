@@ -174,6 +174,38 @@ describe('rules Spike A corrected', () => {
     expect(show(period(p))).toBe('exact 9 window 9');
   });
 
+  /**
+   * ❗The fixture above has `gcd(3, 2) = 1`, and so did every other `arrange` case here — which is
+   * why the rule shipped as `(Σnᵢ)·⊔ᵢ iT(pᵢ)`, describing itself as exact, while over-estimating
+   * every non-coprime song. Entry `i` advances its child by `nᵢ` per pass, so the child returns to
+   * phase 0 after `Pᵢ / gcd(Pᵢ, nᵢ)` passes. The three below are the discriminating cases; each is
+   * measured against the real engine in `spikes/a-headless/04-period-semantics.test.ts`.
+   */
+  test('[P-F] the entry length divides out of the child period', () => {
+    // arrange([5, {a b c d e}%4], [4, z]) — measured 9. The undivided rule said 45.
+    // `{a b c d e}%4` — ONE branch of five steps against a four-step base, so period 5/4,
+    // window 5. (`poly`'s children are branches, not steps: five one-step branches would be
+    // `{a, b, c, d, e}%4`, whose window is 1 and which tests nothing here.)
+    const poly = b.chain(
+      b.call('s', b.m(b.poly([b.seq(b.step('a'), b.step('b'), b.step('c'), b.step('d'), b.step('e'))], 4))),
+    );
+    expect(show(period(poly))).toBe('exact 5/4 window 5');
+    expect(show(period(b.chain(b.call('arrange', b.section(5, poly), b.section(4, b.ctl('s', 'z'))))))).toBe(
+      'exact 9 window 9',
+    );
+
+    // arrange([2, <a b c d>], [1, z]) — measured 6. The undivided rule said 12.
+    const four = b.chain(b.call('s', b.m(b.alt(b.step('a'), b.step('b'), b.step('c'), b.step('d')))));
+    expect(show(period(b.chain(b.call('arrange', b.section(2, four), b.section(1, b.ctl('s', 'z'))))))).toBe(
+      'exact 6 window 6',
+    );
+
+    // Two entries of the same child do NOT restart each other — measured 40, not 8.
+    expect(show(period(b.chain(b.call('arrange', b.section(4, poly), b.section(4, poly))), { cap: 64n }))).toBe(
+      'exact 40 window 40',
+    );
+  });
+
   test('[P-G] a rational ply/segment count contributes its denominator', () => {
     // The spec's `T(x) ⊔ T(arg)` gives 1. Measured: both repeat every 2 cycles.
     expect(show(period(b.ctl('s', 'bd sn', b.op('ply', b.lit(1.5)))))).toBe('exact 2 window 2');

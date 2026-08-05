@@ -136,9 +136,41 @@ describe('P-F — arrange sections do NOT restart; the conservative rule is the 
     ]);
   });
 
-  test('so the period is (Σnᵢ)·⊔ᵢ iT(pᵢ) = 3·3 = 9, not Σnᵢ = 3', () => {
+  test('so the period is 3·3 = 9, not Σnᵢ = 3 — but this fixture is coprime and proves less', () => {
     const p = (core as any).arrange([2, core.s('<a b c>')], [1, core.s('z')]);
     expect(observedPeriod(p, 12)).toBe(9);
+  });
+
+  /**
+   * ❗The three below are the ones that discriminate, and their absence is why `period.ts` shipped
+   * `(Σnᵢ)·⊔ᵢ iT(pᵢ)` while calling it exact. Entry `i` advances its child by `nᵢ` per pass, so the
+   * child returns to phase 0 after `Pᵢ / gcd(Pᵢ, nᵢ)` passes — the divisor vanishes exactly when
+   * `gcd(Pᵢ, nᵢ) = 1`, which is true of the fixture above (`gcd(3, 2) = 1`) and of every other
+   * `arrange` case that existed. Any lcm-shaped rule needs a fixture whose operand period shares a
+   * factor with its count, or it is untested.
+   */
+  test('a 5-cycle child in a 5-cycle entry repeats with the song, not 5 songs later', () => {
+    const p = (core as any).arrange([5, mini('{a b c d e}%4')], [4, core.s('z')]);
+    expect(observedPeriod(p, 60)).toBe(9); // the undivided rule says 9·5 = 45
+  });
+
+  test('a 4-cycle child in a 2-cycle entry needs two passes, not four', () => {
+    const p = (core as any).arrange([2, core.s('<a b c d>')], [1, core.s('z')]);
+    expect(observedPeriod(p, 30)).toBe(6); // the undivided rule says 3·4 = 12
+  });
+
+  test('two entries of the SAME child still advance together — a repeat is not a restart', () => {
+    // Directly relevant to the song model: one section played twice is two entries, and both
+    // drift in lockstep. Pass 0 is correct and pass 1 is not, which is the deceptive part.
+    const p = (core as any).arrange([4, mini('{a b c d e}%4')], [4, mini('{a b c d e}%4')]);
+    expect(cycle(p, 0)).toEqual(cycle(p, 4)); // the two occurrences agree with each other…
+    expect(cycle(p, 0)).not.toEqual(cycle(p, 8)); // …and both differ next time round
+    expect(observedPeriod(p, 60)).toBe(40);
+  });
+
+  test('a single entry short-circuits stepcat, so it gains no restart boundary at all', () => {
+    const p = (core as any).arrange([4, mini('{a b c d e}%4')]);
+    expect(observedPeriod(p, 30)).toBe(5); // not 4 — there is no window to restart in
   });
 });
 

@@ -3,6 +3,8 @@
 Status: **product direction proposed, implementation not started.**  
 Written 2026-08-05. This plan supersedes the game as Cimbaloop's intended product direction; the
 existing game plan remains a record of how LoopGraph and the sequencer prototype arrived here.
+Technical rationale and verified provider findings:
+[`notes/collaboration.md`](notes/collaboration.md).
 
 ## 1. Product
 
@@ -501,6 +503,11 @@ This is intentionally simpler than a CRDT for an online room of two to four peop
 does not make every collision musically correct—the model still needs rules for edit-versus-delete,
 same-cell edits and structural changes—but it makes every accepted result reproducible, auditable
 and recoverable.
+
+For normal loads, Postgres also stores the current materialized project document as `jsonb`; a
+client does not replay the whole log merely to open a project. The TypeScript room authority—not
+Supabase—applies musical edits to produce that document. It atomically advances the materialized
+document and inserts the accepted operation using the previous sequence as a compare-and-swap.
 
 The room authority requires a centralized service but not specifically SignalR. SignalR is an
 ASP.NET transport and scaling framework; adopting a .NET service only for sockets would split this

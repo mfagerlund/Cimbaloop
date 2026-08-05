@@ -16,6 +16,7 @@ import {
   ONE,
   exceedsBound,
   fromNumber,
+  gcd,
   intPeriod,
   isPositive,
   mul,
@@ -445,14 +446,29 @@ function tCall(fn: string, args: Arg[], ctx: Ctx, path: NodePath): R {
       return guard(joinAll(each().map(lift)), ctx, path);
 
     case 'arrange': {
-      // [P-F] Sections do NOT restart between passes — measured. So (Σnᵢ)·⊔ᵢ iT(pᵢ) is exact,
-      // not merely conservative, and the `Σnᵢ` simplification the spec floated is wrong.
+      // [P-F] Sections do NOT restart between passes — measured. Entry `i` plays child cycles
+      // [k·nᵢ, (k+1)·nᵢ) on song pass `k`, so its phase advances by `nᵢ` per pass and it returns
+      // to phase 0 after `Pᵢ / gcd(Pᵢ, nᵢ)` passes. Hence (Σnᵢ)·⊔ᵢ (iT(pᵢ) / gcd(iT(pᵢ), nᵢ)).
+      //
+      // ❗The `nᵢ` divisor is NOT optional, and dropping it is why this was wrong. Without it the
+      // rule is (Σnᵢ)·⊔ᵢ iT(pᵢ), which agrees with the truth exactly when every `gcd(Pᵢ, nᵢ) = 1`
+      // — and the only `arrange` fixture in the suite (`[2,"<a b c>"],[1,"z"]`) is coprime, so it
+      // passed either way while `arrange([5,{a b c d e}%4],[4,"z"])` was reported as 45 against a
+      // measured 9. Same shape as the `iter`/`chunk`/`every` correction: an lcm form is only
+      // testable by a fixture whose operand period shares a factor with its count.
       let total = 0n;
       const inner: R[] = [];
       for (const [i, a] of args.entries()) {
         if (a.kind !== 'section') return unk('non-enumerable-arg', sub(i));
-        total += BigInt(a.cycles);
-        inner.push(lift(tChain(a.chain, ctx, sub(i))));
+        const n = BigInt(a.cycles);
+        total += n;
+        const child = lift(tChain(a.chain, ctx, sub(i)));
+        // `lift` has made this an integer, so `intPeriod` is exact and the division is whole.
+        // `n <= 0` is rejected by `validate.ts`, but `period()` also runs on unvalidated input —
+        // fall back to the undivided (over-estimating, therefore safe) child period rather than
+        // dividing by a gcd of zero.
+        const p = child.t === 'rat' ? intPeriod(child.q) : 0n;
+        inner.push(child.t === 'rat' && n > 0n ? rat(rational(p / gcd(p, n))) : child);
       }
       if (total <= 0n) return unk('non-enumerable-arg', path);
       return guard(scale(joinAll(inner), rational(total), path), ctx, path);
