@@ -1,8 +1,10 @@
 # Cimbaloop — Song Model
 
-Status: **design proposed, implementation not started.** Written 2026-08-05 and revised twice the
-same day: round 1 falsified three of its claims and both of its supporting arguments; round 2
-falsified two of the fixes and found a matching defect in `period.ts` itself (§4.1.1).
+Status: **design settled, Stage 0 largely built.** Written 2026-08-05, revised twice the same day
+against independent review — round 1 falsified three of its claims and both of its supporting
+arguments, round 2 falsified two of the fixes and found a matching defect in `period.ts`. §4.1's
+open decision is now made (`ribbon` per entry) and shipped, together with the `period.ts` fix and
+its fixtures. What remains is Stage 1 onward.
 
 This is the detailed brief for §4 of [COLLABORATIVE-SEQUENCER.md](COLLABORATIVE-SEQUENCER.md), which
 states the model in a paragraph. It exists because the change is not an addition to the editor's
@@ -78,7 +80,7 @@ interface Part {
 
 interface Section {
   id: SectionId; name: string;
-  bars: number;                          // length in CYCLES, constrained by §4.1
+  bars: number;                          // length in CYCLES. Any value — see §4.1
   parts: Record<TrackId, PartId | null>; // null = this track is silent here
 }
 
@@ -123,11 +125,10 @@ One `base` for the song, therefore. Two costs, and the first draft named the wro
   rule arriving somewhere it is easy to miss: the half-time gesture must copy-on-write, or the
   chorus goes half-time too. The UI owes a visible "this part is used in 3 sections" before an edit.
 - **Changing `base` re-periods every part in the song**, because `wrap`'s `{…}%base` is what makes a
-  row polymetric — so a base change can break §4.1's `period(part) | bars` in sections the player is
-  not looking at. Policy: the base picker computes the new periods first and **refuses** the change
-  while naming the sections that would become illegal, rather than silently enlarging their `bars`.
-  This belongs in Stage 1, because today's picker patches `Loop.base` directly (`menus.tsx:860`,
-  `App.tsx:464`).
+  row polymetric. Under §4.1's `ribbon` that is no longer a legality question — nothing to refuse —
+  but it still changes how every polymetric row *sounds*, in sections the player is not looking at.
+  A confirmation naming the affected sections, not a silent patch. Today's picker patches
+  `Loop.base` directly (`menus.tsx:860`, `App.tsx:464`), so this lands in Stage 1.
 
 Per-section `base` is listed in §11 as an open decision, and reopening it requires `base` on `Part`.
 
@@ -181,7 +182,7 @@ Why a pattern and not a switcher:
   class of problem as the scheduler sharing the main thread, which this codebase has already lost
   three ways.
 - The song is emittable as source, which the switcher is not (§7.2).
-- The playhead is derived rather than tracked — and §4.1's constraint is what makes that true.
+- The playhead is derived rather than tracked — and §4.1's `ribbon` is what makes that true.
 
 ### 3.1 Two documents from one song
 
@@ -220,17 +221,9 @@ editor today.
    multi-section song, or the loss is shown. Undecided — §11.
 2. An overhanging note is audible over the next section. For a drum row this is a flam; for a
    `slow`ed melodic row it is a chord nobody wrote.
-3. `arrange` itself has no "restart this part" hook — but ❗**§4.1's constraint is not the only
-   lever, and saying so was wrong.** `ribbon(offset, cycles, pat)` is a public `@strudel/core`
-   export (`pattern.mjs:2664`) implemented as `pat.early(offset).restart(pure(1).slow(cycles))`, and
-   wrapping each entry as `ribbon(0, bars, part)` makes the part restart at every entry regardless
-   of its period. Measured: `arrange([4, ribbon(0,4,{a b c d e}%4)], [4, z])` repeats at 8 cycles
-   with both passes identical, and still does when the entry starts at a nonzero offset; it also
-   preserves §4.2's distinction (two 4-cycle ribbon entries restart, one 8-cycle entry runs through).
-   The cost is that a restart is a **cut**: the period-5 row's 20-step supercycle is truncated at 16
-   and its fifth bar never plays, so polymeter becomes decorative rather than structural. That is the
-   trade against refusing musically useful section lengths, and it is an open decision (§11), not a
-   settled one. `ribbon` would need a vocabulary entry, a `period.ts` case, and seam tests of its own.
+3. `arrange` has no "restart this part" hook, so every entry is wrapped in `ribbon(0, bars)` —
+   **settled, see §4.1.** That fixes the phase at each entry; it does *not* fix 1 or 2, which are
+   about `whole` overhanging the seam and are still open.
 
 ### 3.3 ❗A hot swap preserves absolute time, which is not the same as song position
 
@@ -291,90 +284,49 @@ section exists to defend.
 
 ## 4. Length, periodicity and repeats
 
-### 4.1 ❗Sections do not restart, so section length is **constrained**, not suggested
+### 4.1 Every entry is a `ribbon`, so a section is the same every time it comes round
 
-This repo already measured it. `docs/specs/period.md` §5 records **P-F — "Sections do NOT restart
-between passes"**; `period.ts:447` encodes it; `spikes/a-headless/04-period-semantics.test.ts:125`
-asserts `arrange([2,"<a b c>"],[1,"z"])` → `a b z c a z b`. The first draft asserted the opposite as
-an untested prediction while citing the file that contradicts it.
+**Decided 2026-08-05. `songDoc` emits `partChain(…).ribbon(0, bars)` for every entry, and section
+length is unconstrained.** Implemented: `ribbon` is in `FULL_VOCABULARY` (`runtime.ts`) with a
+`period.ts` rule and tests on both sides (`period.test.ts`, `04-period-semantics.test.ts`).
 
-The product consequence is not exotic, because `wrap` emits `{…}%base` for any row whose length ≠
-the grid (`model.ts:811`) — polymeter is this app's signature feature — and such a row has period
-> 1. Measured:
-
-```
-arrange([4, {a b c d e}%4], [4, z])     part period 5, section length 4
-  pass 0   abcd abce abde acde         (the row running continuously)
-  pass 1   bcde abcd abce abde         ← a different chorus, silently
-```
-
-A part's local clock advances only while its section plays, by `bars` per pass. So the part is at
-phase 0 at every entry **iff `period(part) | bars`** — and the start offset of the section does not
-matter, which is what makes the rule local and reorder-invariant. Measured:
+The problem it solves: **`arrange` entries do not restart between passes** (P-F, `period.md` §5) —
+entry `i` plays child cycles `[k·nᵢ, (k+1)·nᵢ)` on pass `k`. Any part whose period does not divide
+its section length therefore plays something *different* the second time that section comes round,
+and `wrap` emits `{…}%base` for any row whose length ≠ the grid (`model.ts:811`), so this is one
+click away, not exotic. Measured:
 
 ```
-arrange([5, {a b c d e}%4], [4, z])     section length 5
-  pass 0 == pass 1, and the whole song repeats at 9 cycles
+arrange([4, {a b c d e}%4], [4, z])                  pass 0  abcd abce abde acde
+                                                     pass 1  bcde abcd abce abde   ← different
+arrange([4, {a b c d e}%4.ribbon(0,4)], [4, z])      pass 1 == pass 0, song period 8
 ```
 
-**So: a section's length must be a multiple of the period of every part in it.** `period()`
-(`packages/loopgraph/src/period.ts`) computes it; the editor offers the legal lengths and refuses the
-rest, the same discipline as every other decline in this editor — a gesture that silently does
-nothing is indistinguishable from a broken one.
+`ribbon(0, n, pat)` is `pat.early(0).restart(pure(1).slow(n))` (`pattern.mjs:2678`) — it cuts an
+`n`-cycle window and loops it, so the operand's period stops being an input. Three consequences:
 
-Three notes on the cost:
+- **The cost is a cut, and it is the whole trade.** A 5-step row in a 4-bar section plays 16 of its
+  20 steps and restarts; its 5-against-4 figure never completes against the bar. Polymeter becomes a
+  texture *within* a section rather than a structural device *across* one. That was judged the
+  smaller loss against the alternative, which was refusing lengths: with a 5-step and a 7-step row in
+  one section, only 35 bars is legal, and with 5, 7, 9 and 11 the required length is 3465 — past
+  `checkCount`'s 1000 cap, so the section could not exist at all.
+- **It is clip semantics** — a section is a clip, and a clip loops to its own length. That is what
+  Ableton and every hardware sequencer do, so it is also the thing a player expects without being
+  told.
+- **The playhead is `t − startᵢ`, with no modulo and no per-part term.** Every part is at phase 0 at
+  every entry by construction, which is what the constraint was for.
 
-- ❗**The floor is the `lcm` across every part in the section, and it can exceed every legal value.**
-  The first draft of this bullet said it "raises it to that part's own length — the number the player
-  already has in mind", which is true only for a section with **one** polymetric part. The rule is a
-  multiple of *every* part's period, so with several it is their lcm. Measured: a section holding a
-  5-step and a 7-step row (base 16) repeats only at **35** bars — 4, 5, 7, 8 and 16 all leave one of
-  them drifting. The editor's own `LENGTHS` have period > 1 for **nine of sixteen** offered row
-  lengths (`3→3 5→5 6→3 7→7 9→9 10→5 11→11 12→3 14→7 20→5 24→3 32→2`), and `Part.slow` multiplies on
-  top. A section with 5-, 7-, 9- and 11-step rows needs `bars` a multiple of **3465**, and
-  `checkCount` caps section cycles at `maxRepeat` 1000 (`validate.ts:112–118`, `:54`) — so **the
-  legal-lengths list is empty and the section cannot exist.** The plan owes an answer for that case;
-  "offer the legal lengths" assumes there are some.
-
-  ❗This changes the cost of open decision 0. Stated as "one polymetric row raises the floor to its
-  own length", the constraint is cheap. Measured, **any two coprime polymetric rows in one section
-  make the musically ordinary lengths — 4, 8, 16 — illegal**, and enough of them make the section
-  unbuildable. `CLAUDE.md` calls polymeter this app's signature feature; against that, `ribbon`'s
-  cost (one truncated supercycle) is the smaller one. Stage 0 decides against these numbers, not
-  against the first draft's.
-- ❗**`period()` does not return a number, and three of its four verdicts are not `unknown`.** It
-  returns `{kind:'exact'|'exceeds'|'unbounded'|'unknown'}` (`period.ts:42–46`), and the useful field
-  is **`window: bigint`**, not `cycles: Rational` — for exactly the rows this constraint exists for,
-  `cycles` is *sub-cycle*: a 5-step row at base 16 has `cycles = 5/16` and `window = 5`. Writing
-  `period(part) | bars` against `cycles` gets the permissive wrong answer and every test written on
-  non-polymetric fixtures passes. Two more traps: **`exceeds` carries a correct `window`** and is
-  returned whenever it passes the default `cap` of **16n** (`:645`) — an 11-step row with `slow: 2`
-  is `exceeds`, not `exact`, so `kind !== 'exact' → refuse` throws away parts whose period is known,
-  while `kind === 'unknown' → refuse` lets `unbounded` through. So: read `.window`, pass an explicit
-  `cap`, and enumerate all four verdicts (§5.1). `CLAUDE.md` records the 16 cap as falsified and
-  provisional; this is the first consumer that has to pick a number.
-- **Refusal begins at the second *occurrence*, not the second section** (§4.3 changed the unit).
-  `stepcat` short-circuits on a single **entry** (`pattern.mjs:2903`), and `songDoc` emits one entry
-  per occurrence — so a one-section song with two occurrences has two entries and no exemption.
-  Measured: `arrange([4,{a b c d e}%4],[4,{a b c d e}%4])` has period **40**, not 8, and ❗both
-  occurrences are *identical in pass 0* and drift together in pass 1 — so pressing `×2` produces
-  something that sounds right the first time round and wrong the second. That is the cheapest
-  reachable form of this hazard and the exemption as first written declared it legal. The condition
-  is `song.length > 1`. A genuinely single-occurrence song stays exempt and must: `arrange([4, {a b
-  c d e}%4])` has period 5, not 4, and that is today's editor, which plays correctly.
-- It makes §3's playhead claim true — with the `mod total` the first draft dropped. The part's phase
-  at absolute cycle `t` is `((t mod total) − startᵢ) mod period`, where `startᵢ` is the entry's
-  offset within the song. Without the outer `mod`, §4.1's own legal example is wrong on every pass
-  but the first: `arrange([5,{a b c d e}%4],[4,z])` at `t = 9` measures phase 0 and the bare formula
-  gives 4. Without the constraint it is wrong regardless.
+`period()`'s four-verdict return type (`exact`/`exceeds`/`unbounded`/`unknown`, with the usable field
+being `window`, not the sub-cycle `cycles`) no longer sits on the critical path — nothing refuses a
+length — but it is still what `songText` and any future analysis read, so §5.1 keeps the note.
 
 ### 4.1.1 `period.ts`'s `arrange` rule — **fixed**
 
 It returned `(Σnᵢ)·lcm(Pᵢ)` and called itself exact; the exact rule divides each child period by
-`gcd(Pᵢ, nᵢ)`. Corrected in `period.ts`, `period.md` §5, and five discriminating fixtures
-(`period.test.ts`, `04-period-semantics.test.ts`) — the suite's only `arrange` case was coprime, so
-both readings passed it. Nothing else here depends on the detail; the constraint below reads
-`period()` and now gets the right answer.
+`gcd(Pᵢ, nᵢ)`. Corrected in `period.ts`, `period.md` §5, and five discriminating fixtures — the
+suite's only `arrange` case was coprime, so both readings passed it. Under §4.1 every entry is a
+`ribbon` and every quotient is 1, so a song's period is now just `Σnᵢ`.
 
 ### 4.2 ❗`repeats` are separate entries, not a multiplied length
 
@@ -387,7 +339,8 @@ arrange([4, "<a b c>"], [4, …])    a b c a  a b c a    the second entry restar
 ```
 
 The restarting one is what a musician means by `intro ×2`, so **`repeats` emit as repeated
-entries**. Under §4.1's constraint the two coincide, but they must not be coded as if they always do.
+entries**. Under §4.1's `ribbon` a repeated entry restarts either way, but the two are still
+different patterns and must not be coded as if they were one.
 
 ### 4.3 An occurrence has its own identity, and a repeat **is** an occurrence
 
@@ -468,10 +421,14 @@ is reachable from the editor before it is ever saved.
 - `Part.trackId` matches the track whose slot references it (§2.1).
 - No orphan parts; deleting a section or a track defines what happens to the parts it referenced.
 - At least one occurrence, or there is no song to play.
-- `bars ≥ 1`, integer, and — **once `song.length > 1`**, i.e. from the second *occurrence*, not the
-  second section (§4.1) — `lcm(window of every part in the section)` divides `bars`. All four
-  `period()` verdicts are enumerated, not just `unknown`: `exact` and `exceeds` both yield a usable
-  `window`; `unbounded` and `unknown` are refusals. The `cap` passed is stated, not defaulted.
+- `bars ≥ 1`, integer. **No divisibility rule** — §4.1's `ribbon` makes every length legal. (If that
+  decision is ever revisited, note the rule would key on `song.length > 1`, i.e. the second
+  *occurrence*, not the second section: `stepcat` short-circuits on a single **entry**, so a
+  one-section song played twice has two entries and is not exempt.)
+- Anything reading `period()` uses `.window`, not `cycles` — `cycles` is sub-cycle for exactly the
+  polymetric rows that matter (a 5-step row at base 16 is `5/16`, window 5) — and handles all four
+  verdicts: `exact` and `exceeds` both carry a usable `window`, `unbounded` and `unknown` do not.
+  Pass `cap` explicitly; the default 16 is recorded as falsified and provisional.
 - `bars` within the IR validator's own limit: `checkCount` requires an integer in **1..1000**
   (`validate.ts:112–118`), and the song's track count within `maxLayers` 64.
 - ❗**The generated `songDoc` fits the IR budget as a whole.** `evalDoc` calls `validateDoc`
@@ -527,13 +484,11 @@ euclid, rev, slow, shift}`:
 - **`patch.trackId` *is* cross-track assignment**, §2.1's central correction and §9's "not deferred,
   **excluded**", available in one command. `patch.id` orphans every `Section.parts` reference to it.
   `PartShape = Omit<Part, 'id' | 'trackId'>`.
-- **`cells`, `slow` and `euclid` all re-period the part**, and §2.2 gave `song.setBase` its own
-  command precisely because re-periodding can break §4.1 in sections the player is not looking at.
-  Changing a row's *length* does the same thing and is the far commoner gesture — `setLength`
-  (`model.ts:1315`), `repeatRow`/`×2` (`:1300`) and `applySpread`'s euclid steps (`:411`) are all
-  live in today's UI. A 4-step row taken to 5 goes from period 1 to period 5 and silently invalidates
-  every section it appears in, including — per §4.4 — sections that merely *share* it. **The
-  re-period check belongs to any edit that changes a period**, not to `setBase` as a special case.
+- **`cells`, `slow` and `euclid` all re-period the part.** Under §4.1's `ribbon` that no longer makes
+  a section illegal, so there is nothing to refuse — but it does change how the part sounds in
+  *every* section that references it (§4.4), and `setLength` (`model.ts:1315`), `repeatRow`/`×2`
+  (`:1300`) and `applySpread` (`:411`) are all live gestures in today's UI. The sharing warning is
+  the mitigation, not a validity check.
 
 The general rule: **a field that changes what existing data *means*, or what it repeats at, does not
 get a generic patch.** `gain`, `speed`, `lpf`, `octave`, `muted` and `soloed` are pure mix state and
@@ -638,24 +593,24 @@ song, and the panel's promise is "the thing you are hearing, ready to paste".
 
 ### Stage 0 — Establish the seam's behaviour
 
-- Write down §3.2's measured table and §4.1's constraint as tests in `spikes/a-headless/`, covering
-  the late/early shift, the overhanging tie, and `period(part) | bars` in both directions.
+- Write down §3.2's measured table as tests in `spikes/a-headless/`, covering the late/early shift
+  and the overhanging tie. (§4.1's half is **done** — P-F, the `ribbon` fix and the entry-length
+  rule are all asserted there now.)
 - Do **not** re-derive P-F; cite `specs/period.md` §5 and extend
   `04-period-semantics.test.ts` instead.
 - ~~Fix `period.ts`'s `arrange` rule~~ — **done**, §4.1.1.
 - Decide §3.2's consequence 1 (negative `shift` muting a section's first hit): compensate, refuse,
   or display.
-- Decide §3.2's consequence 3: **`ribbon(0, bars, part)` per entry, or §4.1's length constraint.**
-  The two are alternatives, not complements — one truncates the part, the other restricts the
-  section — and the rest of the plan assumes the constraint, so choosing `ribbon` reopens §4.1,
-  §5.1's divisibility invariant and the legal-lengths UI. Decide it here, before anything is built
-  on either.
-- `arrange` enters `FULL_VOCABULARY` with the source-position-only note and a `vocabulary.test.ts`
-  case. The spikes call `core.arrange` directly, so without that test the vocabulary line ships
-  unexercised.
+- ~~Decide §3.2's consequence 3~~ — **done**: `ribbon` per entry (§4.1), implemented with its
+  `period.ts` rule and tests on both sides.
+- ~~`arrange` enters `FULL_VOCABULARY`~~ — **done**, with `ribbon` and the source-position-only note.
+  Still owed: a `vocabulary.test.ts` case, since the spikes call `core.arrange` directly and the
+  vocabulary line is otherwise unexercised.
+- Decide §3.2's consequence 2 (the overhanging note) — open decision 4, currently assigned to no
+  stage.
 
-**Exit:** the seam's behaviour is asserted by test, `period()` agrees with `queryArc` on `arrange`,
-and the three open questions it raises are decided.
+**Exit:** the seam's behaviour is asserted by test, `period()` agrees with `queryArc` on `arrange`
+and `ribbon`, and the two remaining seam questions are decided.
 
 ### Stage 1 — Split `Row`, keep the editor working
 
@@ -686,7 +641,7 @@ is not evidence that anything in §3.2 or §4.1 works.
 ### Stage 2 — Sections and the song, headless
 
 - Section add/duplicate/rename/reorder/remove; occurrence insert/remove/reorder (§4.3 — **no repeat
-  count**); `bars` constrained by §4.1.
+  count**); `bars` unconstrained, every entry emitted as `.ribbon(0, bars)` (§4.1).
 - `songDoc`, emitting `[bars, silence]` for every `null` slot (§3.5).
 - `songText` with the recursive emitter (§7.2).
 - Per-command undo pre-images (§6).
@@ -695,9 +650,9 @@ is not evidence that anything in §3.2 or §4.1 works.
 - The compiled-node-budget check of §5.1, or the Song-level caps that stand in for it.
 
 **Exit:** a three-section song builds one `Doc` and plays end to end under `queryArc`; a **middle
-`null` slot** is silent *and* leaves the third section aligned on the second pass; an illegal `bars`
-is refused; and `evalDoc`'s parse count per edit is flat in the number of sections on the pinned
-document.
+`null` slot** is silent *and* leaves the third section aligned on the second pass; a **polymetric
+part in a 4-bar section sounds identical on both passes** (the `ribbon`, end to end); and `evalDoc`'s
+parse count per edit is flat in the number of occurrences on the pinned document.
 
 ### Stage 3 — Surface, and the audio gate
 
@@ -738,11 +693,6 @@ panel, and no `skip query: too late` appears in the console during it.
 
 ## 11. Open decisions
 
-0. ❗**`ribbon` per entry, or §4.1's length constraint** (§3.2 consequence 3). The first restarts
-   every part at every entry and lets any section be any length, at the cost of truncating a
-   polymetric part's supercycle; the second keeps every part whole and refuses lengths. Everything
-   downstream of §4.1 assumes the second. Stage 0 decides it, and it is the only open decision that
-   changes the shape of the rest of this document.
 1. §3.2's negative-`shift` mute: compensate in the emitted chain, refuse the shift, or show it.
 2. §3.4's transport origin: `.late(origin − now)` at each swap, or live-transport semantics.
 3. §3.3's structural-edit policy — proposed: preserve occurrence plus offset.

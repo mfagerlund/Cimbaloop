@@ -206,6 +206,24 @@ describe('rules Spike A corrected', () => {
     );
   });
 
+  test('ribbon replaces the operand period with the window, which is why the song model uses it', () => {
+    const poly = b.chain(
+      b.call('s', b.m(b.poly([b.seq(b.step('a'), b.step('b'), b.step('c'), b.step('d'), b.step('e'))], 4))),
+    );
+    expect(show(period(poly))).toBe('exact 5/4 window 5');
+
+    // The operand's period is truncated away, not joined in: 5 does not appear in the answer.
+    const cut = { ...poly, ops: [...poly.ops, b.op('ribbon', b.lit(0), b.lit(4))] };
+    expect(show(period(cut))).toBe('exact 4 window 4');
+
+    // …so a song of two 4-cycle entries is 8 cycles, not 40.
+    expect(show(period(b.chain(b.call('arrange', b.section(4, cut), b.section(4, cut)))))).toBe('exact 8 window 8');
+
+    // A fractional window still yields a whole-cycle answer.
+    const half = { ...poly, ops: [...poly.ops, b.op('ribbon', b.lit(29), b.lit(0.5))] };
+    expect(show(period(half))).toBe('exact 1 window 1');
+  });
+
   test('[P-G] a rational ply/segment count contributes its denominator', () => {
     // The spec's `T(x) ⊔ T(arg)` gives 1. Measured: both repeat every 2 cycles.
     expect(show(period(b.ctl('s', 'bd sn', b.op('ply', b.lit(1.5)))))).toBe('exact 2 window 2');

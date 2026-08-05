@@ -396,22 +396,24 @@ Costs and risks:
 
 ### 8.4 Recommendation
 
-Use **hosted Supabase for the first server-backed product**, behind the store interfaces above:
-Supabase Auth for account users, Postgres for projects/members/revisions/accepted operations, and
-private Realtime channels for presence and committed-operation notification where they fit. Issue
-project-scoped guest credentials through Cimbaloop's own authorization endpoint; a global anonymous
-provider identity is not by itself the guest-room model.
+Use **self-hosted Hocuspocus/Yjs for the production shared document** and **Supabase/Postgres for
+product data**. Hocuspocus is an open-source TypeScript WebSocket backend for Yjs that can synchronize
+arbitrary structured data and run on the Cimbaloop VPS
+([Hocuspocus](https://tiptap.dev/hocuspocus/)). Supabase Auth and Postgres hold account users,
+projects, folders, tags, membership, publication, forks and durable checkpoints. Hocuspocus handles
+the live room, presence and persistence hooks; Cimbaloop retains responsibility for authorization,
+snapshots and musical validation.
 
-This choice follows from the collaboration shape rather than from Realtime marketing: memberships,
-folders, fork ancestry and an append-only ordered operation log are relational, and an authoritative
-TypeScript room service can persist them in Postgres. Start hosted rather than on the VPS so the
-product experiment does not begin with database operations work. Preserve ordinary SQL migrations
-and provider-neutral application schemas so a later move to managed Postgres or the VPS is real.
+Liveblocks remains a useful optional spike because it removes server work, but it is a hosted,
+metered service rather than the production default for a permanently free product. Its free plan
+currently includes 3,000 realtime collaboration minutes per month and pauses affected features at
+hard limits ([Liveblocks free plan](https://liveblocks.io/docs/pricing/plans/free)). Four students in
+one 45-minute session consume 180 minutes, so the allowance covers only about 16 such group sessions.
+Paid usage is currently $0.002 per connected user-minute
+([pricing FAQ](https://liveblocks.io/docs/pricing/faqs)).
 
-Put spend limits, Row Level Security tests and operation-rate limits in place before real users.
-Free to users does not mean free to operate, particularly if every pointer movement becomes a
-database write. Do not choose Supabase Realtime as a substitute for designing concurrent musical
-edits; §11 assigns validation, ordering and undo semantics to Cimbaloop.
+This recommendation trusts friendly collaborators and accepts last-writer-wins for the same atomic
+musical value. Preserve provider-neutral project snapshots so the sync engine remains replaceable.
 
 ## 9. Provisional data model
 
@@ -482,81 +484,56 @@ The later collaboration design must answer these with a prototype, not prose alo
 
 ### 11.1 Provisional recommendation
 
-Start the spike from a **central authoritative ordered operation stream**, not shared mutable
-documents and not peer-to-peer state:
+Implement the same atomic document contract in **Hocuspocus/Yjs**; a Liveblocks spike may validate
+the interaction more quickly before the self-hosted implementation:
 
-1. A client applies a typed musical edit optimistically and sends it with `operationId`, `actorId`,
-   `projectId` and the last accepted sequence it has seen.
-2. The room authority validates the actor's scope and the edit against the current project state.
-3. It accepts, rejects or transforms the edit, assigns the next monotonic room sequence and
-   broadcasts the accepted operation.
-4. Every client applies accepted operations in sequence and reconciles an optimistic edit with the
-   authoritative version.
-5. Postgres stores the append-only accepted operations and periodic full snapshots. Reconnect loads
-   the latest snapshot plus operations after its sequence.
-6. Presence, cursor/focus and audition state are ephemeral and never enter the musical log.
-7. Undo submits a new inverse operation attributed to the same actor; it does not rewind the room.
-8. Audio remains local. Clients converge on musical state and bar boundaries; they do not stream a
-   shared audio mix.
+1. Store scenes and rows in `LiveMap`/`LiveList` structures with stable ids.
+2. Store each cell's internally related state—`on`, degrees, hold and per-step overrides—as one
+   atomic JSON-valued property. Different cells remain independently editable.
+3. Express every user gesture as one Yjs transaction. Other clients observe one coherent document
+   update; local undo groups the corresponding transaction.
+4. Use a single mutation for cross-cell gestures such as extending a tie, applying a spread or
+   transposing a row. Last-server-arrival is acceptable where two batches genuinely collide.
+5. Keep presence, focus and local audition state ephemeral rather than in Storage.
+6. Persist Yjs documents through Hocuspocus hooks and export deliberate checkpoints into Supabase.
+7. Audio remains local. Clients share musical state and bar boundaries, not an audio stream.
 
-This is intentionally simpler than a CRDT for an online room of two to four people. A total order
-does not make every collision musically correct—the model still needs rules for edit-versus-delete,
-same-cell edits and structural changes—but it makes every accepted result reproducible, auditable
-and recoverable.
+This is “atomic-ish,” not a serializable database transaction: a gesture is transmitted and undone
+as a unit, while Yjs' conflict-free structures decide concurrent writes. That is sufficient
+for the stated friendly-group threat model unless the spike demonstrates torn invariants, surprising
+resurrection after deletion or unacceptable loss of edits.
 
-For normal loads, Postgres also stores the current materialized project document as `jsonb`; a
-client does not replay the whole log merely to open a project. The TypeScript room authority—not
-Supabase—applies musical edits to produce that document. It atomically advances the materialized
-document and inserts the accepted operation using the previous sequence as a compare-and-swap.
-
-The room authority requires a centralized service but not specifically SignalR. SignalR is an
-ASP.NET transport and scaling framework; adopting a .NET service only for sockets would split this
-TypeScript codebase without solving validation, merge semantics, undo or persistence. A TypeScript
-WebSocket room service can reuse the existing pure musical model on both client and server.
+No SignalR or custom collaboration algorithm is needed in this design. Hocuspocus is the long-lived
+TypeScript room service. The fallback is a custom authoritative operation service backed by
+Supabase/Postgres, retained only if the shared-document model fails measured collision cases.
 
 ### 11.2 What hosted systems do and do not solve
 
 #### Hosted Supabase
 
-Supabase is a strong candidate for account auth, Postgres metadata, revision/operation storage,
-Row Level Security, private room channels and slow-changing Presence. Realtime Broadcast can carry
-accepted operations to clients, preferably emitted after a database commit. It does **not** itself
-provide a collaborative document model, semantic conflict resolution, actor-scoped undo or a
-guaranteed durable operation history.
-
-Two Supabase shapes are worth measuring:
-
-- **Small TypeScript room service + hosted Supabase:** the service owns validation and ordering;
-  Supabase owns auth, Postgres and durable history. This is the provisional favorite because the
-  server can call the same `ProjectEdit` functions as the browser.
-- **Stateless validation endpoint + compare-and-commit Postgres function + Supabase Broadcast:**
-  fewer long-lived services, but concurrent validation/retry and high-frequency gestures may make
-  it more complicated than the WebSocket service it avoids.
-
-Do not let browsers broadcast authoritative edits directly to each other. Supabase can authorize
-channel membership, but a permitted client can still send malformed or forbidden musical edits
-unless an application authority validates them.
+Supabase remains the relational product database for accounts, ownership, folders, tags, projects,
+forks and exported revisions. Its Realtime service is not needed for the musical room when
+Liveblocks already supplies synchronization and presence. Avoid running two realtime systems for
+the same fact.
 
 #### Liveblocks
 
-Liveblocks Storage is the closest hosted “document model that solves this”: it supplies persistent
+Liveblocks Storage is an optional hosted prototype document model: it supplies persistent
 conflict-free maps/lists/objects, presence, room permissions, undo-oriented APIs and stored version
 snapshots. It could remove most transport and synchronization operations work. It still leaves
 Cimbaloop responsible for mapping the musical model into its shared types, distinguishing host and
 guest capabilities, validating domain invariants and storing product metadata. Its anonymous-room
 usage limits and long-term cost also matter for a free product.
 
-Prototype Liveblocks against the same collision script as the authoritative operation service. Do
-not select it from a feature list alone; measure how naturally whole-chord clamps, row deletion,
-scene ordering and “undo only my edit” fit its conflict rules.
+If used, prototype it against the collision script before building deeper product infrastructure. Measure
+whole-chord edits, ties, row deletion, scene ordering and client-local undo. Build the authoritative
+operation fallback only for a failure we can demonstrate.
 
 #### Yjs or another CRDT
 
-A CRDT such as Yjs is the strongest candidate if offline editing, multi-master synchronization or
-frequent structural concurrency becomes essential. It supplies convergent shared structures and
-selective undo primitives, but still needs a provider/server, persistence, authorization,
-snapshots and Cimbaloop-specific invariant handling. For the initial always-online room it is a
-candidate to test, not the default complexity budget.
+Yjs is the selected production shared-document model. Hocuspocus supplies its self-hosted TypeScript
+WebSocket server and extension hooks; Cimbaloop must still implement persistence, authorization,
+snapshots and domain-invariant handling. Offline editing can remain out of scope initially.
 
 #### Firebase/Firestore
 
@@ -635,9 +612,10 @@ source history or license.
 ### Phase 4 — Live-collaboration protocol spike
 
 - Run the three-browser experiment in §11.
-- Compare the provisional TypeScript operation service + hosted Supabase against Liveblocks
-  Storage; include Yjs/CRDT only if offline or structural-concurrency evidence justifies it. A
-  constrained track-lease policy is an interaction option on either architecture, not a transport.
+- Implement Hocuspocus/Yjs first. Exercise transaction grouping, reconnect, persistence and local
+  undo under the collision script. Optionally reproduce the script in Liveblocks to estimate the
+  development time it would save, but do not make the metered service a production dependency. A
+  constrained track-lease policy is an interaction option, not a transport.
 - Measure latency, convergence, write volume and playback alignment.
 - Decide the authoritative state, transport, reconnect behavior and undo semantics.
 - Revisit Firebase versus Postgres/VPS using those measurements.

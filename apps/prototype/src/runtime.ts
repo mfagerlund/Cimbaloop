@@ -68,6 +68,14 @@ export const FULL_VOCABULARY = vocabulary({
   iter: core.iter,
   ply: core.ply,
   segment: core.segment,
+  // `ribbon(offset, cycles)` loops a window of the pattern, so a section plays the same thing
+  // every time it comes round however long the part is. `arrange`'s entries do NOT restart on
+  // their own (P-F), and this is the song model's answer to that — see `docs/SONG-MODEL.md` §4.1.
+  ribbon: core.ribbon,
+  // `arrange(...[cycles, pattern])` — the arrangement itself. ❗Source position only: `applyOp`
+  // calls `allowed(...args, pattern)` with the receiver appended last, so used as an operator it
+  // would try to destructure a `Pattern` as `[cycles, chain]`. It throws rather than corrupting.
+  arrange: core.arrange,
   euclid: core.euclid,
   euclidRot: core.euclidRot,
   off: core.off,

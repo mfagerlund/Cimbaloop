@@ -172,6 +172,34 @@ describe('P-F — arrange sections do NOT restart; the conservative rule is the 
     const p = (core as any).arrange([4, mini('{a b c d e}%4')]);
     expect(observedPeriod(p, 30)).toBe(5); // not 4 — there is no window to restart in
   });
+
+  /**
+   * `ribbon` is the song model's answer to all of the above: `arrange` has no restart hook, but
+   * `ribbon(0, n)` cuts an n-cycle window and loops it, so an entry plays the same thing every
+   * pass whatever the part's own period is. The cost is visible in the first assertion — the
+   * five-step figure is cut at the fourth cycle and never completes its cycle against the bar.
+   */
+  test('ribbon(0, n) makes an entry repeat every n, whatever the part period was', () => {
+    const poly = mini('{a b c d e}%4');
+    const cut = (poly as any).ribbon(0, 4);
+    expect(observedPeriod(cut, 30)).toBe(4); // the operand's own period is 5
+
+    const song = (core as any).arrange([4, cut], [4, core.s('z')]);
+    expect(observedPeriod(song, 30)).toBe(8); // = Σnᵢ. Without ribbon this is 40.
+    expect(cycle(song, 0)).toEqual(cycle(song, 8)); // section A is identical every pass
+  });
+
+  test('ribbon keeps the repeat/length distinction — a repeat still restarts', () => {
+    const three = (core.s('<a b c>') as any).ribbon(0, 4);
+    const twice = (core as any).arrange([4, three], [4, three]);
+    const once = (core as any).arrange([8, (core.s('<a b c>') as any).ribbon(0, 8)]);
+    expect([0, 1, 2, 3, 4, 5, 6, 7].map((c) => cycle(twice, c)[0])).toEqual(
+      ['a', 'b', 'c', 'a', 'a', 'b', 'c', 'a'].map((v) => `0:{"s":"${v}"}`),
+    );
+    expect([0, 1, 2, 3, 4, 5, 6, 7].map((c) => cycle(once, c)[0])).toEqual(
+      ['a', 'b', 'c', 'a', 'b', 'c', 'a', 'b'].map((v) => `0:{"s":"${v}"}`),
+    );
+  });
 });
 
 describe('P-G — non-integer ply/segment counts introduce the argument\'s denominator', () => {

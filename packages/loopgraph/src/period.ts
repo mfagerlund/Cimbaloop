@@ -551,6 +551,22 @@ function applyOp(op: Op, x: R, ctx: Ctx, path: NodePath): R {
       return guard(scale(lift(x), rational(n.n), path), ctx, path);
     }
 
+    case 'ribbon':
+    case 'rib': {
+      // `ribbon(offset, cycles, pat)` is `pat.early(offset).restart(pure(1).slow(cycles))` — it
+      // cuts a `cycles`-long window out of the pattern and loops *that*, so the result repeats
+      // every `cycles` whatever the operand's own period was. That is the point of it: the
+      // operand's period stops being an input, which is why it is the song model's answer to a
+      // part whose period does not divide its section.
+      //
+      // `cycles` may be fractional (`s("bd!16?").ribbon(29, .5)`), so the whole-cycle answer is
+      // the integer lift, not the argument. The operand's period is deliberately NOT joined in:
+      // a longer operand is truncated, and a shorter one already divides the window.
+      const n = constArg(args[1]);
+      if (n === null || !isPositive(n)) return unk('non-enumerable-arg', path);
+      return guard(lift(rat(n)), ctx, path);
+    }
+
     case 'palindrome':
       return guard(joinAll([rat(rational(2n)), lift(x)]), ctx, path);
 

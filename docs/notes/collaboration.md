@@ -1,6 +1,6 @@
 # Collaboration findings
 
-Status: **provisional architecture, ready for a measured spike.**  
+Status: **Self-hosted Hocuspocus/Yjs production direction; Liveblocks is prototype-only.**
 Recorded 2026-08-05. Companion roadmap:
 [`COLLABORATIVE-SEQUENCER.md`](../COLLABORATIVE-SEQUENCER.md).
 
@@ -106,9 +106,12 @@ Because Cimbaloop and its pure musical model are TypeScript, adding a .NET servi
 SignalR would split the implementation without solving its difficult semantics. A TypeScript
 WebSocket room service can reuse the exact edit validation and model functions used in the browser.
 
-## 3. Provisional collaboration model
+## 3. Fallback collaboration model
 
-Start with a **central authoritative ordered operation stream**.
+The earlier recommendation was to start with a **central authoritative ordered operation stream**.
+The accepted friendly-group threat model and tolerance for last-writer-wins make this the fallback,
+not the first implementation. It remains documented because it is the escape route if direct
+Liveblocks mutations cannot preserve atomic-ish gestures or recover cleanly.
 
 ```text
 browser ── typed edit ──▶ room authority ── accepted edit + sequence ──▶ browsers
@@ -174,8 +177,8 @@ Security and change delivery. **Cimbaloop manages how a typed musical edit becom
 project document.** Supabase does not understand or aggregate `paint`, `move note`, `stack chord` or
 `delete row` operations for us.
 
-For the first implementation, use a **materialized current document plus an operation log**, not
-pure event sourcing:
+If the fallback room service is required, use a **materialized current document plus an operation
+log**, not pure event sourcing:
 
 ```text
 ProjectHead(
@@ -276,7 +279,7 @@ users is not free to operate; operation and presence rates require quotas and sp
 
 ### 5.2 Liveblocks
 
-Liveblocks Storage is the closest hosted answer to “the document model solves collaboration.” It
+Liveblocks Storage is a useful hosted prototype answer to “the document model solves collaboration.” It
 provides persistent conflict-free `LiveMap`, `LiveList` and `LiveObject` structures, ephemeral
 presence, broadcasts, stored document versions and restore operations
 ([Liveblocks Storage](https://liveblocks.io/docs/collaboration-features/multiplayer/sync-engine/liveblocks-storage)).
@@ -296,7 +299,18 @@ for a prototype but metered, including limits on active rooms and anonymous conn
 ([free-plan documentation](https://liveblocks.io/docs/pricing/plans/free)). A permanently free
 Cimbaloop cannot assume those limits or prices remain sufficient.
 
-Liveblocks should be prototyped against the same collision script as the custom operation service.
+Model internally related cell state as one JSON-valued property and perform every gesture through a
+single `useMutation`. Liveblocks automatically batches mutations; `room.batch` groups larger sets of
+Storage changes into one message and one local undo/redo unit. This is the required “atomic-ish”
+contract, not serializable transaction isolation. Last-server-arrival is acceptable when two
+participants genuinely write the same atomic value.
+
+The free plan currently provides 3,000 realtime collaboration minutes per month. Because usage is
+counted per connected participant, four students collaborating for 45 minutes consume 180 minutes;
+the allowance covers only about 16 group sessions. Paid usage is currently $0.002 per connected
+user-minute ([pricing FAQ](https://liveblocks.io/docs/pricing/faqs)). The official product is hosted;
+no supported self-hosted Liveblocks Storage edition was found. Therefore it is prototype-only for a
+service intended to remain free.
 
 ### 5.3 Yjs and CRDTs
 
@@ -306,7 +320,9 @@ by operation origin
 multi-master synchronization or heavy concurrent structural editing is required.
 
 It still requires a network provider, persistence, authorization, snapshots and domain invariant
-handling. For the initial always-online room it is a spike candidate, not the default complexity.
+handling. Hocuspocus provides the self-hosted TypeScript WebSocket provider and server extension
+surface, making Yjs the current production candidate even for an initially always-online room
+([Hocuspocus](https://tiptap.dev/hocuspocus/)).
 
 ### 5.4 Firebase/Firestore
 
@@ -374,13 +390,10 @@ For five minutes they edit separate rows. Then deliberately:
 
 ### 7.2 Compare
 
-Implement the scenario twice:
-
-1. TypeScript authoritative operation service backed by hosted Supabase.
-2. Liveblocks Storage with the same product-level capability rules.
-
-Add a Yjs version only if offline/multi-master requirements survive product review or either primary
-prototype demonstrates that ordered operations cannot handle structural concurrency cleanly.
+Implement the scenario in self-hosted Hocuspocus/Yjs first. Optionally repeat it in Liveblocks as a
+time-to-market comparison, with a strict test budget. Implement the TypeScript authoritative
+operation service backed by Supabase only if Yjs demonstrates a named failure: torn multi-object
+gestures, bad delete/edit resurrection, unusable undo or inadequate recovery.
 
 ### 7.3 Measure
 
@@ -402,15 +415,18 @@ every rejected edit. “All browsers ended up looking approximately right” is 
 
 ## 8. Current recommendation
 
-Until the spike disproves it:
+Current production direction:
 
-- **Backend:** hosted Supabase Auth + Postgres.
-- **Room authority:** small TypeScript WebSocket service reusing the pure Cimbaloop model.
-- **Durability:** append-only ordered operations plus periodic project snapshots.
-- **Presence:** ephemeral; Supabase Presence or the room socket, but never both without a reason.
-- **Broadcast:** only accepted authoritative operations.
+- **Shared musical document:** self-hosted Hocuspocus/Yjs with atomic transaction-level gestures.
+- **Product backend:** hosted Supabase Auth + Postgres for accounts, metadata and exported
+  revisions.
+- **Room authorization:** Hocuspocus authorization hooks for account members and project-scoped guests.
+- **Durability:** Hocuspocus persistence hooks plus deliberate Supabase checkpoints.
+- **Presence:** Yjs awareness; do not duplicate ephemeral presence in Supabase.
+- **Conflicts:** last-server-arrival is acceptable for writes to the same atomic value.
 - **Audio:** local rendering with shared musical/bar state.
-- **Alternative under test:** Liveblocks Storage.
-- **Deferred unless required:** Yjs/offline CRDT.
-- **Not recommended:** adopting .NET solely for SignalR; raw client-authoritative Supabase Broadcast;
-  whole-project Firestore overwrites.
+- **Prototype shortcut:** Liveblocks only for a small, budget-capped interaction spike.
+- **Fallback:** TypeScript authoritative operation service + Supabase operation log.
+- **Deferred unless required:** offline operation.
+- **Not recommended:** adopting .NET solely for SignalR; duplicating realtime state in Liveblocks
+  and Supabase; whole-project Firestore overwrites.
