@@ -37,6 +37,7 @@ import { type Counting, FULL_VOCABULARY, counting, makeRuntime } from '../runtim
 import { STORAGE_KEY, serialiseSong } from '../loop/storage.ts';
 import { SOAK_SHAPE, soakSong } from './fixture.ts';
 import { type Monitor, monitor } from './monitor.ts';
+import { type Run, format, verdict } from './report.ts';
 import { CYCLE_TICKS, TICK_MS, perform, plan } from './workload.ts';
 
 type Phase = 'idle' | 'booting' | 'running' | 'done';
@@ -62,6 +63,8 @@ export function Soak(): JSX.Element {
   const [late, setLate] = useState(0);
   const [parses, setParses] = useState(0);
   const [elapsed, setElapsed] = useState(0);
+  /** Stamped when the run starts, so the two reports carry the time they were taken rather than the time they were read. */
+  const [stamp, setStamp] = useState('');
 
   /**
    * ❗The runtime and the console monitor are **refs, and that is the one place in this codebase
@@ -82,6 +85,7 @@ export function Soak(): JSX.Element {
     setLate(0);
     setParses(0);
     setElapsed(0);
+    setStamp(new Date().toISOString());
     setPhase('booting');
     setNote('seeding the song…');
 
@@ -160,19 +164,31 @@ export function Soak(): JSX.Element {
     return () => clearInterval(id);
   }, [phase, minutes]);
 
-  const misses = Object.entries(counts.attempts).filter(([, a]) => a.found < a.tried);
-  const verdict =
-    phase !== 'done'
-      ? null
-      : misses.length > 0
-        ? { ok: false, text: `VOID — ${misses.map(([k]) => k).join(', ')} found no target. The soak drove nothing.` }
-        : cached
-          ? late === 0
-            ? { ok: true, text: 'PASS — no tick was dropped. Now run it again with the cache off; that run must fail.' }
-            : { ok: false, text: `FAIL — ${late} dropped tick${late === 1 ? '' : 's'}. That many holes in the music.` }
-          : late === 0
-            ? { ok: false, text: 'INCONCLUSIVE — the control run was supposed to fail. The workload is too light to prove anything.' }
-            : { ok: true, text: `CONTROL FAILED AS EXPECTED — ${late} dropped ticks with no cache. The cached run's pass is real.` };
+  /**
+   * ❗**The run's deliverable, and it is a document rather than a readout.** R0's signoff asks for
+   * the cached run and the control run to be *compared* — different times, possibly different days
+   * — and a number that only ever appeared on screen cannot be compared with anything. `verdict` and
+   * `format` are pure and live in `report.ts`, so what the page shows and what the clipboard carries
+   * cannot disagree.
+   */
+  const run: Run = {
+    at: stamp,
+    agent: navigator.userAgent,
+    cores: navigator.hardwareConcurrency ?? 0,
+    cached,
+    cps: 0.5,
+    tracks: SOAK_SHAPE.tracks,
+    sections: SOAK_SHAPE.sections,
+    occurrences: SOAK_SHAPE.occurrences,
+    elapsedMs: elapsed,
+    ticks: counts.ticks,
+    cycleTicks: CYCLE_TICKS,
+    late,
+    parses,
+    attempts: counts.attempts,
+    lines: mon.current?.lines ?? [],
+  };
+  const call = phase === 'done' ? verdict(run) : null;
 
   return (
     <div className="soak">
@@ -222,13 +238,27 @@ export function Soak(): JSX.Element {
         ))}
       </div>
 
-      {verdict !== null && <p className={`soak__verdict ${verdict.ok ? 'soak__verdict--ok' : 'soak__verdict--bad'}`}>{verdict.text}</p>}
-
-      {(mon.current?.lines.length ?? 0) > 0 && phase === 'done' && (
-        <details className="soak__log">
-          <summary>{mon.current!.lines.length} recorded console lines</summary>
-          <pre>{mon.current!.lines.map((l) => `${(l.at / 1000).toFixed(1)}s  ${l.text}`).join('\n')}</pre>
-        </details>
+      {call !== null && (
+        <>
+          <p
+            className={`soak__verdict ${call.outcome === 'pass' || call.outcome === 'control-failed' ? 'soak__verdict--ok' : 'soak__verdict--bad'}`}
+          >
+            {call.text}
+          </p>
+          <div className="soak__ctl">
+            <button type="button" onClick={() => void copy(format(run), setNote)}>
+              copy the report
+            </button>
+            <button type="button" onClick={() => download(format(run), run)}>
+              save it as markdown
+            </button>
+            <span className="soak__note">Paste it back — it is what the signoff records.</span>
+          </div>
+          <details className="soak__log">
+            <summary>the report</summary>
+            <pre>{format(run)}</pre>
+          </details>
+        </>
       )}
 
       {/* The real editor, with the real markup the workload drives. */}
@@ -239,6 +269,26 @@ export function Soak(): JSX.Element {
       )}
     </div>
   );
+}
+
+/** Clipboard, with a fallback — `navigator.clipboard` is undefined on a non-secure origin. */
+async function copy(text: string, say: (s: string) => void): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+    say('copied — paste it back.');
+  } catch {
+    say('the clipboard refused. Use “save it as markdown”, or copy from the panel below.');
+  }
+}
+
+function download(text: string, run: Run): void {
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown' }));
+  const a = document.createElement('a');
+  a.href = url;
+  // The two runs differ in one thing, so the filenames must differ in that thing.
+  a.download = `soak-${run.cached ? 'cached' : 'control'}-${run.at.replace(/[:.]/g, '-')}.md`;
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 function Num({ k, v, bad }: { k: string; v: string; bad?: boolean }): JSX.Element {

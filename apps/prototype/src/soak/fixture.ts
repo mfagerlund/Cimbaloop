@@ -43,8 +43,18 @@ export interface SoakShape {
  */
 export const SOAK_SHAPE: SoakShape = { tracks: 6, sections: 6, occurrences: 12, bars: 1 };
 
-/** Drum voices only. A pitched track would drag `scale` and `clip` in and measure a different thing. */
-const VOICES = ['bd', 'sd', 'hh', 'cp', 'oh', 'rim'] as const;
+/**
+ * Drum voices only. A pitched track would drag `scale` and `clip` in and measure a different thing.
+ *
+ * ❗**Every name here is a curated pack key, and it took a listener to find out that two were not.**
+ * The first draft copied `rebuild.test.ts`'s voice list, which is fine there because that benchmark
+ * counts parses and never triggers a sound — but `rim` and `oh` are not in `SOUND_GROUPS` and never
+ * were. Under audio they are `[getTrigger] error: sound rim not found!` on the first cycle, which is
+ * the exact `rim`/`oh` failure `CLAUDE.md` already records, arriving through a fixture rather than
+ * through a preset. `rs` is the rim shot and `ho` the open hat. Gated by `soak.test.ts`, because a
+ * name that is wrong is silent everywhere except in the room.
+ */
+const VOICES = ['bd', 'sd', 'hh', 'cp', 'ho', 'rs'] as const;
 
 /** Patterns that differ per track, so no two rows emit the same mini string and share a parse. */
 const PATTERNS = [

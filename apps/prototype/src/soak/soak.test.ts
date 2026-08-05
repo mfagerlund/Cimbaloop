@@ -12,9 +12,11 @@ import { describe, expect, test } from 'vitest';
 import { evalDoc } from '@cimbaloop/loopgraph/eval';
 import { FULL_VOCABULARY, counting, makeRuntime } from '../runtime.ts';
 import { MAX_OCCURRENCES, MAX_SECTIONS, MAX_TRACKS, checkSong, songDoc, songFits } from '../loop/song.ts';
+import { ALL_SOUNDS, isRealSound } from '../loop/samples.ts';
 import { readSong, serialiseSong } from '../loop/storage.ts';
 import { SOAK_SHAPE, soakSong } from './fixture.ts';
 import { CYCLE_TICKS, plan } from './workload.ts';
+import { type Run, format, verdict } from './report.ts';
 
 describe('the fixture is the document the claim is about', () => {
   test('six sections, six tracks, twelve occurrences', () => {
@@ -57,6 +59,23 @@ describe('the fixture is the document the claim is about', () => {
     // second pass over each section would be re-parsing, which is the defect `SONG-MODEL.md` §7.1
     // names; if it were far below 36 the fixture's sections would not really differ.
     expect(rt.parses()).toBe(SOAK_SHAPE.tracks * SOAK_SHAPE.sections);
+  });
+
+  /**
+   * ❗**The gate that was missing, and the reason it was missing.** The first fixture used `rim` and
+   * `oh`, copied from `rebuild.test.ts` — where they are harmless, because that benchmark counts
+   * parses and never triggers a sound. Under audio they are `sound rim not found!` on the first
+   * cycle: a well-formed hap, a real-looking name, and silence. Reported by the person listening,
+   * which is the only place it was ever going to show. A soak with two dead tracks measures a
+   * four-track document while reporting six.
+   */
+  test('every voice is a real pack key, so the run is not two tracks short', () => {
+    const song = soakSong();
+    expect(song.tracks.length).toBeGreaterThan(0);
+    for (const t of song.tracks) {
+      expect(isRealSound(t.sound), `${t.sound} is not in the pack`).toBe(true);
+      expect(ALL_SOUNDS, `${t.sound} is not one the editor offers`).toContain(t.sound);
+    }
   });
 
   /**
@@ -112,5 +131,58 @@ describe('the schedule', () => {
   test('it repeats, so a long run is the same schedule over again', () => {
     expect(plan(CYCLE_TICKS + 7)).toEqual(plan(7));
     expect(plan(CYCLE_TICKS * 3 + 160)).toEqual(plan(160));
+  });
+});
+
+describe('the report', () => {
+  const run: Run = {
+    at: '2026-08-05T18:00:00.000Z',
+    agent: 'test',
+    cores: 8,
+    cached: true,
+    cps: 0.5,
+    tracks: 6,
+    sections: 6,
+    occurrences: 12,
+    elapsedMs: 120_000,
+    ticks: 7500,
+    cycleTicks: CYCLE_TICKS,
+    late: 0,
+    parses: 900,
+    attempts: { paint: { tried: 100, found: 100 }, slide: { tried: 900, found: 900 } },
+    lines: [],
+  };
+
+  /**
+   * ❗The check that comes before every other check. If a gesture found no target the page was idle,
+   * and "zero dropped ticks" is then a statement about an idle page — the most flattering possible
+   * reading of a broken instrument.
+   */
+  test('a missed selector voids the run, whatever the tick count says', () => {
+    expect(verdict({ ...run, attempts: { paint: { tried: 100, found: 0 } } }).outcome).toBe('void');
+    expect(verdict({ ...run, late: 0 }).outcome).toBe('pass');
+  });
+
+  test('the cached run passes on zero and fails on any', () => {
+    expect(verdict(run).outcome).toBe('pass');
+    expect(verdict({ ...run, late: 1 }).outcome).toBe('fail');
+  });
+
+  /** ❗The control run is *expected to fail*. A clean control means the workload proved nothing. */
+  test('a clean control run is inconclusive, not a pass', () => {
+    expect(verdict({ ...run, cached: false }).outcome).toBe('inconclusive');
+    expect(verdict({ ...run, cached: false, late: 40 }).outcome).toBe('control-failed');
+  });
+
+  test('the markdown carries what R0 asks to be recorded', () => {
+    const md = format({ ...run, cores: 16 });
+    for (const owed of ['dropped ticks', '120 s', '6 sections × 6 tracks', 'cps | 0.5', '| 16 |', 'paint` 100/100']) {
+      expect(md, `the report omits ${owed}`).toContain(owed);
+    }
+  });
+
+  test('a control run says so in its own title, so two reports cannot be confused', () => {
+    expect(format({ ...run, cached: false })).toContain('CONTROL, evaluator cache off');
+    expect(format(run)).toContain('— cached —');
   });
 });
