@@ -795,6 +795,8 @@ export type SongEdit =
   | { kind: 'track.add'; sound: string; pitched: boolean }
   | { kind: 'track.remove'; trackId: TrackId }
   | { kind: 'track.move'; trackId: TrackId; by: number }
+  /** ctrl-click on mute. Sets `soloed`; see `soloTrack` for why it does not mute the others. */
+  | { kind: 'track.solo'; trackId: TrackId }
   | { kind: 'track.setVoice'; trackId: TrackId; sound: string; variant: number }
   | { kind: 'track.update'; trackId: TrackId; patch: Partial<TrackMix> }
   | { kind: 'section.add'; name?: string }
@@ -816,6 +818,8 @@ export function applyEdit(song: Song, edit: SongEdit): Song {
       return addTrack(song, edit.sound, edit.pitched).song;
     case 'track.remove':
       return removeTrack(song, edit.trackId);
+    case 'track.solo':
+      return soloTrack(song, edit.trackId);
     case 'track.move':
       return moveTrack(song, edit.trackId, edit.by);
     case 'track.setVoice':
@@ -933,6 +937,29 @@ export function removeTrack(song: Song, trackId: TrackId): Song {
       delete shelf[trackId];
       return withShelf({ ...s, parts: next }, shelf);
     }),
+  };
+}
+
+/**
+ * Solo a track — ctrl-click on its mute.
+ *
+ * ❗**It sets `soloed`; it does not mute everybody else, and that difference is the whole feature.**
+ * "Mute all other tracks" is what the gesture is called and implementing it literally destroys the
+ * mix: the two tracks you had already muted come back when you un-solo, because nothing recorded
+ * that they were muted *before*. `evalDoc` already drops every non-soloed layer when any layer is
+ * soloed, so solo is a separate channel that leaves `muted` untouched — and un-soloing restores
+ * exactly the mix you left, including its mutes.
+ *
+ * ❗**A plain toggle of this one track, not "make this the only soloed one".** The exclusive reading
+ * was written first and could not undo itself: with two tracks soloed, ctrl-clicking either of them
+ * is a request to *stop* hearing that one, and the exclusive version answered by leaving both on —
+ * a gesture that silently does nothing. Toggling gives every case for free, including the last one:
+ * un-soloing the only soloed track empties the set, and an empty set is everything playing.
+ */
+export function soloTrack(song: Song, trackId: TrackId): Song {
+  return {
+    ...song,
+    tracks: song.tracks.map((t) => (t.id === trackId ? { ...t, soloed: !t.soloed } : t)),
   };
 }
 

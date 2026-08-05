@@ -312,6 +312,56 @@ describe('track.setVoice fans out', () => {
   });
 });
 
+/**
+ * ❗**What is being asserted is that the mix survives**, not that solo silences things. Implementing
+ * "ctrl-click mutes all other tracks" literally passes any silence test and destroys the session:
+ * the tracks you had already muted come back on the way out, because nothing recorded that they
+ * were muted before. So the third assertion here — a mute set *before* the solo is still set after
+ * it — is the one that discriminates between the two implementations, and it is the reason `soloed`
+ * is its own field rather than a bulk edit of `muted`.
+ */
+describe('solo is a separate channel from mute', () => {
+  const solos = (song: Song) => song.tracks.filter((t) => t.soloed).map((t) => t.id);
+
+  test('it accumulates, clears on the last one, and never touches a mute', () => {
+    let song = songFromLoop({
+      cps: 0.5,
+      base: 4,
+      key: { tonic: 'C', mode: 'minor' },
+      rows: [rowFrom('r1', 'bd', 'x...'), rowFrom('r2', 'sd', '..x.'), rowFrom('r3', 'hh', 'xxxx')],
+    });
+    const [a, b, c] = song.tracks.map((t) => t.id) as [string, string, string];
+    song = applyEdit(song, { kind: 'track.update', trackId: c, patch: { muted: true } });
+
+    song = applyEdit(song, { kind: 'track.solo', trackId: a });
+    expect(solos(song)).toEqual([a]);
+    // Only `a` sounds — and `evalDoc` is what enforces that, not anything this test computed.
+    expect(fingerprint(sectionDoc(song, first(song)), 0)).toEqual(['0.0000 1:bd']);
+
+    // A second ctrl-click is "let me hear this one too", not "move the solo".
+    song = applyEdit(song, { kind: 'track.solo', trackId: b });
+    expect(solos(song)).toEqual([a, b]);
+    expect(fingerprint(sectionDoc(song, first(song)), 0)).toEqual(['0.0000 1:bd', '0.5000 2:sd']);
+
+    song = applyEdit(song, { kind: 'track.solo', trackId: a });
+    expect(solos(song)).toEqual([b]);
+    song = applyEdit(song, { kind: 'track.solo', trackId: b });
+    expect(solos(song)).toEqual([]);
+
+    // The whole point: the mute set before any of that is still set, so the mix comes back intact.
+    expect(song.tracks.find((t) => t.id === c)!.muted).toBe(true);
+    expect(fingerprint(sectionDoc(song, first(song)), 0)).toEqual(['0.0000 1:bd', '0.5000 2:sd']);
+  });
+
+  test('a soloed track that is also muted stays silent — two flags, both meant', () => {
+    let song = starterSong();
+    const t = song.tracks[0]!.id;
+    song = applyEdit(song, { kind: 'track.update', trackId: t, patch: { muted: true } });
+    song = applyEdit(song, { kind: 'track.solo', trackId: t });
+    expect(fingerprint(sectionDoc(song, first(song)), 0)).toEqual([]);
+  });
+});
+
 describe('sections', () => {
   test('duplicate copies the parts, so the copies diverge', () => {
     let song = starterSong();

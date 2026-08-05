@@ -107,6 +107,17 @@ export interface GridProps {
    */
   silent: ReadonlySet<string>;
   onSilence: (id: string, silent: boolean) => void;
+  /** The section the grid is showing — the `here` chip names it, and takes its colour. */
+  section: { name: string; hue: number };
+  /**
+   * Tracks that are soloed. Empty means everything plays.
+   *
+   * ❗A third silencing fact, and all three are drawn differently because they undo differently:
+   * `muted` is the track's own, `silent` is this section's, and this one is a *listening* state
+   * that belongs to no track in particular — the rows it quiets are not changed by it at all.
+   */
+  soloed: ReadonlySet<string>;
+  onSolo: (id: string) => void;
   /** `degs` is the pitched row's other half of a click — which notes to place. Ignored on a drum row. */
   onPaint: (id: string, index: number, on: boolean, degs?: number[]) => void;
   onSub: (id: string, index: number, sub: number) => void;
@@ -493,6 +504,9 @@ function RowView({
   onRow,
   silent,
   onSilence,
+  section,
+  soloed,
+  onSolo,
 }: GridProps & {
   row: Row;
   base: number;
@@ -537,12 +551,16 @@ function RowView({
   const nudge = shiftSteps(row, base);
   const timed = row.slow > 1 || row.shift !== 0;
   const quiet = silent.has(row.id);
+  const solo = soloed.has(row.id);
+  /* Silent because something *else* is soloed. Drawn, because a row that has stopped sounding and
+     shows no reason why is the same bug report as a control that silently declines. */
+  const shadowed = soloed.size > 0 && !solo;
 
   return (
     <div
       className={`row ${row.muted ? 'row--muted' : ''} ${row.pitched ? 'row--pitched' : ''} ${
         panel ? 'row--panel' : ''
-      } ${quiet ? 'row--silent' : ''}`}
+      } ${quiet ? 'row--silent' : ''} ${shadowed ? 'row--shadowed' : ''}`}
     >
       {/* ❗Two lines, in the height one line was being centred in. A cell is 2.6rem and the head's
           controls are 1.6rem, so the row was already committed to a height it was not using — while
@@ -551,13 +569,30 @@ function RowView({
           something, which are the ones that should not sit next to a readout you click to edit. */}
       <div className="row__head">
         <div className="row__id">
+          {/**
+           * Mute, and **ctrl-click for solo** — the gesture every sequencer has, on the button every
+           * sequencer has it on.
+           *
+           * ❗Ctrl *or* meta *or* alt, because this is the one gesture whose modifier differs by
+           * habit and by platform, and a modifier that does nothing is indistinguishable from a
+           * broken button. The three are unclaimed here: the grid's own keys bail out on any
+           * modifier, so nothing else can be listening.
+           */}
           <button
             type="button"
-            className={`row__mute ${row.muted ? 'row__mute--on' : ''}`}
-            onClick={() => onRow(row.id, { muted: !row.muted })}
-            title={row.muted ? 'unmute' : 'mute'}
+            className={`row__mute ${row.muted ? 'row__mute--on' : ''} ${solo ? 'row__mute--solo' : ''}`}
+            onClick={(e) =>
+              e.ctrlKey || e.metaKey || e.altKey
+                ? onSolo(row.id)
+                : onRow(row.id, { muted: !row.muted })
+            }
+            title={
+              solo
+                ? 'Soloed — only this track and any other soloed one is playing. Ctrl-click to hear everything again; the mutes you had set are still set.'
+                : `${row.muted ? 'Unmute' : 'Mute'} this track, for the whole song. Ctrl-click to solo it instead${shadowed ? ' — ctrl-click the soloed track to hear everything again' : ''}.`
+            }
           >
-            {row.muted ? 'M' : '●'}
+            {solo ? 'S' : row.muted ? 'M' : '●'}
           </button>
           {/* ❗**The panel's door in zen, and it is rendered always and shown only there.**
               `.row__stats` — the three readouts *and* the `⋯` that opens this panel — is hidden in
@@ -652,21 +687,29 @@ function RowView({
         </div>
 
         <div className="row__stats">
-          {/* ❗Per **section**, and it says so, because the one thing a reader has to be able to tell
-              is this from mute. It is drawn whether or not it is set: "this track is silent here"
-              and "this track could be silent here" are the same control, and hiding it until it is
-              on makes turning it on undiscoverable. */}
+          {/**
+           * ❗Per **section**, and it says *which* — because `here on` was reported as obscure and
+           * the obscure word is `here`. A chip that reads `VERSE on` answers the question the label
+           * has to answer, "here where?", without being read as prose; it also wears the section's
+           * own colour, so the tie to the coloured chip in the strip above is made by looking rather
+           * than by remembering. Same reasoning as naming the track in an open panel's title.
+           *
+           * It is drawn whether or not it is set: "this track is silent here" and "this track could
+           * be silent here" are the same control, and hiding it until it is on makes turning it on
+           * undiscoverable.
+           */}
           <button
             type="button"
             className={`chip chip--sect ${quiet ? 'chip--off' : ''}`}
+            style={{ '--hue': String(section.hue) } as CSSProperties}
             onClick={() => onSilence(row.id, !quiet)}
             title={
               quiet
-                ? 'This track is silent in this section. Click to give it a part again — or just paint a step, which does the same thing.'
-                : 'Drop this track for this section only. Different from mute, which is the whole song.'
+                ? `This track is silent in ${section.name} — every other section is unaffected. Click to give it a part again, or just paint a step, which does the same thing.`
+                : `This track plays in ${section.name}. Click to drop it from this section only — different from mute, which is the whole song.`
             }
           >
-            <span className="chip__k">here</span>
+            <span className="chip__k">{section.name.slice(0, 6)}</span>
             <span className="chip__v">{quiet ? 'off' : 'on'}</span>
           </button>
 

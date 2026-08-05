@@ -212,6 +212,13 @@ export function App(): JSX.Element {
   }, [live, sectionId]);
 
   const { loop, silent } = useMemo(() => resolve(song, live), [song, live]);
+  /* The section the grid is editing, for the `here` chip — it names it and takes its colour. Never
+     `undefined`: `live` is the id `resolve` just used, and `checkSong` guarantees at least one. */
+  const current = song.sections.find((s) => s.id === live) ?? song.sections[0]!;
+  const soloed = useMemo(
+    () => new Set(song.tracks.filter((t) => t.soloed).map((t) => t.id)),
+    [song.tracks],
+  );
 
   /**
    * Hush is **muting every layer, not stopping the transport.**
@@ -778,6 +785,9 @@ export function App(): JSX.Element {
         hushed={hushed}
         onHush={setHushed}
         silent={silent}
+        section={{ name: current.name, hue: current.hue }}
+        soloed={soloed}
+        onSolo={(id) => command({ kind: 'track.solo', trackId: id })}
         // ❗One command, both directions, because the two are not independent: silencing **shelves**
         // the part so that un-silencing gives it back. Two callbacks would have been two chances to
         // let the toggle destroy work on its second press — which is what the first version did.

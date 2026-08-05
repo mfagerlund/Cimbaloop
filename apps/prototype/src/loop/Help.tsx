@@ -329,11 +329,19 @@ export function ArrangeHelp(): JSX.Element {
         so you can see where it is. You can edit while it plays, in either mode; nothing stops.
       </p>
       <p>
-        Every track&rsquo;s numbers start with <kbd>here</kbd>, which is <strong>on or off for this
-        section only</strong>. That is a different thing from <kbd>mute</kbd> beside the
-        track&rsquo;s name, which is the whole song: dropping the bass for the intro is{' '}
-        <kbd>here</kbd>, and silencing a track you are not sure about is mute. A section a track is
-        off in still shows the track, dimmed — painting a step brings it straight back.
+        Every track&rsquo;s numbers start with a chip carrying <strong>the section&rsquo;s own name
+        and colour</strong> — <kbd>A on</kbd>, <kbd>VERSE off</kbd> — and it is on or off{' '}
+        <strong>for that section only</strong>. That is a different thing from the mute dot beside
+        the track&rsquo;s name, which is the whole song: dropping the bass for the intro is the
+        section chip, and silencing a track you are not sure about is mute. A section a track is off
+        in still shows the track, dimmed — painting a step brings it straight back.
+      </p>
+      <p>
+        <strong>Ctrl-click a mute dot to solo</strong> that track: everything without an{' '}
+        <kbd>S</kbd> goes quiet, and those tracks are dimmed so it is obvious why. Ctrl-click
+        another to hear both, and ctrl-click one again to drop it. Solo does not touch your mutes —
+        when the last <kbd>S</kbd> goes off you get exactly the mix you had, muted tracks still
+        muted. (Ctrl, ⌘ or alt all work.)
       </p>
       <p>
         <kbd>ctrl</kbd>+<kbd>Z</kbd> undoes anything: a painted step, a deleted section, a whole
