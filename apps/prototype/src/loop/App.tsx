@@ -37,6 +37,7 @@ import {
   toggleDegree,
   holdOver,
   moveDegree,
+  doubleRow,
   setLength,
   setSub,
   setVoice,
@@ -405,6 +406,7 @@ export function App(): JSX.Element {
         onRow={(id, patch) => setLoop((l) => updateRow(l, id, patch))}
         onVoice={(id, sound, variant) => setLoop((l) => setVoice(l, id, sound, variant))}
         onLength={(id, n) => setLoop((l) => setLength(l, id, n))}
+        onDouble={(id) => setLoop((l) => doubleRow(l, id))}
         onSpread={(id, hits) => setLoop((l) => applySpread(l, id, hits))}
         onClear={(id) => setLoop((l) => clearRow(l, id))}
         onRemove={(id) => setLoop((l) => removeRow(l, id))}

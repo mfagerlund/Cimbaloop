@@ -268,9 +268,17 @@ kbd {
   text-align: center;
 }
 
-.toggle:hover {
+.toggle:hover:not(:disabled) {
   border-color: var(--lit);
   color: var(--ink);
+}
+
+/* See `.hits__b:disabled`. `×2` at the row's ceiling is the first toggle in the app that can be
+   disabled, and the guard in `css.test.ts` found it on the first run — which is what that test is
+   for: the row of tools would otherwise have had one button that hovers and does nothing. */
+.toggle:disabled {
+  opacity: 0.35;
+  cursor: default;
 }
 
 .toggle--on {
@@ -279,7 +287,7 @@ kbd {
   background: rgb(224 163 63 / 0.12);
 }
 
-.toggle--danger:hover {
+.toggle--danger:hover:not(:disabled) {
   border-color: var(--bad);
   color: var(--bad);
 }

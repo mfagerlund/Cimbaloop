@@ -62,8 +62,9 @@ import {
   type Cell,
   type CellControl,
   type ChordEdit,
-  LENGTHS,
+  MAX_LENGTH,
   type Loop,
+  lengthOptions,
   NUDGE_DENOM,
   type Row,
   cellDegrees,
@@ -133,6 +134,8 @@ export interface GridProps {
   /** Name and variant together — the sound browser never changes one without meaning the other. */
   onVoice: (id: string, sound: string, variant: number) => void;
   onLength: (id: string, length: number) => void;
+  /** Twice the steps, second half a copy of the first — the picker cannot express this. */
+  onDouble: (id: string) => void;
   onSpread: (id: string, hits: number) => void;
   onClear: (id: string) => void;
   onRemove: (id: string) => void;
@@ -422,6 +425,7 @@ function RowView({
   onHold,
   onRow,
   onLength,
+  onDouble,
   onClear,
   onRemove,
 }: GridProps & {
@@ -641,13 +645,31 @@ function RowView({
             onChange={(e) => onLength(row.id, Number(e.target.value))}
             title="How many steps this row has. Fewer than the grid and it wraps early — two rows of different lengths drift against each other."
           >
-            {LENGTHS.map((n) => (
+            {lengthOptions(row.cells.length).map((n) => (
               <option key={n} value={n}>
                 {n}
               </option>
             ))}
           </select>
         </label>
+
+        {/* ❗Beside the steps picker rather than in the ⋯ panel, because it *is* a length control and
+            the one the picker cannot express: growing through the picker pads with rests, since
+            16→20 has no repeat to make. Doubling is the only resize where what goes in the new space
+            has an answer. */}
+        <button
+          type="button"
+          className="toggle"
+          onClick={() => onDouble(row.id)}
+          disabled={row.cells.length * 2 > MAX_LENGTH}
+          title={
+            row.cells.length * 2 > MAX_LENGTH
+              ? `${row.cells.length} steps is as long as a row goes — ${MAX_LENGTH} is the ceiling`
+              : `Repeat this row into ${row.cells.length * 2} steps, so the second half starts as a copy of the first. It takes twice as long to come round; nothing sounds different until you change it.`
+          }
+        >
+          ×2
+        </button>
 
         {/* Either `spread` or `3/8` — never `spread 3/8`, because the label and the reading are the
             same word's worth of width and the button is a fixed size for both. */}

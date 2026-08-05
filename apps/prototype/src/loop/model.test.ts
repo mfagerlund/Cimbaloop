@@ -35,6 +35,9 @@ import {
   type Cell,
   LENGTHS,
   type Loop,
+  MAX_LENGTH,
+  lengthOptions,
+  doubleRow,
   MAX_SUB,
   NUDGES,
   type Row,
@@ -716,6 +719,69 @@ describe('editing', () => {
         expect(matchedSpread(loop.rows[0]!), `${hits} of ${n}`).toBe(hits);
         expect(() => evalDoc(loopDoc(loop), makeRuntime(FULL_VOCABULARY)), `${hits} of ${n}`).not.toThrow();
       }
+    }
+  });
+});
+
+/**
+ * `×2` — the second bar.
+ *
+ * The claim worth checking against the engine is the one nobody would think to doubt and that the
+ * whole gesture rests on: a row's length is a **polymeter**, so doubling it makes the row take twice
+ * as long to come round rather than playing twice as fast. If it were a subdivision, `×2` would be a
+ * tempo control wearing the wrong label — and the cells would look right either way.
+ */
+describe('doubling a row', () => {
+  const four = () => soloRow({ cells: rowFrom('r1', 'bd', 'x..x').cells }, 4);
+
+  test('the second half starts as a copy of the first', () => {
+    const r = doubleRow(four(), 'r1').rows[0]!;
+    expect(r.cells).toHaveLength(8);
+    expect(r.cells.slice(4).map((c) => c.on)).toEqual(r.cells.slice(0, 4).map((c) => c.on));
+  });
+
+  test('it takes twice as long to come round — it does not play twice as fast', () => {
+    const before = four();
+    const after = doubleRow(before, 'r1');
+    // Cycle 0 is untouched, and cycle 1 is where the copy lands. Were the row a subdivision rather
+    // than a polymeter, cycle 0 would already hold all eight steps and this would read [0, .375].
+    expect(cycleOnsets(before, 0, 0)).toEqual([0, 0.75]);
+    expect(cycleOnsets(after, 0, 0)).toEqual([0, 0.75]);
+    expect(cycleOnsets(after, 0, 1)).toEqual([0, 0.75]);
+  });
+
+  test('the copy is a copy — a chord in the first half is not the same array as its twin', () => {
+    const src = soloPitched({ cells: melodyRow('r1', 'sine', '0,2,4 3').cells }, 2);
+    const r = doubleRow(src, 'r1').rows[0]!;
+    expect(cellDegrees(r.cells[2]!)).toEqual([0, 2, 4]);
+    expect(r.cells[2]!.degs).not.toBe(r.cells[0]!.degs);
+  });
+
+  test('it drops the euclid spelling, because two copies of (3,8) is not (6,16)', () => {
+    const r = doubleRow(applySpread(soloRow({}, 8), 'r1', 3), 'r1').rows[0]!;
+    expect(r.euclid).toBeNull();
+    // The rhythm itself survives — it is only the *spelling* that stopped being true.
+    expect(r.cells.slice(8).map((c) => c.on)).toEqual(r.cells.slice(0, 8).map((c) => c.on));
+  });
+
+  test('it declines at the ceiling rather than growing without bound', () => {
+    const long = setLength(soloRow({}, 8), 'r1', MAX_LENGTH / 2);
+    expect(doubleRow(long, 'r1').rows[0]!.cells).toHaveLength(MAX_LENGTH);
+    const full = doubleRow(long, 'r1');
+    expect(doubleRow(full, 'r1').rows[0]!).toBe(full.rows[0]!);
+  });
+
+  test('every length ×2 can reach still runs, and the picker can still show it', () => {
+    for (const n of LENGTHS) {
+      if (n * 2 > MAX_LENGTH) continue;
+      const loop = doubleRow(setLength(starterLoop(), 'r1', n), 'r1');
+      const what = `${n} doubled`;
+      expect(loop.rows[0]!.cells, what).toHaveLength(n * 2);
+      expect(() => validateDoc(loopDoc(loop)), what).not.toThrow();
+      expect(() => evalDoc(loopDoc(loop), makeRuntime(FULL_VOCABULARY)), what).not.toThrow();
+      // ❗A `<select>` whose value is missing from its options renders blank — 20 doubled is 40, and
+      // 40 is not in `LENGTHS`. This is the assertion that the picker keeps showing a number.
+      expect(lengthOptions(n * 2), what).toContain(n * 2);
     }
   });
 });

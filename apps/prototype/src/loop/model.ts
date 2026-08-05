@@ -222,6 +222,21 @@ export interface Loop {
  * bars; 24 is a bar of 12/8 doubled.
  */
 export const LENGTHS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 16, 20, 24, 32];
+/**
+ * As long as a row may get. `×2` is the only thing that reaches past the picker's own list, and
+ * without a ceiling it is a button that doubles for ever — four presses from 16 is 256 steps, each
+ * one a slot in a mini string that is re-parsed on every edit.
+ */
+export const MAX_LENGTH = 64;
+/**
+ * The lengths the picker offers, always including the row's own.
+ *
+ * ❗Same trap as `tieLengths`: a `<select>` whose `value` is not among its options renders **blank**,
+ * and `×2` can land on 40 or 48, which are not in the list. Rather than padding `LENGTHS` with every
+ * doubling of every entry, the current value is simply always offered.
+ */
+export const lengthOptions = (current: number): number[] =>
+  [...new Set([...LENGTHS, Math.max(1, current)])].sort((a, b) => a - b);
 export const BASES = [4, 8, 12, 16, 24, 32];
 /** A cell holds 1–9 hits. Nine is the highest the number keys reach, and past that it is a buzz. */
 export const MAX_SUB = 9;
@@ -1191,6 +1206,35 @@ export function clearCellControl(loop: Loop, id: string, index: number, key: Cel
 
 export function clearCell(loop: Loop, id: string, index: number): Loop {
   return mapCell(loop, id, index, () => cell());
+}
+
+/**
+ * Twice the steps, with the pattern repeated into the new half — **the way you get a second bar.**
+ *
+ * A row's length is a *polymeter* (`{…}%base`), not a subdivision, so this does not play the row
+ * twice as fast: 16 steps against an 8-step grid take two cycles, and 32 take four. Nothing sounds
+ * different the moment you press it, and that is the point — you double in order to *vary* the
+ * second half, and starting from a copy is the difference between an edit and a re-entry.
+ *
+ * Growing through the steps picker cannot do this: `setLength` pads with rests, because 16→17 or
+ * 16→20 has no repeat to make and guessing one would be worse than a rest. Doubling is the one
+ * resize where "what goes in the new space" has an answer.
+ *
+ * ❗The copy is a copy. `Cell` is treated immutably everywhere, so sharing the objects would work
+ * today and break the first time something writes through one — and `degs` is an array, which is
+ * the half that would be shared silently.
+ */
+export function doubleRow(loop: Loop, id: string): Loop {
+  return mapRow(loop, id, (r) => {
+    if (r.cells.length === 0 || r.cells.length * 2 > MAX_LENGTH) return r;
+    return {
+      ...r,
+      // The stored `(hits, steps)` spelling is a claim about a rhythm this no longer is: tiling
+      // `(3,8)` twice is two copies of it, not `(6,16)` spread evenly. Same rule as every cell edit.
+      euclid: null,
+      cells: [...r.cells, ...r.cells.map((c) => (c.degs === undefined ? { ...c } : { ...c, degs: [...c.degs] }))],
+    };
+  });
 }
 
 export function setLength(loop: Loop, id: string, length: number): Loop {

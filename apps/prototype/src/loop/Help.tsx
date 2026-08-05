@@ -149,6 +149,23 @@ export function EditorHelp(): JSX.Element {
         sounds.
       </p>
       <p>
+        <strong>
+          <kbd>×2</kbd> gives a row a second bar
+        </strong>{' '}
+        — twice the steps, with the second half starting as a copy of the first. Nothing sounds
+        different the moment you press it; the row simply takes twice as long to come round, and now
+        there is somewhere to put the variation. That is the difference between editing a bar and
+        typing one in again.
+      </p>
+      <p className="modal__aside">
+        A row&rsquo;s length is a <em>polymeter</em>, not a subdivision, so a longer row keeps the
+        same step duration and wraps later rather than playing faster. It is also why rows of
+        different lengths drift against each other — a 3-step row against a 4-step grid comes back
+        into line every twelve steps, which is a rhythm you did not have to write out. Growing a row
+        through the <strong>steps</strong> picker pads it with rests instead, because 16 to 20 has no
+        repeat to make.
+      </p>
+      <p>
         Everything is live. There is no apply button, and no point in the loop at which it stops to
         listen to you.
       </p>

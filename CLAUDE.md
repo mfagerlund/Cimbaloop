@@ -745,6 +745,21 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
     file now runs on a comment-stripped copy. Generalisation: **"declines visibly" is a claim about
     the stylesheet, not about the model**, and a decline nobody drew is a bug report waiting.
 
+- **`×2` is a length control the steps picker cannot express, and it is only sound because a row is
+  a POLYMETER.** Asked for as "I might want to double a row — a doubling button or a copy method".
+  `doubleRow` appends a copy of the cells and doubles the length; because `{…}%base` keeps the step
+  duration, the row then takes twice as long to come round rather than playing twice as fast. Were
+  the length a *subdivision*, the identical cell array would have made `×2` a tempo control wearing
+  the wrong label — invisible in the model and audible immediately, which is why the test asserts
+  cycle 1's onsets against the engine rather than the cells. Two smaller traps it carried:
+  `lengthOptions(current)` exists because `×2` reaches 40 and 48, which are not in `LENGTHS`, and a
+  `<select>` whose value is missing from its options renders **blank** (the `tieLengths` trap again);
+  and `MAX_LENGTH` exists because a doubling button with no ceiling is 256 slots in four presses.
+  Growing through the picker still pads with rests — 16→20 has no repeat to make, and **doubling is
+  the one resize where "what goes in the new space" has an answer.**
+  ❗The `:disabled` guard added the day before **paid for itself on this commit**: `.toggle` had no
+  disabled style, and `×2` at the ceiling is the app's first disabled toggle.
+
 - **The roll is the only surface where pointing at a place names a PITCH, and a chord needs one.**
   The follow-up question was "I assumed I was supposed to pick the root note and create a chord
   there" — and the design's answer had been *yes, by placing the note first*, which is true, unsaid,
