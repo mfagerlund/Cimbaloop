@@ -14,7 +14,7 @@
  * exactly one thing.
  */
 
-import { LOOKAHEAD_MS, expectedLate } from './workload.ts';
+import { LOOKAHEAD_MS, expectedLate, stallCount } from './workload.ts';
 
 export interface Attempt {
   tried: number;
@@ -97,17 +97,28 @@ export function verdict(run: Run): { outcome: Outcome; text: string } {
   // — it is asking whether a dropped tick would have been *seen*. Until one run answers yes, every
   // `late: 0` in this file is an unfalsified claim.
   if (run.stallMs > 0) {
-    const want = expectedLate(run.stallMs);
+    const stalls = stallCount(run.ticks, run.cycleTicks);
+    const each = expectedLate(run.stallMs);
+    const want = each * stalls;
     if (run.late > 0) {
+      const per = stalls === 0 ? run.late : run.late / stalls;
+      // ❗The model is a claim about **one** block, so it is checked per stall. Agreement to within a
+      // tick is expected: the block lands at an arbitrary offset on the 50 ms phase grid, so a 400 ms
+      // stall costs 4, 5 or 6 depending where it falls.
+      const agrees = each > 0 && Math.abs(per - each) <= 1;
       return {
         outcome: 'instrument-ok',
-        text: `INSTRUMENT PROVEN — a ${run.stallMs} ms block produced ${run.late} dropped tick${run.late === 1 ? '' : 's'} (predicted ~${want}). The monitor can see the failure it exists to see, so a clean run is a real result.`,
+        text: `INSTRUMENT PROVEN — ${run.late} dropped tick${run.late === 1 ? '' : 's'} from ${stalls} × ${run.stallMs} ms, i.e. ${per.toFixed(1)} per block against a predicted ${each}. ${
+          agrees
+            ? 'The monitor sees the failure it exists to see, and the 200 ms lookahead model is confirmed to within a tick — so a clean run is a real result.'
+            : `The monitor works, but the model does not fit: it predicts ${each} per block. Either the lookahead is not ${LOOKAHEAD_MS} ms here or the block is costing more than itself.`
+        }`,
       };
     }
     return run.stallMs > LOOKAHEAD_MS
       ? {
           outcome: 'instrument-blind',
-          text: `INSTRUMENT BLIND — ${run.stallMs} ms is past the scheduler's ${LOOKAHEAD_MS} ms lookahead, so ~${want} ticks should have been dropped and none was counted. Either the monitor is not seeing the line or the block did not land on the scheduler's thread. Every other clean run in this file is void until this is fixed.`,
+          text: `INSTRUMENT BLIND — ${run.stallMs} ms is past the scheduler's ${LOOKAHEAD_MS} ms lookahead, so ~${want} ticks (${each} × ${stalls} blocks) should have been dropped and none was counted. Either the monitor is not seeing the line or the block did not land on the scheduler's thread. Every other clean run in this file is void until this is fixed.`,
         }
       : {
           outcome: 'inconclusive',
@@ -168,7 +179,11 @@ export function format(run: Run): string {
     `| cps | ${run.cps} |`,
     `| workload cycles | ${Math.floor(run.ticks / run.cycleTicks)} |`,
     `| evaluator cache | ${run.cached ? 'on' : 'OFF (control)'} |`,
-    `| induced stall | ${run.stallMs === 0 ? 'none' : `${run.stallMs} ms once per cycle, predicting ~${expectedLate(run.stallMs)} drops`} |`,
+    `| induced stall | ${
+      run.stallMs === 0
+        ? 'none'
+        : `${run.stallMs} ms × ${stallCount(run.ticks, run.cycleTicks)} blocks, predicting ${expectedLate(run.stallMs)} drops each`
+    } |`,
     `| cores | ${run.cores === 0 ? 'unreported' : run.cores} |`,
     '',
     '### Gestures — found / attempted',

@@ -139,9 +139,28 @@ export function block(ms: number, now: () => number = () => performance.now()): 
   return spins;
 }
 
-/** How many ticks a block of `ms` should cost. The prediction the positive control is checked against. */
+/**
+ * How many ticks **one** block of `ms` should cost. The prediction the positive control is checked
+ * against.
+ *
+ * ❗**Per stall, and the first run of the control got that wrong at the comparison rather than
+ * here.** A 400 ms stall predicts 5; the run stalled fifteen times and reported 78, which the
+ * verdict printed as "78 dropped (predicted ~5)" — a model that was right to within one tick per
+ * stall, made to look an order of magnitude wrong by comparing a total to a single event. Multiply
+ * by `stallCount` before comparing, and report the per-stall mean, which is the number the model
+ * actually predicts.
+ */
 export function expectedLate(ms: number): number {
   return ms <= LOOKAHEAD_MS ? 0 : Math.floor((ms - LOOKAHEAD_MS) / PHASE_MS) + 1;
+}
+
+/**
+ * How many times the driver stalled in a run of `ticks`. The driver blocks when
+ * `tick % cycleTicks === at`, and the first one lands mid-cycle-0 — so this is *not*
+ * `floor(ticks / cycleTicks)`, and a run reporting 14 cycles stalls 15 times.
+ */
+export function stallCount(ticks: number, cycleTicks = CYCLE_TICKS, at = STALL_AT): number {
+  return ticks <= at ? 0 : Math.floor((ticks - at - 1) / cycleTicks) + 1;
 }
 
 /**

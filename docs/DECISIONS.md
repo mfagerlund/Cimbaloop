@@ -843,9 +843,22 @@ occurrences, ~130 s each, every gesture finding its target in both runs.
   does not prove the string is ever matched. The missing control is a **positive** one — block the
   main thread past the lookahead and the scheduler *must* report — and it comes with a prediction
   (`expectedLate`) rather than being a knob, so a stall run checks the model as well as the monitor.
-  Built: `workload.ts`'s `block`/`expectedLate`/`LOOKAHEAD_MS`, the `stall` input on the soak page,
-  and `instrument-ok`/`instrument-blind` in `verdict`, which **outrank both other gates**. Not yet
-  run — until it is, every clean sheet above is an unfalsified claim rather than a result.
+
+- ✅ **Positive control run, and it proves both.** 400 ms block once per cycle, cache on, same
+  document: **78 dropped ticks from 15 blocks — 5.2 per block against a predicted 5**, with the
+  console showing fifteen bursts ~8.9 s apart of 4 to 6 lines each. The monitor sees the line, so
+  both clean sheets above are real results; and the 200 ms lookahead model derived from
+  `cyclist.mjs` is confirmed **quantitatively**, not just directionally. The 4–6 spread is phase
+  alignment — a block lands at an arbitrary offset on the 50 ms grid. Parses were 250, identical to
+  the cached run, which is the determinism check falling out for free.
+
+  ❗**The verdict printed that agreement as "78 dropped (predicted ~5)".** `expectedLate` is per
+  block and the comparison used a whole run's total, so a model that was right to within one tick
+  read as an order of magnitude wrong — the kind of error that gets a correct model abandoned.
+  Fixed with `stallCount` (**not** `floor(ticks / cycleTicks)`: the first block lands inside cycle
+  0, so a run reporting 14 cycles stalls 15 times) and a per-block mean in the text. Generalisation:
+  **put a prediction and an observation in the same units before printing them side by side**, and
+  a harness that reports a rate against a total will do this every time.
 
 - The drag contributes ~0 parses and that is correct, not a hole: `gain` emits as a **scalar** op,
   so no mini string changes and `rt.mini` is never called. It still exercises `evalDoc` plus a full

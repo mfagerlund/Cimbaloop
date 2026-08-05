@@ -16,7 +16,17 @@ import { MAX_OCCURRENCES, MAX_SECTIONS, MAX_TRACKS, checkSong, songDoc, songFits
 import { ALL_SOUNDS, isRealSound } from '../loop/samples.ts';
 import { readSong, serialiseSong } from '../loop/storage.ts';
 import { SOAK_SHAPE, soakSong } from './fixture.ts';
-import { CYCLE_TICKS, LOOKAHEAD_MS, PHASE_MS, SELECTORS, STALL_AT, block, expectedLate, plan } from './workload.ts';
+import {
+  CYCLE_TICKS,
+  LOOKAHEAD_MS,
+  PHASE_MS,
+  SELECTORS,
+  STALL_AT,
+  block,
+  expectedLate,
+  plan,
+  stallCount,
+} from './workload.ts';
 import { type Run, format, verdict } from './report.ts';
 
 describe('the fixture is the document the claim is about', () => {
@@ -216,6 +226,39 @@ describe('the report', () => {
       expect(verdict({ ...stall, cached: false, late: 5 }).outcome).toBe('instrument-ok');
     });
 
+    /**
+     * ❗**The run that was actually taken, 2026-08-05, and the arithmetic it caught.** 78 drops from
+     * fifteen 400 ms blocks is 5.2 per block against a predicted 5 — the model right to within a
+     * tick. The first version of this verdict printed "78 dropped (predicted ~5)", comparing a
+     * whole run's total against a single event, which makes a confirmed model read as an order of
+     * magnitude wrong. A prediction and an observation must be in the same units before they are
+     * put next to each other.
+     */
+    test('the observed run reads as agreement, not as a 15× miss', () => {
+      const observed = { ...stall, late: 78, ticks: 7499, seen: 212 };
+      expect(stallCount(observed.ticks, observed.cycleTicks)).toBe(15);
+      const { outcome, text } = verdict(observed);
+      expect(outcome).toBe('instrument-ok');
+      expect(text).toContain('5.2 per block against a predicted 5');
+      expect(text).toContain('confirmed to within a tick');
+    });
+
+    /** A monitor that works while the model does not is a different finding, and must say so. */
+    test('a drop count the model cannot explain still proves the monitor and says the model failed', () => {
+      const { outcome, text } = verdict({ ...stall, late: 78 * 6, ticks: 7499 });
+      expect(outcome).toBe('instrument-ok');
+      expect(text).toContain('the model does not fit');
+    });
+
+    /** ❗Not `floor(ticks / cycleTicks)` — the first block lands inside cycle 0, so 14 cycles stall 15 times. */
+    test('the stall count is the number of blocks, not the number of cycles', () => {
+      expect(stallCount(7499, CYCLE_TICKS)).toBe(15);
+      expect(Math.floor(7499 / CYCLE_TICKS)).toBe(14);
+      expect(stallCount(STALL_AT, CYCLE_TICKS)).toBe(0);
+      expect(stallCount(STALL_AT + 1, CYCLE_TICKS)).toBe(1);
+      expect(stallCount(0, CYCLE_TICKS)).toBe(0);
+    });
+
     test('a stall past the lookahead that drops nothing means the instrument is blind', () => {
       expect(verdict(stall).outcome).toBe('instrument-blind');
       expect(verdict(stall).text).toContain('void until this is fixed');
@@ -259,7 +302,7 @@ describe('the report', () => {
 
     test('the report names the run so three files cannot be confused', () => {
       expect(format(stall)).toContain('POSITIVE CONTROL, 400 ms stall');
-      expect(format(stall)).toContain('predicting ~5 drops');
+      expect(format({ ...stall, ticks: 7499 })).toContain('400 ms × 15 blocks, predicting 5 drops each');
       expect(format(run)).toContain('| induced stall | none |');
     });
   });
