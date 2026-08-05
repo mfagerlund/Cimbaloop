@@ -114,6 +114,17 @@ export type PartShape = Omit<Part, 'id' | 'trackId'>;
 export interface Section {
   id: SectionId;
   name: string;
+  /**
+   * The section's colour, as an HSL hue in degrees. Identity you can see at a distance — the strip
+   * is read by shape and colour long before anybody reads the names on it.
+   *
+   * ❗**Assigned at creation and stored, never derived from array position** — the same rule, and
+   * the same reason, as `Track.orbit`. A hue computed from the index re-colours every later section
+   * when one is deleted, so the piece you have been calling "the green one" for an hour turns
+   * orange because you removed an intro. Cheap to compute, and wrong in the one way a colour is not
+   * allowed to be: unstable.
+   */
+  hue: number;
   /** Length in **cycles**. Any value ≥ 1 — §4.1's ribbon makes every length legal. */
   bars: number;
   /** `null` = this track is deliberately silent here. Exactly one entry per track (§5.1). */
@@ -202,6 +213,32 @@ export function freeOrbit(tracks: readonly Track[]): number | null {
   const used = new Set(tracks.map((t) => t.orbit));
   for (let i = 1; i <= MAX_TRACKS + 1; i++) if (!used.has(i)) return i;
   return null;
+}
+
+/**
+ * The section palette, as HSL hues in degrees.
+ *
+ * ❗**Ten hand-picked hues, not `i * 137.5°`.** The golden angle spreads a wheel evenly and the wheel
+ * is not perceptually even: it spends a sixth of itself on greens a person cannot tell apart and
+ * crosses a band of yellow-greens that go muddy at this saturation on a dark panel. These are chosen
+ * for *pairwise* distinguishability at chip size, which is the only property that matters — the
+ * question a colour answers here is "is that block the same one as this block", asked at a glance
+ * and from across the room.
+ */
+export const SECTION_HUES = [205, 32, 145, 280, 355, 175, 55, 315, 95, 240];
+
+/**
+ * The first hue no section is using, then wrapping.
+ *
+ * Same shape as `freeOrbit` — it scans what is *in use* rather than counting up — so deleting the
+ * blue section and adding one gives blue back rather than walking off the end of the palette. Past
+ * ten sections colours necessarily repeat; that is a palette limit, not an identity one, and the
+ * names are still unique.
+ */
+export function freeHue(sections: readonly Section[]): number {
+  const used = new Set(sections.map((s) => s.hue));
+  for (const h of SECTION_HUES) if (!used.has(h)) return h;
+  return SECTION_HUES[sections.length % SECTION_HUES.length]!;
 }
 
 // ── Row ↔ (Track, Part) ─────────────────────────────────────────────────────────────────────
@@ -630,7 +667,7 @@ export function songFromLoop(loop: Loop, name = 'untitled'): Song {
     key: loop.key,
     tracks,
     parts,
-    sections: [{ id: sectionId, name: 'A', bars: defaultBars(loop), parts: slots }],
+    sections: [{ id: sectionId, name: 'A', hue: SECTION_HUES[0]!, bars: defaultBars(loop), parts: slots }],
     song: [{ id: newId('o'), sectionId }],
   };
 }
@@ -957,7 +994,13 @@ export function addSection(song: Song, name?: string): { song: Song; sectionId: 
   const id = newId('s');
   const parts: Record<TrackId, PartId | null> = {};
   for (const t of song.tracks) parts[t.id] = null;
-  const s: Section = { id, name: nextSectionName(song), bars: defaultSectionBars(song), parts };
+  const s: Section = {
+    id,
+    name: nextSectionName(song),
+    hue: freeHue(song.sections),
+    bars: defaultSectionBars(song),
+    parts,
+  };
   return {
     song: {
       ...song,
@@ -1012,7 +1055,13 @@ export function duplicateSection(song: Song, sectionId: SectionId): { song: Song
   sections.splice(
     at + 1,
     0,
-    withShelf({ id, name: nextSectionName(song), bars: src.bars, parts: slots }, shelf),
+    /* ❗A copy takes a **new** hue, not its source's. The one thing a duplicate must not look like
+       is the section it diverges from — "edits will not affect the original" is the whole promise,
+       and two identically-coloured blocks in the strip say the opposite. */
+    withShelf(
+      { id, name: nextSectionName(song), hue: freeHue(song.sections), bars: src.bars, parts: slots },
+      shelf,
+    ),
   );
   return {
     song: { ...song, parts, sections, song: [...song.song, { id: newId('o'), sectionId: id }] },

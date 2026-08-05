@@ -332,6 +332,33 @@ describe('sections', () => {
     }
   });
 
+  /**
+   * ❗**The hue is stored, so what is asserted is that it does not move.** A hue derived from the
+   * array index would pass any test that only checked "the colours are distinct" — it is distinct
+   * every render — and would still re-colour the whole arrangement when a section is deleted. The
+   * one that discriminates is the third: an id's colour before and after an unrelated removal.
+   */
+  test('a section keeps its colour, and a copy takes a new one', () => {
+    let song = starterSong();
+    song = addSection(song).song;
+    song = addSection(song).song;
+    const hues = song.sections.map((s) => s.hue);
+    expect(new Set(hues).size).toBe(3);
+
+    // A duplicate is the one section that must not look like its source: "edits will not affect the
+    // original" is the promise, and two identical blocks in the strip say the opposite.
+    const { song: dup, sectionId } = duplicateSection(song, song.sections[1]!.id);
+    expect(dup.sections.find((s) => s.id === sectionId)!.hue).not.toBe(song.sections[1]!.hue);
+
+    // The fact index-derivation gets wrong: removing an earlier section leaves the later ones alone.
+    const kept = song.sections[2]!;
+    const after = removeSection(song, song.sections[0]!.id);
+    expect(after.sections.find((s) => s.id === kept.id)!.hue).toBe(kept.hue);
+
+    // And the freed hue is reclaimed rather than walking off the end of the palette.
+    expect(addSection(after).song.sections.at(-1)!.hue).toBe(hues[0]);
+  });
+
   test('remove takes its occurrences and its parts, and never the last section', () => {
     let song = starterSong();
     song = duplicateSection(song, first(song)).song;

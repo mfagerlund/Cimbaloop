@@ -13,6 +13,7 @@ import { FULL_VOCABULARY, makeRuntime } from '../runtime.ts';
 import { paint, rowFrom } from './model.ts';
 import {
   SCHEMA_VERSION,
+  SECTION_HUES,
   type Song,
   addSection,
   addTrack,
@@ -198,6 +199,25 @@ describe('what it repairs rather than refusing', () => {
       .sections[0]!.bars).toBe(64);
     expect(shaped((s) => ((s['sections'] as { bars: number }[])[0]!.bars = 0))
       .sections[0]!.bars).toBe(1);
+  });
+
+  /**
+   * ❗**A hue is a circle, so it wraps rather than clamping.** Clamping 400° to 359 turns every
+   * out-of-range value into the same red, which is the one outcome a colour that exists to
+   * distinguish sections must not have. And a file written before sections had colours is otherwise
+   * perfectly good music — losing it over a missing decoration would be the strictness that costs
+   * work rather than the strictness that protects it.
+   */
+  test('a section with no colour, or an impossible one', () => {
+    type Sec = { hue?: unknown };
+    const hues = (mangle: (s: Sec[]) => void) =>
+      shaped((s) => mangle(s['sections'] as Sec[])).sections.map((x) => x.hue);
+
+    const repaired = hues((secs) => secs.forEach((x) => delete x.hue));
+    expect(repaired).toEqual(SECTION_HUES.slice(0, repaired.length));
+    expect(hues((secs) => (secs[0]!.hue = 'blue'))[0]).toBe(SECTION_HUES[0]);
+    expect(hues((secs) => (secs[0]!.hue = 400))[0]).toBe(40);
+    expect(hues((secs) => (secs[0]!.hue = -20))[0]).toBe(340);
   });
 
   test('a cell carrying junk keeps only what a cell can hold', () => {

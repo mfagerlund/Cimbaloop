@@ -306,8 +306,9 @@ export function ArrangeHelp(): JSX.Element {
         how arranging actually works: the drums keep going while the bass drops out.
       </p>
       <p>
-        The upper strip is <strong>every section that exists</strong>. Click one to edit it — the
-        grid below is always showing exactly one section. <kbd>+</kbd> appends another pass of it to
+        The upper strip is <strong>every section that exists</strong>, each with its own colour —
+        that colour is how you find its passes in the song below without reading anything. Click one
+        to edit it; the grid is always showing exactly one section. <kbd>+</kbd> appends another pass of it to
         the song, <kbd>⧉</kbd> makes a copy <em>with copies of its parts</em>, so editing the copy
         will not change the original, and <kbd>4 bars</kbd> is <strong>how long the section is</strong>,
         not how many times it plays.

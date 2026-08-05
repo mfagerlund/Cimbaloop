@@ -186,6 +186,14 @@ function evaluate(src: string): number {
  * Each was a different file location, each looked like a rounding detail, and each produced the same
  * symptom. So the invariant is asserted on the numbers rather than defended one edit at a time.
  */
+/**
+ * ❗**Everything below reads the stylesheet as text, so none of it notices a stylesheet that does not
+ * parse.** A stray `*` left one docblock's closing delimiter orphaned mid-rule; every scan matched
+ * what it was looking for, all 891 tests passed, and the failure appeared only in `vite build`, where
+ * lightningcss said `Unexpected token Semicolon`. The app would have shipped with no styles at all.
+ * `npm run check` now ends with the build for exactly this reason — the text scans check what the
+ * rules *say*, and only a real parser checks that there are rules.
+ */
 describe('the grid geometry lands on whole pixels', () => {
   test.each(['--cell', '--cell-gap', '--pitch', '--beat', '--bar', '--rules-x', '--strip', '--bar-w'])(
     '%s is an integer number of px',

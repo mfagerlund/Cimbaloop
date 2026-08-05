@@ -482,12 +482,20 @@ kbd {
  * dismantled, and the 6px resize grip nobody could find) — and the layout has to be identical
  * either way or the strip reflows under the pointer.
  */
+/**
+ * ❗**The colour is the section's identity, and it is a *fill* so it does not compete with the two
+ * facts the border already carries** — selected (`--lit`) and sounding (`--head`). Three states on
+ * one border would be three rules overwriting each other; on two channels they are simply all true
+ * at once, which they are. `--hue` comes from the model, so the chip and its blocks in the strip
+ * cannot drift apart.
+ */
 .sec {
+  --hue: 205;
   display: flex;
   align-items: center;
   gap: 0.3rem;
   padding: 0.2rem 0.3rem 0.2rem 0.45rem;
-  background: var(--panel-lift);
+  background: linear-gradient(180deg, hsl(var(--hue) 55% 60% / 0.24), hsl(var(--hue) 55% 48% / 0.12));
   border: 1px solid var(--line-strong);
   border-radius: 999px;
   transition: border-color 120ms ease, box-shadow 120ms ease;
@@ -510,7 +518,7 @@ kbd {
  * shared a colour the strip would be lying about which one your clicks are landing in.
  */
 .sec--on {
-  background: rgb(111 178 216 / 0.14);
+  border-color: var(--head);
 }
 
 .sec--on .sec__name {
@@ -631,6 +639,9 @@ kbd {
  */
 .strip__b {
   --bars: 1;
+  /* The section's own hue, from the model. Same fill as `.sec`, so a block and its chip are
+     recognisably the same thing without either of them being read. */
+  --hue: 205;
   flex: none;
   width: calc(var(--bars) * var(--bar-w));
   /* `auto` in a flex row resolves to min-content, which would restore the very floor this removes. */
@@ -659,7 +670,7 @@ kbd {
       transparent 0 calc(var(--bar-w) - 1px),
       rgb(233 235 227 / 0.11) calc(var(--bar-w) - 1px) var(--bar-w)
     ),
-    linear-gradient(180deg, var(--panel-lift), var(--panel));
+    linear-gradient(180deg, hsl(var(--hue) 55% 60% / 0.26), hsl(var(--hue) 55% 46% / 0.13));
   background-size: calc(var(--bars) * var(--bar-w)) 100%, auto;
   background-repeat: no-repeat, repeat;
   transition: border-color 120ms ease, box-shadow 120ms ease;
@@ -882,8 +893,16 @@ kbd {
    * border, is 281. Any multiple of 0.0625rem works; 14.8 is not one. `css.test.ts` resolves the
    * whole `var()`/`calc()` chain and fails a fractional result, which is the only form of this that
    * survives an edit.
+   *
+   * ❗**16rem, and then the `here` chip arrived.** The section switch was added to `.row__stats`
+   * without this number moving, so the line ran `here · len · hits · gain · ⋯` — about 306px of
+   * chips in 256px of column — and the `⋯` was drawn *on top of step 1*. Precisely the failure this
+   * docblock's first paragraph exists to prevent, committed by the person who wrote it. The five
+   * chips are a fixed set, so the worst case is computable rather than a guess: `here off` (60px),
+   * `len 48` (47), `hits 48/48` (74), `gain 0.80` (67), `⋯` (42, its `min-width`) and four 4px gaps
+   * — 306px. 20.5rem is 328px, which keeps `--rules-x` at 353px, a whole number.
    */
-  --head-w: 16rem;
+  --head-w: 20.5rem;
   /* The head's own gap to the cells. The roll's gutter reuses it, so the two agree by construction. */
   --head-gap: 0.7rem;
 }
@@ -1118,9 +1137,18 @@ kbd {
 }
 
 /* Line 2 — what this track is doing, as numbers. */
+/**
+ * ❗**It wraps, so that being too narrow costs height rather than correctness.** The width above is
+ * computed from the chips' worst case, and a computed width is a *prediction* — it depends on the
+ * mono font's advance, which nothing here measures and no headless test can. Without `wrap`, being
+ * wrong by a few pixels puts the `⋯` on top of step 1: a control drawn over the music, which reads
+ * as the editor being broken. With it, being wrong makes one head a line taller and every chip stays
+ * where it can be clicked. Cheap insurance against the one guess in this layout.
+ */
 .row__stats {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 0.25rem;
 }
 

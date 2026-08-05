@@ -689,6 +689,14 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
   gutter **is** the head column rather than a number that adds up to it. The column is sized for the
   widest head there is and a drum row leaves the remainder empty on purpose: heads that size to
   their own content put step 1 in a different place on every row.
+  ❗**It then happened again, to the person who had just written that paragraph.** The song model's
+  `here` chip joined `.row__stats` without `--head-w` moving, so five chips (~306px) sat in a 256px
+  column and the `⋯` was drawn *on top of step 1* — reported from a screenshot, invisible to 889
+  green tests. The number is now derived from the chips' worst case and that arithmetic is in the
+  docblock, but the transferable fix is the other one: **`.row__stats` wraps.** The width is a
+  *prediction* about a mono font's advance that nothing headless can check, so a layout that depends
+  on one should fail by growing, not by overlapping — being wrong now costs a head one line of height
+  instead of putting a control on top of the music.
 
 - **🛑 That fix's variable was called `--head`, and `--head` was already the playhead's colour.**
   Custom properties are untyped *and* dynamically scoped, so `--head: 14.8rem` on `.grid` shadowed

@@ -33,6 +33,7 @@ import {
   MAX_BARS,
   MAX_TRACKS,
   SCHEMA_VERSION,
+  SECTION_HUES,
   type Occurrence,
   type Part,
   type Section,
@@ -177,7 +178,7 @@ function shapePart(v: unknown): Part | null {
   };
 }
 
-function shapeSection(v: unknown): Section | null {
+function shapeSection(v: unknown, index: number): Section | null {
   if (!isRecord(v) || !isRecord(v['parts'])) return null;
   const sectionId = id(v['id']);
   if (sectionId === null) return null;
@@ -211,6 +212,16 @@ function shapeSection(v: unknown): Section | null {
   const section: Section = {
     id: sectionId,
     name: typeof v['name'] === 'string' ? v['name'].slice(0, 24) : '?',
+    /**
+     * ❗**Repaired from the position, never refused, and this is the one place position is allowed
+     * to decide a hue.** A file written before sections had colours is otherwise perfectly good
+     * music, and a missing decoration is not a reason to lose it. Wrapped into range rather than
+     * clamped, because a hue is a circle: 400° is 40°, and clamping it to 359 would turn every
+     * out-of-range value into the same red.
+     */
+    hue: Number.isFinite(v['hue'])
+      ? (((v['hue'] as number) % 360) + 360) % 360
+      : SECTION_HUES[index % SECTION_HUES.length]!,
     bars: int(v['bars'], 1, 1, MAX_BARS),
     parts,
   };
@@ -238,8 +249,8 @@ function shapeSong(v: Record<string, unknown>): Song | null {
     parts[part.id] = part;
   }
   const sections: Section[] = [];
-  for (const s of v['sections']) {
-    const section = shapeSection(s);
+  for (const [i, s] of v['sections'].entries()) {
+    const section = shapeSection(s, i);
     if (section === null) return null;
     sections.push(section);
   }

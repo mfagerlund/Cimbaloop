@@ -197,7 +197,9 @@ export function Sections(props: SectionsProps): JSX.Element {
               ]
                 .filter(Boolean)
                 .join(' ')}
-              style={{ '--bars': String(p.bars) } as CSSProperties}
+              style={
+                { '--bars': String(p.bars), '--hue': String(p.section?.hue ?? 0) } as CSSProperties
+              }
               tabIndex={0}
               role="listitem"
               aria-label={`pass ${i + 1}, ${p.section?.name ?? '?'}, ${p.bars} bars`}
@@ -332,6 +334,7 @@ function SectionChip({
   return (
     <div
       className={`sec ${selected ? 'sec--sel' : ''} ${sounding ? 'sec--on' : ''}`}
+      style={{ '--hue': String(section.hue) } as CSSProperties}
       onPointerDown={onSelect}
     >
       <input
