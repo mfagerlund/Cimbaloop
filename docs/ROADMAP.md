@@ -142,7 +142,45 @@ restarting its filter state at every retrigger, with each source track's dry pat
 track is heard twice. **That is engine work, not UI work, and it is out of scope.** Both reviewers
 reached this independently.
 
-### 4.5 Therefore
+### 4.5 ❗The question was misread, and the real one is much smaller
+
+The brief that produced §4.1–§4.4 asked what "several LPFs connected to several tracks" could be, and
+both reviewers answered it well. **It was the wrong question.** Corrected by the owner, 2026-08-05:
+
+> the goal is several lpf values **on a track**
+
+That is per-step filter automation on one track — a *lane*, not a routing graph. Nothing in §4.1–§4.4
+is wrong, and §4.2's per-cell refusal and §4.4's rejection still stand; they are simply about a
+feature nobody asked for. The consequences are all favourable:
+
+- **The model already does it, completely.** `Cell.lpf` overrides `Track.lpf`; `rowChain` emits
+  `control('lpf', cells.map(c => cellLpf(row, c) ?? LPF_OPEN), …)`, a mini pattern carrying the same
+  `@` weights `slotsOf` gives the sound — so a tie cannot slide the values off their steps — with
+  `LPF_OPEN` where a step has no filter, because a `~` in a control pattern lines up with nothing and
+  **deletes the hit** rather than leaving it unfiltered. `rev` is forced after the controls for the
+  same reason. Every trap in this family is already paid for and tested.
+- **What is missing is the editor.** Today a per-step value is a `<select>` of six fixed cutoffs
+  (`CUTOFFS`), one step at a time, behind a right-click on the cell. That is not "a nice lpf editor"
+  by any reading.
+- **So R2 is a UI phase over a working model**, not the 2–3 weeks of schema work §5 budgeted. The
+  schema freeze still matters, but it is now a much narrower question — see §4.6.
+
+### 4.6 Three things "several lpf values" can mean, and only one is free
+
+| | | In the model? |
+|---|---|---|
+| **Stepped values across the row**, drawn as a lane | `Cell.lpf` per step, emitted as `.lpf("800 1500 400 …")` | **Yes, entirely** |
+| **A continuous range** rather than six fixed cutoffs | `CUTOFFS` becomes a continuum on a log scale | No, but trivial |
+| **A smooth sweep between steps** | Not expressible as per-step values at all. Needs a signal (`sine.range(…)`) or a per-note filter envelope (`lpenv`/`lpattack`/…) | **No.** Neither is in `FULL_VOCABULARY` — it has `lpf` and `cutoff` and nothing else |
+
+❗The third is the one with teeth, and it is where §4.1's correction stops applying. A **per-note
+filter envelope makes each voice's filter time-varying relative to the others**, so filtering each
+track and summing is no longer identical to summing and filtering. §4.1's "a shared value is a shared
+node" holds for a static filter and fails the moment `lpenv` exists. If envelopes are wanted, that
+sentence needs revising and a shared-filter design becomes a real question again rather than a
+refused one.
+
+### 4.7 Therefore
 
 The three readings of the original question are three different-sized commitments:
 
