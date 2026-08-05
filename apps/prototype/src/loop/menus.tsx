@@ -65,7 +65,7 @@ function Inherit({ on, onClear }: { on: boolean; onClear: () => void }): JSX.Ele
       className="pop__reset"
       onClick={onClear}
       disabled={!on}
-      title={on ? 'use the row’s value' : 'already using the row’s value'}
+      title={on ? 'use the track’s value' : 'already using the track’s value'}
     >
       ⤺
     </button>
@@ -190,7 +190,7 @@ export function CellMenu({
               exactly what the step holds and being able to take one out. */}
           <Field
             label="notes"
-            hint="Which notes of the scale this step sounds. 0 is the root, 7 the octave above it; negatives reach below the row’s own octave. Every degree is in the key, so there is no wrong one — and more than one is a chord."
+            hint="Which notes of the scale this step sounds. 0 is the root, 7 the octave above it; negatives reach below the track’s own octave. Every degree is in the key, so there is no wrong one — and more than one is a chord."
           >
             <span className="hits">
               {sounding.map((d) => (
@@ -256,7 +256,7 @@ export function CellMenu({
                       fits || sel
                         ? `${k.hint}, from ${chordRoot}`
                         : c.on
-                          ? `${k.hint} — no room in the row’s range`
+                          ? `${k.hint} — no room in the track’s range`
                           : `${k.hint} — nothing here yet; triad or 7th will place one on ${chordRoot}`
                     }
                   >
@@ -385,7 +385,7 @@ export function CellMenu({
           Per-step timbre would be a second control pattern (`.s("saw sine saw saw")`), which is
           buildable and is not this version. */}
       {!row.pitched && (
-      <Field label="sound" hint="This step only. Leave it on “row” and it follows the row’s sample.">
+      <Field label="sound" hint="This step only. Leave it on “track” and it follows the track’s sample.">
         <select
           className="pick pick--sound"
           value={c.sound ?? ''}
@@ -395,7 +395,7 @@ export function CellMenu({
           }
         >
           <option value="" title={soundHint(row.sound)}>
-            row — {row.sound}
+            track — {row.sound}
           </option>
           <SoundOptions />
         </select>
@@ -453,7 +453,7 @@ export function CellMenu({
             e.target.value === '' ? onClearControl('speed') : onSet({ speed: Number(e.target.value) })
           }
         >
-          <option value="">row — {row.speed}×</option>
+          <option value="">track — {row.speed}×</option>
           {SPEEDS.map((s) => (
             <option key={s} value={s}>
               {s}×
@@ -472,7 +472,7 @@ export function CellMenu({
             else onSet({ lpf: e.target.value === 'off' ? null : Number(e.target.value) });
           }}
         >
-          <option value="">row — {row.lpf === null ? 'off' : `${row.lpf} Hz`}</option>
+          <option value="">track — {row.lpf === null ? 'off' : `${row.lpf} Hz`}</option>
           <option value="off">off</option>
           {CUTOFFS.map((hz) => (
             <option key={hz} value={hz}>
@@ -561,7 +561,7 @@ export function RowMenu({
   const offered = NUDGES.some((n) => Math.abs(n - nudge) < 1e-9) ? NUDGES : [...NUDGES, nudge].sort((a, b) => a - b);
 
   return (
-    <Popover anchor={anchor} title={`row — ${row.sound}`} onClose={onClose}>
+    <Popover anchor={anchor} title={`track — ${row.sound}`} onClose={onClose}>
       {row.pitched && (
         <>
           <Field
@@ -593,7 +593,7 @@ export function RowMenu({
               and nobody can pick wrong. Steps with no room are left alone rather than clamped. */}
           <Field
             label="chords"
-            hint="Stack every lit step of this row at once. A bass line becomes a progression; the quality of each chord comes out of the key."
+            hint="Stack every lit step of this track at once. A bass line becomes a progression; the quality of each chord comes out of the key."
           >
             <span className="hits">
               {ROW_CHORDS.map((k) => {
@@ -607,7 +607,7 @@ export function RowMenu({
                     className="hits__b"
                     disabled={!fits}
                     onClick={() => onChord(k.edit)}
-                    title={fits ? k.hint : `${k.hint} — nothing in this row it would change`}
+                    title={fits ? k.hint : `${k.hint} — nothing in this track it would change`}
                   >
                     {k.label}
                   </button>
@@ -616,7 +616,7 @@ export function RowMenu({
             </span>
           </Field>
 
-          <Field label="transpose" hint="Move every note in this row up or down the scale, keeping the rhythm.">
+          <Field label="transpose" hint="Move every note in this track up or down the scale, keeping the rhythm.">
             <span className="hits">
               {[-7, -2, -1, 1, 2, 7].map((by) => (
                 <button
@@ -637,7 +637,7 @@ export function RowMenu({
       {/* ❗Gain lives here and not on the row, because on the row it was 4.5rem wide — about nine
           pixels per 0.05 step, which is not a control, it is a guess. A slider is the one widget
           whose usability *is* its width, so it belongs wherever there is width to give it. */}
-      <Field label="gain" hint="How loud the row is, before any step overrides it.">
+      <Field label="gain" hint="How loud the track is, before any step overrides it.">
         <input
           className="slider"
           type="range"
@@ -652,7 +652,7 @@ export function RowMenu({
 
       <Field
         label="span"
-        hint="Read the row over this many cycles — every step lasts that much longer. Note it does not skip cycles: to rest for a bar, leave the row's later steps empty."
+        hint="Read the track over this many cycles — every step lasts that much longer. Note it does not skip cycles: to rest for a bar, leave the track's later steps empty."
       >
         <select
           className="pick"
@@ -669,7 +669,7 @@ export function RowMenu({
 
       <Field
         label="nudge"
-        hint="Slide the whole row off the grid. A third of a step late is a shuffle; a small amount is the difference between a machine and a drummer."
+        hint="Slide the whole track off the grid. A third of a step late is a shuffle; a small amount is the difference between a machine and a drummer."
       >
         <select
           className="pick"
@@ -999,7 +999,7 @@ export function LengthMenu({
     <Popover anchor={anchor} title={`length — ${steps} steps`} onClose={onClose}>
       <Field
         label="steps"
-        hint="How many steps this row has. Growing it pads the new steps with rests; shrinking drops the ones off the end."
+        hint="How many steps this track has. Growing it pads the new steps with rests; shrinking drops the ones off the end."
       >
         <span className="hits hits--wrap">
           {lengthOptions(steps).map((n) => (
@@ -1022,7 +1022,7 @@ export function LengthMenu({
 
       <Field
         label="repeat"
-        hint="Tile the row into that many copies of itself. Nothing sounds different the moment you press it — the row simply takes that much longer to come round, and now there is somewhere to put the variation."
+        hint="Tile the track into that many copies of itself. Nothing sounds different the moment you press it — the track simply takes that much longer to come round, and now there is somewhere to put the variation."
       >
         <span className="hits">
           {REPEATS.map((times) => {
@@ -1037,8 +1037,8 @@ export function LengthMenu({
                 disabled={!fits}
                 title={
                   fits
-                    ? `${times} copies of this row, end to end — ${to} steps, coming round every ${to / gcd(to, base)} cycle${to / gcd(to, base) === 1 ? '' : 's'}`
-                    : `${to} steps is past the ${MAX_LENGTH} a row goes to`
+                    ? `${times} copies of this track, end to end — ${to} steps, coming round every ${to / gcd(to, base)} cycle${to / gcd(to, base) === 1 ? '' : 's'}`
+                    : `${to} steps is past the ${MAX_LENGTH} a track goes to`
                 }
               >
                 ×{times}
@@ -1049,11 +1049,11 @@ export function LengthMenu({
       </Field>
 
       <p className="pop__note">
-        A row&rsquo;s length is a polymeter, not a subdivision: the steps stay the same duration and
-        the row wraps sooner or later than the {base}-step cycle. That drift is a rhythm you did not
-        have to write out — and it is why <strong>×3</strong> is not just a bigger <strong>×2</strong>
-        . Doubling lands back on the grid&rsquo;s own bar line; an odd multiple does not, so the row
-        comes round every three cycles instead of every one.
+        A track&rsquo;s length is a polymeter, not a subdivision: the steps stay the same duration
+        and the track wraps sooner or later than the {base}-step cycle. That drift is a rhythm you
+        did not have to write out — and it is why <strong>×3</strong> is not just a bigger{' '}
+        <strong>×2</strong>. Doubling lands back on the grid&rsquo;s own bar line; an odd multiple
+        does not, so the track comes round every three cycles instead of every one.
       </p>
     </Popover>
   );
@@ -1131,9 +1131,9 @@ export function SpreadMenu({
       <p className="pop__note">
         {matched === null
           ? painted.some(Boolean)
-            ? 'The row is not currently a spread.'
-            : 'The row is empty.'
-          : `The row is currently ${matched} of ${steps}${
+            ? 'The track is not currently a spread.'
+            : 'The track is empty.'
+          : `The track is currently ${matched} of ${steps}${
               spreadName(matched, steps) === undefined ? '' : ` — ${spreadName(matched, steps)}`
             }.`}
       </p>

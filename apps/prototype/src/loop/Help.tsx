@@ -23,15 +23,15 @@ export function RollHelp(): JSX.Element {
   return (
     <>
       <p>
-        Press <kbd>▸</kbd> on a pitched row to open its piano roll — the same cells, drawn with
-        height instead of numbers. It is a rendering of the row, not a second copy of it: whatever
+        Press <kbd>▸</kbd> on a pitched track to open its piano roll — the same cells, drawn with
+        height instead of numbers. It is a rendering of the track, not a second copy of it: whatever
         you do in one shows in the other.
       </p>
       <p>
         <strong>Click to place a note</strong>; two in the same column is a <em>chord</em>.{' '}
         <strong>Drag a note up or down to move it</strong>, whatever its length — one note of a
-        chord moves on its own, while the row&rsquo;s <kbd>±</kbd> and the step panel move the whole
-        chord together and keep its intervals.
+        chord moves on its own, while the track&rsquo;s <kbd>±</kbd> and the step panel move the
+        whole chord together and keep its intervals.
       </p>
       <p>
         Every note carries a <strong>handle on its right end</strong>.{' '}
@@ -77,7 +77,7 @@ export function ChordHelp(): JSX.Element {
       </p>
       <p>
         Right-click a step for <strong>triad</strong>, <strong>7th</strong>, another third on top,
-        and the two inversions; the row&rsquo;s own menu has <strong>triads</strong> and{' '}
+        and the two inversions; the track&rsquo;s own menu has <strong>triads</strong> and{' '}
         <strong>7ths</strong> for every lit step at once, which turns a bass line into a progression
         in one click. <kbd>shift</kbd>+<kbd>C</kbd> takes a step back to one note.
       </p>
@@ -89,21 +89,24 @@ export function ChordHelp(): JSX.Element {
       </p>
       <p>
         <strong>Triad</strong> and <strong>7th</strong> work on an empty step and place one there,
-        the same way typing a digit puts a note where there was none — from the compact row that
+        the same way typing a digit puts a note where there was none — from the compact track that
         means the root, since a cell there is a step and nothing more. The other four need something
         to work on, so at a rest they are greyed out: there is nothing to invert, thin, or add a
         third to.
       </p>
       <p>
-        Already built one in the wrong place? The step panel&rsquo;s <strong>move</strong> row shifts
-        the whole chord up or down the scale together, keeping its intervals — and its quality
+        {/* ❗Not "move row" — that meant the panel's row of buttons, and this file is about to be
+            swept for the word. A sentence that is right and reads as the other thing is worse than
+            one that is wrong. */}
+        Already built one in the wrong place? The step panel&rsquo;s <strong>move</strong> buttons
+        shift the whole chord up or down the scale together, keeping its intervals — and its quality
         changes to whatever the key says it is on the degree it lands on.
       </p>
       <p>
         The step panel names what you have built — <code>Cm</code>, <code>G7</code>,{' '}
         <code>Cm/Eb</code> — or shows the notes themselves when the stack is not a chord it can name.
         A highlighted button means the step already <em>is</em> that shape; a greyed one means the
-        edit does not apply — usually no room left in the row&rsquo;s range, and it is declined
+        edit does not apply — usually no room left in the track&rsquo;s range, and it is declined
         rather than squashed into something with the wrong intervals.
       </p>
       <p className="modal__aside">
@@ -118,7 +121,7 @@ export function ChordHelp(): JSX.Element {
 export function SpreadHelp(): JSX.Element {
   return (
     <p>
-      A spread places <em>n</em> hits as evenly as the row&rsquo;s steps allow. When the two do not
+      A spread places <em>n</em> hits as evenly as the track&rsquo;s steps allow. When the two do not
       divide, the leftovers have to fall somewhere, and where they fall is a rhythm rather than a
       compromise — Godfried Toussaint found the results are a catalogue of traditional world
       rhythms, so most of them have a name.
@@ -162,7 +165,7 @@ export function EditorHelp(): JSX.Element {
       <p>
         <strong>Right-click a step</strong> for its own sample, accent, speed, filter and nudge — a
         step inherits everything it does not set, so one loud hit or one open hat is one click.{' '}
-        <strong>Click a row&rsquo;s name</strong> to browse and hear every sample it has: the panel
+        <strong>Click a track&rsquo;s name</strong> to browse and hear every sample it has: the panel
         stays open, <kbd>←</kbd> <kbd>→</kbd> walk the samples and <kbd>↑</kbd> <kbd>↓</kbd> the
         sounds.
       </p>
@@ -196,21 +199,21 @@ export function EditorHelp(): JSX.Element {
         steps it has, <kbd>hits</kbd> how many of them sound, <kbd>gain</kbd> how loud it is, and{' '}
         <kbd>⋯</kbd> for the rest. Each one is the value <em>and</em> the way to change it: click the
         number you are reading. A chip lights when it is saying something other than the default — a
-        density that happens to be an even spread, a row read over two cycles, a row nudged off the
-        grid.
+        density that happens to be an even spread, a track read over two cycles, a track nudged off
+        the grid.
       </p>
       <p>
-        <kbd>len</kbd> also holds <strong>×2</strong> and <strong>×3</strong>, which give the row
+        <kbd>len</kbd> also holds <strong>×2</strong> and <strong>×3</strong>, which give the track
         more bars: the copies start identical to the first, so nothing sounds different the moment
-        you press it — the row simply takes that much longer to come round, and now there is
+        you press it — the track simply takes that much longer to come round, and now there is
         somewhere to put the variation. That is the difference between editing a bar and typing one
         in again. <strong>×3</strong> is not just a bigger ×2: doubling can only ever give you two,
         four or eight bars, and a <em>three</em>-bar phrase is unreachable any other way.
       </p>
       <p className="modal__aside">
-        A row&rsquo;s length is a <em>polymeter</em>, not a subdivision, so a longer row keeps the
-        same step duration and wraps later rather than playing faster. It is also why rows of
-        different lengths drift against each other — a 3-step row against a 4-step grid comes back
+        A track&rsquo;s length is a <em>polymeter</em>, not a subdivision, so a longer track keeps
+        the same step duration and wraps later rather than playing faster. It is also why tracks of
+        different lengths drift against each other — a 3-step track against a 4-step grid comes back
         into line every twelve steps, which is a rhythm you did not have to write out. Picking a
         length from the list pads with rests instead of repeating, because 16 to 20 has no repeat to
         make.
@@ -223,8 +226,8 @@ export function EditorHelp(): JSX.Element {
         is always the truth about what you are hearing.
       </p>
       <p>
-        The grid scrolls sideways when a row is longer than the window, and the track heads{' '}
-        <strong>stay put</strong> while it does — so at step 30 you can still see which row is the
+        The grid scrolls sideways when a track is longer than the window, and the track heads{' '}
+        <strong>stay put</strong> while it does — so at step 30 you can still see which one is the
         kick.
       </p>
       <p>
@@ -240,21 +243,22 @@ export function EditorHelp(): JSX.Element {
       <p>
         The grid is ruled in three weights: a hairline between steps, a stronger line every four, and
         the strongest at the <strong>cycle</strong> — where the loop comes round. That last one is
-        the only one that means something musical, and it is how a short row makes itself obvious: it
-        wraps before the line, or after it.
+        the only one that means something musical, and it is how a short track makes itself obvious:
+        it wraps before the line, or after it.
       </p>
 
-      <h3>Pitched rows</h3>
+      <h3>Pitched tracks</h3>
       <p>
-        A pitched row is the same grid with a different axis: a cell is a <em>scale degree</em>{' '}
+        A pitched track is the same grid with a different axis: a cell is a <em>scale degree</em>{' '}
         rather than a hit. Hover a cell and press <kbd>0</kbd>–<kbd>9</kbd> to set the note (hold{' '}
         <kbd>shift</kbd> to reach below the root), or scroll it through the scale if you have a
         wheel.
       </p>
       <p>
         Every degree is in the key, so there is no wrong note to land on — and the key itself is up
-        in the transport, so changing it transposes the whole loop at once. A row&rsquo;s{' '}
-        <em>octave</em> is on the row, because that is the one thing rows are supposed to differ on.
+        in the transport, so changing it transposes the whole loop at once. A track&rsquo;s{' '}
+        <em>octave</em> is on the track, because that is the one thing tracks are supposed to differ
+        on.
       </p>
 
       <h3>Chords</h3>

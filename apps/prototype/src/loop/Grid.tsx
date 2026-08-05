@@ -576,7 +576,7 @@ function RowView({
               type="button"
               className="pick pick--oct"
               onClick={(e) => onOpen({ kind: 'row', id: row.id, anchor: anchorAt(e) })}
-              title={`Degree 0 of this row is ${loop.key.tonic}${row.octave}. The key is set for the whole loop, up in the transport.`}
+              title={`Degree 0 of this track is ${loop.key.tonic}${row.octave}. The key is set for the whole loop, up in the transport.`}
             >
               {loop.key.tonic}
               {row.octave}
@@ -596,7 +596,7 @@ function RowView({
             type="button"
             className="chip"
             onClick={(e) => onOpen({ kind: 'length', id: row.id, anchor: anchorAt(e) })}
-            title={`${row.cells.length} steps. Shorter than the grid and the row wraps early — two rows of different lengths drift against each other. Click for the lengths, and for ×2 and ×3.`}
+            title={`${row.cells.length} steps. Shorter than the grid and the track wraps early — two tracks of different lengths drift against each other. Click for the lengths, and for ×2 and ×3.`}
           >
             <span className="chip__k">len</span>
             <span className="chip__v">{row.cells.length}</span>
@@ -613,7 +613,7 @@ function RowView({
               `${hits} of ${row.cells.length} steps sound. ` +
               (spread === null
                 ? 'Click to place n hits as evenly as the steps allow — a Euclidean rhythm.'
-                : `This row is ${spread} of ${row.cells.length}, spread evenly.`) +
+                : `This track is ${spread} of ${row.cells.length}, spread evenly.`) +
               (row.pitched ? ' A spread places the rhythm and leaves your notes where they are.' : '')
             }
           >
@@ -631,7 +631,7 @@ function RowView({
             type="button"
             className="chip"
             onClick={(e) => onOpen({ kind: 'row', id: row.id, anchor: anchorAt(e) })}
-            title={`How loud this row is, before any step overrides it. Click for the slider — and for span, nudge, speed, filter and reverse.`}
+            title={`How loud this track is, before any step overrides it. Click for the slider — and for span, nudge, speed, filter and reverse.`}
           >
             <span className="chip__k">gain</span>
             <span className="chip__v">{row.gain.toFixed(2)}</span>

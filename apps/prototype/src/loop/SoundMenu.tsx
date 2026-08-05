@@ -241,7 +241,7 @@ export function SoundMenu({
           type="button"
           className={`toggle ${hushed ? 'toggle--on' : ''}`}
           onClick={() => onHush(!hushed)}
-          title="Mute every row so you can hear the sample by itself. The loop keeps running, and closing this panel always unmutes."
+          title="Mute every track so you can hear the sample by itself. The loop keeps running, and closing this panel always unmutes."
         >
           {hushed ? 'hushed' : 'hush the loop'}
         </button>
