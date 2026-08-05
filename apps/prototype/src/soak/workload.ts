@@ -27,6 +27,33 @@
  * makes the filter continuous, this step changes its selector and nothing else.
  */
 
+/**
+ * ❗**Every class this file selects on, named once so a test can check they still exist.**
+ *
+ * The first run came back `VOID — slide found no target` in 9 of 15 cycles, and the cause was that
+ * `menu` indexed blindly into *all* of `.row__stats`'s buttons. Four of the five open the track
+ * panel; the fifth is `.chip--sect`, which **silences the track for the section** — so the harness
+ * was not merely failing to open the panel, it was making an edit nobody asked for and not
+ * reporting it. A selector that names the control (`.chip--more` is the `⋯`) cannot do that.
+ *
+ * `soak.test.ts` greps the components for each of these. A class that has been renamed then fails a
+ * headless test rather than producing a void run somebody has to notice and re-run.
+ */
+export const SELECTORS = {
+  /** A step in the grid. */
+  cell: '.cell',
+  /** The `⋯` that opens the track panel — **not** any button in the readout strip. */
+  more: '.chip--more',
+  /** The strip itself, used only to pick which row's `⋯` to press. */
+  stats: '.row__stats',
+  /** A range input inside an open popover. */
+  slider: '.pop input.slider',
+  /** A section chip in the strip. */
+  section: '.sec',
+  /** A track's mute dot. */
+  mute: '.row__mute',
+} as const;
+
 /** One thing a person does. Everything here is deterministic in `tick`. */
 export type Action =
   | { kind: 'paint' }
@@ -102,7 +129,7 @@ export function perform(action: Action, tick: number, doc: Document = document):
 
   switch (action.kind) {
     case 'paint': {
-      const cells = doc.querySelectorAll('.cell');
+      const cells = doc.querySelectorAll(SELECTORS.cell);
       // A prime stride, so the walk covers the grid instead of cycling a few columns.
       const cell = pick(cells, Math.floor(tick / 16) * 7);
       if (cell === null) return found(false);
@@ -111,9 +138,10 @@ export function perform(action: Action, tick: number, doc: Document = document):
     }
 
     case 'menu': {
-      // The `⋯` — last control in the head's readout strip, and the one that opens the track panel.
-      const more = doc.querySelectorAll('.row__stats button');
-      const el = pick(more, Math.floor(tick / CYCLE_TICKS) * 3 + more.length - 1);
+      // ❗The `⋯` **by its own class**, one row per cycle. See `SELECTORS`: indexing into the strip's
+      // buttons hit `.chip--sect` one time in five, which silences the track rather than opening
+      // anything — an unreported edit and nine void cycles out of fifteen.
+      const el = pick(doc.querySelectorAll(SELECTORS.more), Math.floor(tick / CYCLE_TICKS));
       if (el === null) return found(false);
       click(el);
       return found(true);
@@ -122,7 +150,7 @@ export function perform(action: Action, tick: number, doc: Document = document):
     case 'slide': {
       // Whatever range input the open panel put on screen. Deliberately not pinned to a label: the
       // panel is the app's, and a selector that names a field would rot silently when it moves.
-      const slider = doc.querySelector<HTMLInputElement>('.pop input.slider');
+      const slider = doc.querySelector<HTMLInputElement>(SELECTORS.slider);
       if (slider === null) return found(false);
       const min = Number(slider.min || 0);
       const max = Number(slider.max || 1);
@@ -144,7 +172,7 @@ export function perform(action: Action, tick: number, doc: Document = document):
     }
 
     case 'section': {
-      const chips = doc.querySelectorAll('.sec');
+      const chips = doc.querySelectorAll(SELECTORS.section);
       const chip = pick(chips, Math.floor(tick / CYCLE_TICKS));
       if (chip === null) return found(false);
       click(chip);
@@ -152,7 +180,7 @@ export function perform(action: Action, tick: number, doc: Document = document):
     }
 
     case 'mute': {
-      const dots = doc.querySelectorAll('.row__mute');
+      const dots = doc.querySelectorAll(SELECTORS.mute);
       const dot = pick(dots, Math.floor(tick / CYCLE_TICKS));
       if (dot === null) return found(false);
       click(dot);

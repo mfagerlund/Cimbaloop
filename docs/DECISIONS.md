@@ -767,3 +767,40 @@ The decision with the widest blast radius, and it is **not** closed: whether an 
 a track or a named object with an id, typed parameters and ordered assignments. R2 decides it, and
 R2 exists before R4 because a schema change made after data lives on a server and is replicated
 between peers costs a migration across heads, snapshots, events and connected replicas.
+
+## Measured — how filters are actually used, corpus census, 2026-08-05
+
+Pure text analysis over the vendored corpus (541 unique patterns; 31 tunes and 606 JS docs
+snippets, counted separately per the standing rule that merging the two populations is how the
+16-cycle cap survived). Full table and consequences in `ROADMAP.md` §4.6.
+
+- **A per-step filter pattern appears in 0 of 31 real tunes.** Thirteen tunes use a low-pass, 20
+  calls between them: **10 a plain number, 10 a signal, 0 per-step.** In the docs it is 43 number,
+  14 signal, 5 per-step, 5 `<alt>`.
+
+- **It is not filter-specific. Only 2 of 31 tunes use a per-step control pattern of any kind**
+  (`gain`/`pan`/`speed`/`lpf` — `amensister`, `loungeSponge`), against **11 of 31 using a
+  signal-driven control.** The editor's per-step control machinery is built, correct, and barely
+  touched by real compositions.
+
+- **The sweep is a single idiom and the corpus fixes its defaults.** `<shape>.range(lo,hi).slow(n)`,
+  n=24: sine 11, saw 6, perlin 4, tri 2, cosine 1; `slow` median **7**, bimodal at 1 and 7/8/16;
+  `lo` median **300** Hz, `hi` median **4000** Hz. `sine.range(300,4000).slow(8)` is a defensible
+  default, and the control is a four-parameter panel rather than a lane.
+
+- **`lpenv` is in 7 of 31 tunes**, `resonance` in 4, `lpq` in 2 — the second most common filter
+  treatment after a bare number, and none of the three is exposed by the editor or present in
+  `FULL_VOCABULARY`.
+
+❗**The census is evidence about what is easy to type, not about what is wanted.** This corpus is
+Strudel's own repository: `sine.range(…)` is one line while sixteen filter values by hand is tedious
+in text and trivial in a grid, which is the gap a graphical editor exists to close. D9 is the
+standing warning about inferring design from a found corpus and it applies. The census is acted on
+anyway because 0-of-31 against 10-of-20 is too wide to build against, and because the sweep is the
+cheaper feature — not because the corpus settles the musical question.
+
+**Method note.** The design it falsified was one round of review away from being built: two
+independent reviewers were asked what a "mixer" could be and both answered well, the owner corrected
+the question to "several lpf values on a track", and the corrected reading — a drawn per-step lane —
+was still wrong. Neither the reviewers nor the correction was the check that caught it; the corpus
+was, and only because the owner said to interrogate it.

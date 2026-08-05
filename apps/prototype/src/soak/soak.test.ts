@@ -8,6 +8,7 @@
  * trust boundary, and that the schedule contains the burst it exists to apply. A soak driving a
  * one-section song, or one that never drags anything, would pass on any machine.
  */
+import { readFile } from 'node:fs/promises';
 import { describe, expect, test } from 'vitest';
 import { evalDoc } from '@cimbaloop/loopgraph/eval';
 import { FULL_VOCABULARY, counting, makeRuntime } from '../runtime.ts';
@@ -15,7 +16,7 @@ import { MAX_OCCURRENCES, MAX_SECTIONS, MAX_TRACKS, checkSong, songDoc, songFits
 import { ALL_SOUNDS, isRealSound } from '../loop/samples.ts';
 import { readSong, serialiseSong } from '../loop/storage.ts';
 import { SOAK_SHAPE, soakSong } from './fixture.ts';
-import { CYCLE_TICKS, plan } from './workload.ts';
+import { CYCLE_TICKS, SELECTORS, plan } from './workload.ts';
 import { type Run, format, verdict } from './report.ts';
 
 describe('the fixture is the document the claim is about', () => {
@@ -184,5 +185,51 @@ describe('the report', () => {
   test('a control run says so in its own title, so two reports cannot be confused', () => {
     expect(format({ ...run, cached: false })).toContain('CONTROL, evaluator cache off');
     expect(format(run)).toContain('— cached —');
+  });
+});
+
+/**
+ * ❗**The guard the first run had to be a person to provide.** The soak came back
+ * `VOID — slide found no target` because `menu` indexed blindly into `.row__stats`'s buttons: four
+ * of the five open the track panel and the fifth, `.chip--sect`, **silences the track** — so nine of
+ * fifteen cycles opened nothing and the harness made an edit it never reported. Every selector now
+ * has a name, and every name is checked against the component that is supposed to render it.
+ *
+ * A scan, not a render: mounting the editor needs a DOM plus a booted engine, and this has to fail
+ * in the ordinary test run rather than in a two-minute session somebody then has to repeat.
+ */
+describe('the workload can still find what it drives', () => {
+  const SOURCES = ['../loop/Grid.tsx', '../loop/Sections.tsx', '../loop/Popover.tsx', '../loop/menus.tsx'];
+
+  test.each(Object.entries(SELECTORS))('%s — %s is rendered by a component', async (_name, selector) => {
+    const src = (
+      await Promise.all(SOURCES.map((rel) => readFile(new URL(rel, import.meta.url), 'utf8')))
+    ).join('\n');
+    // ❗**Every class in the selector, not the selector.** These are built with template literals, so
+    // `.chip--more` appears as `chip chip--more ${…}`; and a compound selector like
+    // `.pop input.slider` names *two* classes plus a tag, so taking the last token and stripping a
+    // leading dot yields `input.slider`, which is in no file. The first draft did exactly that and
+    // failed — a guard that cannot pass is as useless as one that cannot fail.
+    const classes = [...selector.matchAll(/\.([\w-]+)/g)].map((m) => m[1]!);
+    expect(classes.length).toBeGreaterThan(0);
+    for (const cls of classes) expect(src, `no component renders "${cls}"`).toContain(cls);
+  });
+
+  /** `.pop input.slider` is two claims, and the second is the one that broke. */
+  test('the popover really contains a range input', async () => {
+    const pop = await readFile(new URL('../loop/Popover.tsx', import.meta.url), 'utf8');
+    const menus = await readFile(new URL('../loop/menus.tsx', import.meta.url), 'utf8');
+    expect(pop).toMatch(/className=\{`pop /);
+    expect(menus).toMatch(/className="slider"[\s\S]{0,80}type="range"/);
+  });
+
+  /**
+   * ❗The one that names the actual bug: the `⋯` must be reachable by a class that no other control
+   * in the strip shares, or the harness silences tracks instead of opening panels.
+   */
+  test('the ⋯ has a class of its own, distinct from the other chips', async () => {
+    const grid = await readFile(new URL('../loop/Grid.tsx', import.meta.url), 'utf8');
+    expect(grid).toContain('chip chip--more');
+    expect(grid.match(/chip--more/g) ?? []).toHaveLength(1);
   });
 });

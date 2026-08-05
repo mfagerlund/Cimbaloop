@@ -165,20 +165,68 @@ feature nobody asked for. The consequences are all favourable:
 - **So R2 is a UI phase over a working model**, not the 2–3 weeks of schema work §5 budgeted. The
   schema freeze still matters, but it is now a much narrower question — see §4.6.
 
-### 4.6 Three things "several lpf values" can mean, and only one is free
+### 4.6 ❗What the corpus says, and it falsifies the obvious design
 
-| | | In the model? |
-|---|---|---|
-| **Stepped values across the row**, drawn as a lane | `Cell.lpf` per step, emitted as `.lpf("800 1500 400 …")` | **Yes, entirely** |
-| **A continuous range** rather than six fixed cutoffs | `CUTOFFS` becomes a continuum on a log scale | No, but trivial |
-| **A smooth sweep between steps** | Not expressible as per-step values at all. Needs a signal (`sine.range(…)`) or a per-note filter envelope (`lpenv`/`lpattack`/…) | **No.** Neither is in `FULL_VOCABULARY` — it has `lpf` and `cutoff` and nothing else |
+The obvious reading of "several lpf values on a track" is a **drawn lane of per-step values**, and
+that reading was about to be built. Measured over the vendored corpus first, per house rule. It is
+the **least** used filter form there is.
 
-❗The third is the one with teeth, and it is where §4.1's correction stops applying. A **per-note
-filter envelope makes each voice's filter time-varying relative to the others**, so filtering each
-track and summing is no longer identical to summing and filtering. §4.1's "a shared value is a shared
-node" holds for a static filter and fails the moment `lpenv` exists. If envelopes are wanted, that
-sentence needs revising and a shared-filter design becomes a real question again rather than a
-refused one.
+**31 real tunes. 13 use a low-pass at all, 20 calls between them:**
+
+| Form | Tunes | Docs (606) |
+|---|---:|---:|
+| a plain number — `.lpf(800)` | **10** | 43 |
+| a **signal** — `sine.range(200,2000).slow(8)` | **10** | 14 |
+| `<400 2000>` — one value per *cycle* | 0 | 5 |
+| **per-step — `.lpf("200 1000 200 1000")`** | **0** | 5 |
+
+Zero. Not rare — absent. And it is not a filter-specific quirk: **only 2 of 31 tunes use a per-step
+control pattern of any kind** (`gain`, `pan`, `speed`, `lpf` — `amensister` and `loungeSponge`),
+while **11 of 31 use a signal-driven control**. The editor's per-step control machinery, which is
+built and works, is a facility real compositions barely touch.
+
+**The sweep is one idiom with four parameters, and the corpus fixes every default:**
+
+```
+<shape>.range(lo, hi).slow(n)
+```
+
+- shape (n=24): `sine` 11, `saw` 6, `perlin` 4, `tri` 2, `cosine` 1
+- `slow(n)`: median **7**; bimodal — `1` in 7 cases (a sweep per cycle) and 7/8/16 in 14 cases
+  (a sweep across *bars*, an arrangement-scale movement)
+- range: `lo` median **300** Hz (min 100), `hi` median **4000** Hz (max 5000)
+
+So a defensible default is `sine.range(300, 4000).slow(8)`, and the control is a small panel — shape,
+two ends, a rate — not a lane.
+
+**The second most common thing after the raw number is a per-note filter envelope**: `lpenv` in
+**7 of 31** tunes, `resonance` in 4, `lpq` in 2. Neither is exposed by the editor and neither is in
+`FULL_VOCABULARY`, which has `lpf` and `cutoff` and nothing else.
+
+❗**The honest caveat, and it cuts the other way.** This corpus is Strudel's own repository, so it
+measures what is *easy to type*, not what is musically wanted. Writing `sine.range(…)` is one line;
+typing sixteen filter values by hand is tedious in text and trivial in a grid — which is precisely
+the gap a graphical editor exists to close. D9 is this project's standing warning about inferring
+design from a found corpus, and it applies here. But 0-of-31 against 10-of-20 is too wide a gap to
+build against, and the sweep costs less than the lane.
+
+### 4.6.1 What R2 should build, in this order
+
+1. **`lpf` as a slow sweep** — half of all filter use in real tunes, absent from the editor. Adds
+   `sine`/`cosine`/`saw`/`tri`/`square`/`perlin`, `range` and `slow` to `FULL_VOCABULARY`. All
+   deterministic; none is live-state, so `signals.ts`'s behavioural gate is unaffected.
+   ❗It is a **new argument kind** for `argText` — an unquoted expression, where every existing op
+   takes a number or a string. That is exactly the trap `.scale("C3:minor")` sprang, and the reason
+   `rowText` promises "the source a player could have typed".
+2. **`lpenv` + `resonance`** — 7 and 4 of 31. Per-note filter envelope; the acid/pluck sound.
+3. **A per-step lane** — last, and possibly never. The model already supports it; if it is built it
+   should be because a graphical editor makes it worth doing, not because the corpus asked.
+
+❗Item 2 is where §4.1's correction stops applying. A **per-note filter envelope makes each voice's
+filter time-varying relative to the others**, so filtering each track and summing is no longer
+identical to summing and filtering. "A shared value is a shared node" holds for a static filter and
+fails the moment `lpenv` exists — so if envelopes ship, §4.1 needs revising and a shared-filter
+design becomes a real question again rather than a refused one.
 
 ### 4.7 Therefore
 
