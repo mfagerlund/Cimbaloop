@@ -819,6 +819,11 @@ export function LoopMenu({
   onPreset,
   onShowText,
   onSwapMode,
+  name,
+  onName,
+  saved,
+  onExport,
+  onImport,
 }: {
   loop: Loop;
   /** Which preset id is selected, or `''` — kept so ↓/↑ can walk the list one beat at a time. */
@@ -832,9 +837,28 @@ export function LoopMenu({
   onPreset: (id: string, found: Loop | undefined) => void;
   onShowText: (on: boolean) => void;
   onSwapMode: (mode: string) => void;
+  /** The song's own name — what the exported file is called, and the only place it is editable. */
+  name: string;
+  onName: (name: string) => void;
+  /** When the autosave last ran, already formatted, or a reason it did not. */
+  saved: string;
+  onExport: () => void;
+  onImport: (file: File) => void;
 }): JSX.Element {
   return (
-    <Popover anchor={anchor} title="loop" onClose={onClose}>
+    <Popover anchor={anchor} title="song" onClose={onClose}>
+      <Field
+        label="name"
+        hint="What this song is called. It is also what the exported file is named, so it is worth setting before you export."
+      >
+        <input
+          className="pick pick--name"
+          value={name}
+          onChange={(e) => onName(e.target.value)}
+          aria-label="song name"
+        />
+      </Field>
+
       <Field
         label="tempo"
         hint="Cycles per second, shown as the bpm of a four-beat bar. It is the one number here that is a feel rather than a setting, so it is a slider."
@@ -948,6 +972,45 @@ export function LoopMenu({
           <option value="immediate">immediate</option>
           <option value="cycle">at cycle boundary</option>
         </select>
+      </Field>
+
+      {/* ❗**"this browser" is said, not implied.** An autosave that a player reads as *saved* is a
+          promise nothing here can keep: it is one origin, one browser, cleared by a privacy setting
+          and by any of the four things that clear site data. Export is the only copy that survives
+          the machine, and the sentence that says so has to be next to the button, not in a manual.
+
+          The file input is wrapped in its own label rather than being a button that clicks a hidden
+          one: a `<label>` opens the picker natively, needs no ref and no synthetic click, and stays
+          reachable from the keyboard. */}
+      <Field
+        label="file"
+        hint="Autosave keeps one song in this browser only — a different machine, a different browser, or clearing site data all lose it. Export writes a file you own."
+      >
+        <button
+          type="button"
+          className="toggle"
+          onClick={onExport}
+          title="Write the whole song to a .cimbaloop.json file — every section, every part, the tempo and the key."
+        >
+          export
+        </button>
+        <label className="toggle" title="Read a .cimbaloop.json file back. It replaces what is open, and ctrl+Z does not reach past it.">
+          import
+          <input
+            type="file"
+            accept=".json,application/json"
+            className="hidden__file"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              // ❗Cleared afterwards, or picking the *same* file twice fires no `change` the second
+              // time — the value has not changed — and re-importing a file you just edited outside
+              // the app silently does nothing.
+              e.target.value = '';
+              if (file !== undefined) onImport(file);
+            }}
+          />
+        </label>
+        <span className="readout">{saved}</span>
       </Field>
     </Popover>
   );

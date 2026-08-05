@@ -74,6 +74,7 @@ import {
   starterSong,
 } from './song.ts';
 import { useHistory } from './history.ts';
+import { fileNameFor, loadSong, readSong, saveSong, serialiseSong } from './storage.ts';
 
 /**
  * The play button's three states.
@@ -111,7 +112,27 @@ export function App(): JSX.Element {
    * so "the parts it touched" is not a sufficient pre-image and each command would have to declare
    * its own. A `Song` is a few kilobytes of plain objects sharing structure with its predecessor.
    */
-  const { value: song, set: setSong, undo, redo, canUndo, canRedo, mark } = useHistory<Song>(starterSong);
+  /**
+   * ❗**The autosave is read once, into the *initial* state, and never in an effect.** Loading in an
+   * effect renders the starter beat first and replaces it a frame later — a visible flash of
+   * somebody else's music over your own work — and worse, it is one `setSong`, so it lands in the
+   * undo stack and ctrl+Z takes you *back to the starter loop*. Read here it is simply what the
+   * session started as, and there is nothing before it.
+   *
+   * The whole `ReadResult` is kept, not just the song: a refusal has a reason, and the reason is the
+   * only thing standing between "my work is gone" and "the file says it was saved by a newer build".
+   */
+  const [restored] = useState(loadSong);
+  const {
+    value: song,
+    set: setSong,
+    undo,
+    redo,
+    canUndo,
+    canRedo,
+    mark,
+    reset: resetSong,
+  } = useHistory<Song>(() => (restored?.ok === true ? restored.song : starterSong()));
   /** Which section the grid is editing. Not necessarily the one sounding — see `Sections`. */
   const [sectionId, setSectionId] = useState(() => song.sections[0]!.id);
   const [transport, setTransport] = useState<Transport>('section');
@@ -247,6 +268,43 @@ export function App(): JSX.Element {
   );
 
   /**
+   * Autosave — **this browser and nowhere else**, which the panel says out loud.
+   *
+   * ❗Debounced, and on the same budget as everything else that runs per edit. `JSON.stringify` of
+   * the whole song per painted step is the same shape of mistake as re-parsing every mini string per
+   * keystroke: work on the thread the scheduler wakes on, for something nobody is waiting for. One
+   * second after you stop is soon enough for a crash and invisible to a drag.
+   *
+   * ❗A failure is reported **once**, not per attempt. `localStorage` is absent in a sandboxed frame,
+   * switched off by a privacy setting, and *full* — and a banner that reappears every second is a
+   * banner that gets dismissed without being read.
+   */
+  const [saved, setSaved] = useState('not yet saved');
+  const saveFailed = useRef(false);
+  useEffect(() => {
+    const at = setTimeout(() => {
+      const now = new Date();
+      const problem = saveSong(song, now.toISOString());
+      if (problem === null) {
+        saveFailed.current = false;
+        setSaved(`saved ${now.toTimeString().slice(0, 5)}`);
+        return;
+      }
+      setSaved('not saved');
+      if (!saveFailed.current) {
+        saveFailed.current = true;
+        setError(problem);
+      }
+    }, 1000);
+    return () => clearTimeout(at);
+  }, [song]);
+
+  /** A refused autosave is worth one line, once — the reason is the whole value of reporting it. */
+  useEffect(() => {
+    if (restored?.ok === false) setError(`${restored.error} — starting from the default beat instead`);
+  }, [restored]);
+
+  /**
    * The playhead. A grid without one is a spreadsheet.
    *
    * ❗It reports the **step**, not the position, and that is a scheduling fix rather than a tidy-up.
@@ -357,6 +415,53 @@ export function App(): JSX.Element {
 
   /** The loaded preset's name, or `null` — the chip's readout, and what lights it. */
   const presetName = PRESETS.find((p) => p.id === preset)?.name ?? null;
+
+  /**
+   * Write the song to a file the player owns.
+   *
+   * ❗**The object URL is revoked**, and not doing so is a leak that never shows up in testing: the
+   * blob is held by the document until the tab closes, so a session of exporting while iterating
+   * keeps every version of the song in memory. It is revoked on a timeout rather than immediately
+   * because Safari has historically cancelled the download when the URL went away in the same tick.
+   */
+  const exportSong = () => {
+    const blob = new Blob([serialiseSong(song, new Date().toISOString())], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileNameFor(song);
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  };
+
+  /**
+   * Read one back.
+   *
+   * ❗`resetSong`, not `setSong`: an import **replaces** the document, and leaving the old song one
+   * ctrl+Z away would mean undo silently crossing between two different pieces of music — every
+   * later redo landing in whichever one the pointer happened to be in. A file is a new session.
+   *
+   * ❗And `readSong` decides, not `JSON.parse`. This is the trust boundary — see `storage.ts` for
+   * the four silent failures a `as Song` would let through.
+   */
+  const importSong = (file: File) => {
+    file
+      .text()
+      .then((text) => {
+        const found = readSong(text);
+        if (!found.ok) {
+          setError(`${file.name}: ${found.error}`);
+          return;
+        }
+        resetSong(found.song);
+        setSectionId(found.song.sections[0]!.id);
+        setPreset('');
+        setMenu(null);
+      })
+      .catch((err: unknown) => setError(`could not read ${file.name}: ${(err as Error).message}`));
+  };
 
   /**
    * ❗Undo and redo are on the window, not on the buttons alone. Ctrl+Z is not a shortcut for a
@@ -689,6 +794,11 @@ export function App(): JSX.Element {
           }}
           onShowText={setShowText}
           onSwapMode={(m) => setSwapMode(m as SwapMode)}
+          name={song.name}
+          onName={(name) => command({ kind: 'song.update', patch: { name } })}
+          saved={saved}
+          onExport={exportSong}
+          onImport={importSong}
         />
       )}
 

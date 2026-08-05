@@ -1,0 +1,291 @@
+/**
+ * Persistence — and the **trust boundary** that comes with it.
+ *
+ * ❗A song read back from `localStorage` or from a file the player picked is untrusted input, and
+ * every invariant `song.ts` maintains by construction has to be re-established here: TypeScript is
+ * erased before this runs, so `JSON.parse(…) as Song` is a lie the whole editor then believes. The
+ * failures that would follow are not crashes — they are the quiet ones this codebase keeps meeting:
+ *
+ *  - two tracks sharing an orbit is **O8**, a muted layer altering its neighbour's reverb, arriving
+ *    through the load path rather than through any edit;
+ *  - a part filed under the wrong track (§2.1) plays a **drone of tonics** with no error;
+ *  - a variant out of range plays a **different sample**, because superdough modulo-wraps;
+ *  - a section id with a hyphen in it fails `validate.ts`'s IDENTIFIER and throws
+ *    `InvalidDocError` on the first `evalDoc` — total, and only when the music starts.
+ *
+ * So `readSong` checks the *shape* structurally, then hands the result to `checkSong`, and refuses
+ * with a message rather than repairing. Repair sounds kinder and is not: a repaired song is a song
+ * that silently is not the one that was saved, and the one thing a player needs from a load is to
+ * know whether their work came back.
+ *
+ * ❗**Distinct from `validate.ts`, deliberately.** That validates IR — a `Doc` on its way to the
+ * engine. This validates a `Song`, which is a document with rules of its own that no `Doc` knows
+ * about (one part slot per track, unique orbits, `Part.trackId` agreeing with the slot it sits in).
+ * Both boundaries are needed, and neither implies the other.
+ */
+import {
+  type Cell,
+  type Loop,
+  MAX_LENGTH,
+  MAX_SUB,
+} from './model.ts';
+import {
+  MAX_BARS,
+  MAX_TRACKS,
+  SCHEMA_VERSION,
+  type Occurrence,
+  type Part,
+  type Section,
+  type Song,
+  type Track,
+  checkSong,
+} from './song.ts';
+
+/**
+ * ❗Versioned in the key, not only in the payload. A future schema that changes what a `Song` is
+ * would otherwise find v1 data under the name it wants, and the *only* thing standing between a
+ * player and a blank editor would be a migration nobody had written yet.
+ */
+export const STORAGE_KEY = 'cimbaloop.song.v1';
+
+/** What lands on disk. The wrapper exists so the version is readable without parsing a `Song`. */
+export interface SongFile {
+  format: 'cimbaloop.song';
+  schemaVersion: number;
+  savedAt: string;
+  song: Song;
+}
+
+export const FILE_FORMAT = 'cimbaloop.song';
+
+export function serialiseSong(song: Song, savedAt: string): string {
+  const file: SongFile = { format: FILE_FORMAT, schemaVersion: SCHEMA_VERSION, savedAt, song };
+  return JSON.stringify(file, null, 2);
+}
+
+export type ReadResult = { ok: true; song: Song } | { ok: false; error: string };
+
+/** JSON in, a `Song` or a reason out. Never throws — a load that throws is a blank editor. */
+export function readSong(text: string): ReadResult {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return { ok: false, error: 'that file is not JSON' };
+  }
+  if (!isRecord(raw)) return { ok: false, error: 'that file is not a song' };
+  // Accept a bare `Song` as well as a wrapped one: the clipboard route hands over whichever the
+  // player copied, and refusing the inner object on a technicality helps nobody.
+  const body = isRecord(raw['song']) ? raw['song'] : raw;
+  if (raw['format'] !== undefined && raw['format'] !== FILE_FORMAT) {
+    return { ok: false, error: `that file says it is "${String(raw['format'])}", not a Cimbaloop song` };
+  }
+  const version = Number(raw['schemaVersion'] ?? body['schemaVersion'] ?? 0);
+  if (version > SCHEMA_VERSION) {
+    return {
+      ok: false,
+      error: `that song was saved by a newer version (schema ${version}, this build reads ${SCHEMA_VERSION})`,
+    };
+  }
+  const song = shapeSong(body);
+  if (song === null) return { ok: false, error: 'that song is missing fields this build needs' };
+  const problems = checkSong(song);
+  if (problems.length > 0) return { ok: false, error: `that song is inconsistent: ${problems[0]!}` };
+  return { ok: true, song };
+}
+
+// ── shape ───────────────────────────────────────────────────────────────────────────────────
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/**
+ * ❗`Number.isFinite`, not `typeof === 'number'`. `NaN` and `Infinity` are numbers, they survive
+ * `JSON.parse` as `null` — but they arrive intact from a hand-edited file or a clipboard paste, and
+ * `validate.ts` rejects a non-finite literal at the IR boundary, which is far too late to be useful.
+ */
+const num = (v: unknown, fallback: number, lo: number, hi: number): number =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback;
+
+const int = (v: unknown, fallback: number, lo: number, hi: number): number =>
+  Math.round(num(v, fallback, lo, hi));
+
+const bool = (v: unknown, fallback = false): boolean => (typeof v === 'boolean' ? v : fallback);
+
+/**
+ * ❗The identifier check is the one that is total when it fails. A `TrackId` becomes an IR layer id,
+ * and `checkName` runs `/^[A-Za-z_$][A-Za-z0-9_$]*$/` — a UUID's hyphens fail it, so a song carrying
+ * them throws `InvalidDocError` on its first `evalDoc` and the editor is a blank screen with an
+ * error. Refusing here names the file instead.
+ */
+const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+const id = (v: unknown): string | null => (typeof v === 'string' && IDENTIFIER.test(v) ? v : null);
+
+function shapeCell(v: unknown): Cell {
+  if (!isRecord(v)) return { on: false, sub: 1 };
+  const cell: Cell = { on: bool(v['on']), sub: int(v['sub'], 1, 1, MAX_SUB) };
+  if (typeof v['sound'] === 'string') cell.sound = v['sound'];
+  if (v['variant'] !== undefined) cell.variant = int(v['variant'], 0, 0, 999);
+  if (v['gain'] !== undefined) cell.gain = num(v['gain'], 0.8, 0, 2);
+  if (v['speed'] !== undefined) cell.speed = num(v['speed'], 1, 0.05, 8);
+  if (v['lpf'] !== undefined) cell.lpf = v['lpf'] === null ? null : num(v['lpf'], 20000, 20, 20000);
+  if (v['nudge'] !== undefined) cell.nudge = int(v['nudge'], 0, 0, 23);
+  if (Array.isArray(v['degs'])) {
+    cell.degs = v['degs'].filter((d): d is number => typeof d === 'number' && Number.isFinite(d));
+  }
+  if (v['hold'] !== undefined) cell.hold = int(v['hold'], 0, 0, MAX_LENGTH);
+  return cell;
+}
+
+function shapeTrack(v: unknown): Track | null {
+  if (!isRecord(v)) return null;
+  const trackId = id(v['id']);
+  if (trackId === null || typeof v['sound'] !== 'string') return null;
+  const track: Track = {
+    id: trackId,
+    orbit: int(v['orbit'], 1, 1, 64),
+    sound: v['sound'],
+    variant: int(v['variant'], 0, 0, 999),
+    gain: num(v['gain'], 0.8, 0, 2),
+    speed: num(v['speed'], 1, 0.05, 8),
+    lpf: v['lpf'] === null || v['lpf'] === undefined ? null : num(v['lpf'], 20000, 20, 20000),
+    pitched: bool(v['pitched']),
+    octave: int(v['octave'], 3, 0, 8),
+    muted: bool(v['muted']),
+    soloed: bool(v['soloed']),
+  };
+  if (typeof v['name'] === 'string') track.name = v['name'];
+  return track;
+}
+
+function shapePart(v: unknown): Part | null {
+  if (!isRecord(v) || !Array.isArray(v['cells'])) return null;
+  const partId = id(v['id']);
+  const trackId = id(v['trackId']);
+  if (partId === null || trackId === null) return null;
+  const e = v['euclid'];
+  return {
+    id: partId,
+    trackId,
+    cells: v['cells'].slice(0, MAX_LENGTH).map(shapeCell),
+    euclid: isRecord(e)
+      ? { hits: int(e['hits'], 1, 0, MAX_LENGTH), steps: int(e['steps'], 1, 1, MAX_LENGTH) }
+      : null,
+    rev: bool(v['rev']),
+    slow: int(v['slow'], 1, 1, 64),
+    shift: num(v['shift'], 0, -1, 1),
+  };
+}
+
+function shapeSection(v: unknown): Section | null {
+  if (!isRecord(v) || !isRecord(v['parts'])) return null;
+  const sectionId = id(v['id']);
+  if (sectionId === null) return null;
+  const parts: Record<string, string | null> = {};
+  for (const [k, p] of Object.entries(v['parts'])) {
+    const trackId = id(k);
+    if (trackId === null) return null;
+    if (p === null) {
+      parts[trackId] = null;
+      continue;
+    }
+    const partId = id(p);
+    if (partId === null) return null;
+    parts[trackId] = partId;
+  }
+  return {
+    id: sectionId,
+    name: typeof v['name'] === 'string' ? v['name'].slice(0, 24) : '?',
+    bars: int(v['bars'], 1, 1, MAX_BARS),
+    parts,
+  };
+}
+
+function shapeSong(v: Record<string, unknown>): Song | null {
+  const key = v['key'];
+  if (!Array.isArray(v['tracks']) || !Array.isArray(v['sections']) || !Array.isArray(v['song'])) return null;
+  if (!isRecord(key) || typeof key['tonic'] !== 'string' || typeof key['mode'] !== 'string') return null;
+  if (!isRecord(v['parts'])) return null;
+
+  const tracks: Track[] = [];
+  for (const t of v['tracks'].slice(0, MAX_TRACKS)) {
+    const track = shapeTrack(t);
+    if (track === null) return null;
+    tracks.push(track);
+  }
+  const parts: Record<string, Part> = {};
+  for (const p of Object.values(v['parts'])) {
+    const part = shapePart(p);
+    if (part === null) return null;
+    parts[part.id] = part;
+  }
+  const sections: Section[] = [];
+  for (const s of v['sections']) {
+    const section = shapeSection(s);
+    if (section === null) return null;
+    sections.push(section);
+  }
+  const song: Occurrence[] = [];
+  for (const o of v['song']) {
+    if (!isRecord(o)) return null;
+    const occId = id(o['id']);
+    const sectionId = id(o['sectionId']);
+    if (occId === null || sectionId === null) return null;
+    song.push({ id: occId, sectionId });
+  }
+
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    name: typeof v['name'] === 'string' ? v['name'].slice(0, 60) : 'untitled',
+    cps: num(v['cps'], 0.5, 0.05, 4),
+    base: int(v['base'], 8, 1, 64),
+    key: { tonic: key['tonic'], mode: key['mode'] } as Loop['key'],
+    tracks,
+    parts,
+    sections,
+    song,
+  };
+}
+
+// ── the browser side ────────────────────────────────────────────────────────────────────────
+
+/**
+ * Autosave, to this browser and nowhere else.
+ *
+ * ❗**Never throws.** `localStorage` is absent in a sandboxed frame, disabled by a privacy setting,
+ * and *full* — Safari's quota is per-origin and small, and a `QuotaExceededError` from an autosave
+ * would tear down the render that fired it. A save that cannot happen is a thing to report once, not
+ * a reason to lose the editor.
+ */
+export function saveSong(song: Song, savedAt: string): string | null {
+  try {
+    globalThis.localStorage?.setItem(STORAGE_KEY, serialiseSong(song, savedAt));
+    return null;
+  } catch (e) {
+    return `could not autosave: ${(e as Error).message}`;
+  }
+}
+
+export function loadSong(): ReadResult | null {
+  let text: string | null = null;
+  try {
+    text = globalThis.localStorage?.getItem(STORAGE_KEY) ?? null;
+  } catch {
+    return null;
+  }
+  return text === null ? null : readSong(text);
+}
+
+export function forgetSong(): void {
+  try {
+    globalThis.localStorage?.removeItem(STORAGE_KEY);
+  } catch {
+    /* the same reasons `saveSong` swallows, and losing a delete costs nothing */
+  }
+}
+
+/** `intro-verse-chorus.cimbaloop.json` — readable, and unambiguous about what opens it. */
+export function fileNameFor(song: Song): string {
+  const stem = song.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return `${stem === '' ? 'song' : stem}.cimbaloop.json`;
+}

@@ -204,6 +204,22 @@ button {
   min-width: 9rem;
 }
 
+.pick--name {
+  min-width: 10rem;
+  color: var(--ink);
+}
+
+/* The file input inside its `import` label. `display: none` would take it out of the accessibility
+   tree along with the tab order, so it is hidden the way a visually-hidden control is: present,
+   focusable, and zero-sized. The label is what is drawn. */
+.hidden__file {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
 /* The row's sample, as one button opening the browser. Fixed width, so `sd` and `industrial` leave
    the row's controls in exactly the same places — the same discipline as `.toggle--fixed`, and it
    matters more here because the label carries a `:n` that appears and disappears. */
