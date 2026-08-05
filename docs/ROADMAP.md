@@ -212,6 +212,11 @@ build against, and the sweep costs less than the lane.
 
 ### 4.6.1 What R2 should build, in this order
 
+✅ **Confirmed 2026-08-05.** The sweep goes first, over the original "several `lpf` values on a
+track" framing — the time-varying reading, not the per-step one. The per-step lane is not cancelled,
+it is last, and §4.6's caveat above stands as the argument for revisiting it if the sweep turns out
+to be the wrong shape in the hand.
+
 1. **`lpf` as a slow sweep** — half of all filter use in real tunes, absent from the editor. Adds
    `sine`/`cosine`/`saw`/`tri`/`square`/`perlin`, `range` and `slow` to `FULL_VOCABULARY`. All
    deterministic; none is live-state, so `signals.ts`'s behavioural gate is unaffected.

@@ -61,6 +61,8 @@ export type TrackId = string;
 export type PartId = string;
 export type SectionId = string;
 export type OccurrenceId = string;
+/** A library key. Unlike the ids above it never becomes an IR layer id — but see `newId`. */
+export type ProjectId = string;
 
 /** A channel. What the sound *is*. One per track for the whole song. */
 export interface Track {
@@ -154,6 +156,14 @@ export interface Occurrence {
 
 export interface Song {
   schemaVersion: number;
+  /**
+   * Which project this *is*, across saves, reloads and duplicates (R1).
+   *
+   * ❗**Minted, never derived from the name.** Two songs called "untitled" are two songs, and a
+   * rename is not a new project — deriving the key from the name would silently merge the first pair
+   * and orphan the library entry on every rename.
+   */
+  projectId: ProjectId;
   name: string;
   cps: number;
   /** Steps per cycle, for the whole song — not per section (§2.2). */
@@ -164,9 +174,27 @@ export interface Song {
   sections: Section[];
   /** The arrangement, in order. */
   song: Occurrence[];
+  /** ISO 8601. When this project was first made — never rewritten, not even by a duplicate's parent. */
+  createdAt: string;
+  /**
+   * ISO 8601, and **stamped by the store, not by `applyEdit`** (R1).
+   *
+   * ❗A timestamp that edits maintain is a timestamp in the undo stack: ctrl+Z would change when the
+   * song was last modified, and — worse — every verb that currently *declines by identity* would have
+   * to mint a new object to keep it honest, costing a render and a full `evalDoc` per no-op edit. So
+   * the document does not know what time it is; the thing that writes it does. Consequence to hold
+   * on to: an in-memory `Song` may carry a stale `updatedAt`, and the value that means anything is
+   * the one that came back from `write`.
+   */
+  updatedAt: string;
 }
 
-export const SCHEMA_VERSION = 1;
+/**
+ * 1 → the song model as shipped 2026-08-05.
+ * 2 → `projectId`/`createdAt`/`updatedAt` (R1). `readSong` mints all three when they are absent, so
+ *     a v1 payload loads without a separate migration step and the mint is idempotent per load.
+ */
+export const SCHEMA_VERSION = 2;
 
 /** How long a section is, and what the picker offers. Bars here are cycles. */
 export const SECTION_BARS = [1, 2, 4, 8, 12, 16, 24, 32];
@@ -695,7 +723,7 @@ export function songText(song: Song, origin = 0): string {
  * merges two tracks. Presets keep their readable ids in the *fixture*; a loaded song gets opaque
  * ones, which is the point at which the scheme actually has to be sound.
  */
-export function songFromLoop(loop: Loop, name = 'untitled'): Song {
+export function songFromLoop(loop: Loop, name = 'untitled', at = new Date().toISOString()): Song {
   const tracks: Track[] = [];
   const parts: Record<PartId, Part> = {};
   const slots: Record<TrackId, PartId | null> = {};
@@ -729,6 +757,7 @@ export function songFromLoop(loop: Loop, name = 'untitled'): Song {
   const sectionId = newId('s');
   return {
     schemaVersion: SCHEMA_VERSION,
+    projectId: newId('g'),
     name,
     cps: loop.cps,
     base: loop.base,
@@ -737,6 +766,8 @@ export function songFromLoop(loop: Loop, name = 'untitled'): Song {
     parts,
     sections: [{ id: sectionId, name: 'A', hue: SECTION_HUES[0]!, bars: defaultBars(loop), parts: slots }],
     song: [{ id: newId('o'), sectionId }],
+    createdAt: at,
+    updatedAt: at,
   };
 }
 
@@ -1315,6 +1346,10 @@ export function unsharePart(song: Song, sectionId: SectionId, trackId: TrackId):
  */
 export function checkSong(song: Song): string[] {
   const bad: string[] = [];
+  // ❗A project with no id is a library entry with no key: it would be written under `undefined`,
+  // and the *second* such song would silently replace the first. Cheaper to refuse here than to
+  // explain a song that vanished when another was saved.
+  if (song.projectId === '') bad.push('the song has no project id');
   const trackIds = new Set<TrackId>();
   const orbits = new Set<number>();
   for (const t of song.tracks) {

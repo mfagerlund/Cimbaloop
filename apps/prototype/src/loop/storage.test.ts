@@ -86,6 +86,27 @@ describe('a song survives the round trip', () => {
     expect(out.ok).toBe(true);
   });
 
+  /**
+   * ❗**The bytes describe the song, not the object that held it.** R1 compares `serialiseSong`
+   * output across a save and a reload; `JSON.stringify` emits keys in *insertion* order, so before
+   * `sorted` a freshly built song and the same song read back differed by nothing but where
+   * `createdAt` happened to be declared. A comparison that reports an object's construction history
+   * cannot be used to prove a song survived, which is the one job it has here.
+   */
+  test('the bytes do not depend on the key order of the object in hand', () => {
+    const song = full();
+    const shuffled = Object.fromEntries(
+      Object.entries(song).sort(([a], [b]) => b.localeCompare(a)),
+    ) as unknown as Song;
+    expect(serialiseSong(shuffled, 'x')).toBe(serialiseSong(song, 'x'));
+  });
+
+  test('a song that has been read back re-serialises to the same bytes — a fixed point', () => {
+    const song = full();
+    const text = serialiseSong(song, 'x');
+    expect(serialiseSong(roundTrip(song), 'x')).toBe(text);
+  });
+
   test('the file names itself after the song', () => {
     expect(fileNameFor({ ...starterSong(), name: 'Intro / Verse (2)' })).toBe('intro-verse-2.cimbaloop.json');
     expect(fileNameFor({ ...starterSong(), name: '   ' })).toBe('song.cimbaloop.json');
@@ -238,5 +259,72 @@ describe('what it repairs rather than refusing', () => {
       (s['sections'] as { bars: number }[])[0]!.bars = 5000;
     });
     expect(() => evalDoc(songDoc(song), makeRuntime(FULL_VOCABULARY))).not.toThrow();
+  });
+});
+
+/**
+ * v1 → v2, which is `stamps()` and no separate pass.
+ *
+ * ❗A migration written as its own step needs a marker saying whether it has run, and a marker is the
+ * part that rots: cleared with the site data, set before the write it describes succeeded, or simply
+ * never reached because a *second* door into the app was added later. Every song already comes
+ * through `readSong`, so doing it here means there is no second door.
+ */
+describe('a v1 song loads as a v2 song', () => {
+  /** A real pre-R1 payload: the wrapper v1 wrote, with none of the three fields R1 added. */
+  const v1 = (mangle: (s: Record<string, unknown>) => void = () => undefined): string => {
+    const file = JSON.parse(serialiseSong(full(), '2026-03-01T09:00:00.000Z')) as {
+      schemaVersion: number;
+      song: Record<string, unknown>;
+    };
+    file.schemaVersion = 1;
+    delete file.song['projectId'];
+    delete file.song['createdAt'];
+    delete file.song['updatedAt'];
+    file.song['schemaVersion'] = 1;
+    mangle(file.song);
+    return JSON.stringify(file);
+  };
+
+  const load = (text: string): Song => {
+    const out = readSong(text);
+    expect(out.ok, out.ok ? '' : (out as { error: string }).error).toBe(true);
+    return (out as { song: Song }).song;
+  };
+
+  test('it is given an id, and the id is legal where every other id has to be', () => {
+    const song = load(v1());
+    expect(song.schemaVersion).toBe(SCHEMA_VERSION);
+    expect(song.projectId).toMatch(/^[A-Za-z_$][A-Za-z0-9_$]*$/);
+  });
+
+  /**
+   * ❗**Dated from `savedAt`, not from now.** A file exported in March and imported today was not
+   * made today, and stamping it now sorts the library by when work was *recovered* — the wrong axis
+   * at precisely the moment somebody is recovering something.
+   */
+  test('it is dated from when it was saved, not from when it was found', () => {
+    const song = load(v1());
+    expect(song.createdAt).toBe('2026-03-01T09:00:00.000Z');
+    expect(song.updatedAt).toBe('2026-03-01T09:00:00.000Z');
+  });
+
+  test('a v2 song keeps its own three values — re-reading what this wrote is a fixed point', () => {
+    const once = load(v1());
+    const twice = load(serialiseSong(once, '2026-09-09T09:09:09.000Z'));
+    expect(twice.projectId).toBe(once.projectId);
+    expect(twice.createdAt).toBe(once.createdAt);
+    expect(twice.updatedAt).toBe(once.updatedAt);
+  });
+
+  /**
+   * ❗An id that is not identifier-shaped is refused rather than kept, for the reason every other id
+   * is: `newId`'s doc comment records that a raw UUID's hyphens fail `validate.ts`'s IDENTIFIER, and
+   * a `projectId` is one design change away from being a layer key or a URL segment.
+   */
+  test('an id that could not be an identifier is replaced, not carried', () => {
+    const song = load(v1((s) => (s['projectId'] = 'b7f0e2c1-9d3a-4f5e-8a1b-2c3d4e5f6071')));
+    expect(song.projectId).not.toContain('-');
+    expect(load(v1((s) => (s['projectId'] = 42))).projectId).toMatch(/^g/);
   });
 });

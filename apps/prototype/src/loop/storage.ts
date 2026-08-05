@@ -40,6 +40,7 @@ import {
   type Song,
   type Track,
   checkSong,
+  newId,
 } from './song.ts';
 
 /**
@@ -59,9 +60,34 @@ export interface SongFile {
 
 export const FILE_FORMAT = 'cimbaloop.song';
 
+/**
+ * ❗**Keys are written in sorted order, at every level, and this is what makes the bytes mean
+ * something.**
+ *
+ * `JSON.stringify` emits keys in insertion order, so the *same song* serialises two ways depending
+ * on how the object in hand was built: `songFromLoop` declares `createdAt` last, `shapeSong` writes
+ * it third, and `{...song, name}` moves whichever key it touches. R1's signoff compares
+ * `serialiseSong` output across a save and a reload — and that comparison is worthless if it also
+ * reports the history of the object rather than the music in it. Found by that test failing on a
+ * song that had merely been read back once.
+ *
+ * The same rule fixes a quieter one: `parts` is a `Record`, and an edit that rebuilds it enumerates
+ * in whatever order it happened to iterate, so an unchanged arrangement could rewrite its whole
+ * record for no reason. Arrays are untouched — order is meaning there (the arrangement, the cells),
+ * which is precisely why sorting has to be per-object rather than a blanket normalise.
+ */
+function sorted(_key: string, value: unknown): unknown {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return value;
+  const out: Record<string, unknown> = {};
+  for (const k of Object.keys(value as Record<string, unknown>).sort()) {
+    out[k] = (value as Record<string, unknown>)[k];
+  }
+  return out;
+}
+
 export function serialiseSong(song: Song, savedAt: string): string {
   const file: SongFile = { format: FILE_FORMAT, schemaVersion: SCHEMA_VERSION, savedAt, song };
-  return JSON.stringify(file, null, 2);
+  return JSON.stringify(file, sorted, 2);
 }
 
 export type ReadResult = { ok: true; song: Song } | { ok: false; error: string };
@@ -88,7 +114,7 @@ export function readSong(text: string): ReadResult {
       error: `that song was saved by a newer version (schema ${version}, this build reads ${SCHEMA_VERSION})`,
     };
   }
-  const song = shapeSong(body);
+  const song = shapeSong(body, typeof raw['savedAt'] === 'string' ? raw['savedAt'] : undefined);
   if (song === null) return { ok: false, error: 'that song is missing fields this build needs' };
   const problems = checkSong(song);
   if (problems.length > 0) return { ok: false, error: `that song is inconsistent: ${problems[0]!}` };
@@ -230,7 +256,37 @@ function shapeSection(v: unknown, index: number): Section | null {
   return Object.keys(shelf).length > 0 ? { ...section, shelf } : section;
 }
 
-function shapeSong(v: Record<string, unknown>): Song | null {
+/**
+ * ❗**This is the v1 → v2 migration, and it is one function rather than a separate pass.**
+ *
+ * A v1 payload has no `projectId`, `createdAt` or `updatedAt`; every path into the app already comes
+ * through here, so minting them here means there is no second door a v1 song can arrive by — and no
+ * "have we migrated yet?" flag, which is the part of a migration that rots. It is idempotent in the
+ * sense that matters: a v2 payload keeps its own three values untouched, so re-reading what this
+ * wrote is a fixed point.
+ *
+ * ❗**`savedAt` is the fallback for the timestamps, not `now`.** A file exported in March and
+ * imported today was not created today, and dating it now sorts a library by when work was recovered
+ * rather than by when it was done. `now` only stands in when there is no `savedAt` either.
+ */
+function stamps(v: Record<string, unknown>, savedAt: string | undefined): {
+  projectId: string;
+  createdAt: string;
+  updatedAt: string;
+} {
+  const fallback = savedAt ?? new Date().toISOString();
+  const str = (k: string): string | undefined => (typeof v[k] === 'string' && v[k] !== '' ? v[k] : undefined);
+  const created = str('createdAt') ?? fallback;
+  return {
+    // The same charset as every other id, for one reason: it is *not* an IR identifier today, and
+    // the day it becomes a layer key or a URL segment is not the day to discover that.
+    projectId: id(v['projectId']) ?? newId('g'),
+    createdAt: created,
+    updatedAt: str('updatedAt') ?? created,
+  };
+}
+
+function shapeSong(v: Record<string, unknown>, savedAt: string | undefined): Song | null {
   const key = v['key'];
   if (!Array.isArray(v['tracks']) || !Array.isArray(v['sections']) || !Array.isArray(v['song'])) return null;
   if (!isRecord(key) || typeof key['tonic'] !== 'string' || typeof key['mode'] !== 'string') return null;
@@ -265,6 +321,7 @@ function shapeSong(v: Record<string, unknown>): Song | null {
 
   return {
     schemaVersion: SCHEMA_VERSION,
+    ...stamps(v, savedAt),
     name: typeof v['name'] === 'string' ? v['name'].slice(0, 60) : 'untitled',
     cps: num(v['cps'], 0.5, 0.05, 4),
     base: int(v['base'], 8, 1, 64),
