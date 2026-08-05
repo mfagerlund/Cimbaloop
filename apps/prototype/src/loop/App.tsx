@@ -29,11 +29,11 @@ import {
   clearCellControl,
   clearRow,
   loopDoc,
+  loopText,
   loopVoices,
   moveRow,
   paint,
   removeRow,
-  rowText,
   setCell,
   setDegrees,
   toggleDegree,
@@ -395,7 +395,7 @@ export function App(): JSX.Element {
           type="button"
           className={`toggle ${source ? 'toggle--on' : ''}`}
           onClick={() => setSource(!source)}
-          title="The whole loop as Strudel source — the same text each track can show under it, in one block."
+          title="The whole loop as Strudel source, in one block, with a button that copies it."
         >
           strudel
         </button>
@@ -494,17 +494,63 @@ export function App(): JSX.Element {
  * second.
  */
 function SourceModal({ loop, onClose }: { loop: Loop; onClose: () => void }): JSX.Element {
-  const text = useMemo(
-    () =>
-      loop.rows.map((r) => `${r.muted ? '// ' : ''}$: ${rowText(r, loop.base, loop.key)}`).join('\n'),
-    [loop],
-  );
-  /* ❗No note under it. It explained why the panel is read-only in terms of `emitMini`, krill's
-     parse tree and `import.ts` — three names that mean something to whoever builds this and nothing
-     to whoever is using it. That the text does not go back the other way is a fact about *our*
-     backlog, not about the loop on screen, and it belongs in `PLAN.md` where it already is. */
+  const text = useMemo(() => loopText(loop), [loop]);
+
+  /**
+   * ❗**A copy button has to be able to say it failed.** `navigator.clipboard` is undefined outside a
+   * secure context and `writeText` rejects when the page is not focused or permission is refused —
+   * and the failure is silent in the worst way, because the thing that would tell you is the
+   * clipboard you are about to paste from. So the three states are distinct on the button itself,
+   * and a failure says what to do instead rather than reverting to `copy` as though nothing had
+   * happened.
+   *
+   * A fresh object per press, so the effect below re-runs and the countdown restarts: with a bare
+   * boolean, a second press while it already reads `copied` changes no state, the effect does not
+   * re-run, and the label reverts on the *first* press's timer.
+   */
+  const [copied, setCopied] = useState<{ ok: boolean } | null>(null);
+
+  useEffect(() => {
+    if (copied === null) return;
+    const at = setTimeout(() => setCopied(null), 1800);
+    return () => clearTimeout(at);
+  }, [copied]);
+
+  const copy = (): void => {
+    // Optional chaining rather than a `try`: there is no clipboard at all on `http://`, and that is
+    // a different thing from a write that was refused only in that it happens sooner.
+    const wrote = navigator.clipboard?.writeText(text);
+    if (wrote === undefined) {
+      setCopied({ ok: false });
+      return;
+    }
+    wrote.then(
+      () => setCopied({ ok: true }),
+      () => setCopied({ ok: false }),
+    );
+  };
+
   return (
-    <Modal title="the same loop, as Strudel" onClose={onClose}>
+    <Modal title="Strudel source" onClose={onClose}>
+      <div className="modal__bar">
+        <button
+          type="button"
+          className={`toggle ${copied?.ok === true ? 'toggle--on' : ''}`}
+          onClick={copy}
+          title="Copy the whole block, tempo included, ready to paste into strudel.cc."
+        >
+          {copied === null ? 'copy' : copied.ok ? 'copied' : 'could not copy — select it instead'}
+        </button>
+        {/* ❗Not "the same loop, as Strudel", which is what the title used to say. It reads as a
+            claim that two things are the same and then leaves you to work out which two, on a panel
+            whose whole job is to be obvious. What a reader needs is what the text *is* and what it
+            is *for*, in that order. The one-way-ness belongs here too: the grid writes this and
+            nothing reads it back, and saying so is cheaper than someone trying. */}
+        <span className="modal__note">
+          What the grid you are hearing would be if it had been typed. It reads one way — editing
+          this text would not move a cell.
+        </span>
+      </div>
       <pre className="modal__code">{text}</pre>
     </Modal>
   );

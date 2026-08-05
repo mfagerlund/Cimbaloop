@@ -80,6 +80,7 @@ import {
   litCells,
   NEW_ROW_HITS,
   loopDoc,
+  loopText,
   matchedSpread,
   moveRow,
   paint,
@@ -165,6 +166,27 @@ describe('the document a loop produces', () => {
     const d = loopDoc(starterLoop());
     expect(() => validateDoc(d)).not.toThrow();
     expect(() => evalDoc(d, makeRuntime(FULL_VOCABULARY))).not.toThrow();
+  });
+
+  /**
+   * ❗**The copied text and the document that plays are two constructions of one loop.** The panel is
+   * now a button that hands the block over, so what it omits is what a reader's REPL gets wrong —
+   * and tempo is precisely the thing `queryArc` cannot recover, because it is a preamble statement
+   * rather than anything in a hap. Both are derived from the same loop here, so a change to one that
+   * is not made to the other fails rather than shipping a block that plays at the wrong speed.
+   */
+  test('the text carries the same tempo as the document', () => {
+    const loop = { ...starterLoop(), cps: 0.72 };
+    const preamble = loopDoc(loop).preamble.find((s) => s.kind === 'setcps');
+    expect(preamble, 'the document has no tempo to agree with').toBeDefined();
+    const line = loopText(loop).split('\n')[0]!;
+    expect(line).toBe(`setcps(${preamble!.value})`);
+    // Every other line is a layer, and a muted one is commented rather than dropped — it is part of
+    // the loop, and "here and not sounding" is what a comment says.
+    const muted = loopText(updateRow(loop, 'r2', { muted: true })).split('\n').slice(1);
+    expect(muted).toHaveLength(loop.rows.length);
+    expect(muted.filter((l) => l.startsWith('// $: '))).toHaveLength(1);
+    expect(muted.every((l) => /^(\/\/ )?\$: \w+\(/.test(l))).toBe(true);
   });
 
   test('P9 — one orbit per row, muted rows included', () => {

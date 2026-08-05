@@ -1706,8 +1706,23 @@ kbd {
  * measure that `.modal__body p` caps at 62ch is deliberately not applied here: wrapping a line of
  * code is not a kindness, since the wrap point is not where the reader would break it.
  */
+/* The copy button and the line saying what the block is. `align-items: start` because the note
+   wraps to two lines at a narrow window and the button must not stretch to match it. */
+.modal__bar {
+  display: flex;
+  align-items: start;
+  gap: 0.7rem;
+  margin-top: 0.9rem;
+}
+
+.modal__note {
+  font-size: 0.8rem;
+  color: var(--ink-faint);
+  max-width: 40ch;
+}
+
 .modal__code {
-  margin: 0.9rem 0 0.2rem;
+  margin: 0.7rem 0 0.2rem;
   padding: 0.7rem 0.8rem;
   background: var(--panel-lift);
   border: 1px solid var(--line);

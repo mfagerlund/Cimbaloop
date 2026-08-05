@@ -192,8 +192,9 @@ export function EditorHelp(): JSX.Element {
       <p>
         <kbd>strudel</kbd>, beside this button, shows{' '}
         <strong>the whole loop as Strudel source</strong> — what the grid you are looking at would be
-        if it had been typed. It reads one way only: the text follows the grid, and editing it would
-        not move a cell.
+        if it had been typed — and <strong>copies it</strong>, tempo line included, so it plays as
+        you are hearing it wherever you paste it. It reads one way only: the text follows the grid,
+        and editing it would not move a cell.
       </p>
       <p>
         A track&rsquo;s <kbd>⋯</kbd> also holds <strong>order</strong> — up and down the grid — and

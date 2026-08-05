@@ -940,6 +940,28 @@ export function loopDoc(loop: Loop): Doc {
   );
 }
 
+/**
+ * The whole loop as Strudel source — what the panel shows and the copy button hands over.
+ *
+ * ❗**The `setcps` line is the point of this existing at all.** Tempo is not recoverable from the
+ * haps; it is the document *preamble*, which is exactly what `loopDoc` above builds and what a block
+ * of bare `$:` lines silently drops. Reading it in a panel, that was survivable. Copying it is not:
+ * the same notes at whatever tempo the reader's REPL happens to be sitting at is a wrong answer that
+ * looks like a right one. Written here rather than in the component so the two constructions of the
+ * same document cannot drift — `model.test.ts` asserts the line against `loopDoc`'s own statement.
+ *
+ * A muted track is commented rather than dropped: it is part of the loop, and what a comment says —
+ * "this exists and is not sounding" — is exactly what mute means.
+ */
+export function loopText(loop: Loop): string {
+  return [
+    // Trimmed, because `0.5300000000000001` in a block someone is about to paste is noise that
+    // reads as precision.
+    `setcps(${Number(loop.cps.toFixed(4))})`,
+    ...loop.rows.map((r) => `${r.muted ? '// ' : ''}$: ${rowText(r, loop.base, loop.key)}`),
+  ].join('\n');
+}
+
 // ── edits ───────────────────────────────────────────────────────────────────────────────────
 
 /**
