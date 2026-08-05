@@ -11,7 +11,7 @@
  * away. A modal that dimmed the grid would be claiming the loop had paused.
  */
 import type { JSX, ReactNode } from 'react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 export interface Anchor {
   x: number;
@@ -23,6 +23,32 @@ export const anchorAt = (e: { clientX: number; clientY: number }): Anchor => ({
   x: e.clientX,
   y: e.clientY,
 });
+
+/** Clear of the viewport edge, both axes. Matches `.pop`'s `max-height: calc(100vh - 1rem)`. */
+const MARGIN = 8;
+
+/**
+ * Where a panel of this size goes, given where it was opened: **at the anchor, pushed back inside
+ * the viewport**. Always computed from the anchor rather than from the last position, so a panel
+ * that grows and then shrinks again returns to where it was opened instead of drifting.
+ *
+ * ❗A pure function, and separate from the effect that calls it, because the alternative is
+ * arithmetic that can only be checked by opening the panel and looking at it — which is exactly how
+ * it went wrong: the panel was placed **once**, on mount, and the filter sweep is the first control
+ * in this editor that makes a panel *taller after it is open*. Four extra rows and a drawing, and
+ * the bottom hung off the page. `.pop` already bounds its own height and scrolls; what it could not
+ * do was notice that its `top` had stopped being right.
+ */
+export function placeAt(
+  anchor: Anchor,
+  size: { width: number; height: number },
+  view: { width: number; height: number },
+): Anchor {
+  return {
+    x: Math.max(MARGIN, Math.min(anchor.x, view.width - size.width - MARGIN)),
+    y: Math.max(MARGIN, Math.min(anchor.y, view.height - size.height - MARGIN)),
+  };
+}
 
 export function Popover({
   anchor,
@@ -49,15 +75,41 @@ export function Popover({
   // `useLayoutEffect` so the correction happens before paint rather than as a visible jump.
   const [pos, setPos] = useState<Anchor>(anchor);
 
-  useLayoutEffect(() => {
+  const place = useCallback(() => {
     const el = panel.current;
     if (el === null) return;
     const r = el.getBoundingClientRect();
-    setPos({
-      x: Math.max(8, Math.min(anchor.x, window.innerWidth - r.width - 8)),
-      y: Math.max(8, Math.min(anchor.y, window.innerHeight - r.height - 8)),
-    });
+    const next = placeAt(anchor, r, { width: window.innerWidth, height: window.innerHeight });
+    // ❗`prev` unchanged when nothing moved — the playhead rule. A window resize fires continuously
+    // while a window is being dragged, and a fresh object every time is a re-render every time, on
+    // the thread the scheduler wakes on. Equal values must be the *same* value or React cannot bail.
+    setPos((prev) => (prev.x === next.x && prev.y === next.y ? prev : next));
   }, [anchor.x, anchor.y]);
+
+  /**
+   * Place it, and keep placing it.
+   *
+   * ❗**A panel's size is not fixed at mount, and this used to assume it was.** The filter sweep adds
+   * four rows and a drawing to the track panel the moment it is switched on, so a panel opened low on
+   * the page grew straight off the bottom — placed correctly, once, for a size it no longer had. The
+   * observer makes the placement a function of the *current* size rather than of the opening size,
+   * which is the same class of fix as reading a value from a live source after an `await`.
+   *
+   * The window listener is the other half: resizing the browser with a panel open moved the viewport
+   * edge and nothing recomputed against it.
+   */
+  useLayoutEffect(() => {
+    place();
+    const el = panel.current;
+    if (el === null) return;
+    const ro = new ResizeObserver(place);
+    ro.observe(el);
+    window.addEventListener('resize', place);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', place);
+    };
+  }, [place]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

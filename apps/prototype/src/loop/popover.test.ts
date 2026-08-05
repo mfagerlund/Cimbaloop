@@ -1,0 +1,67 @@
+/**
+ * Where a panel goes — the one piece of layout arithmetic in this editor that is not CSS.
+ *
+ * ❗It is tested at all because it **was wrong in a way only opening the panel could show**. The
+ * placement ran once, on mount, against the size the panel happened to have then; the filter sweep
+ * is the first control here that makes a panel *taller after it is open* (four rows and a drawing),
+ * so a track panel opened low on the page grew straight off the bottom of the window. Reported from
+ * use, invisible to a thousand green tests.
+ *
+ * Splitting the arithmetic out of the effect is what makes the rule checkable — the same move as
+ * `tieCells`, which exists because a predicate living in a `.tsx` render can only be verified by
+ * looking at it. What is *not* covered here is the observer that calls this on every resize; that
+ * needs a real layout engine, and `ResizeObserver` under jsdom would be asserting the mock.
+ */
+import { describe, expect, test } from 'vitest';
+import { placeAt } from './Popover.tsx';
+
+const VIEW = { width: 1200, height: 800 };
+const PANEL = { width: 336, height: 400 };
+
+describe('a panel is placed at the anchor, then pushed back inside the window', () => {
+  test('room for it: it opens exactly where you clicked', () => {
+    expect(placeAt({ x: 300, y: 200 }, PANEL, VIEW)).toEqual({ x: 300, y: 200 });
+  });
+
+  test('near the right edge it slides left, near the bottom it slides up', () => {
+    expect(placeAt({ x: 1150, y: 200 }, PANEL, VIEW).x).toBe(1200 - 336 - 8);
+    expect(placeAt({ x: 300, y: 700 }, PANEL, VIEW).y).toBe(800 - 400 - 8);
+  });
+
+  /**
+   * The reported bug, as arithmetic. A panel opened at y=560 fits while it is 200 tall and hangs
+   * 168px off the bottom the moment the sweep opens it to 400 — and nothing recomputed, because the
+   * anchor had not moved. The placement is a function of the *current* size, so the same anchor with
+   * the new height is a different answer.
+   */
+  test('growing after it opens moves it, because the size is an input and not a memory', () => {
+    const anchor = { x: 300, y: 560 };
+    expect(placeAt(anchor, { width: 336, height: 200 }, VIEW).y).toBe(560);
+    expect(placeAt(anchor, { width: 336, height: 400 }, VIEW).y).toBe(392);
+  });
+
+  /**
+   * ❗And shrinking must give the position back. Computing from the *last* position rather than from
+   * the anchor would be the obvious incremental version, and a panel switched sweep → fixed → sweep
+   * would then walk up the screen a little further every time, ending nowhere near the track it
+   * belongs to.
+   */
+  test('and shrinking again returns it to the anchor rather than leaving it where it climbed to', () => {
+    const anchor = { x: 300, y: 560 };
+    expect(placeAt(anchor, { width: 336, height: 200 }, VIEW)).toEqual(anchor);
+  });
+
+  /**
+   * Taller than the window: the top edge wins. `.pop` carries `max-height: calc(100vh - 1rem)` and
+   * scrolls, so 8px from the top is the whole of the panel rather than the start of it — the two
+   * numbers are the same 1rem and have to stay that way.
+   */
+  test('a panel with nowhere to fit is pinned to the top-left margin, not pushed off it', () => {
+    const huge = { width: 2000, height: 2000 };
+    expect(placeAt({ x: 900, y: 700 }, huge, VIEW)).toEqual({ x: 8, y: 8 });
+  });
+
+  test('an anchor at the very edge never places it off-screen', () => {
+    expect(placeAt({ x: 0, y: 0 }, PANEL, VIEW)).toEqual({ x: 8, y: 8 });
+  });
+});
