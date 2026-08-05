@@ -14,7 +14,7 @@
 import { describe, expect, test } from 'vitest';
 import type { Chain } from '@cimbaloop/loopgraph/ir';
 import { call, chain, doc as mkdoc, layer, lit, m, num, op, step } from '@cimbaloop/loopgraph/build';
-import { evalDoc } from '@cimbaloop/loopgraph/eval';
+import { evalChain, evalDoc } from '@cimbaloop/loopgraph/eval';
 import { validateDoc } from '@cimbaloop/loopgraph/validate';
 import { core, makeRuntime, FULL_VOCABULARY } from '../runtime.ts';
 import { euclidOnsets } from './euclid.ts';
@@ -33,6 +33,14 @@ import {
   BASES,
   CELL_NUDGES,
   type Cell,
+  DEFAULT_SWEEP,
+  SWEEP_SHAPES,
+  type Sweep,
+  type SweepShape,
+  cutoffNow,
+  filterKey,
+  shapeAt,
+  sweepChain,
   LENGTHS,
   type Loop,
   MAX_LENGTH,
@@ -2124,5 +2132,198 @@ describe('naming a chord', () => {
   test('it does not depend on the octave the chord is voiced in', () => {
     expect(chordName(minor, [7, 9, 11])).toBe('Cm');
     expect(chordName(minor, [-7, -5, -3])).toBe('Cm');
+  });
+});
+
+/**
+ * ❗**The sweep — and the two things in it that are claims rather than preferences.**
+ *
+ * `ROADMAP.md` §4.6 measured the corpus before any of this was built: 10 of 31 real tunes drive
+ * their low-pass from a signal, 10 pin it to a number, and **zero** use the per-step lane that
+ * "several lpf values on a track" reads as. So a moving filter is what ships first.
+ *
+ * Two of these tests exist because a formula is written down twice:
+ *
+ *  - **`shapeAt` is a second derivation of what the engine already computes**, so that the panel can
+ *    draw it. That is the shape of bug this project has met twice (the three-step tie the row and
+ *    the roll disagreed about). It is checked by *querying the real signal*, the same way
+ *    `SCALE_STEPS` is checked by playing every mode rather than by being read.
+ *  - **`rowText` promises source a player could have typed**, and a sweep is the first *unquoted*
+ *    argument this editor has ever emitted — the mirror image of the `.scale(C3:minor)` trap.
+ */
+describe('a filter that moves', () => {
+  const sweptRow = (over: Partial<Sweep> = {}): Row => ({
+    ...emptyRow('r1', 'bd', 8),
+    cells: Array.from({ length: 8 }, () => cell(true)),
+    lpf: { ...DEFAULT_SWEEP, ...over },
+  });
+  const solo = (row: Row): Loop => ({ cps: 0.5, base: 8, key: KEY, rows: [row] });
+  const cutoffs = (hs: QueryHap[]): number[] => hs.map((h) => h.value['cutoff'] as number);
+
+  test('it emits an unquoted expression, which is the argument kind this editor has never had', () => {
+    // Not `.lpf("sine.range(300, 4000).slow(8)")` — that is a mini string, and krill would read it
+    // as a step name. Not `.lpf(…)` either, which is what an unhandled arg kind used to render as.
+    expect(rowText(sweptRow(), 8, KEY)).toContain('.lpf(sine.range(300, 4000).slow(8))');
+  });
+
+  test('every parameter reaches the text', () => {
+    expect(rowText(sweptRow({ shape: 'saw', from: 4000, to: 200, slow: 4 }), 8, KEY)).toContain(
+      '.lpf(saw.range(4000, 200).slow(4))',
+    );
+  });
+
+  test('a sweep every cycle drops the .slow(1), because the identity is not source anyone types', () => {
+    expect(rowText(sweptRow({ slow: 1 }), 8, KEY)).toContain('.lpf(sine.range(300, 4000))');
+  });
+
+  test('the cutoff reaches the hap, moves, and stays inside its two ends', () => {
+    const haps = rowHaps(solo(sweptRow({ slow: 1 })), 0);
+    expect(haps).toHaveLength(8);
+    for (const c of cutoffs(haps)) {
+      expect(c).toBeGreaterThanOrEqual(300);
+      expect(c).toBeLessThanOrEqual(4000);
+    }
+    // The point of the whole feature: it is not one value.
+    expect(new Set(cutoffs(haps)).size).toBeGreaterThan(4);
+  });
+
+  /**
+   * ❗**A hit reads the signal at its own onset**, and this test was written asserting the midpoint
+   * of the step — because `appLeft` queries the control over the sound hap's whole span, so the
+   * *middle* of that span is the plausible answer. It is not: `signal.mjs:19` is
+   * `func(state.span.begin, …)`, one value per query taken at the **beginning**. The first hit of a
+   * sine sweep is therefore 2150 Hz, dead centre of its travel, and not 2858.
+   *
+   * Nothing in the editor depends on which it is. It is here because the panel draws the *signal*
+   * while the music is a set of samples taken off it, and where they are taken is the entire
+   * difference between the picture and the sound.
+   */
+  test('each hit reads the signal at its own onset', () => {
+    const haps = rowHaps(solo(sweptRow({ slow: 1 })), 0);
+    haps.forEach((h, i) => {
+      expect(h.value['cutoff'] as number).toBeCloseTo(300 + shapeAt('sine', i / 8)! * 3700, 6);
+    });
+  });
+
+  test('slow(n) spreads one pass over n cycles', () => {
+    const row = sweptRow({ shape: 'saw', slow: 8 });
+    const first = cutoffs(rowHaps(solo(row), 0, 0, 1))[0]!;
+    const later = cutoffs(rowHaps(solo(row), 0, 4, 5))[0]!;
+    // Half way through an eight-cycle pass, a saw is nowhere near where it started.
+    expect(later).toBeGreaterThan(first + 1000);
+  });
+
+  test('putting the higher end first makes the sweep fall — there is no second shape for it', () => {
+    const rising = cutoffs(rowHaps(solo(sweptRow({ shape: 'saw', from: 300, to: 4000, slow: 1 })), 0));
+    const falling = cutoffs(rowHaps(solo(sweptRow({ shape: 'saw', from: 4000, to: 300, slow: 1 })), 0));
+    expect(rising).toEqual([...rising].sort((a, b) => a - b));
+    expect(falling).toEqual([...falling].sort((a, b) => b - a));
+  });
+
+  /**
+   * The drawn shape against the played one. `evalChain` rather than `evalDoc`, because a layer pins
+   * an orbit and a bare signal's hap value is a **number** — there is no object for a control to be
+   * set on.
+   */
+  describe('the drawing agrees with the engine', () => {
+    const played = (shape: SweepShape, t: number): number => {
+      const rt = makeRuntime(FULL_VOCABULARY);
+      const p = evalChain({ rt, scope: new Map() }, sweepChain({ shape, from: 0, to: 1, slow: 1 }));
+      // A continuous signal has no structure of its own: it answers any span with one hap, valued
+      // at the span's **beginning** (`signal.mjs:19`). So a narrow span *starting* at `t` reads it
+      // at exactly `t` — starting anywhere else would be reading it somewhere else.
+      const state = new core.State(
+        new core.TimeSpan(core.Fraction(String(t)), core.Fraction(String(t + 1e-9))),
+        {},
+      );
+      const haps = (p as { query: (s: unknown) => { value: unknown }[] }).query(state);
+      expect(haps).toHaveLength(1);
+      return haps[0]!.value as number;
+    };
+
+    for (const shape of ['sine', 'cosine', 'saw', 'tri', 'square'] as const) {
+      test(shape, () => {
+        // Away from the seams: `saw` and `square` are discontinuous at 0 and at 0.5, and comparing a
+        // formula to an engine *at* a discontinuity measures which side each rounds to rather than
+        // whether they agree about the shape.
+        for (const t of [0.07, 0.21, 0.36, 0.61, 0.78, 0.93]) {
+          expect(shapeAt(shape, t)).toBeCloseTo(played(shape, t), 6);
+        }
+      });
+    }
+
+    test('perlin declines to be drawn, and is the only one that does', () => {
+      // Deterministic (a pure function of `t` and `randSeed`) but aperiodic — so it is playable and
+      // unpredictable, and a plausible squiggle would be a picture of music nobody will hear.
+      expect(shapeAt('perlin', 0.3)).toBeNull();
+      for (const s of SWEEP_SHAPES) if (s.id !== 'perlin') expect(shapeAt(s.id, 0.3)).not.toBeNull();
+    });
+  });
+
+  /**
+   * ❗**One `lpf` op, ever.** A sweep and a per-step pattern are two authorities over one `appLeft`
+   * control: `.lpf(sweep).lpf("800 20000 …")` does not blend them — the second replaces the first,
+   * and every unoverridden step would stamp `LPF_OPEN` over the sweep and delete it.
+   */
+  describe('a step cannot override a swept track', () => {
+    const withOverride = (): Row => {
+      const row = sweptRow();
+      row.cells[2] = { ...row.cells[2]!, lpf: 800 };
+      return row;
+    };
+
+    test('the override is not emitted', () => {
+      const text = rowText(withOverride(), 8, KEY);
+      expect(text.match(/\.lpf\(/g)).toHaveLength(1);
+      expect(text).not.toContain('800');
+    });
+
+    test('every hit still follows the sweep, including the one that asked not to', () => {
+      expect(cutoffs(rowHaps(solo(withOverride()), 0))).not.toContain(800);
+    });
+
+    test('the stored value survives, so turning the sweep off gives it back', () => {
+      // The `Row.hold` discipline — a stored request the emitter may decline to honour, never a
+      // stored value it silently disagrees with. Undoing a sweep must not have cost the override.
+      const row = withOverride();
+      expect(row.cells[2]!.lpf).toBe(800);
+      expect(rowText({ ...row, lpf: null }, 8, KEY)).toContain('800');
+    });
+  });
+
+  test('a fixed cutoff is untouched by any of this', () => {
+    // The numeric path — row scalar, per-cell pattern, the `LPF_OPEN` fallback — predates the sweep
+    // and is what most tracks use. Nothing above may have moved it.
+    const lit4 = Array.from({ length: 4 }, () => cell(true));
+    const plain: Row = { ...emptyRow('r1', 'bd', 4), cells: lit4, lpf: 800 };
+    expect(rowText(plain, 4, KEY)).toContain('.lpf(800)');
+    const mixed: Row = { ...plain, cells: lit4.map((c, i) => (i === 1 ? { ...c, lpf: null } : c)) };
+    expect(rowText(mixed, 4, KEY)).toContain('.lpf("800 20000 800 800")');
+  });
+
+  /**
+   * ❗Not cosmetic. `song.ts` joins a track's fields into a cache key, and an object there becomes
+   * `[object Object]` — two different sweeps would hash the same and `partChain`'s memo would hand
+   * back the chain built for the *other* one, which is the music not following the control.
+   */
+  test('two sweeps that differ have different keys, and two that agree share one', () => {
+    const base = DEFAULT_SWEEP;
+    const keys = new Set([
+      filterKey(base),
+      filterKey({ ...base, shape: 'saw' }),
+      filterKey({ ...base, from: 400 }),
+      filterKey({ ...base, to: 5000 }),
+      filterKey({ ...base, slow: 4 }),
+    ]);
+    expect(keys.size).toBe(5);
+    expect(filterKey({ ...base })).toBe(filterKey(base));
+    // And a sweep is never confused with a fixed cutoff or with off.
+    expect(new Set([filterKey(null), filterKey(300), filterKey(base)]).size).toBe(3);
+  });
+
+  test('a preview takes the middle of the travel, because one hit has no place on a curve', () => {
+    expect(cutoffNow({ ...DEFAULT_SWEEP, from: 300, to: 4000 })).toBe(2150);
+    expect(cutoffNow(800)).toBe(800);
+    expect(cutoffNow(null)).toBeNull();
   });
 });

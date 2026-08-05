@@ -217,12 +217,25 @@ track" framing — the time-varying reading, not the per-step one. The per-step 
 it is last, and §4.6's caveat above stands as the argument for revisiting it if the sweep turns out
 to be the wrong shape in the hand.
 
-1. **`lpf` as a slow sweep** — half of all filter use in real tunes, absent from the editor. Adds
-   `sine`/`cosine`/`saw`/`tri`/`square`/`perlin`, `range` and `slow` to `FULL_VOCABULARY`. All
-   deterministic; none is live-state, so `signals.ts`'s behavioural gate is unaffected.
-   ❗It is a **new argument kind** for `argText` — an unquoted expression, where every existing op
-   takes a number or a string. That is exactly the trap `.scale("C3:minor")` sprang, and the reason
-   `rowText` promises "the source a player could have typed".
+1. ✅ **`lpf` as a slow sweep** — **BUILT 2026-08-05.** Half of all filter use in real tunes, and it
+   was absent from the editor. `Track.lpf` is a `Filter` — a number, a `Sweep`, or off — and a sweep
+   is `{shape, from, to, slow}` emitting `sine.range(300, 4000).slow(8)`, defaults from the census
+   above. `cosine`, `perlin` and `range` joined `FULL_VOCABULARY` (`sine`/`saw`/`tri`/`square`/`slow`
+   were already in). All deterministic; none is live-state, so `signals.ts`'s behavioural gate is
+   unaffected — but ❗**`perlin` is aperiodic**, so a track sweeping with it can never be a level's
+   removable layer. Panel: shape, both ends, rate, and the sweep **drawn**, since it is the one
+   control whose value is a shape. The precedence rule R2 asks for is **D15**: one authority per
+   track, so a swept track has no per-step filter and the step panel declines visibly.
+   ❗It was a **new argument kind** for `argText` — an unquoted expression, where every existing op
+   takes a number or a string, exactly the trap `.scale("C3:minor")` sprang from the other side.
+   Emission is now `chainText`/`sourceText`/`argText`, mutually recursive, and `rowText` is one call
+   into it.
+   ❗**Found while building, and recorded in D15:** a signal is sampled at the **beginning** of its
+   span (`signal.mjs:19`), not the middle — the test asserting it was written the other way round and
+   the engine corrected it. And the day `Track.lpf` stopped being a scalar, both derived comparisons
+   in `song.ts` broke: `chainKey` stringified a `Sweep` to `[object Object]` (a memo returning the
+   *wrong chain*, silent) and `sameTrack`'s `===` reported every equal sweep as a change (a re-parse
+   per render, on the scheduler's thread). `filterKey` is the one reading both now use.
 2. **`lpenv` + `resonance`** — 7 and 4 of 31. Per-note filter envelope; the acid/pluck sound.
 3. **A per-step lane** — last, and possibly never. The model already supports it; if it is built it
    should be because a graphical editor makes it worth doing, not because the corpus asked.
@@ -386,21 +399,30 @@ construction history cannot prove a song survived, which is the one job it has h
 
 ---
 
-### R2 — The mixer, narrowly
+### R2 — The mixer, narrowly ▸ STARTED 2026-08-05
 
 **Entry:** R1 signed off. §4 is the brief.
 
+❗**Entered on R1's technical work, not on its countersign** — which is a human gate (6–8 people,
+two sessions a week apart) and remains open. Recorded rather than waived: if the countersign comes
+back badly, R2's work sits on a library whose shape may move.
+
 **Work**
 
-- A **per-track LPF editor** worth using — cutoff and resonance, drawn, with the value legible.
-  No schema change: `Track.lpf` and the per-cell overrides already persist.
+- ✅ A **per-track LPF editor** worth using — cutoff **and a sweep**, drawn, with the value legible.
+  Built 2026-08-05; see §4.6.1 item 1 and D15. No schema change was needed for the fixed cutoff or
+  the per-cell overrides; the sweep adds a structure to `Track.lpf`, which `readSong` shapes and
+  `filterKey` compares. **Resonance is item 2 and is not built.**
 - Per-track `room` and `delay` sends (§4.2). Free, safe under P9, and already in the vocabulary.
 - ❗**Freeze the effect schema**, whether or not the UI exposes it: are effects *values on tracks*,
   or *named objects with ids, typed parameters and ordered assignments*? This is the whole reason
   R2 precedes R4. Decide it, write it into `SCHEMA_VERSION`, and leave the UI narrow.
-- Define precedence against the **existing per-cell `lpf` override** (`CELL_CONTROLS`, `cellLpf`,
+- ✅ Define precedence against the **existing per-cell `lpf` override** (`CELL_CONTROLS`, `cellLpf`,
   emitted with the `LPF_OPEN` fallback). A named shared filter and a per-cell override are two
-  authorities over one value and the rule has to be written down.
+  authorities over one value and the rule has to be written down. **Written down as D15**, for the
+  sweep: one authority per track, the step panel declines visibly, and the stored overrides survive
+  the sweep so turning it off gives them back. A *shared* filter is still undecided — that is the
+  schema-freeze item below.
 - Refuse per-cell `room`/`delay` explicitly, with a test.
 
 **Signoff**

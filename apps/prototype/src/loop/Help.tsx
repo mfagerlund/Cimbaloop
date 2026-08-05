@@ -196,6 +196,27 @@ export function EditorHelp(): JSX.Element {
         you are hearing it wherever you paste it. It reads one way only: the text follows the grid,
         and editing it would not move a cell.
       </p>
+      <h3>The filter</h3>
+      <p>
+        A track&rsquo;s <kbd>⋯</kbd> holds its <kbd>lpf</kbd> — a low-pass, which muffles everything
+        above the pitch you set. It has three settings: <strong>off</strong>, a{' '}
+        <strong>fixed</strong> cutoff, and a <strong>sweep</strong>, which moves the cutoff instead
+        of pinning it. That is what most real Strudel tunes do with a filter, and it is the
+        difference between a pad that sits there and one that breathes.
+      </p>
+      <p>
+        A sweep is a <em>shape</em>, two <em>ends</em>, and a <em>rate</em>, drawn under the
+        controls so you can see it. Put the higher end first and the sweep falls rather than rises.
+        The rate is in cycles per pass: <em>every cycle</em> is a wobble you feel as rhythm, and{' '}
+        <em>over 8 cycles</em> is movement across a whole section. <em>Perlin</em> is the one shape
+        with no picture, because it wanders and never repeats — so there is no line to draw.
+      </p>
+      <p>
+        While a track sweeps, a step cannot set its own filter, and the step panel says so: one
+        moving value and one fixed value cannot both be the same control. Set the track back to a
+        fixed cutoff and the step overrides come back exactly as you left them.
+      </p>
+
       <p>
         A track&rsquo;s <kbd>⋯</kbd> also holds <strong>order</strong> — up and down the grid — and
         the two things that destroy something, <strong>clear steps</strong> and{' '}

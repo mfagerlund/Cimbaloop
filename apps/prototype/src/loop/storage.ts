@@ -25,9 +25,12 @@
  */
 import {
   type Cell,
+  type Filter,
   type Loop,
   MAX_LENGTH,
   MAX_SUB,
+  SWEEP_SHAPES,
+  type SweepShape,
 } from './model.ts';
 import {
   MAX_BARS,
@@ -148,6 +151,33 @@ const bool = (v: unknown, fallback = false): boolean => (typeof v === 'boolean' 
 const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 const id = (v: unknown): string | null => (typeof v === 'string' && IDENTIFIER.test(v) ? v : null);
 
+const SHAPES = new Set<string>(SWEEP_SHAPES.map((s) => s.id));
+
+/**
+ * A track's filter, from untrusted bytes.
+ *
+ * ❗**A shape name reaches the vocabulary by name**, so it is checked against the offered list rather
+ * than merely being a string. `evalSource` looks a signal up in the whitelist and an unknown name
+ * fails closed with `VocabularyError` — which is the safe direction and also a *total* failure: the
+ * editor would be a blank screen with an error, from one bad word in a file. Naming the list here
+ * turns that into a song that loads with a sine sweep.
+ *
+ * The cutoffs are clamped rather than refused, unlike the identifiers above: a filter out of range
+ * is an audible oddity, not a document that cannot be built, and `LPF_OPEN` is a legitimate value a
+ * player can reach. Order is not constrained — `from` above `to` is a falling sweep (see `Sweep`).
+ */
+function shapeFilter(v: unknown): Filter {
+  if (v === null || v === undefined) return null;
+  if (!isRecord(v)) return num(v, 20000, 20, 20000);
+  const shape = typeof v['shape'] === 'string' && SHAPES.has(v['shape']) ? (v['shape'] as SweepShape) : 'sine';
+  return {
+    shape,
+    from: num(v['from'], 300, 20, 20000),
+    to: num(v['to'], 4000, 20, 20000),
+    slow: int(v['slow'], 8, 1, 64),
+  };
+}
+
 function shapeCell(v: unknown): Cell {
   if (!isRecord(v)) return { on: false, sub: 1 };
   const cell: Cell = { on: bool(v['on']), sub: int(v['sub'], 1, 1, MAX_SUB) };
@@ -175,7 +205,7 @@ function shapeTrack(v: unknown): Track | null {
     variant: int(v['variant'], 0, 0, 999),
     gain: num(v['gain'], 0.8, 0, 2),
     speed: num(v['speed'], 1, 0.05, 8),
-    lpf: v['lpf'] === null || v['lpf'] === undefined ? null : num(v['lpf'], 20000, 20, 20000),
+    lpf: shapeFilter(v['lpf']),
     pitched: bool(v['pitched']),
     octave: int(v['octave'], 3, 0, 8),
     muted: bool(v['muted']),

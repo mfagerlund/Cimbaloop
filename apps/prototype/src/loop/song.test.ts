@@ -16,8 +16,10 @@ import { validateDoc } from '@cimbaloop/loopgraph/validate';
 import type { Doc } from '@cimbaloop/loopgraph/ir';
 import { core, makeRuntime, FULL_VOCABULARY } from '../runtime.ts';
 import {
+  DEFAULT_SWEEP,
   type Loop,
   type Row,
+  type Sweep,
   applySpread,
   cell,
   loopDoc,
@@ -45,6 +47,7 @@ import {
   moveTrack,
   newId,
   originShift,
+  partChain,
   partUsage,
   placeSong,
   removeSection,
@@ -821,6 +824,46 @@ describe('a part longer than its section is cut, and says so', () => {
   test('barsNeeded leaves a section that fits alone', () => {
     const s = song32(16, 4);
     expect(barsNeeded(s, first(s))).toBe(4);
+  });
+});
+
+/**
+ * ❗**The memo is keyed on a string, and a track's filter stopped being a number.**
+ *
+ * `chainKey` joins the track's fields with `|`, which is fine for six numbers and a boolean and is a
+ * silent disaster for an object: every `Sweep` stringifies to `[object Object]`, so two different
+ * sweeps on one track hash identically and `partChain` hands back the chain built for whichever one
+ * arrived first. Not a slow cache — the **wrong music**, playing a filter the panel is not showing.
+ *
+ * `filterKey` is the single reading of "the same filter", used by this key and by `sameTrack`, so
+ * the memo and the change-detector cannot disagree.
+ */
+describe('a memo keyed on a track', () => {
+  const swept = (over: Partial<Sweep>) => {
+    const base = starterSong();
+    const track = base.tracks[0]!;
+    const part = Object.values(base.parts).find((p) => p.trackId === track.id)!;
+    return { track: { ...track, lpf: { ...DEFAULT_SWEEP, ...over } }, part };
+  };
+
+  test('two sweeps on one part do not collide', () => {
+    const a = swept({ shape: 'sine' });
+    const b = swept({ shape: 'saw', from: 4000, to: 200, slow: 2 });
+    // The same `Part` object both times — that is the WeakMap's key, so this is exactly the case
+    // where only the string can tell them apart.
+    const one = partChain(a.track, a.part, 8, { tonic: 'C', mode: 'minor' }, null);
+    const two = partChain(b.track, b.part, 8, { tonic: 'C', mode: 'minor' }, null);
+    expect(one).not.toBe(two);
+    expect(JSON.stringify(two)).toContain('saw');
+  });
+
+  test('and the same sweep spelled twice hits', () => {
+    const a = swept({ shape: 'tri' });
+    const first = partChain(a.track, a.part, 8, { tonic: 'C', mode: 'minor' }, null);
+    // A fresh object with identical contents — which is what a render after an unrelated edit hands
+    // it, and what `===` would call a change.
+    const again = partChain({ ...a.track, lpf: { ...DEFAULT_SWEEP, shape: 'tri' } }, a.part, 8, { tonic: 'C', mode: 'minor' }, null);
+    expect(again).toBe(first);
   });
 });
 

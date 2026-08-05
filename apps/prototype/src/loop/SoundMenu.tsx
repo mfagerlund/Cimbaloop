@@ -45,7 +45,7 @@ import {
   melodicVariantCount,
   rootMidi,
 } from './instruments.ts';
-import type { Row } from './model.ts';
+import { type Row, cutoffNow } from './model.ts';
 
 /**
  * Floor on the gap between two auditions.
@@ -145,7 +145,9 @@ export function SoundMenu({
       sound,
       variant,
       speed: row.speed,
-      lpf: row.lpf,
+      // A preview is one hit, and a sweep has no value at an instant. `cutoffNow` takes the middle
+      // of the travel, which is the reading that answers "as the row will play it".
+      lpf: cutoffNow(row.lpf),
       // A pitched row is auditioned at its own root. See `PreviewVoice.note`: for a sampled voice
       // the octave is not a transposition of the preview, it is a different preview.
       ...(row.pitched ? { note: rootMidi(loopKey, row.octave) } : {}),

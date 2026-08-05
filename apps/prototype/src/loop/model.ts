@@ -43,8 +43,8 @@
  * is one control instead of an edit per cell, and it avoids the three-spellings-of-one-pitch trap
  * — `note("c")`, `{note:"C3"}` and `note(60)` are three different hashable keys for one sound.
  */
-import type { Arg, Chain, Doc, MiniTree, Op } from '@cimbaloop/loopgraph/ir';
-import { call, chain, doc, elongate, layer, lit, m, mfast, mstack, num, op, poly, rest, seq, step } from '@cimbaloop/loopgraph/build';
+import type { Arg, Chain, Doc, MiniTree, Op, Source } from '@cimbaloop/loopgraph/ir';
+import { arg, call, chain, doc, elongate, layer, lit, m, mfast, mstack, num, op, poly, rest, seq, signal, step } from '@cimbaloop/loopgraph/build';
 import { emitMini } from '@cimbaloop/loopgraph/eval';
 import { euclidOnsets } from './euclid.ts';
 import { type Key, MAX_DEGREE, MIN_DEGREE, clampDegree, isSynth, scaleName } from './instruments.ts';
@@ -162,8 +162,8 @@ export interface Row {
   euclid: { hits: number; steps: number } | null;
   gain: number;
   speed: number;
-  /** Low-pass cutoff in Hz, or `null` for none. */
-  lpf: number | null;
+  /** A fixed cutoff in Hz, a `Sweep`, or `null` for none. See `Filter`. */
+  lpf: Filter;
   rev: boolean;
   /**
    * Read the row over this many cycles — every step lasts that much longer. `.slow(n)`.
@@ -252,6 +252,152 @@ export const CUTOFFS = [200, 400, 800, 1500, 3000, 6000];
  * what "no filter" has to be written as.
  */
 export const LPF_OPEN = 20000;
+
+/**
+ * A filter that **moves** — `sine.range(300, 4000).slow(8)`.
+ *
+ * ❗**This is what a low-pass actually is in real music, and the obvious design was the wrong one.**
+ * `ROADMAP.md` §4.6 measured the vendored corpus before anything was built: of the 31 real tunes, 10
+ * use a plain `.lpf(800)` and **10 drive it from a signal**, while the per-step lane — a value typed
+ * under every step, which is what "several lpf values on a track" reads as and what was about to be
+ * built — is used by **zero**. Not rare; absent. So the sweep ships first and the lane is last or
+ * never (§4.6.1).
+ *
+ * The caveat stands and cuts the other way: the corpus is Strudel's own repository, so it measures
+ * what is cheap to *type*. `sine.range(…)` is one line and sixteen values is tedious in text and
+ * trivial in a grid, which is the whole gap a graphical editor exists to close. 0-of-31 against
+ * 10-of-20 was too wide to build against; it is not proof the lane is unwanted.
+ *
+ * `from`/`to` rather than lo/hi, and no ordering constraint: `range` is `mul(to - from).add(from)`,
+ * so a descending sweep is `range(4000, 300)` and needs no second shape. That is one fewer name in
+ * the vocabulary for a gesture people definitely want.
+ */
+export interface Sweep {
+  shape: SweepShape;
+  /** Hz at the bottom of the shape's travel. May be above `to` — that is a falling sweep. */
+  from: number;
+  to: number;
+  /** Cycles per pass. Corpus median 7, bimodal at 1 (per cycle) and 7/8/16 (across bars). */
+  slow: number;
+}
+
+export type SweepShape = 'sine' | 'saw' | 'perlin' | 'tri' | 'cosine' | 'square';
+
+/**
+ * A track's low-pass: a fixed cutoff, a sweep, or nothing.
+ *
+ * ❗**One authority per track, and the exclusion is not an omission.** A per-cell override and a
+ * sweep are two claims about one control, and they cannot be composed: `lpf` is `appLeft`, so
+ * `.lpf(sweep).lpf("800 20000 …")` does not blend them — the second replaces the first outright, and
+ * every step with no override would stamp `LPF_OPEN` over the sweep and erase it. There is no
+ * spelling of "the sweep, except here". So while a track sweeps, per-cell `lpf` is not emitted; the
+ * step panel disables the field and says why, and the stored values are left untouched, so turning
+ * the sweep off hands them back. Same discipline as `Row.hold` — a stored value the emitter may
+ * decline to honour, never a stored value the emitter silently disagrees with.
+ */
+export type Filter = number | Sweep | null;
+
+export const isSweep = (f: Filter): f is Sweep => typeof f === 'object' && f !== null;
+
+/**
+ * The shapes offered, in the order the corpus uses them (n=24: sine 11, saw 6, perlin 4, tri 2,
+ * cosine 1). `square` is measured at zero and offered anyway — it is a gate rather than a sweep, it
+ * costs nothing, and it is already in the vocabulary.
+ *
+ * ❗`perlin` is the one with a consequence beyond this file. It is **deterministic** — a pure
+ * function of `(t, controls.randSeed)`, so `signals.ts`'s behavioural gate passes it — but it is
+ * **aperiodic**, and `period.ts` classifies it as such. A track that sweeps with perlin therefore
+ * has no period, which is fine for the editor and disqualifies it as a level's removable layer
+ * (P8/O9). Stated here so the disqualification is a known property rather than a later surprise.
+ */
+export const SWEEP_SHAPES: readonly { id: SweepShape; label: string }[] = [
+  { id: 'sine', label: 'sine — smooth, in and out' },
+  { id: 'saw', label: 'saw — climb, then drop' },
+  { id: 'perlin', label: 'perlin — a wander, never the same' },
+  { id: 'tri', label: 'tri — up and down, evenly' },
+  { id: 'cosine', label: 'cosine — sine, starting at the top' },
+  { id: 'square', label: 'square — a gate, two values' },
+];
+
+/** Cycles per pass. The corpus is bimodal — 1 is a sweep per cycle, 8 and 16 are arrangement-scale. */
+export const SWEEP_RATES = [1, 2, 4, 8, 16, 32];
+
+/**
+ * The cutoffs a sweep's two ends may take. Wider than `CUTOFFS`, which is a *fixed* filter's list:
+ * the corpus puts `from` at a median 300 (min 100) and `to` at a median 4000 (max 5000), and a sweep
+ * that cannot reach below the lowest fixed option is a sweep with nowhere to go.
+ */
+export const SWEEP_ENDS = [100, 200, 300, 500, 800, 1200, 2000, 3000, 4000, 6000, 8000, 12000];
+
+/**
+ * Where a shape sits at time `t`, in 0..1 — what the panel draws.
+ *
+ * ❗**A second derivation of a fact the engine already owns**, which is the shape of bug this project
+ * has met twice (`tieCells`, and the two views that disagreed about a three-step tie). It is here
+ * anyway because a sweep is otherwise completely invisible — the one control whose whole meaning is
+ * a curve — and the mitigation is that `model.test.ts` **queries the real signal** and asserts these
+ * formulas against it, the same way `SCALE_STEPS` is checked by playing every mode rather than by
+ * being read.
+ *
+ * `perlin` returns `null` and the panel draws a band instead of a line: it is a wander, and a
+ * plausible squiggle that is not the one you will hear is worth less than saying so.
+ */
+export function shapeAt(shape: SweepShape, t: number): number | null {
+  const x = t - Math.floor(t);
+  switch (shape) {
+    // `sine2` is `sin(2πt)` and `sine` is its `fromBipolar`, so it starts halfway up and rises.
+    case 'sine':
+      return (Math.sin(2 * Math.PI * x) + 1) / 2;
+    // `cosine` is `sine` a quarter-cycle early — it starts at the top.
+    case 'cosine':
+      return (Math.cos(2 * Math.PI * x) + 1) / 2;
+    case 'saw':
+      return x;
+    // `fastcat(saw, isaw)` — up over the first half, down over the second.
+    case 'tri':
+      return x < 0.5 ? x * 2 : 2 - x * 2;
+    // `floor((t * 2) % 2)` — 0 for the first half of the pass, 1 for the second.
+    case 'square':
+      return x < 0.5 ? 0 : 1;
+    case 'perlin':
+      return null;
+  }
+}
+
+/** Every number here is the corpus median for its parameter (`ROADMAP.md` §4.6), not a taste. */
+export const DEFAULT_SWEEP: Sweep = { shape: 'sine', from: 300, to: 4000, slow: 8 };
+
+/**
+ * A filter as a cache key and as an equality.
+ *
+ * ❗**Both callers are in `song.ts` and one of them is a correctness bug, not a performance one.**
+ * `chainKey` joins the track's fields into a string; a `Sweep` there becomes `[object Object]`, so
+ * two different sweeps on one track hash identically and `partChain`'s memo hands back the **wrong
+ * chain** — the music stops following the control. `sameTrack`'s `===` fails the other way, reporting
+ * every structurally equal sweep as a change and re-parsing the track's mini string on every render,
+ * which is the shape of work that loses the scheduler's race (P1). One function, so the two cannot
+ * disagree about what "the same filter" means.
+ */
+export const filterKey = (f: Filter): string =>
+  f === null ? 'off' : isSweep(f) ? `~${f.shape}:${f.from}:${f.to}:${f.slow}` : String(f);
+
+/**
+ * A filter as one number, for the places that can only hold one — the sample audition, which is a
+ * single hit, and any readout with room for a value and not a shape.
+ *
+ * The **midpoint of the travel**, deliberately: a sweep has no value at an instant outside its own
+ * timeline, so auditioning at either end would demonstrate the extreme rather than the sound. The
+ * preview's promise is "as the track will play it", and the mean is the least wrong reading of that.
+ */
+export const cutoffNow = (f: Filter): number | null =>
+  isSweep(f) ? Math.round((f.from + f.to) / 2) : f;
+
+/** The sweep as its own chain — `sine.range(300, 4000).slow(8)`, an argument rather than a pattern. */
+export function sweepChain(s: Sweep): Chain {
+  // `.slow(1)` is the identity, and the readout promises source a player could have typed.
+  const rate = s.slow > 1 ? [op('slow', lit(s.slow))] : [];
+  return chain(signal(s.shape), op('range', lit(s.from), lit(s.to)), ...rate);
+}
 
 /**
  * How many cycles a row is read over. `.slow(n)` — see `Row.slow` for why these must be integers.
@@ -530,7 +676,14 @@ export function loopVoices(loop: Loop): { sound: string; variant: number }[] {
 
 export const cellGain = (row: Row, c: Cell): number => c.gain ?? row.gain;
 export const cellSpeed = (row: Row, c: Cell): number => c.speed ?? row.speed;
-export const cellLpf = (row: Row, c: Cell): number | null => (c.lpf === undefined ? row.lpf : c.lpf);
+/**
+ * What this step's filter is, as the panel reports it.
+ *
+ * Returns the track's `Filter` when the step says nothing — including a `Sweep`, which is the honest
+ * answer: under a sweep every step is filtered and none of them by a number. A step's *own* override
+ * is always a number or `null`, and `rowChain` declines to emit it while the track sweeps.
+ */
+export const cellLpf = (row: Row, c: Cell): Filter => (c.lpf === undefined ? row.lpf : c.lpf);
 
 /** Does this cell say anything of its own? Drives the corner mark on the grid. */
 export const isCustom = (c: Cell): boolean => CELL_CONTROLS.some((k) => c[k] !== undefined);
@@ -877,7 +1030,15 @@ export function rowChain(row: Row, base: number, key: Key): Chain {
   }
 
   control('speed', cells.map((c) => cellSpeed(row, c)), row.speed, 1);
-  control('lpf', cells.map((c) => cellLpf(row, c) ?? LPF_OPEN), row.lpf ?? LPF_OPEN, LPF_OPEN);
+  // ❗Exactly one `lpf` op, ever — see `Filter`. A sweep and a per-step pattern are two authorities
+  // over one `appLeft` control, and emitting both does not blend them: the second wins outright and
+  // the sweep is gone. The per-cell values stay in the model and come back when the sweep does not.
+  if (isSweep(row.lpf)) {
+    ops.push(op('lpf', arg(sweepChain(row.lpf))));
+  } else {
+    const trackHz = row.lpf ?? LPF_OPEN;
+    control('lpf', cells.map((c) => (c.lpf === undefined ? trackHz : (c.lpf ?? LPF_OPEN))), trackHz, LPF_OPEN);
+  }
   control('gain', cells.map((c) => cellGain(row, c)), row.gain);
 
   // ❗`rev` after the controls, always. A control pattern is aligned to the *painted* cells;
@@ -906,28 +1067,58 @@ export function rowChain(row: Row, base: number, key: Key): Chain {
  * — not valid JavaScript, and not something a player could have typed, which is the one promise
  * `rowText` makes. Every drum op takes a number or a mini string, so the case simply never arose.
  */
-const argText = (a: Arg): string =>
-  a.kind === 'literal'
-    ? typeof a.value === 'string'
-      ? `"${a.value}"`
-      : String(a.value)
-    : a.kind === 'mini'
-      ? `"${emitMini(a.tree)}"`
-      : '…';
+function argText(a: Arg): string {
+  switch (a.kind) {
+    case 'literal':
+      return typeof a.value === 'string' ? `"${a.value}"` : String(a.value);
+    case 'mini':
+      return `"${emitMini(a.tree)}"`;
+    /**
+     * ❗**The third argument kind, and the first that is *unquoted*.** A sweep is a pattern in
+     * argument position — `.lpf(sine.range(300, 4000).slow(8))` — so quoting it the way a mini
+     * string is quoted produces a string literal Strudel would read as a step name, and dropping to
+     * `…` produces a readout that is no longer source. This is the same trap `.scale("C3:minor")`
+     * sprang from the other side, where a string was written *without* quotes; both are the
+     * consequence of a formatter only ever being tested by the argument kinds that have occurred.
+     */
+    case 'chain':
+      return chainText(a.chain);
+    default:
+      return '…';
+  }
+}
+
+function sourceText(s: Source): string {
+  switch (s.kind) {
+    case 'call':
+      return `${s.fn}(${s.args.map(argText).join(', ')})`;
+    // A signal is a bare name: `sine`, not `sine()`.
+    case 'signal':
+    case 'ref':
+      return s.name;
+    case 'mini':
+      return `"${emitMini(s.tree)}"`;
+    case 'literal':
+      return typeof s.value === 'string' ? `"${s.value}"` : String(s.value);
+    default:
+      return '…';
+  }
+}
+
+const chainText = (c: Chain): string =>
+  `${sourceText(c.source)}${c.ops.map((o) => `.${o.fn}(${o.args.map(argText).join(', ')})`).join('')}`;
 
 /**
  * The row as the source a player could have typed. Uses the **real** `emitMini`, not a display
  * approximation — the point of showing it is that the grid and the text are the same object, and a
  * readout that paraphrased would quietly stop being true.
+ *
+ * The source's own argument goes through `argText` too — a pitched row's is still one mini arg, but
+ * writing `s("…")` literally here is how this used to disagree with `rowChain` about which function
+ * it had called.
  */
 export function rowText(row: Row, base: number, key: Key): string {
-  const c = rowChain(row, base, key);
-  const ops = c.ops.map((o) => `.${o.fn}(${o.args.map(argText).join(', ')})`).join('');
-  // The source's own argument goes through `argText` too — a pitched row's is still one mini arg,
-  // but writing `s("…")` literally here is how this used to disagree with `rowChain` about which
-  // function it had called.
-  const src = c.source.kind === 'call' ? `${c.source.fn}(${c.source.args.map(argText).join(', ')})` : '…';
-  return `${src}${ops}`;
+  return chainText(rowChain(row, base, key));
 }
 
 /** P9 — one orbit per row, always, whether or not the row is muted. */

@@ -10,7 +10,7 @@
 import { describe, expect, test } from 'vitest';
 import { evalDoc } from '@cimbaloop/loopgraph/eval';
 import { FULL_VOCABULARY, makeRuntime } from '../runtime.ts';
-import { paint, rowFrom } from './model.ts';
+import { type Sweep, paint, rowFrom } from './model.ts';
 import {
   SCHEMA_VERSION,
   SECTION_HUES,
@@ -251,6 +251,51 @@ describe('what it repairs rather than refusing', () => {
     expect(cell.sub).toBe(9);
     expect(cell.degs).toEqual([3]);
     expect((cell as unknown as Record<string, unknown>)['evil']).toBeUndefined();
+  });
+
+  /**
+   * A track's filter is the first field whose value is a *structure*, so it is the first one where
+   * "shape it" means more than clamping a number.
+   *
+   * ❗**A shape name reaches the vocabulary by name.** `evalSource` looks a signal up in the
+   * whitelist and an unknown name fails closed — the safe direction, and also a *total* failure:
+   * `VocabularyError` for the whole document, so one bad word in a file is a blank editor. Falling
+   * back to `sine` here turns that into a song that loads.
+   */
+  describe('a track filter, from bytes nobody wrote by hand', () => {
+    const lpf = (v: unknown): unknown => shaped((s) => ((s['tracks'] as { lpf: unknown }[])[0]!.lpf = v)).tracks[0]!.lpf;
+
+    test('a sweep survives intact', () => {
+      const sweep = { shape: 'saw', from: 400, to: 5000, slow: 4 };
+      expect(lpf(sweep)).toEqual(sweep);
+    });
+
+    test('a shape that is not a shape becomes one, rather than reaching the whitelist', () => {
+      expect((lpf({ shape: 'constructor', from: 300, to: 4000, slow: 8 }) as Sweep).shape).toBe('sine');
+      expect((lpf({ shape: 42 }) as Sweep).shape).toBe('sine');
+    });
+
+    test('the ends are clamped, and their order is left alone because it is meaning', () => {
+      // `from` above `to` is a falling sweep, not a mistake to be tidied up.
+      expect(lpf({ shape: 'sine', from: 9e9, to: -5, slow: 1 })).toEqual({
+        shape: 'sine',
+        from: 20000,
+        to: 20,
+        slow: 1,
+      });
+      expect((lpf({ shape: 'sine', from: 4000, to: 300, slow: 2 }) as Sweep).from).toBe(4000);
+    });
+
+    test('a missing or absurd rate lands on the corpus default', () => {
+      expect((lpf({ shape: 'sine' }) as Sweep).slow).toBe(8);
+      expect((lpf({ shape: 'sine', slow: 1e6 }) as Sweep).slow).toBe(64);
+    });
+
+    test('a fixed cutoff and off are untouched', () => {
+      expect(lpf(800)).toBe(800);
+      expect(lpf(null)).toBeNull();
+      expect(lpf('loud')).toBe(20000);
+    });
   });
 
   test('and whatever it repairs, the result still evaluates', () => {

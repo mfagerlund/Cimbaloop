@@ -31,14 +31,24 @@ import {
   BASES,
   CELL_NUDGES,
   CUTOFFS,
+  DEFAULT_SWEEP,
   type Cell,
   type CellControl,
   type ChordEdit,
+  type Filter,
   type Loop,
   MAX_LENGTH,
   MAX_SUB,
   NUDGES,
+  SWEEP_ENDS,
+  SWEEP_RATES,
+  SWEEP_SHAPES,
+  type Sweep,
+  type SweepShape,
+  cutoffNow,
+  isSweep,
   lengthOptions,
+  shapeAt,
   type Row,
   SPANS,
   SPEEDS,
@@ -56,6 +66,154 @@ import {
   shiftSteps,
   slotsOf,
 } from './model.ts';
+
+const hz = (v: number): string => (v >= 1000 ? `${v / 1000}k` : String(v));
+
+/**
+ * The sweep, drawn.
+ *
+ * ❗**The one control whose value is a shape, so a readout of numbers does not say what it does.**
+ * Two passes are drawn rather than one: a saw's drop and a square's edge happen *at* the seam, and a
+ * single pass puts them at the boundary where they read as the end of the picture rather than as
+ * part of the sound. `preserveAspectRatio="none"` so the path is authored in a 0..1 box and stretched
+ * — the alternative is recomputing points against a measured width, which is a resize observer for a
+ * decoration.
+ *
+ * Nothing here animates. A moving line would be the playhead problem again (`CLAUDE.md`: anything
+ * per animation frame is a scheduler problem), for a picture that is already legible standing still.
+ */
+function SweepDraw({ sweep }: { sweep: Sweep }): JSX.Element {
+  const PASSES = 2;
+  const N = 96;
+  const top = Math.max(sweep.from, sweep.to);
+  const bottom = Math.min(sweep.from, sweep.to);
+  // `shapeAt` reports 0..1 along the shape's own travel; `range(from, to)` maps that onto from→to,
+  // so a descending sweep (from > to) has to be un-flipped here or the drawing contradicts the text.
+  const y = (v: number): number => {
+    const value = sweep.from + v * (sweep.to - sweep.from);
+    return 1 - (value - bottom) / Math.max(1, top - bottom);
+  };
+  const path = Array.from({ length: N + 1 }, (_, i) => {
+    const t = (i / N) * PASSES;
+    const v = shapeAt(sweep.shape, t);
+    return v === null ? null : `${i === 0 ? 'M' : 'L'}${(i / N).toFixed(4)},${y(v).toFixed(4)}`;
+  });
+  const drawable = path.every((p) => p !== null);
+  return (
+    <div className="sweep" aria-hidden="true">
+      <svg className="sweep__svg" viewBox="0 0 1 1" preserveAspectRatio="none">
+        {drawable ? (
+          <path className="sweep__line" d={path.join(' ')} vectorEffect="non-scaling-stroke" />
+        ) : (
+          // A wander has no line to draw, and inventing a plausible one would be a picture of music
+          // nobody will hear. The band says "somewhere between these, unpredictably".
+          <rect className="sweep__band" x="0" y="0.08" width="1" height="0.84" />
+        )}
+      </svg>
+      <span className="sweep__hi">{hz(top)}</span>
+      <span className="sweep__lo">{hz(bottom)}</span>
+    </div>
+  );
+}
+
+/**
+ * A track's low-pass: off, a fixed cutoff, or a sweep.
+ *
+ * The mode is read off the value rather than stored beside it — `isSweep` *is* the mode — so there is
+ * no second description of the filter to fall out of step with the first. Switching to `sweep` mints
+ * the corpus defaults (`DEFAULT_SWEEP`), and switching away discards them: a sweep the panel is not
+ * showing is a value nothing on screen accounts for, and this is a live editor where the way back is
+ * ctrl+Z rather than a remembered draft.
+ */
+function FilterField({ lpf, onFilter }: { lpf: Filter; onFilter: (f: Filter) => void }): JSX.Element {
+  const sweep = isSweep(lpf) ? lpf : null;
+  const mode = sweep !== null ? 'sweep' : lpf === null ? 'off' : 'fixed';
+  const set = (patch: Partial<Sweep>): void => onFilter({ ...(sweep ?? DEFAULT_SWEEP), ...patch });
+  return (
+    <>
+      <Field
+        label="lpf"
+        hint="Low-pass filter — muffles everything above this pitch. A sweep moves it; ten of the thirty-one tunes measured for this editor drive their filter from a signal rather than pinning it."
+      >
+        <select
+          className="pick"
+          value={mode}
+          onChange={(e) => {
+            const next = e.target.value;
+            onFilter(next === 'off' ? null : next === 'sweep' ? DEFAULT_SWEEP : (cutoffNow(lpf) ?? 800));
+          }}
+        >
+          <option value="off">off</option>
+          <option value="fixed">fixed</option>
+          <option value="sweep">sweep</option>
+        </select>
+        {mode === 'fixed' && (
+          <select className="pick" value={lpf as number} onChange={(e) => onFilter(Number(e.target.value))}>
+            {CUTOFFS.map((v) => (
+              <option key={v} value={v}>
+                {hz(v)} Hz
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+
+      {sweep !== null && (
+        <>
+          <Field label="shape" hint="What the filter does over one pass.">
+            <select
+              className="pick"
+              value={sweep.shape}
+              onChange={(e) => set({ shape: e.target.value as SweepShape })}
+            >
+              {SWEEP_SHAPES.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+
+          <Field
+            label="range"
+            hint="The two ends of the travel. Putting the higher one first makes the sweep fall rather than rise — there is no separate shape for that."
+          >
+            <select className="pick pick--nar" value={sweep.from} onChange={(e) => set({ from: Number(e.target.value) })}>
+              {SWEEP_ENDS.map((v) => (
+                <option key={v} value={v}>
+                  {hz(v)}
+                </option>
+              ))}
+            </select>
+            <span className="pop__to">→</span>
+            <select className="pick pick--nar" value={sweep.to} onChange={(e) => set({ to: Number(e.target.value) })}>
+              {SWEEP_ENDS.map((v) => (
+                <option key={v} value={v}>
+                  {hz(v)}
+                </option>
+              ))}
+            </select>
+          </Field>
+
+          <Field
+            label="rate"
+            hint="Cycles per pass. One is a sweep every bar; eight is movement across a section, which is what the corpus mostly does."
+          >
+            <select className="pick" value={sweep.slow} onChange={(e) => set({ slow: Number(e.target.value) })}>
+              {SWEEP_RATES.map((n) => (
+                <option key={n} value={n}>
+                  {n === 1 ? 'every cycle' : `over ${n} cycles`}
+                </option>
+              ))}
+            </select>
+          </Field>
+
+          <SweepDraw sweep={sweep} />
+        </>
+      )}
+    </>
+  );
+}
 
 /** "back to the row" — shown only when the step is actually overriding something. */
 function Inherit({ on, onClear }: { on: boolean; onClear: () => void }): JSX.Element {
@@ -149,6 +307,8 @@ export function CellMenu({
   const voice = cellVoice(row, c);
   const variants = variantCount(voice.sound);
   const lpf = cellLpf(row, c);
+  /** A swept track owns its filter outright — see `Filter` for why a step cannot join in. */
+  const swept = isSweep(row.lpf);
   const degs = cellDegrees(c);
   /**
    * What the step actually *sounds* — empty at a rest, where `cellDegrees` reports the tonic it
@@ -464,29 +624,45 @@ export function CellMenu({
         <Inherit on={c.speed !== undefined} onClear={() => onClearControl('speed')} />
       </Field>
 
-      <Field label="lpf" hint="Low-pass filter — muffles everything above this pitch.">
+      {/* ❗A sweep and a per-step value are two authorities over one `appLeft` control and cannot be
+          composed — see `Filter`. So the field goes *disabled with the reason on it* rather than
+          quietly storing a number the emitter will not honour: "declines visibly" is what separates
+          a rule from a bug report, and the stored overrides are still there when the sweep goes. */}
+      <Field
+        label="lpf"
+        hint={
+          swept
+            ? 'The track is sweeping its filter, so a step cannot set its own — one moving value and one fixed value per step cannot be spelled as a single control. Set the track back to a fixed cutoff to override a step.'
+            : 'Low-pass filter — muffles everything above this pitch.'
+        }
+      >
         <select
           className="pick"
+          disabled={swept}
           value={c.lpf === undefined ? '' : c.lpf === null ? 'off' : String(c.lpf)}
           onChange={(e) => {
             if (e.target.value === '') onClearControl('lpf');
             else onSet({ lpf: e.target.value === 'off' ? null : Number(e.target.value) });
           }}
         >
-          <option value="">track — {row.lpf === null ? 'off' : `${row.lpf} Hz`}</option>
+          <option value="">
+            track — {swept ? 'sweeping' : row.lpf === null ? 'off' : `${row.lpf as number} Hz`}
+          </option>
           <option value="off">off</option>
-          {CUTOFFS.map((hz) => (
-            <option key={hz} value={hz}>
-              {hz >= 1000 ? `${hz / 1000}k` : hz} Hz
+          {CUTOFFS.map((v) => (
+            <option key={v} value={v}>
+              {v >= 1000 ? `${v / 1000}k` : v} Hz
             </option>
           ))}
         </select>
-        <Inherit on={c.lpf !== undefined} onClear={() => onClearControl('lpf')} />
+        <Inherit on={!swept && c.lpf !== undefined} onClear={() => onClearControl('lpf')} />
       </Field>
+      {swept && <p className="pop__why">the track sweeps its filter — a step cannot override it</p>}
 
       <div className="pop__foot">
         <span className="pop__note">
-          {lpf === null ? 'no filter' : `${lpf} Hz`} · press <kbd>1</kbd>–<kbd>9</kbd> anywhere
+          {swept ? 'swept' : lpf === null ? 'no filter' : `${lpf as number} Hz`} · press <kbd>1</kbd>–
+          <kbd>9</kbd> anywhere
         </span>
         <button type="button" className="toggle toggle--danger" onClick={onClearCell}>
           reset step
@@ -702,23 +878,7 @@ export function RowMenu({
         </select>
       </Field>
 
-      <Field label="lpf" hint="Low-pass filter — muffles everything above this pitch.">
-        <select
-          className="pick"
-          value={row.lpf ?? 0}
-          onChange={(e) => {
-            const v = Number(e.target.value);
-            onRow({ lpf: v === 0 ? null : v });
-          }}
-        >
-          <option value={0}>off</option>
-          {CUTOFFS.map((hz) => (
-            <option key={hz} value={hz}>
-              {hz >= 1000 ? `${hz / 1000}k` : hz} Hz
-            </option>
-          ))}
-        </select>
-      </Field>
+      <FilterField lpf={row.lpf} onFilter={(lpf) => onRow({ lpf })} />
 
       <Field label="rev" hint="Play the cycle backwards.">
         <button

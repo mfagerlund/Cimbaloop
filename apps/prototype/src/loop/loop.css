@@ -26,6 +26,10 @@
   --lit-pitched: #6fd8b2;
   --lit-pitched-soft: #2f6f5c;
   --head: #6fb2d8;
+  /* The drawn filter sweep. Its own name rather than `--head` (which means "where the music is
+     now") or `--lit` (which means "this step sounds"): a colour that says two things says
+     neither, and this is the one place a *value over time* is drawn rather than a position. */
+  --sweep-ink: #b58fd0;
   --bad: #d2705a;
   /* Solo. `--bad`'s counterpart and deliberately not `--lit-pitched`, which already means "this is a
      pitched track" — a colour that says two things says neither on the row where both are true. */
@@ -1972,6 +1976,79 @@ kbd {
 .pop__control .slider {
   flex: 1 1 auto;
   width: auto;
+}
+
+/* The two ends of a sweep share one field, so neither may claim the whole of it. */
+.pop__control .pick--nar {
+  flex: 1 1 0;
+}
+
+.pop__to {
+  flex: 0 0 auto;
+  font: 0.8rem var(--mono);
+  color: var(--ink-faint);
+}
+
+/* Why a control declined — see `.lib__why`. A rule nobody wrote down reads as a broken panel. */
+.pop__why {
+  margin: -0.15rem 0 0 3.7rem;
+  font: 0.72rem var(--mono);
+  color: var(--ink-faint);
+}
+
+/* ── the sweep, drawn ───────────────────────────────────────────────────────────────────────
+ *
+ * A filter that moves is the one control whose value is a shape, and three selects reading
+ * `sine · 300 → 4000 · over 8 cycles` describe it without showing it. The picture is static: a
+ * line that swept in time would be the playhead problem again, on the thread the scheduler
+ * wakes on, for something already legible standing still.
+ */
+
+.sweep {
+  position: relative;
+  margin-left: 3.7rem;
+  height: 2.6rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--ground);
+}
+
+/* `preserveAspectRatio: none` in the markup, so the path is authored in a 0..1 box and stretched
+   to whatever width the panel has. The stroke is kept honest with `vector-effect`. */
+.sweep__svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.sweep__line {
+  fill: none;
+  stroke: var(--sweep-ink);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+/* Perlin has no line to draw — see `SweepDraw`. */
+.sweep__band {
+  fill: var(--sweep-ink);
+  opacity: 0.16;
+}
+
+.sweep__hi,
+.sweep__lo {
+  position: absolute;
+  right: 0.3rem;
+  font: 0.62rem var(--mono);
+  color: var(--ink-faint);
+  pointer-events: none;
+}
+
+.sweep__hi {
+  top: 0.15rem;
+}
+
+.sweep__lo {
+  bottom: 0.15rem;
 }
 
 /* ── the sound browser ──────────────────────────────────────────────────────────────────────

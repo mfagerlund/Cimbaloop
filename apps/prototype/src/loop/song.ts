@@ -43,12 +43,14 @@ import { validateDoc } from '@cimbaloop/loopgraph/validate';
 import type { Key } from './instruments.ts';
 import {
   type Cell,
+  type Filter,
   type Loop,
   type Row,
   cell,
   clampVariant,
   emptyPitchedRow,
   emptyRow,
+  filterKey,
   loopVoices,
   rowChain,
   rowText,
@@ -78,7 +80,8 @@ export interface Track {
   variant: number;
   gain: number;
   speed: number;
-  lpf: number | null;
+  /** A fixed cutoff, a `Sweep`, or off — `model.ts`'s `Filter`. Compared through `filterKey`. */
+  lpf: Filter;
   /** Immutable after creation — see `TrackMix`. */
   pitched: boolean;
   octave: number;
@@ -507,7 +510,10 @@ function chainKey(track: Track, base: number, key: Key, bars: number | null): st
     track.variant,
     track.gain,
     track.speed,
-    track.lpf,
+    // ❗`filterKey`, not the value. A `Sweep` is an object, and joining it into a string writes
+    // `[object Object]` — so two different sweeps on one track would share a cache key and the memo
+    // would hand back the chain built for the other one.
+    filterKey(track.lpf),
     track.pitched,
     track.octave,
   ].join('|');
@@ -874,7 +880,9 @@ const sameTrack = (a: Track, b: Track): boolean =>
   a.variant === b.variant &&
   a.gain === b.gain &&
   a.speed === b.speed &&
-  a.lpf === b.lpf &&
+  // Structural, for the reason above: `===` on two equal sweeps is false, and a track that reports
+  // itself changed on every render re-parses its mini string on the scheduler's thread.
+  filterKey(a.lpf) === filterKey(b.lpf) &&
   a.pitched === b.pitched &&
   a.octave === b.octave &&
   a.muted === b.muted &&

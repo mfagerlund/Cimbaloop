@@ -17,8 +17,16 @@ not one song. `Song` carries `projectId`/`createdAt`/`updatedAt` at `SCHEMA_VERS
 is the async `ProjectStore` (D14) with a map adapter, `idb.ts` the IndexedDB one, and the contract
 suite runs unchanged against both — the server implements the same five methods at R4. The
 countersign is a *human* gate (6–8 people, two sessions a week apart) and is the one thing left.
-**R2 next**, and its order is confirmed: the **sweep** first (`<shape>.range(lo,hi).slow(n)`), then
-`lpenv`/resonance, and the per-step lane last or never (§4.6.1).
+
+**R2 has STARTED (2026-08-05) and its first item is BUILT: the filter sweep.** `Track.lpf` is now a
+`Filter` — a number, a `Sweep` (`{shape, from, to, slow}` emitting `sine.range(300, 4000).slow(8)`),
+or off — with the panel drawing the shape, `cosine`/`perlin`/`range` added to `FULL_VOCABULARY`, and
+**D15** as the precedence rule R2 asked to have written down: **one authority per track**, so a swept
+track has no per-step `lpf` and the step panel declines *visibly* while keeping the stored overrides
+for when the sweep goes. Remaining in R2: `lpenv` + resonance (§4.6.1 item 2), per-track `room`/
+`delay` sends, refusing per-cell `room`/`delay` by test, and the **effect-schema freeze**, which is
+the whole reason R2 precedes R4 and is still open. The per-step lane is last or never. ❗R2 was
+entered on R1's *technical* work; R1's countersign is still outstanding.
 
 **The loop editor now does pitched rows as well as drums** (2026-08-04). A row carries `pitched`,
 and a cell is then a list of **scale degrees** rather than a hit: same click/drag, same wheel (pitch
@@ -81,7 +89,7 @@ node tools/ingest/period-histogram.mjs                    # ~1 min, EXECUTES the
 | `spikes/{b-hotswap,d-orbits,s1-kill}/` | Browser spikes — **run 2026-08-03**, all three answered. `spikes/BROWSER-FINDINGS.md` |
 | `corpus/` | The vendored Strudel corpus + `manifest.json`, `filter-report.json`, `period-histogram.json`. **Generated** — read `corpus/README.md`, never hand-edit |
 | `apps/prototype/` | Phase 0's vertical prototype, **built**. `runtime.ts` is the only file that imports Strudel and doubles as the stand-in for `vocab.ts`; `engine.ts` is the IR hot-swap; `tiles.ts` is the board's model — every edit is a pure `Chain → Chain`, so `tiles.test.ts` tests the board without a browser; `board/` is React (Option A). `level.test.ts` runs P3's winnability gate headlessly |
-| `apps/prototype/src/loop/` | The loop editor — the surface that replaced the board after the playtest. `model.ts` is the whole model (no React, no audio: rows in, `Doc` out); `samples.ts` is the curated drum half of the pack and `instruments.ts` the melodic half (oscillators + melodic samples + the key/mode/octave vocabulary). **A row is `pitched` or not**, and that one flag decides whether a cell is a hit or a scale degree |
+| `apps/prototype/src/loop/` | The loop editor — the surface that replaced the board after the playtest. `model.ts` is the whole model (no React, no audio: rows in, `Doc` out); `samples.ts` is the curated drum half of the pack and `instruments.ts` the melodic half (oscillators + melodic samples + the key/mode/octave vocabulary). **A row is `pitched` or not**, and that one flag decides whether a cell is a hit or a scale degree. `Filter`/`Sweep`/`filterKey`/`shapeAt` are R2's moving low-pass (D15) |
 | `apps/prototype/src/loop/song.ts` | The song model — `Track`/`Part`/`Section`/`Occurrence`, `resolve`, `editRow`/`editPart`, `applyEdit`, `sectionDoc`/`songDoc`, `checkSong`, `songFits`. `Sections.tsx` is the two strips, `history.ts` undo, `storage.ts` the load boundary. `rebuild.test.ts` is the parse-count benchmark |
 | `apps/prototype/src/loop/library.ts` | R1's library — the async `ProjectStore` (D14), `memoryStore`, the pure verbs and `migrate`. `idb.ts` is the IndexedDB adapter, `useLibrary.ts` the React side, `Library.tsx` the panel behind **songs N**. `library.test.ts` runs one contract suite over **both** adapters under `fake-indexeddb`, and holds the source scan proving `readSong` is the only door |
 | `apps/prototype/src/soak/` | `ROADMAP.md` R0's browser soak — `npm run soak`. Mounts the **real editor** and drives its real markup for a stated duration, counting `skip query: too late`. `workload.ts` splits the pure schedule from the DOM driving; the cache toggle is the control run, which is **expected to fail** |
@@ -418,6 +426,12 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
   mini string, so the first string-valued op the editor ever emitted — `.scale("C3:minor")` — came
   out as `.scale(C3:minor)`, which is not valid JavaScript. Generalisation: **a formatter is only
   tested by the argument kinds that have actually occurred**, and adding a kind is where it breaks.
+  ❗**It happened again from the other side, exactly as `ROADMAP.md` §4.6.1 predicted it would.** The
+  filter sweep is the first argument that is a *pattern* — `.lpf(sine.range(300, 4000).slow(8))` —
+  and the two wrong answers are both plausible: quote it and krill reads a step name, fall through
+  the `switch` and it renders `…`, which is a readout that has quietly stopped being source. Emission
+  is now `chainText`/`sourceText`/`argText`, mutually recursive, with `rowText` one call into it, so
+  a chain in argument position is rendered by the same code as a chain at top level.
 
 - **A sample pack's key is a folder name, not a description — `cr` is a RIDE.** Its six files are
   `RIDED0`…`RIDEDA`. `hh`/`hh27`/`drumtraks`/`jazz`/`house` are whole *kits*: `hh:1` is a crash and
@@ -893,6 +907,28 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
   scheduler constraint that killed the float-per-frame playhead, and the reflex fix (smooth = state
   per frame) would have reintroduced it for a visual nicety. `linear`, not `ease` — a marker that
   accelerates between beats lies about where the beat is.
+
+- **🛑 The day a memoised field stops being a scalar, every key and every equality derived from it
+  breaks — and only one of the two directions is loud.** `Track.lpf` became `number | Sweep | null`
+  for R2's filter sweep, and `song.ts` compares a track in two places. `chainKey` joins the fields
+  with `|` into `partChain`'s memo key, where an object stringifies to **`[object Object]`**: two
+  different sweeps on one track hash identically and the memo hands back the chain built for the
+  *other* one — not a slow cache, the **wrong music**, playing a filter the panel is not showing, with
+  no error. `sameTrack`'s `===` fails the opposite way: two structurally equal sweeps are never the
+  same object, so the track reports itself changed on every render and re-parses its mini string on
+  the scheduler's thread. `filterKey` is now the single reading of "the same filter" and both call
+  it. Generalisation: **widening a field's type is a change to every derived comparison, and a
+  stringified key is where a type change goes silent** — `chainKey` still compiled, still ran, and
+  still returned a string.
+
+- **A signal is sampled at the BEGINNING of its span, not the middle.** `@strudel/core`'s
+  `signal.mjs:19` is `new Hap(undefined, state.span, func(state.span.begin, state.controls))`. So a
+  hit reads a swept control at its own **onset**: the first hit of `sine.range(300, 4000)` on an
+  8-step row is 2150 Hz, dead centre of the travel, not the value a quarter-step in. The midpoint is
+  the plausible answer — `appLeft` queries the control over the sound hap's whole span — and the test
+  asserting it was written that way and was corrected by the engine. Matters wherever a *drawing* of
+  a signal sits beside the *sound* of it: the picture is the signal, the music is a set of samples
+  taken off it, and where they are taken is the whole difference.
 
 ## Working on the docs
 

@@ -958,3 +958,65 @@ save and a reload. It was reporting the construction history of an object rather
 it. Arrays are untouched, because order is meaning there. Generalisation: **before comparing
 serialised forms, make the serialisation a function of the value alone** — otherwise the test passes
 or fails on facts about the program rather than about the data.
+
+## D15 — A track's filter is ONE authority, and a sweep is the whole of it
+
+`ROADMAP.md` §4.6.1 item 1, built 2026-08-05. The corpus census above is the *why*; this is the rule
+that had to be written down before the code could be, and R2 asks for it by name ("a named shared
+filter and a per-cell override are two authorities over one value and the rule has to be written
+down").
+
+**`Track.lpf` is a `Filter`: a number, a `Sweep`, or `null`.** A `Sweep` is `{shape, from, to,
+slow}` and emits `sine.range(300, 4000).slow(8)`. `from` may be above `to` — `range` is
+`mul(to − from).add(from)`, so a descending sweep needs no second shape and the vocabulary stays one
+name smaller.
+
+**A swept track has no per-step filter, and this is forced rather than chosen.** `lpf` applies
+`appLeft`, so `.lpf(sweep).lpf("800 20000 …")` does not blend the two — the second replaces the
+first outright, and every step *without* an override would stamp `LPF_OPEN` over the sweep and
+delete it. There is no spelling of "the sweep, except here". So:
+
+- the step panel's `lpf` field is **disabled with the reason on it** while the track sweeps — a rule
+  nobody drew is a bug report waiting (the `.hits__b:disabled` lesson);
+- the stored per-cell values are **left alone**, so turning the sweep off hands them straight back.
+  Same discipline as `Row.hold`: a stored *request* the emitter may decline to honour, never a
+  stored value the emitter silently disagrees with.
+
+**Rejected: making the per-step lane multiply the sweep** (`.lpf(sine.range(…).mul("1 1 .5 1"))`).
+It composes, and it changes what a per-cell value *means* from a cutoff in Hz to a factor — a second
+unit for one control, in the panel that already has to explain three.
+
+**Two consequences recorded so they are not rediscovered.**
+
+- ❗**`perlin` is deterministic and aperiodic**, and both halves matter. It is `signal((t, controls)
+  => _perlin(t, controls.randSeed))` — a pure function of its `State`, so `signals.ts`'s behavioural
+  gate passes it and P8's warning about stochastic patterns does not apply. But `period.ts` classes
+  it under `APERIODIC_SIGNALS`, so **a track sweeping with perlin has no period** and can never be a
+  level's removable layer. Admitted anyway (4 of 24 corpus uses); the disqualification is a known
+  property, not a surprise waiting in Phase 5.
+- ❗**`filterKey` is the single reading of "the same filter"**, because `song.ts` compares a track
+  two ways and both broke on an object. `chainKey` joins the fields into a string, where a `Sweep`
+  becomes `[object Object]` — two different sweeps hash identically and `partChain`'s memo returns
+  the chain built for the *other* one, which is the music not following the control. `sameTrack`'s
+  `===` fails the opposite way, reporting every structurally equal sweep as a change and re-parsing
+  on the scheduler's thread. **Generalisation: the day a memoised field stops being a scalar, every
+  key and every equality derived from it is a bug — and one of the two directions is silent and
+  wrong rather than merely slow.**
+
+**Verified — a signal is sampled at the BEGINNING of its span, not the middle.** `signal.mjs:19` is
+`new Hap(undefined, state.span, func(state.span.begin, state.controls))`. So a hit reads the sweep
+at its own **onset**: the first hit of `sine.range(300, 4000)` on an 8-step row is 2150 Hz, the dead
+centre of the travel, not the value a quarter-step later. The test asserting this was written the
+other way round — `appLeft` queries the control over the sound hap's whole span, which makes the
+midpoint the plausible answer — and the engine corrected it. Nothing in the editor depends on which
+it is; it is recorded because the panel draws the *signal* while the music is a set of samples taken
+off it, and where they are taken is the entire difference between the picture and the sound.
+
+**`shapeAt` is a second derivation of what the engine computes, and is checked against it.** The
+panel draws the sweep because it is the one control whose value is a shape and three selects reading
+`sine · 300 → 4000 · over 8 cycles` describe it without showing it. Deriving one fact twice is the
+shape this project has been bitten by (the three-step tie the row and the roll disagreed about), so
+`model.test.ts` queries the real signal and asserts the five formulas against it — the same
+discipline that caught the multi-word `.scale()` bug. `perlin` returns `null` and the panel draws a
+band instead of a line: a plausible squiggle that is not the one you will hear is worth less than
+saying so.

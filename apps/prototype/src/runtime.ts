@@ -119,6 +119,22 @@ export const FULL_VOCABULARY = vocabulary({
   saw: core.saw,
   tri: core.tri,
   square: core.square,
+  cosine: core.cosine,
+  /**
+   * ❗Deterministic but **aperiodic**. `perlin` is `signal((t, controls) => _perlin(t,
+   * controls.randSeed))` — a pure function of its `State`, so `signals.ts`'s behavioural gate (query
+   * twice at different wall-clock times, require identical haps) passes it, and P8's warning about
+   * stochastic patterns does not apply. What does apply is `period.ts`, which lists it under
+   * `APERIODIC_SIGNALS`: a track sweeping with perlin has no period, so it can never be a level's
+   * removable layer. That is a real consequence of admitting it and the reason it is written here.
+   */
+  perlin: core.perlin,
+  /**
+   * `range(min, max, pat)` — the sweep's other half, and the reason a signal is usable at all: a raw
+   * `sine` is 0..1, which as a cutoff is inaudible. Registered with the pattern last
+   * (`pattern.mjs:1771`), which is exactly the curried form `applyOp` calls.
+   */
+  range: core.range,
 
   // ❗see the note above — required by evalLayer, exposed in no palette
   orbit: core.orbit,
