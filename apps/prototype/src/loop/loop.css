@@ -2575,6 +2575,37 @@ kbd {
   color: var(--ink);
 }
 
+/**
+ * Naming a song before it exists.
+ *
+ * ❗A step *inside* this panel rather than a modal over it — `Library.tsx` records the mechanical
+ * reason (two capture-phase window listeners, one Escape, both close). It reads as a step because it
+ * replaces the tools row it was launched from, which is the same move a delete makes on its own row.
+ */
+.lib__ask {
+  display: block;
+  margin: 0.9rem 0 0.35rem;
+  color: var(--ink);
+  font: 0.85rem var(--mono);
+}
+
+/* The reason the button is off, beside the field, before the press. `--ink-dim` and not
+   `--ink-faint`: it is the only thing that says what to change. */
+.lib__why {
+  margin: 0.35rem 0 0;
+  font-size: 0.78rem;
+  color: var(--ink-dim);
+}
+
+/* ❗The first disabled `.add__b` in the app — "create" with an empty or taken name. Without this it
+   is pixel-identical to a working button, which is the failure `css.test.ts` guards. */
+.add__b:disabled {
+  opacity: 0.4;
+  cursor: default;
+  border-color: var(--line);
+  color: var(--ink-faint);
+}
+
 .lib__input {
   flex: 1;
   padding: 0.3rem 0.45rem;

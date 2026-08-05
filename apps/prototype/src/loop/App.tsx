@@ -628,8 +628,44 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
           too many: a sentence printed permanently over an instrument is read once and occupies the
           surface forever. Everything it said is the opening of `EditorHelp`, behind the ⓘ in the
           transport — which is labelled, because a bare ⓘ is a button nobody presses. */}
+      {/**
+        * ❗**The header is where the app is, the transport is where the music is.** It held one
+        * title and nothing else, at full width, while the bar below carried the play button, four
+        * readouts, two add buttons and four toggles — so anything about *the document as a whole*
+        * had to queue behind the controls for the loop. "— loop editor" was describing the surface
+        * to somebody already looking at it.
+        *
+        * The line under `.top__bar` is now the division: which song, and the shelf it came from.
+        * What stays below is what acts on the music — tempo, grid, key, preset, ▶, the tracks.
+        *
+        * ❗Zen hides this row *and* `.transport__stats`, which is why the chip could move without
+        * changing what zen does. The manual and the Strudel panel deliberately did **not** come with
+        * it: the zen docblock lists them among the things that stay, and hiding this row would have
+        * silently taken them out of the mode.
+        */}
       <header className="top__bar">
-        <h1>Cimbaloop — loop editor</h1>
+        <h1>Cimbaloop</h1>
+
+        <button
+          type="button"
+          className={`chip chip--song ${shelf ? 'chip--on' : ''}`}
+          onClick={() => {
+            // ❗Re-list on opening, not on every save. A save happens once a second while editing
+            // and only patches the row it wrote, so its size is one edit stale and another tab's
+            // work is invisible — both fine until somebody is actually *looking* at the list.
+            if (!shelf) library.refresh();
+            setShelf(!shelf);
+          }}
+          title={`“${song.name}” — the song you have open. Click for every song this browser is holding: open another, rename, copy, delete, or start a new one. Saving is automatic; export from the bpm panel to keep a file.`}
+        >
+          <span className="chip__k">song</span>
+          <span className="chip__v">{song.name}</span>
+          {/* ❗The count only appears when there is somewhere to go. "song untitled 1" invites the
+              question "one what?" on the first run, which is the one run nobody has a library. */}
+          {library.ready && library.rows.length > 1 && (
+            <span className="chip__n">of {library.rows.length}</span>
+          )}
+        </button>
       </header>
 
       {/**
@@ -692,39 +728,6 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
         </div>
 
         <div className="transport__stats">
-          {/**
-            * ❗**The song's own name, and it is first.** It was nowhere on screen at all: the editor
-            * showed a tempo, a grid, a key and a preset, so the thing you were working on read as
-            * *the* loop rather than as one named document among several — and with nothing saying
-            * you had a song, there was no reason to go looking for a shelf of them. Reported, on the
-            * day the library shipped, as "how do I switch between songs? where's the list?", with
-            * the button visible in this very bar.
-            *
-            * A chip rather than a fifth `.toggle` for the reason the other four are chips: a readout
-            * *is* the button that opens the panel behind it. `zen`/`strudel`/ⓘ are modes and prose;
-            * this is a fact about the document, which is what this group is.
-            */}
-          <button
-            type="button"
-            className={`chip chip--song ${shelf ? 'chip--on' : ''}`}
-            onClick={() => {
-              // ❗Re-list on opening, not on every save. A save happens once a second while editing
-              // and only patches the row it wrote, so its size is one edit stale and another tab's
-              // work is invisible — both fine until somebody is actually *looking* at the list.
-              if (!shelf) library.refresh();
-              setShelf(!shelf);
-            }}
-            title={`“${song.name}” — the song you have open. Click for every song this browser is holding: open another, rename, copy, delete, or start a new one. Saving is automatic; export from the bpm panel to keep a file.`}
-          >
-            <span className="chip__k">song</span>
-            <span className="chip__v">{song.name}</span>
-            {/* ❗The count only appears when there is somewhere to go. "song untitled 1" invites the
-                question "one what?" on the first run, which is the one run nobody has a library. */}
-            {library.ready && library.rows.length > 1 && (
-              <span className="chip__n">of {library.rows.length}</span>
-            )}
-          </button>
-
           <button
             type="button"
             className="chip"
@@ -1001,10 +1004,10 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
           // ❗A new song is `starterSong`, not an empty grid — the same thing a first-ever boot puts
           // on screen. Four silent rows are a worse invitation than a beat you can immediately
           // change, and this app has no "play this to hear what it does" step to fall back on.
-          onNew={() => openSong({ ...starterSong(), name: 'untitled' })}
-          onDuplicate={() => {
+          onNew={(name) => openSong({ ...starterSong(), name })}
+          onDuplicate={(name) => {
             void library
-              .duplicate(song, new Date().toISOString())
+              .duplicate(song, new Date().toISOString(), name)
               .then((copy) => copy !== null && openSong(copy));
           }}
           // ❗Renaming the open song has to change the **document**, not just the shelf: the autosave

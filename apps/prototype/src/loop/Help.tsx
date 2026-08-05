@@ -309,7 +309,7 @@ export function LibraryHelp(): JSX.Element {
         working on, at the section you were editing.
       </p>
       <p>
-        The first readout in the transport is <strong>the song you have open</strong> —{' '}
+        Beside the title at the top is <strong>the song you have open</strong> —{' '}
         <kbd>song first beat</kbd> — and it reads <kbd>of 3</kbd> when there are others. Click it for{' '}
         <strong>everything this browser is holding</strong>: click a song to open it, <kbd>✎</kbd> to
         rename, <kbd>✕</kbd> to delete, <kbd>+ new song</kbd> to start another. The one you were on
@@ -320,6 +320,12 @@ export function LibraryHelp(): JSX.Element {
         <kbd>duplicate this one</kbd> copies the song you have open and switches to the copy, leaving
         the original untouched. That is how to try a different arrangement without risking the one
         that already works.
+      </p>
+      <p>
+        Both of those <strong>ask for a name first</strong>, and will not proceed without one or with
+        a name you have already used. It is two seconds now against a list of untitled songs later —
+        the name is what you will be looking for, and nothing else in the list tells one song from
+        another.
       </p>
       <p className="modal__aside">
         The library lives <em>in this browser, on this machine</em> — not in an account. Another

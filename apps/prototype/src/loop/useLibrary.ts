@@ -49,7 +49,7 @@ export interface Library {
   refresh: () => void;
   read: (projectId: ProjectId) => Promise<Song | null>;
   save: (song: Song, at: string) => Promise<Song | null>;
-  duplicate: (song: Song, at: string) => Promise<Song | null>;
+  duplicate: (song: Song, at: string, name?: string) => Promise<Song | null>;
   remove: (projectId: ProjectId) => Promise<void>;
 }
 
@@ -189,8 +189,8 @@ export function useLibrary({
   );
 
   const duplicate = useCallback(
-    async (song: Song, at: string): Promise<Song | null> => {
-      const copy = duplicateProject(song, at);
+    async (song: Song, at: string, name?: string): Promise<Song | null> => {
+      const copy = duplicateProject(song, at, name);
       const out = await store.write(copy, at);
       if (!report(out)) return null;
       refresh();

@@ -19,7 +19,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { starterSong, type Song } from './song.ts';
 import { readSong, serialiseSong } from './storage.ts';
 import { idbStore } from './idb.ts';
-import { size, when } from './Library.tsx';
+import { nameOf, nextFree, size, when } from './Library.tsx';
 import {
   type ProjectStore,
   duplicateProject,
@@ -307,6 +307,39 @@ describe('there is one door', () => {
       expect(text, `${file} does not import readSong`).toContain('readSong');
       expect(text, `${file} keeps a Song object rather than its bytes`).toContain('serialiseSong');
     }
+  });
+});
+
+/**
+ * ❗**A song is named before it exists, and the panel refuses rather than repairing.**
+ *
+ * Asked for as "when creating a new song or copying an existing one, popup a name modal forcing the
+ * user to provide a name". The forcing part is a *decline*, so it obeys this codebase's standing
+ * rule about declines: the button is disabled from the same expression the commit guards on, and
+ * the reason is on screen next to it.
+ */
+describe('naming a song that does not exist yet', () => {
+  const taken = (...names: string[]): Set<string> => new Set(names.map((n) => n.toLowerCase()));
+
+  test('a copy is proposed a free name rather than a taken one', () => {
+    expect(nextFree('verse copy', taken('other'))).toBe('verse copy');
+    expect(nextFree('verse copy', taken('verse copy'))).toBe('verse copy 2');
+    expect(nextFree('verse copy', taken('verse copy', 'verse copy 2'))).toBe('verse copy 3');
+  });
+
+  /**
+   * ❗Case-insensitively, because the question the list answers is *which one is which* and "Verse"
+   * beside "verse" answers it no better than two identical rows. The proposal has to agree with the
+   * refusal or the panel opens already declining, which reads as broken rather than as careful.
+   */
+  test('the clash it proposes around is the same clash it refuses on', () => {
+    expect(nextFree('Verse copy', taken('verse copy'))).toBe('Verse copy 2');
+  });
+
+  test('the open song is named from the list, and says something before the list arrives', () => {
+    const rows = [{ projectId: 'g1', name: 'verse', createdAt: AT, updatedAt: AT, bytes: 1 }];
+    expect(nameOf(rows, 'g1')).toBe('verse');
+    expect(nameOf([], 'g1')).toBe('this song');
   });
 });
 

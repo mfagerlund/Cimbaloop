@@ -28,8 +28,8 @@ export interface LibraryProps {
   /** True while the open song has unsaved changes — see `App`'s autosave. */
   saved: string;
   onOpen: (projectId: ProjectId) => void;
-  onNew: () => void;
-  onDuplicate: () => void;
+  onNew: (name: string) => void;
+  onDuplicate: (name: string) => void;
   onRename: (projectId: ProjectId, name: string) => void;
   onRemove: (projectId: ProjectId) => void;
   onClose: () => void;
@@ -37,6 +37,23 @@ export interface LibraryProps {
 
 /** What one row is doing. Never two at once — a list with two open editors is a list you misread. */
 type RowMode = { kind: 'delete' | 'rename'; projectId: ProjectId } | null;
+
+/**
+ * Naming a song that does not exist yet.
+ *
+ * ❗**A step inside this panel, not a modal on top of it** — and the reason is mechanical rather
+ * than aesthetic. `Modal` listens for keys **capture-phase on `window`** and stops propagation, so
+ * that Escape closes it without also closing the popover underneath and a digit typed while reading
+ * cannot paint the grid. Two of those on the same node fire in *registration* order, and
+ * `stopPropagation` does not stop a sibling listener on the same target — so Escape in a nested
+ * naming modal would reach the library's handler first and dismiss **both**, losing the half-typed
+ * name and the list behind it. Stacking modals would need `stopImmediatePropagation` plus a rule
+ * about who owns the window, for a naming field.
+ *
+ * It is also the idiom this panel already uses: a delete turns its row into a question, a rename
+ * turns it into a field. This is the same move, one level up.
+ */
+type Naming = { kind: 'new' | 'copy' } | null;
 
 export function Library({
   rows,
@@ -52,6 +69,38 @@ export function Library({
 }: LibraryProps): JSX.Element {
   const [mode, setMode] = useState<RowMode>(null);
   const [draft, setDraft] = useState('');
+  const [naming, setNaming] = useState<Naming>(null);
+  const [fresh, setFresh] = useState('');
+  /**
+   * ❗**Taken/blank is computed, and the button is disabled from the same expression the commit
+   * guards on** — the `stackCell` rule: a panel that re-derives its own enabling condition is a
+   * panel whose button and behaviour can disagree. A duplicate name is refused rather than allowed
+   * with a warning, because two rows reading "verse" in a list whose whole job is *which one is
+   * which* is the state this modal exists to prevent.
+   */
+  const taken = new Set(rows.map((r) => r.name.trim().toLowerCase()));
+  const wanted = fresh.trim();
+  const clash = wanted !== '' && taken.has(wanted.toLowerCase());
+  const canName = wanted !== '' && !clash;
+
+  const begin = (kind: 'new' | 'copy'): void => {
+    setMode(null);
+    // ❗The copy arrives with a proposal, the new song with an empty field. A default like
+    // "untitled" is a name people accept without reading, and a library of untitleds is the thing
+    // that makes a list useless — but "<name> copy" is a real answer to a question with one.
+    setFresh(kind === 'copy' ? nextFree(`${nameOf(rows, openId)} copy`, taken) : '');
+    setNaming({ kind });
+  };
+
+  const commit = (): void => {
+    if (!canName || naming === null) return;
+    const name = wanted.slice(0, 60);
+    const kind = naming.kind;
+    setNaming(null);
+    setFresh('');
+    if (kind === 'new') onNew(name);
+    else onDuplicate(name);
+  };
 
   return (
     <Modal title="Your songs" onClose={onClose}>
@@ -62,21 +111,60 @@ export function Library({
           keep a copy that outlives the browser’s storage.
         </p>
 
-        <div className="lib__tools">
-          <button type="button" className="add__b add__b--drum" onClick={onNew}>
-            + new song
-          </button>
-          <button
-            type="button"
-            className="toggle"
-            onClick={onDuplicate}
-            title="Copy the song you have open, under a new name, and switch to the copy. The original is left exactly as it is — this is how you try an arrangement without risking the one that works."
-          >
-            duplicate this one
-          </button>
-          <span className="spacer" />
-          <span className="lib__saved">{saved}</span>
-        </div>
+        {naming === null ? (
+          <div className="lib__tools">
+            <button type="button" className="add__b add__b--drum" onClick={() => begin('new')}>
+              + new song
+            </button>
+            <button
+              type="button"
+              className="toggle"
+              onClick={() => begin('copy')}
+              title="Copy the song you have open, under a name you choose, and switch to the copy. The original is left exactly as it is — this is how you try an arrangement without risking the one that works."
+            >
+              duplicate this one
+            </button>
+            <span className="spacer" />
+            <span className="lib__saved">{saved}</span>
+          </div>
+        ) : (
+          <div className="lib__name-it">
+            <label className="lib__ask" htmlFor="lib-name">
+              {naming.kind === 'new'
+                ? 'What is this song called?'
+                : `Call the copy of “${nameOf(rows, openId)}”:`}
+            </label>
+            <div className="lib__tools">
+              <input
+                id="lib-name"
+                className="lib__input"
+                value={fresh}
+                autoFocus
+                maxLength={60}
+                placeholder={naming.kind === 'new' ? 'verse idea, take 2, saturday…' : ''}
+                onChange={(e) => setFresh(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') commit();
+                  if (e.key === 'Escape') setNaming(null);
+                }}
+              />
+              <button type="button" className="add__b add__b--drum" onClick={commit} disabled={!canName}>
+                {naming.kind === 'new' ? 'create' : 'copy'}
+              </button>
+              <button type="button" className="lib__b" onClick={() => setNaming(null)}>
+                cancel
+              </button>
+            </div>
+            {/* ❗Says *why* it is refusing, next to the field, before the press. A disabled button
+                with no reason beside it is the failure the `:disabled` guard exists for, one step
+                further along: it is drawn as declining and still does not say what to change. */}
+            <p className="lib__why">
+              {clash
+                ? `You already have a song called “${wanted}”. Two rows with one name is the thing this list cannot help you with.`
+                : 'It needs a name — this is what you will look for in the list later. You can rename it any time.'}
+            </p>
+          </div>
+        )}
 
         {!ready && <p className="lib__empty">looking…</p>}
         {ready && rows.length === 0 && (
@@ -190,6 +278,26 @@ export function Library({
       </div>
     </Modal>
   );
+}
+
+/** The open song's name, from the list. `?` only before the first list resolves. */
+export const nameOf = (rows: readonly SongSummary[], projectId: ProjectId): string =>
+  rows.find((r) => r.projectId === projectId)?.name ?? 'this song';
+
+/**
+ * `verse copy`, `verse copy 2`, `verse copy 3` — the first one nobody has.
+ *
+ * ❗A *proposal*, not a repair: the field still has to be confirmed, and it is still refused if the
+ * player edits it into a name that exists. Proposing something already taken would put the panel in
+ * its own refusal state on arrival, which reads as broken rather than as careful.
+ */
+export function nextFree(wanted: string, taken: ReadonlySet<string>): string {
+  if (!taken.has(wanted.toLowerCase())) return wanted;
+  for (let n = 2; n < 1000; n++) {
+    const tried = `${wanted} ${n}`;
+    if (!taken.has(tried.toLowerCase())) return tried;
+  }
+  return wanted;
 }
 
 /**
