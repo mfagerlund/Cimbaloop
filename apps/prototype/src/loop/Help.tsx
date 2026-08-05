@@ -313,12 +313,14 @@ export function ArrangeHelp(): JSX.Element {
         not how many times it plays.
       </p>
       <p>
-        The lower strip is <strong>the song</strong>: each block is one pass, in order, drawn to its
-        own length — so a 2-bar intro next to an 8-bar chorus is a quarter of the width and the shape
-        of the arrangement is readable without counting. <kbd>◂</kbd> <kbd>▸</kbd> move a pass,{' '}
-        <kbd>+</kbd> adds another pass of the same section right after it, and <kbd>×</kbd> removes
-        it. <strong>Three of A is three blocks</strong> — there is no repeat count, because a repeat
-        is a pass like any other, and each one can be moved or dropped on its own.
+        The lower strip is <strong>the song</strong>: each block is one pass, in order, and{' '}
+        <strong>one bar is always the same width</strong> — the faint lines inside a block are its
+        bars, so you can count them, and an 8-bar chorus looks the same wherever it appears. A long
+        song scrolls sideways, the way a long track does. <strong>Drag a block to move it</strong>{' '}
+        (<kbd>←</kbd> <kbd>→</kbd> do it from the keyboard), <kbd>+</kbd> adds another pass of the
+        same section right after it, and <kbd>×</kbd> removes it. <strong>Three of A is three
+        blocks</strong> — there is no repeat count, because a repeat is a pass like any other, and
+        each one can be moved or dropped on its own.
       </p>
       <p>
         <kbd>loop</kbd> plays the one section you are editing, over and over — what you want while

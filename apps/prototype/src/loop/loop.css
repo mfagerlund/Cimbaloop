@@ -595,31 +595,87 @@ kbd {
  * cannot hit is worse than a block drawn slightly too wide.
  */
 .strip {
-  --total: 1;
+  /**
+   * ❗**One bar is `--bar` wide, everywhere, always** — the grid's `--cell` discipline one scale up.
+   * The first version was `flex: var(--bars) 1 0`, a share of the container, and it was reported as
+   * hard to read: a bar was a different distance in every song and a different distance after every
+   * edit, so comparing two sections meant counting rather than looking. Fixed, an 8-bar chorus is
+   * the same object wherever it appears and a long song scrolls — which is what a long row does.
+   */
+  --bar: 2rem;
   display: flex;
   align-items: stretch;
   gap: 0.2rem;
   flex: 1;
+  min-width: 0;
   min-height: 2.1rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
 }
 
 .strip__b {
   --bars: 1;
-  flex: var(--bars) 1 0;
-  /* Four tools at 1.1rem plus a name that must still show a letter or two. Raised from 4.4rem when
-     the block gained its own repeat button — a tool that is clipped out of the block is not a route. */
-  min-width: 5.9rem;
+  flex: none;
+  width: calc(var(--bars) * var(--bar));
+  /**
+   * ❗The clamp is where the scale stops telling the truth, so it is set as low as the contents
+   * allow: a grip, two tools, and enough of the name to recognise. At `--bar: 2rem` it bites at
+   * one and two bars only — every common section length (4, 8, 16, 32) is drawn exactly to scale.
+   */
+  min-width: 4.6rem;
   position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.2rem;
-  padding: 0 0.15rem 0 0.4rem;
+  gap: 0.15rem;
+  padding: 0 0.15rem 0 0.2rem;
   overflow: hidden;
+  cursor: grab;
+  touch-action: none;
   border: 1px solid var(--line-strong);
   border-radius: 6px;
-  background: linear-gradient(180deg, var(--panel-lift), var(--panel));
+  /**
+   * ❗**The ticks are the payoff of a fixed unit** — one hairline per bar, so a block can be
+   * *counted* rather than trusted. `background-size` pins the repeat to the block's true bar span
+   * and `no-repeat` stops it, or a block widened by `min-width` would draw more bars than it has:
+   * a scale that lies exactly where it was clamped is worse than no scale.
+   */
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      transparent 0 calc(var(--bar) - 1px),
+      rgb(233 235 227 / 0.11) calc(var(--bar) - 1px) var(--bar)
+    ),
+    linear-gradient(180deg, var(--panel-lift), var(--panel));
+  background-size: calc(var(--bars) * var(--bar)) 100%, auto;
+  background-repeat: no-repeat, repeat;
   transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.strip__b:focus-visible {
+  outline: 1px solid var(--lit);
+  outline-offset: 1px;
+}
+
+/**
+ * The block being dragged. Lifted rather than ghosted: the preview under it is already showing what
+ * the release would do, so the one thing this has to say is "you are holding this".
+ */
+.strip__b--drag {
+  cursor: grabbing;
+  z-index: 2;
+  border-color: var(--lit);
+  box-shadow: 0 0 0 1px var(--lit), 0 6px 16px -6px rgb(0 0 0 / 0.7);
+}
+
+/* Always drawn, never on hover. It is the only thing that says this block can be picked up. */
+.strip__grip {
+  flex: none;
+  font: 0.7rem var(--mono);
+  line-height: 1;
+  color: var(--ink-faint);
+  padding: 0 0.05rem;
 }
 
 .strip__b:hover {

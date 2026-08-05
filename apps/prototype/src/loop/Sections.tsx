@@ -18,17 +18,22 @@
  * and the gesture that does make three passes lives on the block it repeats, not only in the
  * palette. Rejecting a repeat count in the model obliges the surface to say what it counts instead.
  *
- * ❗**The song strip is proportional.** A 2-bar intro next to an 8-bar chorus is a quarter of the
- * width, because that is the one thing a strip can show that a list cannot — the *shape* of an
- * arrangement, read at a glance. The playhead is a position within it, and both come from
- * `placeSong`, so they cannot disagree about where a section starts.
+ * ❗**A bar is a fixed width, not a share of the container** — `--bar`, the same discipline as the
+ * grid's `--cell`, and for the same reason. Proportional-to-the-container was the first version and
+ * it could not be read: a bar was a different distance in every song and a *different distance after
+ * every edit*, so the one question the strip exists to answer — how long is this, next to that —
+ * needed counting rather than looking. Fixed, the ticks inside a block are countable, an 8-bar
+ * chorus is the same object wherever it appears, and a long song scrolls, which is what the grid
+ * does with a long row. The playhead is a position within it, and both come from `placeSong`, so
+ * they cannot disagree about where a section starts.
  */
-import type { CSSProperties, JSX } from 'react';
+import type { CSSProperties, JSX, PointerEvent as ReactPointerEvent } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import {
   MAX_BARS,
   MAX_OCCURRENCES,
   MAX_SECTIONS,
+  type OccurrenceId,
   SECTION_BARS,
   type Section,
   type SectionId,
@@ -53,10 +58,84 @@ export interface SectionsProps {
   onDuplicate: (id: SectionId) => void;
 }
 
+/**
+ * A reorder in progress.
+ *
+ * ❗**`mids` is a snapshot taken before anything moves**, and that is what makes the gesture
+ * predictable. The preview reorders the blocks under the pointer, so measuring live would mean
+ * measuring a layout the drag itself is changing — the block you are holding jumps out from under
+ * you and back, once per frame. Frozen, "where you point" means one thing for the whole drag.
+ */
+interface Drag {
+  id: OccurrenceId;
+  from: number;
+  to: number;
+  /** Horizontal centre of every block, in client coordinates, as the strip was when the drag began. */
+  mids: number[];
+}
+
+/** Where an insertion at `x` lands, expressed as the index the held block would end up at. */
+function slotAt(mids: number[], from: number, x: number): number {
+  let p = 0;
+  while (p < mids.length && x > mids[p]!) p++;
+  const to = p > from ? p - 1 : p;
+  return Math.max(0, Math.min(mids.length - 1, to));
+}
+
+const reordered = <T,>(list: T[], from: number, to: number): T[] => {
+  const next = [...list];
+  next.splice(to, 0, ...next.splice(from, 1));
+  return next;
+};
+
 export function Sections(props: SectionsProps): JSX.Element {
   const { song, current } = props;
   const placed = placeSong(song);
   const total = songLength(song);
+  const strip = useRef<HTMLDivElement>(null);
+  const [drag, setDrag] = useState<Drag | null>(null);
+
+  /* Compared by id rather than by index, because during a drag the drawn order is the *preview* and
+     the index of the sounding pass is a fact about the real one. */
+  const playingId = props.playing === null ? null : (placed[props.playing]?.occurrence.id ?? null);
+  const order = drag && drag.to !== drag.from ? reordered(placed, drag.from, drag.to) : placed;
+
+  /**
+   * ❗**Picking up a block selects it immediately, and only the reorder waits for the release.**
+   * The roll's move-or-click needed a `moved` flag because its two meanings were both destructive;
+   * here the click's meaning — edit this section — is harmless and wanted either way, so a drag can
+   * simply do both and there is no gesture to disambiguate.
+   */
+  const grab = (e: ReactPointerEvent<HTMLDivElement>, i: number, p: (typeof placed)[number]) => {
+    if (e.button !== 0 || (e.target as HTMLElement).closest('button')) return;
+    props.onCurrent(p.occurrence.sectionId);
+    const blocks = strip.current?.children;
+    if (!blocks || blocks.length < 2) return;
+    const mids = Array.from(blocks, (b) => {
+      const r = b.getBoundingClientRect();
+      return (r.left + r.right) / 2;
+    });
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setDrag({ id: p.occurrence.id, from: i, to: i, mids });
+  };
+
+  const over = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const x = e.clientX;
+    setDrag((d) => {
+      if (!d) return d;
+      const to = slotAt(d.mids, d.from, x);
+      return to === d.to ? d : { ...d, to };
+    });
+  };
+
+  /* Read from the closure, not from a `setDrag` updater — an updater may run more than once, and
+     committing the reorder twice would move the block twice. */
+  const drop = () => {
+    if (drag && drag.to !== drag.from) {
+      props.onEdit({ kind: 'song.reorder', occurrenceId: drag.id, by: drag.to - drag.from });
+    }
+    setDrag(null);
+  };
 
   return (
     <div className="arr">
@@ -102,47 +181,46 @@ export function Sections(props: SectionsProps): JSX.Element {
         >
           song
         </span>
-        {/* ❗`--total` is the strip's own scale, so every block is `bars / total` of the width and
-            the playhead is a fraction of the same number. Written from here because it is a property
-            of the arrangement, not of the stylesheet. */}
-        <div className="strip" style={{ '--total': String(Math.max(1, total)) } as CSSProperties}>
-          {placed.map((p, i) => (
+        <div className="strip" ref={strip} role="list" aria-label="the arrangement">
+          {order.map((p, i) => (
+            /* ❗The whole block is the drag handle, so it is a `div` with a keyboard route rather
+               than a `button` — a button that also swallows pointermove is a control fighting its
+               own semantics, and the grip glyph is drawn rather than revealed because a hover-only
+               affordance is not a route. */
             <div
               key={p.occurrence.id}
-              className={`strip__b ${p.occurrence.sectionId === current ? 'strip__b--sel' : ''} ${
-                props.playing === i ? 'strip__b--on' : ''
-              }`}
+              className={[
+                'strip__b',
+                p.occurrence.sectionId === current ? 'strip__b--sel' : '',
+                p.occurrence.id === playingId ? 'strip__b--on' : '',
+                p.occurrence.id === drag?.id ? 'strip__b--drag' : '',
+              ]
+                .filter(Boolean)
+                .join(' ')}
               style={{ '--bars': String(p.bars) } as CSSProperties}
+              tabIndex={0}
+              role="listitem"
+              aria-label={`pass ${i + 1}, ${p.section?.name ?? '?'}, ${p.bars} bars`}
+              title={`${p.section?.name ?? '?'} — ${p.bars} ${p.bars === 1 ? 'bar' : 'bars'}, from bar ${p.start + 1}.\nClick to edit this section, drag to move this pass. ← → move it too.`}
+              onPointerDown={(e) => grab(e, i, p)}
+              onPointerMove={drag ? over : undefined}
+              onPointerUp={drag ? drop : undefined}
+              onPointerCancel={() => setDrag(null)}
+              onKeyDown={(e) => {
+                /* The keyboard route the arrows used to be. Plain ←/→ do nothing on a focused block
+                   otherwise, and reordering by drag alone would leave the surface with exactly one
+                   route — which is the failure this editor has already shipped twice. */
+                const by = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
+                if (by === 0) return;
+                e.preventDefault();
+                props.onEdit({ kind: 'song.reorder', occurrenceId: p.occurrence.id, by });
+              }}
             >
-              <button
-                type="button"
-                className="strip__name"
-                onClick={() => props.onCurrent(p.occurrence.sectionId)}
-                title={`${p.section?.name ?? '?'} — ${p.bars} ${p.bars === 1 ? 'bar' : 'bars'}, from bar ${p.start + 1}. Click to edit this section.`}
-              >
-                {p.section?.name ?? '?'}
-              </button>
+              <span className="strip__grip" aria-hidden="true">
+                ⠿
+              </span>
+              <span className="strip__name">{p.section?.name ?? '?'}</span>
               <span className="strip__tools">
-                <button
-                  type="button"
-                  className="strip__t"
-                  onClick={() => props.onEdit({ kind: 'song.reorder', occurrenceId: p.occurrence.id, by: -1 })}
-                  disabled={i === 0}
-                  aria-label="move earlier"
-                  title="move this pass earlier"
-                >
-                  ◂
-                </button>
-                <button
-                  type="button"
-                  className="strip__t"
-                  onClick={() => props.onEdit({ kind: 'song.reorder', occurrenceId: p.occurrence.id, by: 1 })}
-                  disabled={i === placed.length - 1}
-                  aria-label="move later"
-                  title="move this pass later"
-                >
-                  ▸
-                </button>
                 {/* ❗**The repeat gesture, where the repeat is.** Appending from the palette works and
                     nobody found it: "three of A" is a statement about *this block*, so the button for
                     it belongs on this block and inserts the new pass immediately after — which is
@@ -171,7 +249,7 @@ export function Sections(props: SectionsProps): JSX.Element {
                   ×
                 </button>
               </span>
-              {props.playing === i && (
+              {p.occurrence.id === playingId && (
                 /* The sweep. `--at` is the fraction of *this block* that has elapsed, so the same
                    number works whatever the block's width is. */
                 <span
