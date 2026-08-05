@@ -929,7 +929,7 @@ export function LoopMenu({
 
       <Field
         label="source"
-        hint="Show each track's Strudel source under it. The whole loop is at the foot of the page either way."
+        hint="Show each track's Strudel source under it, in the grid. The whole loop in one block is behind the transport's strudel button either way."
       >
         <button
           type="button"

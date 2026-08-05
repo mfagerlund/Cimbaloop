@@ -13,7 +13,7 @@ import { type Engine, type SwapMode, boot } from '../engine.ts';
 import { FULL_VOCABULARY, makeRuntime } from '../runtime.ts';
 import { Grid, type Menu } from './Grid.tsx';
 import { EditorHelp } from './Help.tsx';
-import { Info } from './Info.tsx';
+import { Info, Modal } from './Info.tsx';
 import { LoopMenu } from './menus.tsx';
 import { anchorAt } from './Popover.tsx';
 import { PRESETS } from './presets.ts';
@@ -73,6 +73,8 @@ export function App(): JSX.Element {
    * the piano roll's expanded/collapsed out of the document.
    */
   const [zen, setZen] = useState(false);
+  /** The Strudel panel — see `SourceModal`. Session state for the same reason zen is. */
+  const [source, setSource] = useState(false);
   const [preset, setPreset] = useState('');
   const [step, setStep] = useState<number | null>(null);
   const [hushed, setHushed] = useState(false);
@@ -261,14 +263,6 @@ export function App(): JSX.Element {
   /** The loaded preset's name, or `null` — the chip's readout, and what lights it. */
   const presetName = PRESETS.find((p) => p.id === preset)?.name ?? null;
 
-  // Memoised for the same reason the playhead reports steps: `rowText` runs the real `emitMini` per
-  // row, and it used to do so on every animation frame to fill a `<details>` that is usually shut.
-  const source = useMemo(
-    () =>
-      loop.rows.map((r) => `${r.muted ? '// ' : ''}$: ${rowText(r, loop.base, loop.key)}`).join('\n'),
-    [loop],
-  );
-
   return (
     <div className={`shell ${zen ? 'shell--zen' : ''}`}>
       {/* ❗**No prose out here at all now.** It was three paragraphs, then one, and one was still one
@@ -393,6 +387,19 @@ export function App(): JSX.Element {
           zen
         </button>
 
+        {/* ❗Next to the manual, because it is the same kind of thing: read, not edited. It is also
+            the one button here that says `.toggle--on` while its panel is up — the modal is the
+            only surface that covers the grid, so unlike a popover you can lose track of what opened
+            it. */}
+        <button
+          type="button"
+          className={`toggle ${source ? 'toggle--on' : ''}`}
+          onClick={() => setSource(!source)}
+          title="The whole loop as Strudel source — the same text each track can show under it, in one block."
+        >
+          strudel
+        </button>
+
         <Info title="How the loop editor works" label="how it works">
           <EditorHelp />
         </Info>
@@ -466,15 +473,39 @@ export function App(): JSX.Element {
         />
       )}
 
-      {/* ❗No note under it any more. It explained why the panel is read-only in terms of
-          `emitMini`, krill's parse tree and `import.ts` — three names that mean something to whoever
-          builds this and nothing to whoever is using it. The panel's own title says what it is; that
-          the text does not go back the other way is a fact about *our* backlog, not about the loop
-          on screen, and it belongs in `PLAN.md` where it already is. */}
-      <details className="source">
-        <summary>the same loop, as Strudel</summary>
-        <pre>{source}</pre>
-      </details>
+      {source && <SourceModal loop={loop} onClose={() => setSource(false)} />}
     </div>
+  );
+}
+
+/**
+ * The whole loop as Strudel, in the modal `Info` already owns.
+ *
+ * ❗**A block of code at the foot of the page is a block of code you scroll past.** It was a
+ * `<details>` under the grid: shut, it was a line of chrome under the instrument forever; open, it
+ * pushed nothing but stood between the music and the bottom of the window. Behind a button it is
+ * where the manual is, and for the same reason — it is read, not edited.
+ *
+ * ❗**Its own component so `rowText` only runs while it is open.** The source used to be a `useMemo`
+ * in `App`, recomputed on every change to the loop whether or not anything was looking: that is the
+ * real `emitMini` per track, on the thread the scheduler wakes on, once per commit of a coalesced
+ * slider drag. Rendering it here means the cost exists exactly when the panel does. The `useMemo`
+ * still earns its keep for re-renders that are not loop edits — the playhead is one, four times a
+ * second.
+ */
+function SourceModal({ loop, onClose }: { loop: Loop; onClose: () => void }): JSX.Element {
+  const text = useMemo(
+    () =>
+      loop.rows.map((r) => `${r.muted ? '// ' : ''}$: ${rowText(r, loop.base, loop.key)}`).join('\n'),
+    [loop],
+  );
+  /* ❗No note under it. It explained why the panel is read-only in terms of `emitMini`, krill's
+     parse tree and `import.ts` — three names that mean something to whoever builds this and nothing
+     to whoever is using it. That the text does not go back the other way is a fact about *our*
+     backlog, not about the loop on screen, and it belongs in `PLAN.md` where it already is. */
+  return (
+    <Modal title="the same loop, as Strudel" onClose={onClose}>
+      <pre className="modal__code">{text}</pre>
+    </Modal>
   );
 }

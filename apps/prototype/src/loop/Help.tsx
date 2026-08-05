@@ -190,6 +190,12 @@ export function EditorHelp(): JSX.Element {
         leave two tracks disagreeing.
       </p>
       <p>
+        <kbd>strudel</kbd>, beside this button, shows{' '}
+        <strong>the whole loop as Strudel source</strong> — what the grid you are looking at would be
+        if it had been typed. It reads one way only: the text follows the grid, and editing it would
+        not move a cell.
+      </p>
+      <p>
         A track&rsquo;s <kbd>⋯</kbd> also holds <strong>order</strong> — up and down the grid — and
         the two things that destroy something, <strong>clear steps</strong> and{' '}
         <strong>delete track</strong>. Tracks are stacked rather than chained, so re-ordering them

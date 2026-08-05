@@ -1183,34 +1183,6 @@ kbd {
   border-left-color: var(--head);
 }
 
-/* ── source ─────────────────────────────────────────────────────────────────────────────── */
-
-.source {
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 0.6rem 0.9rem;
-}
-
-.source summary {
-  cursor: pointer;
-  font: 0.75rem var(--mono);
-  color: var(--ink-dim);
-  letter-spacing: 0.05em;
-}
-
-.source pre {
-  font: 0.8rem/1.6 var(--mono);
-  color: var(--ink);
-  overflow-x: auto;
-  margin: 0.7rem 0;
-}
-
-.source code {
-  font-family: var(--mono);
-  color: var(--ink);
-}
-
 /* ── popovers ───────────────────────────────────────────────────────────────────────────── */
 
 .pop__scrim {
@@ -1725,6 +1697,26 @@ kbd {
   color: var(--ink);
 }
 
+/**
+ * The Strudel source, in the same modal the prose uses.
+ *
+ * ❗**It scrolls sideways in its own box.** `.modal__body` is the vertical scroller; a long
+ * `.slow(2).lpf(800)` chain would otherwise widen the modal past the viewport and take the whole
+ * page's horizontal scroll with it — the rule the grid's `--strip` follows, one surface over. The
+ * measure that `.modal__body p` caps at 62ch is deliberately not applied here: wrapping a line of
+ * code is not a kindness, since the wrap point is not where the reader would break it.
+ */
+.modal__code {
+  margin: 0.9rem 0 0.2rem;
+  padding: 0.7rem 0.8rem;
+  background: var(--panel-lift);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: 0.8rem/1.6 var(--mono);
+  color: var(--ink);
+  overflow-x: auto;
+}
+
 /* The consequence-of-the-model paragraphs: true, worth stating, and not what anyone opened the
    panel to find out. Set back so the gestures above them read first. */
 .modal__aside {
@@ -1739,8 +1731,13 @@ kbd {
  *
  * Everything that is not the music, gone — for the stretch of work where you are writing the parts
  * rather than setting the piece up. What goes: the page title, the four loop readouts, the add
- * buttons, each track's own numbers, the drum track's filename, and the Strudel panel at the foot.
- * What stays: ▶, the way back out, the manual, every track's `⋯`, and the grid.
+ * buttons, each track's own numbers, and the drum track's filename. What stays: ▶, the way back
+ * out, the manual, the Strudel panel's button, every track's `⋯`, and the grid.
+ *
+ * ❗The Strudel panel used to be *listed* here, as `.shell--zen .source` — it was a block at the
+ * foot of the page, and hiding a block is what this section does. It is a modal now, so there is
+ * nothing on the surface to hide but the button that opens it, and buttons are what this mode has
+ * learned not to take away.
  *
  * ❗**It hides and it tightens; it must never *move* anything.** Not one rule here touches
  * `--head-w`, `--cell`, `--cell-gap` or `--row-pad`, because those are what put step 1 at a
@@ -1776,7 +1773,6 @@ kbd {
  * stretch; `⋯` is a door, and a mode that closes a door is a trap whichever door it is.
  */
 .shell--zen .top__bar,
-.shell--zen .source,
 .shell--zen .transport__stats,
 .shell--zen .add__b,
 .shell--zen .row__stats .chip:not(.chip--more),
