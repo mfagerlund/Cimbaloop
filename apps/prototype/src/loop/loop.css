@@ -494,11 +494,28 @@ kbd {
   display: flex;
   align-items: center;
   gap: 0.3rem;
-  padding: 0.2rem 0.3rem 0.2rem 0.45rem;
-  background: linear-gradient(180deg, hsl(var(--hue) 55% 60% / 0.24), hsl(var(--hue) 55% 48% / 0.12));
+  padding: 0.2rem 0.3rem 0.2rem 0.4rem;
+  background: linear-gradient(180deg, hsl(var(--hue) 58% 60% / 0.3), hsl(var(--hue) 58% 48% / 0.15));
   border: 1px solid var(--line-strong);
   border-radius: 999px;
   transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+/**
+ * ❗**The colour at full strength, once per surface.** A tint alone was reported as not reading as a
+ * per-section colour at all — at the alpha a background can carry behind text it says "this chip is
+ * slightly warm", not "this is the green section". So each surface also states the hue undiluted:
+ * a dot here, a cap across the top of a block. Small and saturated beats large and washed out, and
+ * it is the *pairing* that has to be legible — the dot and the cap are the same colour at the same
+ * strength, which is the whole claim being made.
+ */
+.sec::before {
+  content: '';
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: hsl(var(--hue) 62% 58%);
 }
 
 .sec:hover {
@@ -670,10 +687,22 @@ kbd {
       transparent 0 calc(var(--bar-w) - 1px),
       rgb(233 235 227 / 0.11) calc(var(--bar-w) - 1px) var(--bar-w)
     ),
-    linear-gradient(180deg, hsl(var(--hue) 55% 60% / 0.26), hsl(var(--hue) 55% 46% / 0.13));
+    linear-gradient(180deg, hsl(var(--hue) 58% 60% / 0.32), hsl(var(--hue) 58% 46% / 0.16));
   background-size: calc(var(--bars) * var(--bar-w)) 100%, auto;
   background-repeat: no-repeat, repeat;
   transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+/* The section's colour undiluted, matching `.sec::before` — the pair is what makes a block and its
+   chip the same thing. A cap rather than a border, because all four borders are already saying
+   whether this block is selected or sounding, and a colour cannot share a channel with a state. */
+.strip__b::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: hsl(var(--hue) 62% 58%);
+  pointer-events: none;
 }
 
 .strip__b:focus-visible {
