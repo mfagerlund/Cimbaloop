@@ -1,0 +1,576 @@
+/**
+ * The song model, headless — and where it matters, **against the real engine**.
+ *
+ * Three of these are the plan's own exit criteria and none of them can be checked by reading:
+ *
+ *  - a one-section song is hap-identical to the loop it came from, *plus* `cps` and every layer's
+ *    id/name/orbit/mute/solo — hap equality alone would pass having lost the tempo, since `setcps`
+ *    is not recoverable from haps, and a muted layer evaluates to silence either way;
+ *  - a middle `null` slot is silent **and leaves the third section aligned on the second pass**,
+ *    which is the failure §3.5 exists for and is invisible in the model;
+ *  - a polymetric part sounds the same on both passes, which is the `ribbon`, end to end.
+ */
+import { describe, expect, test } from 'vitest';
+import { evalDoc } from '@cimbaloop/loopgraph/eval';
+import { validateDoc } from '@cimbaloop/loopgraph/validate';
+import type { Doc } from '@cimbaloop/loopgraph/ir';
+import { core, makeRuntime, FULL_VOCABULARY } from '../runtime.ts';
+import {
+  type Loop,
+  type Row,
+  applySpread,
+  cell,
+  loopDoc,
+  paint,
+  rowFrom,
+  setLength,
+  setVoice,
+  starterLoop,
+  updateRow,
+} from './model.ts';
+import {
+  MAX_BARS,
+  type Song,
+  addSection,
+  addTrack,
+  applyEdit,
+  atCycle,
+  blankPart,
+  checkSong,
+  duplicateSection,
+  editPart,
+  freeOrbit,
+  moveTrack,
+  newId,
+  partUsage,
+  placeSong,
+  removeSection,
+  removeTrack,
+  resolve,
+  rowOf,
+  sectionDoc,
+  setTrackVoice,
+  songDoc,
+  songFromLoop,
+  songLength,
+  songText,
+  songVoices,
+  splitRow,
+  starterSong,
+  unsharePart,
+} from './song.ts';
+
+const rt = () => makeRuntime(FULL_VOCABULARY);
+const first = (song: Song) => song.sections[0]!.id;
+
+interface Hap {
+  whole?: { begin: { valueOf(): number }; end: { valueOf(): number } };
+  part: { begin: { valueOf(): number } };
+  value: Record<string, unknown>;
+}
+
+/** Sounding haps over `[from, to)`, sorted — `query` propagates where `queryArc` swallows. */
+function haps(d: Doc, from: number, to: number): Hap[] {
+  const { pattern } = evalDoc(d, rt());
+  const state = new core.State(
+    new core.TimeSpan(core.Fraction(String(from)), core.Fraction(String(to))),
+    {},
+  );
+  return (pattern as { query: (s: unknown) => Hap[] })
+    .query(state)
+    .filter((h) => h.whole !== undefined && Number(h.whole.begin.valueOf()) === Number(h.part.begin.valueOf()))
+    .sort((a, b) => Number(a.whole!.begin.valueOf()) - Number(b.whole!.begin.valueOf()));
+}
+
+/** A cycle's onsets as `offset orbit:value`, which is what "the same music" means here. */
+const fingerprint = (d: Doc, cycle: number): string[] =>
+  haps(d, cycle, cycle + 1)
+    .map((h) => {
+      const at = Number(h.whole!.begin.valueOf()) - cycle;
+      const what = h.value['s'] ?? h.value['note'] ?? '?';
+      return `${at.toFixed(4)} ${String(h.value['orbit'])}:${String(what)}`;
+    })
+    .sort();
+
+describe('Row is the two halves merged', () => {
+  test('splitRow undoes rowOf exactly', () => {
+    const song = starterSong();
+    for (const track of song.tracks) {
+      const part = Object.values(song.parts).find((p) => p.trackId === track.id)!;
+      const back = splitRow(rowOf(track, part), track, part);
+      expect(back.track).toEqual(track);
+      expect(back.part).toEqual(part);
+    }
+  });
+
+  /**
+   * ❗The two halves must between them cover every field of `Row`, or a gesture writes a value that
+   * silently evaporates on the next resolve. A `Row` built from junk and round-tripped is the only
+   * check that does not simply re-state the field list a second time.
+   */
+  test('no field of a Row is dropped by the round trip', () => {
+    const song = starterSong();
+    const track = song.tracks[0]!;
+    const part = Object.values(song.parts).find((p) => p.trackId === track.id)!;
+    const odd: Row = {
+      ...rowOf(track, part),
+      sound: 'cp',
+      variant: 0,
+      gain: 0.13,
+      speed: 2,
+      lpf: 1234,
+      rev: true,
+      slow: 3,
+      shift: -0.05,
+      muted: true,
+      octave: 5,
+      cells: [cell(true), cell(false)],
+      euclid: { hits: 3, steps: 8 },
+    };
+    const back = splitRow(odd, track, part);
+    expect(rowOf(back.track, back.part)).toEqual(odd);
+  });
+});
+
+describe('a one-section song is the loop it came from', () => {
+  const loop = starterLoop();
+  const song = songFromLoop(loop);
+
+  test('resolve gives back the same rows', () => {
+    const { loop: back, silent } = resolve(song, first(song));
+    expect(silent.size).toBe(0);
+    expect(back.cps).toBe(loop.cps);
+    expect(back.base).toBe(loop.base);
+    expect(back.key).toEqual(loop.key);
+    // Ids differ by design — `r1`…`rN` are replaced by opaque ones (§5).
+    expect(back.rows.map((r) => ({ ...r, id: '' }))).toEqual(loop.rows.map((r) => ({ ...r, id: '' })));
+  });
+
+  /**
+   * The Stage 1 exit. ❗Hap equality is **not** enough on its own: `setcps` is a preamble statement
+   * and never appears in a hap, a muted layer evaluates to `silence` so mute is invisible too, and
+   * `soloed` is the one new field with runtime meaning (`evalDoc` drops every non-soloed layer).
+   */
+  test('sectionDoc is hap-identical to loopDoc, and carries cps and the layer fields', () => {
+    const a = loopDoc(loop);
+    const b = sectionDoc(song, first(song));
+    for (const c of [0, 1, 2, 3]) expect(fingerprint(b, c)).toEqual(fingerprint(a, c));
+    expect(evalDoc(b, rt()).cps).toBe(loop.cps);
+    expect(b.layers.map((l) => ({ orbit: l.orbit, muted: l.muted, soloed: l.soloed }))).toEqual(
+      a.layers.map((l) => ({ orbit: l.orbit, muted: l.muted, soloed: l.soloed })),
+    );
+    expect(b.layers.map((l) => l.name)).toEqual(a.layers.map((l) => l.name));
+    expect(new Set(b.layers.map((l) => l.id)).size).toBe(b.layers.length);
+  });
+
+  test('and it validates as IR', () => {
+    expect(() => validateDoc(sectionDoc(song, first(song)))).not.toThrow();
+    expect(() => validateDoc(songDoc(song))).not.toThrow();
+  });
+
+  /**
+   * ❗`newId` has to survive `checkName`'s IDENTIFIER, and a raw UUID does not — every song would
+   * throw `InvalidDocError: layer id is not well-formed` on its first `evalDoc`. Total, and arriving
+   * the moment the first song plays.
+   */
+  test('minted ids are legal IR identifiers', () => {
+    for (let i = 0; i < 50; i++) {
+      expect(newId('t')).toMatch(/^[A-Za-z_$][A-Za-z0-9_$]*$/);
+    }
+    expect(new Set(Array.from({ length: 200 }, () => newId('p'))).size).toBe(200);
+  });
+});
+
+describe('orbits belong to tracks, not to positions', () => {
+  test('reordering does not renumber anything', () => {
+    const song = starterSong();
+    const before = new Map(song.tracks.map((t) => [t.id, t.orbit]));
+    const moved = moveTrack(song, song.tracks[0]!.id, 2);
+    expect(moved.tracks.map((t) => t.id)).not.toEqual(song.tracks.map((t) => t.id));
+    for (const t of moved.tracks) expect(t.orbit).toBe(before.get(t.id));
+    // And the emitted document agrees, which is the half that actually routes audio.
+    const doc = sectionDoc(moved, first(moved));
+    for (const l of doc.layers) expect(l.orbit).toBe(before.get(l.id));
+  });
+
+  test('a removed track frees its orbit for the next one', () => {
+    let song = starterSong();
+    const gone = song.tracks[1]!;
+    const orbit = gone.orbit;
+    song = removeTrack(song, gone.id);
+    expect(freeOrbit(song.tracks)).toBe(orbit);
+    const added = addTrack(song, 'cp', false);
+    expect(added.song.tracks.find((t) => t.id === added.trackId)!.orbit).toBe(orbit);
+    expect(checkSong(added.song)).toEqual([]);
+  });
+
+  test('every track keeps a distinct orbit however the song is edited', () => {
+    let song = starterSong();
+    for (const sound of ['cp', 'rim', 'oh']) song = addTrack(song, sound, false).song;
+    song = removeTrack(song, song.tracks[0]!.id);
+    song = addTrack(song, 'sd', false).song;
+    song = moveTrack(song, song.tracks[2]!.id, -2);
+    expect(new Set(song.tracks.map((t) => t.orbit)).size).toBe(song.tracks.length);
+    expect(checkSong(song)).toEqual([]);
+  });
+});
+
+describe('a track added mid-song can be painted in every section', () => {
+  test('it gets a part everywhere, not a null slot', () => {
+    let song = starterSong();
+    song = addSection(song).song;
+    song = addSection(song).song;
+    const { song: with4, trackId } = addTrack(song, 'cp', false);
+    for (const s of with4.sections) expect(s.parts[trackId!]).not.toBeNull();
+    expect(checkSong(with4)).toEqual([]);
+  });
+});
+
+describe('editPart', () => {
+  test('writes to the part the section names, and only that one', () => {
+    let song = starterSong();
+    song = duplicateSection(song, first(song)).song;
+    const [a, b] = song.sections;
+    const track = song.tracks[0]!;
+    const before = song.parts[b!.parts[track.id]!]!;
+    song = editPart(song, a!.id, track.id, (r) => paint(loopOf(r), r.id, 1, true).rows[0]!);
+    expect(song.parts[b!.parts[track.id]!]).toBe(before);
+    expect(song.parts[a!.parts[track.id]!]!.cells[1]!.on).toBe(true);
+  });
+
+  test('declines by identity when the gesture does nothing', () => {
+    const song = starterSong();
+    const track = song.tracks[0]!;
+    expect(editPart(song, first(song), track.id, (r) => r)).toBe(song);
+  });
+
+  /**
+   * ❗Painting into a deliberately silent slot has to *create* the part, or the edit evaporates —
+   * `resolve` hands the grid an empty row so the gesture has somewhere to land, and committing it is
+   * the one place `editPart` makes state rather than transforming it.
+   */
+  test('painting into a silent slot gives the track a part', () => {
+    let song = starterSong();
+    song = addSection(song).song;
+    const s = song.sections[1]!;
+    const track = song.tracks[0]!;
+    expect(s.parts[track.id]).toBeNull();
+    expect(resolve(song, s.id).silent.has(track.id)).toBe(true);
+
+    song = editPart(song, s.id, track.id, (r) => paint(loopOf(r), r.id, 0, true).rows[0]!);
+    const partId = song.sections[1]!.parts[track.id];
+    expect(partId).not.toBeNull();
+    expect(song.parts[partId!]!.cells[0]!.on).toBe(true);
+    expect(resolve(song, s.id).silent.has(track.id)).toBe(false);
+    expect(checkSong(song)).toEqual([]);
+  });
+
+  test('a track-level field written through a row edit lands on the track', () => {
+    let song = starterSong();
+    const track = song.tracks[0]!;
+    song = editPart(song, first(song), track.id, (r) => updateRow(loopOf(r), r.id, { gain: 0.2 }).rows[0]!);
+    expect(song.tracks[0]!.gain).toBe(0.2);
+  });
+});
+
+/** A one-row `Loop` around a row, so `model.ts`'s loop-level verbs can be used on it. */
+const loopOf = (r: Row): Loop => ({ cps: 0.5, base: 8, key: { tonic: 'C', mode: 'minor' }, rows: [r] });
+
+describe('track.setVoice fans out', () => {
+  test('every part loses its stale per-cell variants, not just the visible one', () => {
+    let song = starterSong();
+    song = duplicateSection(song, first(song)).song;
+    const track = song.tracks[0]!;
+    // A per-cell variant in each section's part — valid under `bd`, meaningless under `cp`.
+    for (const s of song.sections) {
+      const id = s.parts[track.id]!;
+      const p = song.parts[id]!;
+      song = { ...song, parts: { ...song.parts, [id]: { ...p, cells: p.cells.map((c, i) => (i === 0 ? { ...c, variant: 3 } : c)) } } };
+    }
+    song = setTrackVoice(song, track.id, 'cp', 0);
+    for (const s of song.sections) {
+      expect(song.parts[s.parts[track.id]!]!.cells[0]!.variant).toBeUndefined();
+    }
+    expect(song.tracks[0]!.sound).toBe('cp');
+  });
+
+  test('changing only the variant keeps the per-cell overrides', () => {
+    let song = starterSong();
+    const track = song.tracks[0]!;
+    const id = song.sections[0]!.parts[track.id]!;
+    const p = song.parts[id]!;
+    song = { ...song, parts: { ...song.parts, [id]: { ...p, cells: p.cells.map((c, i) => (i === 0 ? { ...c, variant: 2 } : c)) } } };
+    song = setTrackVoice(song, track.id, track.sound, 1);
+    expect(song.parts[id]!.cells[0]!.variant).toBe(2);
+    expect(song.tracks[0]!.variant).toBe(1);
+  });
+
+  test('and an out-of-range variant is clamped, never wrapped', () => {
+    const song = setTrackVoice(starterSong(), starterSong().tracks[0]!.id, 'bd', 9999);
+    expect(checkSong(song)).toEqual([]);
+  });
+});
+
+describe('sections', () => {
+  test('duplicate copies the parts, so the copies diverge', () => {
+    let song = starterSong();
+    const { song: two, sectionId } = duplicateSection(song, first(song));
+    song = two;
+    const track = song.tracks[0]!;
+    const a = song.sections[0]!.parts[track.id]!;
+    const b = song.sections.find((s) => s.id === sectionId)!.parts[track.id]!;
+    expect(b).not.toBe(a);
+    song = editPart(song, sectionId!, track.id, (r) => paint(loopOf(r), r.id, 3, true).rows[0]!);
+    expect(song.parts[a]!.cells[3]!.on).toBe(false);
+    expect(song.parts[b]!.cells[3]!.on).toBe(true);
+    // A deep copy: `degs` is an array and sharing it would work until something wrote through one.
+    for (const t of song.tracks) {
+      const pa = song.parts[song.sections[0]!.parts[t.id]!]!;
+      const pb = song.parts[song.sections.find((s) => s.id === sectionId)!.parts[t.id]!]!;
+      for (const [i, c] of pa.cells.entries()) expect(pb.cells[i]).not.toBe(c);
+    }
+  });
+
+  test('remove takes its occurrences and its parts, and never the last section', () => {
+    let song = starterSong();
+    song = duplicateSection(song, first(song)).song;
+    const doomed = song.sections[1]!;
+    const parts = Object.values(doomed.parts).filter((p): p is string => p !== null);
+    song = removeSection(song, doomed.id);
+    expect(song.sections).toHaveLength(1);
+    for (const p of parts) expect(song.parts[p]).toBeUndefined();
+    expect(song.song.every((o) => o.sectionId !== doomed.id)).toBe(true);
+    expect(removeSection(song, song.sections[0]!.id)).toBe(song);
+    expect(checkSong(song)).toEqual([]);
+  });
+
+  test('a shared part survives the removal of one of its sections', () => {
+    let song = starterSong();
+    song = addSection(song).song;
+    const track = song.tracks[0]!;
+    const shared = song.sections[0]!.parts[track.id]!;
+    song = applyEdit(song, { kind: 'section.setPart', sectionId: song.sections[1]!.id, trackId: track.id, partId: shared });
+    expect(partUsage(song, shared)).toHaveLength(2);
+    song = removeSection(song, song.sections[1]!.id);
+    expect(song.parts[shared]).toBeDefined();
+  });
+
+  test('unshare gives this section its own copy', () => {
+    let song = starterSong();
+    song = addSection(song).song;
+    const track = song.tracks[0]!;
+    const shared = song.sections[0]!.parts[track.id]!;
+    const b = song.sections[1]!.id;
+    song = applyEdit(song, { kind: 'section.setPart', sectionId: b, trackId: track.id, partId: shared });
+    song = unsharePart(song, b, track.id);
+    expect(song.sections[1]!.parts[track.id]).not.toBe(shared);
+    expect(partUsage(song, shared)).toHaveLength(1);
+    expect(checkSong(song)).toEqual([]);
+  });
+});
+
+describe('the arrangement', () => {
+  test('a repeat is a second occurrence, never a count', () => {
+    let song = starterSong();
+    song = applyEdit(song, { kind: 'song.insert', sectionId: first(song), at: 1 });
+    expect(song.song).toHaveLength(2);
+    expect(song.song[0]!.id).not.toBe(song.song[1]!.id);
+    expect(song.song[0]!.sectionId).toBe(song.song[1]!.sectionId);
+  });
+
+  test('placeSong and atCycle agree about where everything is', () => {
+    let song = starterSong();
+    song = applyEdit(song, { kind: 'section.update', sectionId: first(song), patch: { bars: 2 } });
+    song = addSection(song).song;
+    song = applyEdit(song, { kind: 'section.update', sectionId: song.sections[1]!.id, patch: { bars: 4 } });
+    expect(placeSong(song).map((p) => [p.start, p.bars])).toEqual([[0, 2], [2, 4]]);
+    expect(songLength(song)).toBe(6);
+    expect(atCycle(song, 0)).toEqual({ index: 0, offset: 0 });
+    expect(atCycle(song, 1.5)).toEqual({ index: 0, offset: 1.5 });
+    expect(atCycle(song, 2)).toEqual({ index: 1, offset: 0 });
+    expect(atCycle(song, 5.5)).toEqual({ index: 1, offset: 3.5 });
+    // It wraps, because the arrangement loops.
+    expect(atCycle(song, 6)).toEqual({ index: 0, offset: 0 });
+  });
+
+  test('the arrangement never empties', () => {
+    const song = starterSong();
+    expect(applyEdit(song, { kind: 'song.remove', occurrenceId: song.song[0]!.id })).toBe(song);
+  });
+});
+
+describe('songDoc — the three things that are only true when it runs', () => {
+  /**
+   * ❗§3.5. `arrange` computes its total only from the entries it is given, so a `null` slot that
+   * emitted *nothing* would give that one track a shorter arrangement than the song — it drifts
+   * against every other track and the drift compounds each pass. The second-pass assertion is the
+   * one that catches it; the first pass looks fine either way.
+   */
+  test('a middle null slot is silent AND leaves the third section aligned on the second pass', () => {
+    let song = songFromLoop({
+      cps: 0.5,
+      base: 4,
+      key: { tonic: 'C', mode: 'minor' },
+      rows: [rowFrom('r1', 'bd', 'x...'), rowFrom('r2', 'sd', 'x...')],
+    });
+    const a = first(song);
+    song = applyEdit(song, { kind: 'section.update', sectionId: a, patch: { bars: 2 } });
+    // Three sections, each 2 bars; the bass track is silent in the middle one.
+    song = duplicateSection(song, a).song;
+    song = duplicateSection(song, a).song;
+    const [s0, s1, s2] = song.sections;
+    song = { ...song, song: [{ id: 'o1', sectionId: s0!.id }, { id: 'o2', sectionId: s1!.id }, { id: 'o3', sectionId: s2!.id }] };
+    const quiet = song.tracks[1]!;
+    song = applyEdit(song, { kind: 'section.setPart', sectionId: s1!.id, trackId: quiet.id, partId: null });
+
+    const d = songDoc(song);
+    const orbit = quiet.orbit;
+    const soundedAt = (c: number) => haps(d, c, c + 1).some((h) => h.value['orbit'] === orbit);
+    expect(songLength(song)).toBe(6);
+    // Silent through the middle section…
+    expect([soundedAt(2), soundedAt(3)]).toEqual([false, false]);
+    // …and back, in the right place, on both passes.
+    expect([soundedAt(0), soundedAt(4)]).toEqual([true, true]);
+    expect([soundedAt(6), soundedAt(8), soundedAt(10)]).toEqual([true, false, true]);
+  });
+
+  /**
+   * ❗§4.1, end to end. A five-step row on a four-step grid is polymetric, so its period is 5 and
+   * does not divide a 4-bar section — without the `ribbon` the second pass plays a different figure
+   * and there is no error anywhere.
+   */
+  test('a polymetric part sounds identical on every pass', () => {
+    let song = songFromLoop({
+      cps: 0.5,
+      base: 4,
+      key: { tonic: 'C', mode: 'minor' },
+      rows: [rowFrom('r1', 'bd', 'x.x.x')],
+    });
+    const a = first(song);
+    song = applyEdit(song, { kind: 'section.update', sectionId: a, patch: { bars: 4 } });
+    song = addSection(song).song;
+    song = applyEdit(song, { kind: 'section.update', sectionId: song.sections[1]!.id, patch: { bars: 4 } });
+    const d = songDoc(song);
+    expect(songLength(song)).toBe(8);
+    for (const c of [0, 1, 2, 3]) {
+      expect(fingerprint(d, c + 8), `cycle ${c} vs ${c + 8}`).toEqual(fingerprint(d, c));
+    }
+    // And the negative control: without the ribbon the second pass differs. Built by hand, because
+    // the emitter has no way to leave it out.
+    const bare = {
+      ...d,
+      layers: d.layers.map((l) => ({
+        ...l,
+        chain: {
+          ...l.chain,
+          source: {
+            ...l.chain.source,
+            args: (l.chain.source as { args: { kind: string; chain: { ops: unknown[] } }[] }).args.map((arg) =>
+              arg.kind === 'section' ? { ...arg, chain: { ...arg.chain, ops: arg.chain.ops.slice(0, -1) } } : arg,
+            ),
+          },
+        },
+      })),
+    } as Doc;
+    expect(fingerprint(bare, 8)).not.toEqual(fingerprint(bare, 0));
+  });
+
+  test('one section played twice is the same music both times', () => {
+    let song = songFromLoop({
+      cps: 0.5,
+      base: 4,
+      key: { tonic: 'C', mode: 'minor' },
+      rows: [rowFrom('r1', 'bd', 'x.x.x')],
+    });
+    song = applyEdit(song, { kind: 'section.update', sectionId: first(song), patch: { bars: 4 } });
+    song = applyEdit(song, { kind: 'song.insert', sectionId: first(song), at: 1 });
+    const d = songDoc(song);
+    for (const c of [0, 1, 2, 3]) expect(fingerprint(d, c + 4)).toEqual(fingerprint(d, c));
+  });
+
+  test('a hushed document is silent without stopping anything', () => {
+    const song = starterSong();
+    expect(haps(songDoc(song, true), 0, 4)).toHaveLength(0);
+    expect(haps(songDoc(song, false), 0, 4).length).toBeGreaterThan(0);
+  });
+});
+
+describe('songText', () => {
+  test('says setcps, one arrange per track, and the ribbon on every entry', () => {
+    let song = starterSong();
+    song = addSection(song).song;
+    const text = songText(song);
+    expect(text.startsWith('setcps(')).toBe(true);
+    expect(text.match(/\$: arrange\(/g)).toHaveLength(song.tracks.length);
+    expect(text).toContain('.ribbon(0, ');
+    // A silent slot is `silence`, and it is present rather than omitted — §3.5 in the text too.
+    expect(text).toContain('silence');
+  });
+});
+
+describe('songVoices scans parts, not tracks', () => {
+  test('a per-cell override in a section nobody is looking at is still warmed', () => {
+    let song = starterSong();
+    song = addSection(song).song;
+    const track = song.tracks[0]!;
+    song = editPart(song, song.sections[1]!.id, track.id, (r) => paint(loopOf(r), r.id, 0, true).rows[0]!);
+    const id = song.sections[1]!.parts[track.id]!;
+    const p = song.parts[id]!;
+    song = {
+      ...song,
+      parts: { ...song.parts, [id]: { ...p, cells: p.cells.map((c, i) => (i === 0 ? { ...c, sound: 'cp' } : c)) } },
+    };
+    expect(songVoices(song).some((v) => v.sound === 'cp')).toBe(true);
+  });
+});
+
+describe('checkSong', () => {
+  test('a fresh song is clean, and so is one that has been edited a lot', () => {
+    let song = starterSong();
+    expect(checkSong(song)).toEqual([]);
+    song = addTrack(song, 'cp', false).song;
+    song = addSection(song).song;
+    song = duplicateSection(song, first(song)).song;
+    song = removeTrack(song, song.tracks[0]!.id);
+    song = applyEdit(song, { kind: 'song.insert', sectionId: first(song), at: 0 });
+    expect(checkSong(song)).toEqual([]);
+  });
+
+  test('it names the failures that nothing downstream would report', () => {
+    const song = starterSong();
+    const t0 = song.tracks[0]!;
+    const t1 = song.tracks[1]!;
+    // Two tracks sharing an orbit is O8 arriving through the load path — no error, just a muted
+    // layer altering its neighbour's reverb.
+    expect(checkSong({ ...song, tracks: [t0, { ...t1, orbit: t0.orbit }, ...song.tracks.slice(2)] })).toContain(
+      `two tracks share orbit ${t0.orbit} — that is O8`,
+    );
+    // §2.1: a part on the wrong track plays a drone of tonics, silently.
+    const wrong = { ...song.sections[0]!, parts: { ...song.sections[0]!.parts, [t0.id]: song.sections[0]!.parts[t1.id]! } };
+    expect(checkSong({ ...song, sections: [wrong] }).some((m) => m.includes('wrong track'))).toBe(true);
+    expect(checkSong({ ...song, song: [] })).toContain('the arrangement is empty — there is no song to play');
+  });
+});
+
+describe('defaults', () => {
+  test('a loaded loop gets a section long enough to hold it', () => {
+    const song = songFromLoop({
+      cps: 0.5,
+      base: 8,
+      key: { tonic: 'C', mode: 'minor' },
+      // 24 steps on an 8-step grid is three cycles; a 2-bar section would cut it.
+      rows: [{ ...rowFrom('r1', 'bd', 'x'), cells: Array.from({ length: 24 }, () => cell()) }],
+    });
+    expect(song.sections[0]!.bars).toBe(3);
+  });
+
+  test('and never past the ceiling', () => {
+    const song = songFromLoop({
+      cps: 0.5,
+      base: 4,
+      key: { tonic: 'C', mode: 'minor' },
+      rows: [{ ...rowFrom('r1', 'bd', 'x'), slow: 8, cells: Array.from({ length: 64 }, () => cell()) }],
+    });
+    expect(song.sections[0]!.bars).toBe(MAX_BARS);
+  });
+});

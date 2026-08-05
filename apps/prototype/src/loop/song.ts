@@ -1,0 +1,985 @@
+/**
+ * The song model — fixed tracks, per-track parts, sections that pick one part per track.
+ *
+ * `docs/SONG-MODEL.md` is the brief; this is the implementation of §2, §3, §5 and §6. No React, no
+ * audio: a `Song` in, a `Doc` or another `Song` out, same discipline as `model.ts`.
+ *
+ * ## The split
+ *
+ * `Row`'s fourteen fields divide eight/five/one:
+ *
+ * | | fields |
+ * |---|---|
+ * | **Track** — what the sound *is* | `sound` `variant` `gain` `speed` `lpf` `pitched` `octave` `muted` |
+ * | **Part** — what it *plays* | `cells` `euclid` `rev` `slow` `shift` |
+ * | shared | `id` — a Row's id **is** its track's, which is what makes the orbit stable |
+ *
+ * `Row` survives as a **derived** type: `rowOf(track, part)` merges, `splitRow` separates, and
+ * `splitRow(rowOf(t, p))` is `{t, p}` — asserted, because every gesture in the editor is a
+ * `Row → Row` function and that round trip is the only thing that lets them keep working unchanged.
+ *
+ * ## ❗A part belongs to one track
+ *
+ * `Part.trackId` is in the model, not an afterthought (§2.1). Five of the six `CELL_CONTROLS` are
+ * per-cell overrides of *Track* fields, and `pitched` decides whether a cell is a hit or a scale
+ * degree — so a drum part assigned to a pitched track is a well-formed document that plays a drone
+ * of tonics, with no error and no visible cause. Cross-track assignment is **not expressible** here;
+ * there is no command that takes a `trackId` for an existing part.
+ *
+ * ## Why the cell gestures are not `SongEdit` cases
+ *
+ * §6's typed-edit list is about commands whose *semantics* are more than a patch — `track.setVoice`
+ * fanning out over every part the track owns, `song.setBase` re-periodicising the whole song,
+ * `pitched` being immutable. Those are `applyEdit`. The seventeen cell and part gestures are already
+ * pure `Row → Row` functions in `model.ts` with their own rules (a cell edit drops the euclid
+ * spelling, a tie clears what it drags over), and re-expressing each as a serialisable verb would be
+ * a second spelling of a rule that already exists in exactly one place. They go through
+ * `editPart`, and undo is the bounded `Song` snapshot §6 permits as the alternative to per-command
+ * pre-images.
+ */
+import type { Chain, Doc } from '@cimbaloop/loopgraph/ir';
+import { chain, doc, layer, lit, op, section, signal, call } from '@cimbaloop/loopgraph/build';
+import type { Key } from './instruments.ts';
+import {
+  type Cell,
+  type Loop,
+  type Row,
+  cell,
+  clampVariant,
+  emptyPitchedRow,
+  emptyRow,
+  loopVoices,
+  rowChain,
+  rowText,
+  starterLoop,
+} from './model.ts';
+import { variantCount } from './samples.ts';
+
+export type TrackId = string;
+export type PartId = string;
+export type SectionId = string;
+export type OccurrenceId = string;
+
+/** A channel. What the sound *is*. One per track for the whole song. */
+export interface Track {
+  id: TrackId;
+  /**
+   * ❗**Assigned at creation and never derived from array position.** `loopDoc` used to write
+   * `orbit: i + 1`, so adding, removing or reordering a track shifted every following orbit — and a
+   * hot swap could then leave one track's reverb tail on another track's bus (O8, the exact hazard
+   * P9 exists to prevent). Reordering is a *reading* order; it must not be a routing change.
+   */
+  orbit: number;
+  sound: string;
+  variant: number;
+  gain: number;
+  speed: number;
+  lpf: number | null;
+  /** Immutable after creation — see `TrackMix`. */
+  pitched: boolean;
+  octave: number;
+  muted: boolean;
+  /** ❗Document-level, not mix state: `evalDoc` drops every non-soloed layer from the stack. */
+  soloed: boolean;
+  /** What the head shows. Defaults to the sound; renaming does not change the voice. */
+  name?: string;
+}
+
+/**
+ * The mix fields a generic patch may touch.
+ *
+ * ❗`pitched` is outside it, and that is a type error rather than a convention. Flipping it
+ * reinterprets every cell of every part the track owns — a drum part silently becoming a drone of
+ * tonics, in sections nobody has open. `sound`/`variant` are outside it too: changing them has to
+ * fan out over the track's parts (`track.setVoice`), because a variant valid for the old sample
+ * names a *different sample* in the new one and superdough modulo-wraps rather than falling silent.
+ */
+export type TrackMix = Omit<Track, 'id' | 'orbit' | 'pitched' | 'sound' | 'variant'>;
+
+/** A pattern, belonging to exactly one track. */
+export interface Part {
+  id: PartId;
+  trackId: TrackId;
+  cells: Cell[];
+  euclid: { hits: number; steps: number } | null;
+  rev: boolean;
+  slow: number;
+  shift: number;
+}
+
+/** What a `part.update` patch may say — `id` and `trackId` are not patchable (§6). */
+export type PartShape = Omit<Part, 'id' | 'trackId'>;
+
+export interface Section {
+  id: SectionId;
+  name: string;
+  /** Length in **cycles**. Any value ≥ 1 — §4.1's ribbon makes every length legal. */
+  bars: number;
+  /** `null` = this track is deliberately silent here. Exactly one entry per track (§5.1). */
+  parts: Record<TrackId, PartId | null>;
+}
+
+/** One pass of one section. `intro ×2` is two occurrences, not a count (§4.3). */
+export interface Occurrence {
+  id: OccurrenceId;
+  sectionId: SectionId;
+}
+
+export interface Song {
+  schemaVersion: number;
+  name: string;
+  cps: number;
+  /** Steps per cycle, for the whole song — not per section (§2.2). */
+  base: number;
+  key: Key;
+  tracks: Track[];
+  parts: Record<PartId, Part>;
+  sections: Section[];
+  /** The arrangement, in order. */
+  song: Occurrence[];
+}
+
+export const SCHEMA_VERSION = 1;
+
+/** How long a section is, and what the picker offers. Bars here are cycles. */
+export const SECTION_BARS = [1, 2, 4, 8, 12, 16, 24, 32];
+export const MAX_BARS = 64;
+export const MAX_TRACKS = 32;
+export const MAX_SECTIONS = 32;
+/** Occurrences in the arrangement. A song longer than this is a different product (§9). */
+export const MAX_OCCURRENCES = 64;
+
+// ── identity ────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * ❗**An id becomes an IR layer id, so a raw UUID is not legal.** `checkLayer` runs
+ * `checkName(l.id, …, IDENTIFIER)` with `/^[A-Za-z_$][A-Za-z0-9_$]*$/` (`validate.ts:67`, `:311`),
+ * and a UUID's hyphens fail it — **every song would throw `InvalidDocError: layer id is not
+ * well-formed` on its first `evalDoc`**, which is total and arrives the moment the first song plays.
+ * So the id is a letter prefix plus hex, and never a bare UUID.
+ *
+ * ❗And `crypto.randomUUID` is restricted to secure contexts (MDN): `localhost` qualifies,
+ * `vite --host` on a LAN address does not — which is exactly where the collaborative plan puts two
+ * people in the same room. `getRandomValues` has no such restriction and is what this uses; the
+ * fallback is a counter, never `Math.random`, because a random id that is not random is worse than
+ * an obviously sequential one.
+ */
+let idCounter = 0;
+export function newId(prefix: string): string {
+  const g = globalThis.crypto;
+  if (g?.getRandomValues !== undefined) {
+    const bytes = g.getRandomValues(new Uint8Array(8));
+    return prefix + [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  idCounter += 1;
+  return `${prefix}${Date.now().toString(16)}${idCounter.toString(16)}`;
+}
+
+/**
+ * The smallest free orbit ≥ 1.
+ *
+ * ❗Reclaimed on delete by construction — it scans what is *in use* rather than counting up from a
+ * high-water mark — so a session of adding and removing tracks cannot walk past `maxLayers` (64)
+ * while holding four tracks. Returns `null` when there is genuinely no room, and the caller declines
+ * rather than minting a duplicate: two tracks sharing an orbit is O8 arriving through the add button.
+ */
+export function freeOrbit(tracks: readonly Track[]): number | null {
+  const used = new Set(tracks.map((t) => t.orbit));
+  for (let i = 1; i <= MAX_TRACKS + 1; i++) if (!used.has(i)) return i;
+  return null;
+}
+
+// ── Row ↔ (Track, Part) ─────────────────────────────────────────────────────────────────────
+
+/**
+ * The two halves as one `Row`, which is what every gesture in `model.ts` still takes.
+ *
+ * `Row.id` is the **track's** id, deliberately: it is what becomes the layer id, so a layer keeps
+ * its identity when a section swaps which part the track plays.
+ */
+export function rowOf(track: Track, part: Part): Row {
+  return {
+    id: track.id,
+    sound: track.sound,
+    variant: track.variant,
+    cells: part.cells,
+    euclid: part.euclid,
+    gain: track.gain,
+    speed: track.speed,
+    lpf: track.lpf,
+    rev: part.rev,
+    slow: part.slow,
+    shift: part.shift,
+    muted: track.muted,
+    pitched: track.pitched,
+    octave: track.octave,
+  };
+}
+
+/** The inverse, given the identities the Row does not carry. */
+export function splitRow(row: Row, track: Track, part: Part): { track: Track; part: Part } {
+  const nextTrack: Track = {
+    ...track,
+    sound: row.sound,
+    variant: row.variant,
+    gain: row.gain,
+    speed: row.speed,
+    lpf: row.lpf,
+    pitched: row.pitched,
+    octave: row.octave,
+    muted: row.muted,
+  };
+  const nextPart: Part = {
+    ...part,
+    cells: row.cells,
+    euclid: row.euclid,
+    rev: row.rev,
+    slow: row.slow,
+    shift: row.shift,
+  };
+  return { track: nextTrack, part: nextPart };
+}
+
+// ── resolve ─────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * One section as today's `Loop`, plus the set of tracks that are **deliberately silent** in it.
+ *
+ * ❗`Loop` cannot express a `null` slot and both obvious readings are wrong (§2.3): dropping the row
+ * makes the track vanish from the grid with no way to bring it back, and marking it `muted` collapses
+ * "silent here" into `Track.muted`, which then means two different things and round-trips wrong. So
+ * the silence is returned *beside* the loop — the grid draws the track, dimmed, and painting into it
+ * gives it a part.
+ *
+ * The row for a silent track is an empty part of the song's own length, so it is paintable.
+ */
+export interface Resolved {
+  loop: Loop;
+  silent: Set<TrackId>;
+  /** Which part each track is playing here — what a part edit has to write back to. */
+  partOf: Map<TrackId, PartId | null>;
+}
+
+export function resolve(song: Song, sectionId: SectionId): Resolved {
+  const section = song.sections.find((s) => s.id === sectionId) ?? song.sections[0];
+  const silent = new Set<TrackId>();
+  const partOf = new Map<TrackId, PartId | null>();
+  const rows: Row[] = [];
+  for (const track of song.tracks) {
+    const partId = section?.parts[track.id] ?? null;
+    const part = partId === null ? undefined : song.parts[partId];
+    partOf.set(track.id, part === undefined ? null : part.id);
+    if (part === undefined) {
+      silent.add(track.id);
+      rows.push(rowOf(track, blankPart(track.id, song.base)));
+    } else {
+      rows.push(rowOf(track, part));
+    }
+  }
+  return { loop: { cps: song.cps, base: song.base, key: song.key, rows }, silent, partOf };
+}
+
+/** An empty part of `length` steps. Not registered — `resolve` uses it for a silent slot. */
+export function blankPart(trackId: TrackId, length: number, id = 'blank'): Part {
+  return {
+    id,
+    trackId,
+    cells: Array.from({ length }, () => cell()),
+    euclid: null,
+    rev: false,
+    slow: 1,
+    shift: 0,
+  };
+}
+
+/** The current section, by id, falling back to the first — the same rule `resolve` uses. */
+export const sectionAt = (song: Song, id: SectionId): Section | undefined =>
+  song.sections.find((s) => s.id === id) ?? song.sections[0];
+
+// ── documents ───────────────────────────────────────────────────────────────────────────────
+
+/**
+ * ❗**Every layer's orbit comes from `Track.orbit`**, never from its index. See `Track.orbit`.
+ *
+ * A track with no part in this section emits `silence` rather than being dropped — for the same
+ * reason §3.5 gives at song level, and so the layer set is stable across sections. A stable layer
+ * set is what makes the swap a swap rather than a teardown.
+ */
+export function sectionDoc(song: Song, sectionId: SectionId, hushed = false): Doc {
+  const { loop, silent } = resolve(song, sectionId);
+  return doc(
+    song.tracks.map((t, i) => {
+      const row = loop.rows[i]!;
+      const body = silent.has(t.id) ? chain(signal('silence')) : rowChain(row, song.base, song.key);
+      return layer(body, {
+        id: t.id,
+        name: t.name ?? t.sound,
+        orbit: t.orbit,
+        muted: hushed || t.muted,
+        soloed: t.soloed,
+      });
+    }),
+    [{ kind: 'setcps', value: song.cps }],
+  );
+}
+
+/**
+ * The whole arrangement as one document — one `arrange` layer per track, one entry per occurrence.
+ *
+ * Three things here are load-bearing and each is measured:
+ *
+ * - ❗**Every entry is `ribbon(0, bars)`** (§4.1). `arrange` entries do not restart between passes
+ *   (P-F): entry `i` plays child cycles `[k·nᵢ, (k+1)·nᵢ)` on pass `k`, so a part whose period does
+ *   not divide its section length plays something *different* the second time that section comes
+ *   round — and a row shorter than the grid is polymetric, so that is one click away. The ribbon
+ *   cuts an n-cycle window and loops it, which is clip semantics and what a player expects.
+ * - ❗**A silent slot still emits `[bars, silence]`** (§3.5). `arrange` computes its total only from
+ *   the entries it is given, so omitting one gives that track a *shorter arrangement than the song*
+ *   and it drifts against every other track, compounding each pass. The cheapest way to break a
+ *   song, and invisible in the model.
+ * - ❗**`chain(signal('silence'))`, not `call('silence')`.** `core.silence` is a `Pattern`, not a
+ *   function, and `eval.ts`'s `callable` requires one — so the obvious spelling throws
+ *   `VocabularyError: silence` despite `silence` being in the vocabulary.
+ */
+export function songDoc(song: Song, hushed = false): Doc {
+  const sections = new Map(song.sections.map((s) => [s.id, s]));
+  return doc(
+    song.tracks.map((t) =>
+      layer(
+        chain(
+          call(
+            'arrange',
+            ...song.song.map((occ) => {
+              const s = sections.get(occ.sectionId);
+              const bars = Math.max(1, Math.floor(s?.bars ?? 1));
+              return section(bars, entryChain(song, t, s, bars));
+            }),
+          ),
+        ),
+        {
+          id: t.id,
+          name: t.name ?? t.sound,
+          orbit: t.orbit,
+          muted: hushed || t.muted,
+          soloed: t.soloed,
+        },
+      ),
+    ),
+    [{ kind: 'setcps', value: song.cps }],
+  );
+}
+
+function entryChain(song: Song, track: Track, s: Section | undefined, bars: number): Chain {
+  const partId = s === undefined ? null : (s.parts[track.id] ?? null);
+  const part = partId === null ? undefined : song.parts[partId];
+  if (part === undefined) return chain(signal('silence'));
+  const c = rowChain(rowOf(track, part), song.base, song.key);
+  return { ...c, ops: [...c.ops, op('ribbon', lit(0), lit(bars))] };
+}
+
+/** Total length of the arrangement in cycles — what the playhead is a position within. */
+export const songLength = (song: Song): number =>
+  song.song.reduce((n, occ) => n + Math.max(1, Math.floor(sectionOf(song, occ)?.bars ?? 1)), 0);
+
+const sectionOf = (song: Song, occ: Occurrence): Section | undefined =>
+  song.sections.find((s) => s.id === occ.sectionId);
+
+/**
+ * Where each occurrence starts, in cycles — the song strip's geometry and the playhead's map.
+ *
+ * Returned as a list rather than computed twice: the strip draws it and the transport reads it, and
+ * two derivations of one fact is the `tieCells` lesson.
+ */
+export interface Placed {
+  occurrence: Occurrence;
+  section: Section | undefined;
+  start: number;
+  bars: number;
+}
+
+export function placeSong(song: Song): Placed[] {
+  let at = 0;
+  return song.song.map((occurrence) => {
+    const s = sectionOf(song, occurrence);
+    const bars = Math.max(1, Math.floor(s?.bars ?? 1));
+    const placed = { occurrence, section: s, start: at, bars };
+    at += bars;
+    return placed;
+  });
+}
+
+/** Which occurrence is sounding at cycle `t`, and how far into it — §4.1's `t − startᵢ`. */
+export function atCycle(song: Song, t: number): { index: number; offset: number } | null {
+  const placed = placeSong(song);
+  const total = placed.reduce((n, p) => n + p.bars, 0);
+  if (total <= 0) return null;
+  const pos = ((t % total) + total) % total;
+  for (const [index, p] of placed.entries()) {
+    if (pos < p.start + p.bars) return { index, offset: pos - p.start };
+  }
+  return { index: placed.length - 1, offset: 0 };
+}
+
+/**
+ * Every `s:n` the whole song can sound — what `warm()` needs.
+ *
+ * ❗Scans **parts, not tracks** (§1). A cell may override `sound` and `variant`, so a part
+ * introduces voices of its own; scanning the track list alone would miss every per-step override in
+ * every section the player is not looking at, and a cold sample's first hit is *discarded*, not
+ * delayed.
+ */
+export function songVoices(song: Song): { sound: string; variant: number }[] {
+  const seen = new Map<string, { sound: string; variant: number }>();
+  const rows: Row[] = [];
+  for (const t of song.tracks) {
+    const owned = Object.values(song.parts).filter((p) => p.trackId === t.id);
+    if (owned.length === 0) rows.push(rowOf(t, blankPart(t.id, song.base)));
+    for (const p of owned) rows.push(rowOf(t, p));
+  }
+  for (const v of loopVoices({ cps: song.cps, base: song.base, key: song.key, rows })) {
+    seen.set(`${v.sound}:${v.variant}`, v);
+  }
+  return [...seen.values()];
+}
+
+/** The song as Strudel source. One `$:` per track, each an `arrange` of its sections. */
+export function songText(song: Song): string {
+  const placed = placeSong(song);
+  const lines = song.tracks.map((t) => {
+    const entries = placed.map((p) => {
+      const partId = p.section === undefined ? null : (p.section.parts[t.id] ?? null);
+      const part = partId === null ? undefined : song.parts[partId];
+      const body =
+        part === undefined
+          ? 'silence'
+          : `${rowText(rowOf(t, part), song.base, song.key)}.ribbon(0, ${p.bars})`;
+      return `  [${p.bars}, ${body}]`;
+    });
+    return `${t.muted ? '// ' : ''}$: arrange(\n${entries.join(',\n')}\n)`;
+  });
+  return [`setcps(${Number(song.cps.toFixed(4))})`, ...lines].join('\n');
+}
+
+// ── construction and migration ──────────────────────────────────────────────────────────────
+
+/**
+ * A legacy `Loop` as a one-section song.
+ *
+ * ❗The row ids are **not** reused. `r1`…`r5` are minted by `addRow` scanning for the first unused
+ * `rN` (§5), so two peers applying it to the same state mint the same id and the collision silently
+ * merges two tracks. Presets keep their readable ids in the *fixture*; a loaded song gets opaque
+ * ones, which is the point at which the scheme actually has to be sound.
+ */
+export function songFromLoop(loop: Loop, name = 'untitled'): Song {
+  const tracks: Track[] = [];
+  const parts: Record<PartId, Part> = {};
+  const slots: Record<TrackId, PartId | null> = {};
+  for (const [i, r] of loop.rows.entries()) {
+    const id = newId('t');
+    const partId = newId('p');
+    tracks.push({
+      id,
+      orbit: i + 1,
+      sound: r.sound,
+      variant: r.variant,
+      gain: r.gain,
+      speed: r.speed,
+      lpf: r.lpf,
+      pitched: r.pitched,
+      octave: r.octave,
+      muted: r.muted,
+      soloed: false,
+    });
+    parts[partId] = {
+      id: partId,
+      trackId: id,
+      cells: r.cells,
+      euclid: r.euclid,
+      rev: r.rev,
+      slow: r.slow,
+      shift: r.shift,
+    };
+    slots[id] = partId;
+  }
+  const sectionId = newId('s');
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    name,
+    cps: loop.cps,
+    base: loop.base,
+    key: loop.key,
+    tracks,
+    parts,
+    sections: [{ id: sectionId, name: 'A', bars: defaultBars(loop), parts: slots }],
+    song: [{ id: newId('o'), sectionId }],
+  };
+}
+
+/**
+ * How many cycles a loaded loop takes to come round — its longest row against the grid, rounded up
+ * to a whole number of cycles.
+ *
+ * A section whose length is shorter than its parts would cut them on the first pass (§4.1), which is
+ * a correct behaviour and a terrible default: the loop you just loaded would play truncated. Under a
+ * `slow` the row takes that many times longer again.
+ */
+export function defaultBars(loop: Loop): number {
+  const cycles = loop.rows.map((r) => (r.cells.length / loop.base) * Math.max(1, r.slow));
+  return Math.min(MAX_BARS, Math.max(1, Math.ceil(Math.max(0, ...cycles))));
+}
+
+export const starterSong = (): Song => songFromLoop(starterLoop(), 'first beat');
+
+// ── edits ───────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Apply a `Row → Row` gesture to the part a track plays in one section.
+ *
+ * ❗**Returns the song identically when nothing moved**, all the way from the row up. Every
+ * `*Row` verb in `model.ts` declines by identity, `App` tests the result for a no-op, and a fresh
+ * object here would make the same question have different answers at different layers — as well as
+ * costing a render plus a full `evalDoc` for an edit that changed nothing.
+ *
+ * ❗**Painting into a silent slot gives the track a part.** A `null` slot resolves to an empty row
+ * (§2.3), so the gesture has somewhere to land; committing it has to *register* that part or the
+ * edit evaporates. That is the one place this function creates state rather than transforming it.
+ */
+export function editPart(
+  song: Song,
+  sectionId: SectionId,
+  trackId: TrackId,
+  f: (row: Row) => Row,
+): Song {
+  const s = sectionAt(song, sectionId);
+  const track = song.tracks.find((t) => t.id === trackId);
+  if (s === undefined || track === undefined) return song;
+
+  const existingId = s.parts[track.id] ?? null;
+  const existing = existingId === null ? undefined : song.parts[existingId];
+  const base = existing ?? blankPart(track.id, song.base, newId('p'));
+  const next = f(rowOf(track, base));
+  if (existing !== undefined && next === rowOf(track, base)) return song;
+
+  const { track: nextTrack, part: nextPart } = splitRow(next, track, base);
+  const unchangedTrack = sameTrack(track, nextTrack);
+  const unchangedPart = existing !== undefined && samePart(existing, nextPart);
+  if (unchangedTrack && unchangedPart) return song;
+
+  return {
+    ...song,
+    tracks: unchangedTrack ? song.tracks : song.tracks.map((t) => (t.id === trackId ? nextTrack : t)),
+    parts: { ...song.parts, [nextPart.id]: nextPart },
+    sections:
+      existing === undefined
+        ? song.sections.map((x) =>
+            x.id === s.id ? { ...x, parts: { ...x.parts, [track.id]: nextPart.id } } : x,
+          )
+        : song.sections,
+  };
+}
+
+const sameTrack = (a: Track, b: Track): boolean =>
+  a.sound === b.sound &&
+  a.variant === b.variant &&
+  a.gain === b.gain &&
+  a.speed === b.speed &&
+  a.lpf === b.lpf &&
+  a.pitched === b.pitched &&
+  a.octave === b.octave &&
+  a.muted === b.muted &&
+  a.soloed === b.soloed &&
+  a.name === b.name;
+
+const samePart = (a: Part, b: Part): boolean =>
+  a.cells === b.cells && a.euclid === b.euclid && a.rev === b.rev && a.slow === b.slow && a.shift === b.shift;
+
+/**
+ * The semantic commands of §6 — everything whose meaning is more than a patch.
+ *
+ * Structural by design: each one names what it *is*, so `songText`, undo and (later) the
+ * collaboration protocol have something to address that is not an array index.
+ */
+export type SongEdit =
+  | { kind: 'track.add'; sound: string; pitched: boolean }
+  | { kind: 'track.remove'; trackId: TrackId }
+  | { kind: 'track.move'; trackId: TrackId; by: number }
+  | { kind: 'track.setVoice'; trackId: TrackId; sound: string; variant: number }
+  | { kind: 'track.update'; trackId: TrackId; patch: Partial<TrackMix> }
+  | { kind: 'section.add'; name?: string }
+  | { kind: 'section.duplicate'; sectionId: SectionId }
+  | { kind: 'section.remove'; sectionId: SectionId }
+  | { kind: 'section.update'; sectionId: SectionId; patch: Partial<Pick<Section, 'name' | 'bars'>> }
+  | { kind: 'section.setPart'; sectionId: SectionId; trackId: TrackId; partId: PartId | null }
+  | { kind: 'song.insert'; sectionId: SectionId; at: number }
+  | { kind: 'song.remove'; occurrenceId: OccurrenceId }
+  | { kind: 'song.reorder'; occurrenceId: OccurrenceId; by: number }
+  | { kind: 'song.setBase'; base: number }
+  | { kind: 'song.update'; patch: Partial<Pick<Song, 'cps' | 'key' | 'name'>> };
+
+export function applyEdit(song: Song, edit: SongEdit): Song {
+  switch (edit.kind) {
+    case 'track.add':
+      return addTrack(song, edit.sound, edit.pitched).song;
+    case 'track.remove':
+      return removeTrack(song, edit.trackId);
+    case 'track.move':
+      return moveTrack(song, edit.trackId, edit.by);
+    case 'track.setVoice':
+      return setTrackVoice(song, edit.trackId, edit.sound, edit.variant);
+    case 'track.update': {
+      const track = song.tracks.find((t) => t.id === edit.trackId);
+      if (track === undefined) return song;
+      const next = { ...track, ...edit.patch };
+      return sameTrack(track, next)
+        ? song
+        : { ...song, tracks: song.tracks.map((t) => (t.id === edit.trackId ? next : t)) };
+    }
+    case 'section.add':
+      return addSection(song, edit.name).song;
+    case 'section.duplicate':
+      return duplicateSection(song, edit.sectionId).song;
+    case 'section.remove':
+      return removeSection(song, edit.sectionId);
+    case 'section.update': {
+      const patch =
+        edit.patch.bars === undefined
+          ? edit.patch
+          : { ...edit.patch, bars: Math.max(1, Math.min(MAX_BARS, Math.floor(edit.patch.bars))) };
+      return {
+        ...song,
+        sections: song.sections.map((s) => (s.id === edit.sectionId ? { ...s, ...patch } : s)),
+      };
+    }
+    case 'section.setPart':
+      return {
+        ...song,
+        sections: song.sections.map((s) =>
+          s.id === edit.sectionId ? { ...s, parts: { ...s.parts, [edit.trackId]: edit.partId } } : s,
+        ),
+      };
+    case 'song.insert': {
+      if (song.song.length >= MAX_OCCURRENCES) return song;
+      if (!song.sections.some((s) => s.id === edit.sectionId)) return song;
+      const at = Math.max(0, Math.min(song.song.length, Math.floor(edit.at)));
+      const next = [...song.song];
+      next.splice(at, 0, { id: newId('o'), sectionId: edit.sectionId });
+      return { ...song, song: next };
+    }
+    case 'song.remove':
+      // ❗Never to zero. `arrange()` with no entries has no total and nothing to play, and the
+      // strip would then offer no way back — the same reason `section.remove` keeps the last one.
+      return song.song.length <= 1
+        ? song
+        : { ...song, song: song.song.filter((o) => o.id !== edit.occurrenceId) };
+    case 'song.reorder': {
+      const at = song.song.findIndex((o) => o.id === edit.occurrenceId);
+      const to = at + edit.by;
+      if (at < 0 || to < 0 || to >= song.song.length) return song;
+      const next = [...song.song];
+      next.splice(to, 0, ...next.splice(at, 1));
+      return { ...song, song: next };
+    }
+    case 'song.setBase':
+      return song.base === edit.base ? song : { ...song, base: edit.base };
+    case 'song.update':
+      return { ...song, ...edit.patch };
+  }
+}
+
+// ── the structural commands, spelled out ────────────────────────────────────────────────────
+
+/**
+ * A track, plus a part for it in **every** section (§4.5).
+ *
+ * A track you cannot paint into in section 2 is a track that looks broken, so a new one gets an
+ * editable empty part everywhere rather than a `null` slot — `null` means *deliberately* silent, and
+ * nobody has said that yet.
+ *
+ * Returns the new id, because adding a track opens the sound browser **on it** and that needs the id
+ * in the same event.
+ */
+export function addTrack(song: Song, sound: string, pitched: boolean): { song: Song; trackId: TrackId | null } {
+  const orbit = freeOrbit(song.tracks);
+  if (orbit === null || song.tracks.length >= MAX_TRACKS) return { song, trackId: null };
+  const id = newId('t');
+  const proto = (pitched ? emptyPitchedRow : emptyRow)(id, sound, song.base);
+  const track: Track = {
+    id,
+    orbit,
+    sound,
+    variant: 0,
+    gain: proto.gain,
+    speed: proto.speed,
+    lpf: proto.lpf,
+    pitched,
+    octave: proto.octave,
+    muted: false,
+    soloed: false,
+  };
+  const parts = { ...song.parts };
+  const sections = song.sections.map((s) => {
+    const p = blankPart(id, song.base, newId('p'));
+    parts[p.id] = p;
+    return { ...s, parts: { ...s.parts, [id]: p.id } };
+  });
+  return { song: { ...song, tracks: [...song.tracks, track], parts, sections }, trackId: id };
+}
+
+/** Remove a track, its slot in every section, and every part it owned — no orphans (§5.1). */
+export function removeTrack(song: Song, trackId: TrackId): Song {
+  const parts: Record<PartId, Part> = {};
+  for (const [id, p] of Object.entries(song.parts)) if (p.trackId !== trackId) parts[id] = p;
+  return {
+    ...song,
+    tracks: song.tracks.filter((t) => t.id !== trackId),
+    parts,
+    sections: song.sections.map((s) => {
+      const next = { ...s.parts };
+      delete next[trackId];
+      return { ...s, parts: next };
+    }),
+  };
+}
+
+/**
+ * Move a track up or down the stack — a **reading** order.
+ *
+ * ❗Unlike `moveRow`, this does not renumber anything: the orbit is a field on the track, so
+ * reordering the list is now purely presentational and cannot change routing. That was the whole
+ * point of §5's orbit rule, and this is the call site that used to violate it.
+ */
+export function moveTrack(song: Song, trackId: TrackId, by: number): Song {
+  const at = song.tracks.findIndex((t) => t.id === trackId);
+  const to = at + by;
+  if (at < 0 || to < 0 || to >= song.tracks.length) return song;
+  const tracks = [...song.tracks];
+  tracks.splice(to, 0, ...tracks.splice(at, 1));
+  return { ...song, tracks };
+}
+
+/**
+ * Pick a track's sample — **fanning out over every part it owns** (§6).
+ *
+ * ❗The fan-out is the reason this is a command rather than a patch. `setSound` drops per-cell
+ * variant overrides because an index valid for the old sample names a *different* sample in the new
+ * one — and superdough modulo-wraps rather than falling silent, so the failure is a wrong instrument.
+ * After the split there are N parts holding those overrides and only one of them is on screen; a
+ * generic patch would leave the rest stale, in sections the player is not looking at.
+ */
+export function setTrackVoice(song: Song, trackId: TrackId, sound: string, variant: number): Song {
+  const track = song.tracks.find((t) => t.id === trackId);
+  if (track === undefined) return song;
+  const changed = track.sound !== sound;
+  const at = clampVariant(sound, variant);
+  const parts = { ...song.parts };
+  if (changed) {
+    for (const [id, p] of Object.entries(song.parts)) {
+      if (p.trackId !== trackId) continue;
+      let touched = false;
+      const cells = p.cells.map((c) => {
+        if (c.sound !== undefined || c.variant === undefined) return c;
+        touched = true;
+        const next = { ...c };
+        delete next.variant;
+        return next;
+      });
+      if (touched) parts[id] = { ...p, cells };
+    }
+  }
+  return {
+    ...song,
+    tracks: song.tracks.map((t) => (t.id === trackId ? { ...t, sound, variant: at } : t)),
+    parts,
+  };
+}
+
+/** A new section: every track silent, so it is an empty canvas rather than a copy nobody asked for. */
+export function addSection(song: Song, name?: string): { song: Song; sectionId: SectionId | null } {
+  if (song.sections.length >= MAX_SECTIONS) return { song, sectionId: null };
+  const id = newId('s');
+  const parts: Record<TrackId, PartId | null> = {};
+  for (const t of song.tracks) parts[t.id] = null;
+  const s: Section = { id, name: nextSectionName(song), bars: defaultSectionBars(song), parts };
+  return {
+    song: {
+      ...song,
+      sections: [...song.sections, name === undefined ? s : { ...s, name }],
+      song: [...song.song, { id: newId('o'), sectionId: id }],
+    },
+    sectionId: id,
+  };
+}
+
+/**
+ * Duplicate a section, **copying its parts** so the copies diverge (§4.4).
+ *
+ * The alternative — sharing the part ids — is the model's other legal state and is the one that
+ * surprises: editing the chorus would silently edit the verse it was copied from. The UI says
+ * "copies — edits will not affect the original" at the point of use.
+ */
+export function duplicateSection(song: Song, sectionId: SectionId): { song: Song; sectionId: SectionId | null } {
+  const src = song.sections.find((s) => s.id === sectionId);
+  if (src === undefined || song.sections.length >= MAX_SECTIONS) return { song, sectionId: null };
+  const id = newId('s');
+  const parts = { ...song.parts };
+  const slots: Record<TrackId, PartId | null> = {};
+  for (const t of song.tracks) {
+    const from = src.parts[t.id] ?? null;
+    const p = from === null ? undefined : song.parts[from];
+    if (p === undefined) {
+      slots[t.id] = null;
+      continue;
+    }
+    const copy: Part = {
+      ...p,
+      id: newId('p'),
+      // Deep enough: `Cell` is treated immutably everywhere, but `degs` is an array and sharing it
+      // would work until the first thing that writes through one. Same rule as `repeatRow`.
+      cells: p.cells.map((c) => (c.degs === undefined ? { ...c } : { ...c, degs: [...c.degs] })),
+    };
+    parts[copy.id] = copy;
+    slots[t.id] = copy.id;
+  }
+  const at = song.sections.findIndex((s) => s.id === sectionId);
+  const sections = [...song.sections];
+  sections.splice(at + 1, 0, { id, name: nextSectionName(song), bars: src.bars, parts: slots });
+  return {
+    song: { ...song, parts, sections, song: [...song.song, { id: newId('o'), sectionId: id }] },
+    sectionId: id,
+  };
+}
+
+/**
+ * Remove a section, its parts and every occurrence of it.
+ *
+ * ❗**Never the last one**, and never leaving the arrangement empty: a song with no sections has
+ * nothing to draw and no button that brings one back, and `arrange()` with no entries does not play.
+ */
+export function removeSection(song: Song, sectionId: SectionId): Song {
+  if (song.sections.length <= 1) return song;
+  const doomed = song.sections.find((s) => s.id === sectionId);
+  if (doomed === undefined) return song;
+  const gone = new Set(Object.values(doomed.parts).filter((p): p is PartId => p !== null));
+  // A part still referenced by another section is shared (§4.4) and stays.
+  for (const s of song.sections) {
+    if (s.id === sectionId) continue;
+    for (const p of Object.values(s.parts)) if (p !== null) gone.delete(p);
+  }
+  const parts: Record<PartId, Part> = {};
+  for (const [id, p] of Object.entries(song.parts)) if (!gone.has(id)) parts[id] = p;
+  const arrangement = song.song.filter((o) => o.sectionId !== sectionId);
+  const sections = song.sections.filter((s) => s.id !== sectionId);
+  return {
+    ...song,
+    sections,
+    parts,
+    song: arrangement.length > 0 ? arrangement : [{ id: newId('o'), sectionId: sections[0]!.id }],
+  };
+}
+
+/** `A`, `B`, `C`… then `A2`. Names are a label, not an identity — duplicates are legal. */
+function nextSectionName(song: Song): string {
+  const used = new Set(song.sections.map((s) => s.name));
+  for (let i = 0; i < 26; i++) {
+    const n = String.fromCharCode(65 + i);
+    if (!used.has(n)) return n;
+  }
+  return `S${song.sections.length + 1}`;
+}
+
+/** A new section is as long as the one before it — the arrangement is usually regular. */
+const defaultSectionBars = (song: Song): number =>
+  song.sections[song.sections.length - 1]?.bars ?? 2;
+
+/**
+ * Which sections reference this part — the "used in 3 sections" warning §2.2 and §4.4 owe before an
+ * edit that would change them all.
+ */
+export function partUsage(song: Song, partId: PartId): Section[] {
+  return song.sections.filter((s) => Object.values(s.parts).includes(partId));
+}
+
+/** Give this section its own copy of a shared part, so an edit here stops affecting the others. */
+export function unsharePart(song: Song, sectionId: SectionId, trackId: TrackId): Song {
+  const s = sectionAt(song, sectionId);
+  const id = s === undefined ? null : (s.parts[trackId] ?? null);
+  const p = id === null ? undefined : song.parts[id];
+  if (s === undefined || p === undefined || partUsage(song, p.id).length < 2) return song;
+  const copy: Part = {
+    ...p,
+    id: newId('p'),
+    cells: p.cells.map((c) => (c.degs === undefined ? { ...c } : { ...c, degs: [...c.degs] })),
+  };
+  return {
+    ...song,
+    parts: { ...song.parts, [copy.id]: copy },
+    sections: song.sections.map((x) =>
+      x.id === s.id ? { ...x, parts: { ...x.parts, [trackId]: copy.id } } : x,
+    ),
+  };
+}
+
+// ── validation ──────────────────────────────────────────────────────────────────────────────
+
+/**
+ * §5.1's invariants. **A loaded song is untrusted input** and gets none of them for free — this is a
+ * mutation-rule check, not a persistence one, so it runs at the load boundary and in tests rather
+ * than being deferred to Stage 4.
+ *
+ * Returns the problems rather than throwing: a song with one bad reference is worth repairing and
+ * reporting, and a throw at load gives the player a blank screen and no way back.
+ */
+export function checkSong(song: Song): string[] {
+  const bad: string[] = [];
+  const trackIds = new Set<TrackId>();
+  const orbits = new Set<number>();
+  for (const t of song.tracks) {
+    if (trackIds.has(t.id)) bad.push(`duplicate track id ${t.id}`);
+    trackIds.add(t.id);
+    if (orbits.has(t.orbit)) bad.push(`two tracks share orbit ${t.orbit} — that is O8`);
+    orbits.add(t.orbit);
+    if (!Number.isInteger(t.orbit) || t.orbit < 1) bad.push(`track ${t.id} has orbit ${t.orbit}`);
+    if (t.variant !== clampVariant(t.sound, t.variant)) {
+      bad.push(`track ${t.id} wants ${t.sound}:${t.variant}, which wraps to a different sample`);
+    }
+  }
+  const partIds = new Set<PartId>();
+  for (const [id, p] of Object.entries(song.parts)) {
+    if (p.id !== id) bad.push(`part ${id} is filed under the wrong key`);
+    if (partIds.has(p.id)) bad.push(`duplicate part id ${p.id}`);
+    partIds.add(p.id);
+    if (!trackIds.has(p.trackId)) bad.push(`part ${p.id} belongs to no track`);
+  }
+  const sectionIds = new Set<SectionId>();
+  for (const s of song.sections) {
+    if (sectionIds.has(s.id)) bad.push(`duplicate section id ${s.id}`);
+    sectionIds.add(s.id);
+    if (!Number.isInteger(s.bars) || s.bars < 1 || s.bars > MAX_BARS) {
+      bad.push(`section ${s.name} is ${s.bars} bars`);
+    }
+    for (const t of song.tracks) {
+      if (!(t.id in s.parts)) bad.push(`section ${s.name} has no slot for track ${t.id}`);
+    }
+    for (const [trackId, partId] of Object.entries(s.parts)) {
+      if (!trackIds.has(trackId)) bad.push(`section ${s.name} names a track that is gone`);
+      if (partId === null) continue;
+      const p = song.parts[partId];
+      if (p === undefined) bad.push(`section ${s.name} references missing part ${partId}`);
+      // ❗§2.1: a part playing on the wrong track is a well-formed document that plays a drone of
+      // tonics. Nothing downstream errors, so this check is the only thing that ever says so.
+      else if (p.trackId !== trackId) bad.push(`part ${partId} is on the wrong track in ${s.name}`);
+    }
+  }
+  const occIds = new Set<OccurrenceId>();
+  for (const o of song.song) {
+    if (occIds.has(o.id)) bad.push(`duplicate occurrence id ${o.id}`);
+    occIds.add(o.id);
+    if (!sectionIds.has(o.sectionId)) bad.push(`the arrangement names a section that is gone`);
+  }
+  if (song.song.length === 0) bad.push('the arrangement is empty — there is no song to play');
+  if (song.tracks.length > MAX_TRACKS) bad.push(`${song.tracks.length} tracks`);
+  return bad;
+}
+
+/** What a variant picker may offer for this track. Re-exported so the UI has one source. */
+export const trackVariants = (track: Track): number => variantCount(track.sound);
