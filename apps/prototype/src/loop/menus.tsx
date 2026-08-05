@@ -751,6 +751,24 @@ export function RowMenu({
      * pushing every other control down the page.
      */
     <Popover anchor={anchor} title={`track — ${row.sound}`} onClose={onClose} wide>
+      {/* ❗Gain lives here and not on the row, because on the row it was 4.5rem wide — about nine
+          pixels per 0.05 step, which is not a control, it is a guess. A slider is the one widget
+          whose usability *is* its width, so it belongs wherever there is width to give it — which is
+          also why it is **above** the two columns rather than in one: half a panel is 128 pixels of
+          travel, i.e. worse than the row it was moved off. */}
+      <Field label="gain" hint="How loud the track is, before any step overrides it.">
+        <input
+          className="slider"
+          type="range"
+          min={0}
+          max={1}
+          step={0.05}
+          value={row.gain}
+          onChange={(e) => onRow({ gain: Number(e.target.value) })}
+        />
+        <span className="readout">{row.gain.toFixed(2)}</span>
+      </Field>
+
       <div className="pop__cols">
       <div className="pop__col">
       {row.pitched && (
@@ -905,22 +923,6 @@ export function RowMenu({
       </div>
 
       <div className="pop__col">
-        {/* ❗Gain lives here and not on the row, because on the row it was 4.5rem wide — about nine
-            pixels per 0.05 step, which is not a control, it is a guess. A slider is the one widget
-            whose usability *is* its width, so it belongs wherever there is width to give it. */}
-        <Field label="gain" hint="How loud the track is, before any step overrides it.">
-          <input
-            className="slider"
-            type="range"
-            min={0}
-            max={1}
-            step={0.05}
-            value={row.gain}
-            onChange={(e) => onRow({ gain: Number(e.target.value) })}
-          />
-          <span className="readout">{row.gain.toFixed(2)}</span>
-        </Field>
-
         <Field label="speed" hint="Playback rate for every step that does not set its own.">
           <select
             className="pick"

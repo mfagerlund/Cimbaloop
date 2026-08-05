@@ -1965,10 +1965,28 @@ kbd {
   color: var(--ink-faint);
 }
 
+/* ❗**A control row must fail by wrapping, never by scrolling sideways.**
+ *
+ * `min-width: 0` on this box lets the *row* shrink and does nothing for what is inside it: a flex
+ * item's own `min-width` is `auto`, i.e. its content-based minimum, so a `<select>` or a range input
+ * refuses to go below its natural width and pushes the row wider than the panel. `.pop` sets
+ * `overflow-y: auto`, and CSS then computes `overflow-x` to `auto` as well — so the overflow arrives
+ * as a **horizontal scrollbar on the whole panel**, which is how the two-column layout reported
+ * itself. It was invisible at 21rem in one column, where every row had width to spare.
+ *
+ * Two rules, in this order. Everything shrinks, except the readout — its floor is what stops a
+ * number changing width from twitching the slider beside it, which is the one job it has. And the
+ * row wraps, as the backstop for anything that legitimately cannot shrink. Growing a panel by one
+ * line is the failure this editor already chose once, for `.row__stats`. */
 .pop__control {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 0.3rem;
+  min-width: 0;
+}
+
+.pop__control > :not(.readout) {
   min-width: 0;
 }
 
