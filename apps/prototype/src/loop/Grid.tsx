@@ -599,27 +599,6 @@ function RowView({
             <span className="pick__name">{row.sound}</span>
             {variants > 1 && <span className="pick__n">:{row.variant}</span>}
           </button>
-          {/* The roll toggle. On the row rather than in a global "show rolls" switch, because which
-              part you are working on is the thing that changes minute to minute. */}
-          {row.pitched && (
-            <button
-              type="button"
-              className={`row__roll ${open ? 'row__roll--on' : ''}`}
-              onClick={onToggleRoll}
-              aria-expanded={open}
-              // ❗The roll's three gestures, on the button that opens it — this is what replaced the
-              // instruction line that used to sit under *every* open roll. A tooltip on the way in
-              // costs no height, appears once, and is read at the moment it is needed; a paragraph
-              // per track is the same sentence four times over, permanently.
-              title={
-                open
-                  ? 'collapse to one line'
-                  : 'open the piano roll — click to place a note, drag it to move it, drag its right end to hold it longer, right-click for a chord on that note'
-              }
-            >
-              {open ? '▾' : '▸'}
-            </button>
-          )}
           {/* The octave is the pitched row's identity as much as its sound is — a bass and a lead can
               be the same oscillator two octaves apart — so it sits in the head rather than three
               clicks deep in a panel. The key it is an octave *of* is the loop's, in the transport. */}
@@ -640,6 +619,35 @@ function RowView({
             <span className="row__file" title={`:${row.variant} is ${file} — a pack key is a folder name, not a description, so this is the only label that says what you are hearing.`}>
               {file}
             </span>
+          )}
+          {/**
+           * The roll toggle. On the row rather than in a global "show rolls" switch, because which
+           * part you are working on is the thing that changes minute to minute.
+           *
+           * ❗**Last in the head and pushed to its right edge**, so it sits against the gap the cells
+           * begin after — because what it opens is a second reading of *those cells*, directly below
+           * them. In the middle of the head, between the voice and the octave, it read as one more
+           * property of the instrument; at the boundary it reads as the thing it is, a door onto the
+           * music to its right. Nothing about the button changed, only where it is.
+           */}
+          {row.pitched && (
+            <button
+              type="button"
+              className={`row__roll ${open ? 'row__roll--on' : ''}`}
+              onClick={onToggleRoll}
+              aria-expanded={open}
+              // ❗The roll's three gestures, on the button that opens it — this is what replaced the
+              // instruction line that used to sit under *every* open roll. A tooltip on the way in
+              // costs no height, appears once, and is read at the moment it is needed; a paragraph
+              // per track is the same sentence four times over, permanently.
+              title={
+                open
+                  ? 'collapse to one line'
+                  : 'open the piano roll — click to place a note, drag it to move it, drag its right end to hold it longer, right-click for a chord on that note'
+              }
+            >
+              {open ? '▾' : '▸'}
+            </button>
           )}
         </div>
 

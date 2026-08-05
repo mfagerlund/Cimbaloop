@@ -1561,8 +1561,16 @@ kbd {
   opacity: 0.7;
 }
 
+/**
+ * ❗**`margin-left: auto` is what puts it against the cells**, and it has to be the auto margin
+ * rather than ordering alone: a drum row's `.row__file` is `flex: 1`, so on a pitched row — which
+ * has no file — the line would otherwise end wherever the octave chip happens to end, a different x
+ * on every track. The head column is one fixed width, so pushing to its right edge is the only way
+ * this button lands directly beside step 1 on every pitched row.
+ */
 .row__roll {
   flex: none;
+  margin-left: auto;
   width: 1.3rem;
   height: 1.6rem;
   padding: 0;
