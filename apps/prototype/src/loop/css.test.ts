@@ -187,7 +187,7 @@ function evaluate(src: string): number {
  * symptom. So the invariant is asserted on the numbers rather than defended one edit at a time.
  */
 describe('the grid geometry lands on whole pixels', () => {
-  test.each(['--cell', '--cell-gap', '--pitch', '--beat', '--bar', '--rules-x', '--strip'])(
+  test.each(['--cell', '--cell-gap', '--pitch', '--beat', '--bar', '--rules-x', '--strip', '--bar-w'])(
     '%s is an integer number of px',
     (name) => {
       const value = resolvePx(name);

@@ -216,10 +216,18 @@ export function Sections(props: SectionsProps): JSX.Element {
                 props.onEdit({ kind: 'song.reorder', occurrenceId: p.occurrence.id, by });
               }}
             >
-              <span className="strip__grip" aria-hidden="true">
-                ⠿
+              {/* ❗**Two lines, so the block's minimum is the width of its tools and nothing else.**
+                  Side by side, a block could not be narrower than grip + name + two buttons — about
+                  four bars — so one, two and three bars all drew identically and the scale started
+                  lying exactly where sections are shortest. Stacked, the floor drops to the tools
+                  alone and every length from one bar up is drawn to scale. It costs a line of
+                  height, which is the cheaper thing to spend. */}
+              <span className="strip__top">
+                <span className="strip__grip" aria-hidden="true">
+                  ⠿
+                </span>
+                <span className="strip__name">{p.section?.name ?? '?'}</span>
               </span>
-              <span className="strip__name">{p.section?.name ?? '?'}</span>
               <span className="strip__tools">
                 {/* ❗**The repeat gesture, where the repeat is.** Appending from the palette works and
                     nobody found it: "three of A" is a statement about *this block*, so the button for

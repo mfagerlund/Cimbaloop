@@ -587,49 +587,61 @@ kbd {
  *
  * ❗**Proportional, because that is the one thing a strip can show that a list cannot** — a 2-bar
  * intro next to an 8-bar chorus is a quarter of the width, and the *shape* of an arrangement is
- * readable at a glance. `flex-grow: var(--bars)` is what carries the proportion; `--total` is the
- * scale the sweep is a fraction of.
+ * readable at a glance.
  *
- * ❗`min-width` breaks the proportion deliberately at the short end. A one-bar block beside a
- * thirty-two-bar one would be four pixels of a control carrying three buttons, and a block you
- * cannot hit is worse than a block drawn slightly too wide.
+ * ❗**There is no `min-width`, and getting there took two goes.** Proportional-to-the-container
+ * came first and could not be read at all; a fixed `--bar-w` with a `min-width` floor read fine
+ * from four bars up and drew one, two and three bars identically — the scale telling its first lie
+ * exactly where sections are shortest. The floor is gone because the block's contents no longer set
+ * one: they are stacked, and the tools shrink.
  */
 .strip {
   /**
-   * ❗**One bar is `--bar` wide, everywhere, always** — the grid's `--cell` discipline one scale up.
-   * The first version was `flex: var(--bars) 1 0`, a share of the container, and it was reported as
-   * hard to read: a bar was a different distance in every song and a different distance after every
-   * edit, so comparing two sections meant counting rather than looking. Fixed, an 8-bar chorus is
-   * the same object wherever it appears and a long song scrolls — which is what a long row does.
+   * ❗**One bar is `--bar-w` wide, everywhere, always** — the grid's `--cell` discipline one scale
+   * up. The first version was `flex: var(--bars) 1 0`, a share of the container, and it was reported
+   * as hard to read: a bar was a different distance in every song and a different distance after
+   * every edit, so comparing two sections meant counting rather than looking. Fixed, an 8-bar chorus
+   * is the same object wherever it appears and a long song scrolls — which is what a long track does.
+   *
+   * ❗**`-w`, because `--bar` is already the grid's bar-rule pitch.** A custom property is a name in
+   * a namespace shared by every scope, and these two are only a stylesheet edit away from being in
+   * the same one — the `--head` / `--head-w` collision, which silently deleted the playhead. And
+   * `2.25rem` rather than `2.2rem` because this pitch carries a 1px tick per bar: at 35.2px every
+   * tick lands on a different fraction and smears across two pixels, which is the `--cell: 1.85rem`
+   * failure one surface over. 36px exactly.
    */
-  --bar: 2rem;
+  --bar-w: 2.25rem;
   display: flex;
   align-items: stretch;
   gap: 0.2rem;
   flex: 1;
   min-width: 0;
-  min-height: 2.1rem;
+  min-height: 3.1rem;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: thin;
 }
 
+/**
+ * ❗**Stacked, not side by side, and that is a width decision rather than a layout preference.**
+ * A row of grip + name + two buttons cannot be narrower than about four bars, so one, two and three
+ * bars all drew at the same clamped width — the scale telling its first lie exactly where sections
+ * are shortest and the difference matters most. Stacking drops the floor to the tools alone, so
+ * every length from one bar up is drawn to scale, at the price of a line of height.
+ */
 .strip__b {
   --bars: 1;
   flex: none;
-  width: calc(var(--bars) * var(--bar));
-  /**
-   * ❗The clamp is where the scale stops telling the truth, so it is set as low as the contents
-   * allow: a grip, two tools, and enough of the name to recognise. At `--bar: 2rem` it bites at
-   * one and two bars only — every common section length (4, 8, 16, 32) is drawn exactly to scale.
-   */
-  min-width: 4.6rem;
+  width: calc(var(--bars) * var(--bar-w));
+  /* `auto` in a flex row resolves to min-content, which would restore the very floor this removes. */
+  min-width: 0;
   position: relative;
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
   justify-content: space-between;
-  gap: 0.15rem;
-  padding: 0 0.15rem 0 0.2rem;
+  gap: 0.1rem;
+  padding: 0.12rem 0.1rem;
   overflow: hidden;
   cursor: grab;
   touch-action: none;
@@ -644,11 +656,11 @@ kbd {
   background-image:
     repeating-linear-gradient(
       90deg,
-      transparent 0 calc(var(--bar) - 1px),
-      rgb(233 235 227 / 0.11) calc(var(--bar) - 1px) var(--bar)
+      transparent 0 calc(var(--bar-w) - 1px),
+      rgb(233 235 227 / 0.11) calc(var(--bar-w) - 1px) var(--bar-w)
     ),
     linear-gradient(180deg, var(--panel-lift), var(--panel));
-  background-size: calc(var(--bars) * var(--bar)) 100%, auto;
+  background-size: calc(var(--bars) * var(--bar-w)) 100%, auto;
   background-repeat: no-repeat, repeat;
   transition: border-color 120ms ease, box-shadow 120ms ease;
 }
@@ -667,6 +679,14 @@ kbd {
   z-index: 2;
   border-color: var(--lit);
   box-shadow: 0 0 0 1px var(--lit), 0 6px 16px -6px rgb(0 0 0 / 0.7);
+}
+
+.strip__top {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+  min-width: 0;
+  overflow: hidden;
 }
 
 /* Always drawn, never on hover. It is the only thing that says this block can be picked up. */
@@ -700,9 +720,10 @@ kbd {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding: 0.25rem 0;
   flex: 1;
+  min-width: 0;
   text-align: left;
+  pointer-events: none;
 }
 
 .strip__b--on .strip__name {
@@ -711,13 +732,20 @@ kbd {
 
 .strip__tools {
   display: flex;
+  justify-content: flex-end;
   gap: 0.05rem;
   flex: none;
 }
 
+/**
+ * ❗`flex: 0 1 1.1rem` with `min-width: 0` — full size when there is room, and *shrinking* rather
+ * than overflowing when there is not. A fixed width here would be the block's floor by another
+ * name, which is the thing the stacked layout exists to remove.
+ */
 .strip__t {
-  width: 1.1rem;
-  height: 1.35rem;
+  flex: 0 1 1.1rem;
+  min-width: 0;
+  height: 1.25rem;
   display: grid;
   place-items: center;
   font: 0.7rem var(--mono);
