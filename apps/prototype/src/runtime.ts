@@ -136,12 +136,23 @@ export function paletteVocabulary(allowed: readonly string[]): (name: string) =>
   return (name: string) => (permitted.has(name) ? FULL_VOCABULARY(name) : undefined);
 }
 
-export function makeRuntime(lookup: (name: string) => unknown): Runtime {
+/**
+ * ❗**One runtime, one cache, one vocabulary** — see `Runtime.cache` for why that is the whole
+ * safety argument. `paletteVocabulary` narrows the whitelist by producing a different `lookup`,
+ * which is passed to a different call of this function, which mints a different `WeakMap`. There is
+ * no path by which a `Pattern` compiled under the full vocabulary is served to a narrowed one.
+ *
+ * `cached` is opt-out rather than opt-in because the boundary is the runtime and every caller that
+ * shares a runtime already shares a vocabulary. Tests that want to *count* compilations pass
+ * `false` and get the old behaviour exactly.
+ */
+export function makeRuntime(lookup: (name: string) => unknown, cached = true): Runtime {
   return {
     lookup,
     mini: (source: string) => mini(source),
     stack: (patterns: unknown[]) => core.stack(...(patterns as never[])),
     silence: core.silence,
+    ...(cached ? { cache: new WeakMap() } : {}),
   };
 }
 

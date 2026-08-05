@@ -306,11 +306,12 @@ export const sectionAt = (song: Song, id: SectionId): Section | undefined =>
  * set is what makes the swap a swap rather than a teardown.
  */
 export function sectionDoc(song: Song, sectionId: SectionId, hushed = false): Doc {
-  const { loop, silent } = resolve(song, sectionId);
+  const s = sectionAt(song, sectionId);
   return doc(
-    song.tracks.map((t, i) => {
-      const row = loop.rows[i]!;
-      const body = silent.has(t.id) ? chain(signal('silence')) : rowChain(row, song.base, song.key);
+    song.tracks.map((t) => {
+      const partId = s === undefined ? null : (s.parts[t.id] ?? null);
+      const part = partId === null ? undefined : song.parts[partId];
+      const body = part === undefined ? SILENCE : partChain(t, part, song.base, song.key, null);
       return layer(body, {
         id: t.id,
         name: t.name ?? t.sound,
@@ -369,13 +370,84 @@ export function songDoc(song: Song, hushed = false): Doc {
   );
 }
 
+/**
+ * `partChain`, memoised so that an **unedited track's subtree is the same object** across rebuilds.
+ *
+ * ❗This is the half of §7.1 that the evaluator's cache is useless without, and the first draft of
+ * the plan had only the other one. `songDoc` rebuilds the whole IR on every edit, so every `Chain`
+ * is fresh and a `WeakMap<Chain, Pattern>` in `eval.ts` hits *nothing* — a six-section song with six
+ * tracks is 36 mini strings re-parsed through krill per keystroke, at 60 ms coalescing, on the
+ * thread the scheduler wakes on. This editor has already had the bug where that stops the music.
+ *
+ * ❗**The key is all four values, not the `Part`.** `rowChain` mixes both halves of the split:
+ * `control('gain', …)` builds one control pattern out of the Part's cells *and* the Track's gain;
+ * `scale`/`s`/`clip` bring in `pitched`, `sound`, `variant`, `octave` and `key`; `base` enters
+ * through `rowTree`. Keyed on the Part alone this returns a stale chain with the wrong gain after
+ * any track edit — silently, which is the worst kind of cache bug because the sound is plausible.
+ *
+ * `bars` is in the key too, because the entry carries its own `ribbon(0, bars)` and a section that
+ * changed length must not keep the old window.
+ *
+ * The `WeakMap` is keyed on the `Part` object, which is what structural sharing makes stable: an
+ * edit to one part leaves every other part the same object, so the miss set is exactly what changed.
+ */
+interface Cached {
+  key: string;
+  chain: Chain;
+}
+/** Two maps, not one keyed by `bars`: a part is usually compiled both ways at once — the section
+ *  you are editing is in `sectionDoc` un-ribboned and in `songDoc` ribboned — and a single slot per
+ *  part would thrash between them on every render, hitting never. */
+const plainCache = new WeakMap<Part, Cached>();
+const ribbonCache = new WeakMap<Part, Cached>();
+
+function chainKey(track: Track, base: number, key: Key, bars: number | null): string {
+  return [
+    base,
+    bars ?? '-',
+    key.tonic,
+    key.mode,
+    track.sound,
+    track.variant,
+    track.gain,
+    track.speed,
+    track.lpf,
+    track.pitched,
+    track.octave,
+  ].join('|');
+}
+
+/** `bars === null` is the section document's un-ribboned form; a number wraps the entry (§4.1). */
+export function partChain(
+  track: Track,
+  part: Part,
+  base: number,
+  key: Key,
+  bars: number | null,
+): Chain {
+  const cache = bars === null ? plainCache : ribbonCache;
+  const k = chainKey(track, base, key, bars);
+  const hit = cache.get(part);
+  if (hit !== undefined && hit.key === k) return hit.chain;
+  const c = rowChain(rowOf(track, part), base, key);
+  const built: Chain = bars === null ? c : { ...c, ops: [...c.ops, op('ribbon', lit(0), lit(bars))] };
+  cache.set(part, { key: k, chain: built });
+  return built;
+}
+
 function entryChain(song: Song, track: Track, s: Section | undefined, bars: number): Chain {
   const partId = s === undefined ? null : (s.parts[track.id] ?? null);
   const part = partId === null ? undefined : song.parts[partId];
-  if (part === undefined) return chain(signal('silence'));
-  const c = rowChain(rowOf(track, part), song.base, song.key);
-  return { ...c, ops: [...c.ops, op('ribbon', lit(0), lit(bars))] };
+  if (part === undefined) return SILENCE;
+  return partChain(track, part, song.base, song.key, bars);
 }
+
+/**
+ * ❗One object, shared. A fresh `chain(signal('silence'))` per silent slot is a fresh `Chain` per
+ * rebuild, and the evaluator's cache is keyed on object identity — so the cheapest node in the
+ * document would have been the only one that never hit.
+ */
+const SILENCE: Chain = chain(signal('silence'));
 
 /** Total length of the arrangement in cycles — what the playhead is a position within. */
 export const songLength = (song: Song): number =>

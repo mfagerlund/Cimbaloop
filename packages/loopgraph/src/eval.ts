@@ -41,6 +41,33 @@ export interface Runtime {
   stack(patterns: unknown[]): unknown;
   /** The empty pattern, used for muted layers. */
   silence: unknown;
+  /**
+   * Optional memo of compiled subtrees, so an unedited chain is not re-parsed on every swap.
+   *
+   * ## ❗Why it lives on the **Runtime**, which is the answer to `SONG-MODEL.md`'s open decision 9
+   *
+   * A cache that hands back a pre-built `Pattern` is a path that reaches the engine **without
+   * passing the vocabulary check** — escape shape 3 in `CLAUDE.md` exactly: the whitelist was
+   * consulted, and then something else decided what ran. The two candidate fixes were "key the
+   * cache on vocabulary identity" and "put the cache behind the check". This is the first, made
+   * structural rather than remembered: the vocabulary **is** `lookup`, `lookup` is a field of this
+   * object, and the cache is another field of the same object — so a `Pattern` compiled under one
+   * vocabulary cannot be returned under another without someone deliberately sharing a `WeakMap`
+   * between two runtimes. `paletteVocabulary` narrows the whitelist by building a *new* runtime,
+   * which is the case that had to be safe, and it is safe by construction.
+   *
+   * Two further conditions, enforced at the one call site in `evalChain`:
+   *
+   *  - **Only when `ctx.scope` is empty.** A chain under a lambda closes over its bindings
+   *    (`ref` reads `ctx.scope`), so a `Pattern` compiled with `x` bound to one thing must never be
+   *    returned with `x` bound to another.
+   *  - **Keyed on the `Chain` object**, not on its contents. Nothing here hashes IR; the caller is
+   *    responsible for handing back the *same object* when nothing changed, and if it does not, the
+   *    cache simply never hits. A `WeakMap` means a dropped `Chain` takes its `Pattern` with it.
+   *
+   * Absent is the correct default. Every existing caller omits it and evaluates exactly as before.
+   */
+  cache?: WeakMap<Chain, unknown>;
 }
 
 export class UnrepresentableError extends Error {
@@ -329,8 +356,14 @@ function applyOp(ctx: Ctx, pattern: unknown, op: Op): unknown {
 }
 
 export function evalChain(ctx: Ctx, chain: Chain): unknown {
+  // ❗`ctx.scope.size === 0` is not an optimisation guard, it is a correctness one — see
+  // `Runtime.cache`. Inside a lambda the same `Chain` compiles to a different `Pattern` per binding.
+  const cache = ctx.scope.size === 0 ? ctx.rt.cache : undefined;
+  const hit = cache?.get(chain);
+  if (hit !== undefined) return hit;
   let p = evalSource(ctx, chain.source);
   for (const op of chain.ops) p = applyOp(ctx, p, op);
+  cache?.set(chain, p);
   return p;
 }
 
@@ -350,8 +383,38 @@ export function evalChain(ctx: Ctx, chain: Chain): unknown {
  */
 function evalLayer(ctx: Ctx, layer: Layer): unknown {
   if (layer.muted) return ctx.rt.silence;
-  const withOrbit: Chain = { ...layer.chain, ops: [...layer.chain.ops, { fn: 'orbit', args: [{ kind: 'literal', value: layer.orbit }] }] };
-  return evalChain(ctx, withOrbit);
+  return evalChain(ctx, withOrbit(layer.chain, layer.orbit));
+}
+
+/**
+ * The layer's chain with its orbit appended — **the same object every time**, given the same chain
+ * and orbit.
+ *
+ * ❗It used to build a fresh one per call, which made `Runtime.cache` miss *unconditionally* at
+ * every layer root: a caller that carefully hands back an identical `Chain` for an unedited track
+ * would still see it re-parsed, because what reached `evalChain` was a wrapper minted here. The
+ * one-layer document (`sectionDoc`) is the case where the layer root **is** the part chain, so the
+ * whole cache did nothing for it and did work for the arrangement — a difference no reading of
+ * either file would have shown, and which the parse-count benchmark caught on its first run.
+ *
+ * ❗Module-level rather than on the `Runtime`, and that is not the D12 hazard `Runtime.cache` is:
+ * this memoises **IR**, not a compiled `Pattern`. The chain it returns still goes through
+ * `evalChain`, still consults the vocabulary for every op including `orbit`, and carries no
+ * evaluated state — so there is nothing here that could reach the engine without passing the table.
+ * A `WeakMap` keyed on the chain means a dropped document takes its wrappers with it; the inner
+ * `Map` is bounded by `maxLayers`.
+ */
+const orbitWrapped = new WeakMap<Chain, Map<number, Chain>>();
+
+function withOrbit(chain: Chain, orbit: number): Chain {
+  let byOrbit = orbitWrapped.get(chain);
+  if (byOrbit === undefined) orbitWrapped.set(chain, (byOrbit = new Map()));
+  let wrapped = byOrbit.get(orbit);
+  if (wrapped === undefined) {
+    wrapped = { ...chain, ops: [...chain.ops, { fn: 'orbit', args: [{ kind: 'literal', value: orbit }] }] };
+    byOrbit.set(orbit, wrapped);
+  }
+  return wrapped;
 }
 
 export interface EvalResult {
