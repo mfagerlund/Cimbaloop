@@ -15,8 +15,8 @@ import { Grid } from './Grid.tsx';
 import { EditorHelp } from './Help.tsx';
 import { Info } from './Info.tsx';
 import { PRESETS } from './presets.ts';
-import { SOUND_GROUPS, soundHint } from './samples.ts';
-import { MELODIC_GROUPS, MODES, TONICS, melodicHint } from './instruments.ts';
+import { DEFAULT_DRUM } from './samples.ts';
+import { DEFAULT_MELODIC, MODES, TONICS } from './instruments.ts';
 import {
   BASES,
   type Loop,
@@ -410,43 +410,18 @@ export function App(): JSX.Element {
         onSpread={(id, hits) => setLoop((l) => applySpread(l, id, hits))}
         onClear={(id) => setLoop((l) => clearRow(l, id))}
         onRemove={(id) => setLoop((l) => removeRow(l, id))}
+        // ❗The one handler that computes the next loop rather than passing an updater, because the
+        // caller needs the **id** back in the same event — `Grid` opens the sound browser on the
+        // track this made. `addRow` appends, so the new row is the last one.
+        onAdd={(pitched) => {
+          const next = addRow(loop, pitched ? DEFAULT_MELODIC : DEFAULT_DRUM, pitched);
+          setLoop(next);
+          return next.rows[next.rows.length - 1]!.id;
+        }}
       />
 
-      {/* Short names only, here and everywhere. `bd` is what the pattern says, what a tutorial
-          writes and what the row will be labelled; a button reading "kick" teaches a word that does
-          not exist anywhere else in the tool. The long form is the hover. */}
-      <div className="add">
-        <span className="tool__label">add drum</span>
-        {SOUND_GROUPS.map((g) => (
-          <button
-            key={g.label}
-            type="button"
-            className="toggle"
-            onClick={() => setLoop(addRow(loop, g.sounds[0]!))}
-            title={`${soundHint(g.sounds[0]!)} — change the sample once the row is there`}
-          >
-            {g.sounds[0]}
-          </button>
-        ))}
-      </div>
-
-      {/* A second bar rather than more buttons on the first: the two kinds of row behave
-          differently once they exist — a cell is a hit on one and a note on the other — and putting
-          them in one undifferentiated list would be the only place in the app that does not say so. */}
-      <div className="add add--pitched">
-        <span className="tool__label">add pitched</span>
-        {MELODIC_GROUPS.map((g) => (
-          <button
-            key={g.label}
-            type="button"
-            className="toggle"
-            onClick={() => setLoop(addRow(loop, g.sounds[0]!, true))}
-            title={`${g.label} — ${melodicHint(g.sounds[0]!)}. Cells are scale degrees; browse the voice once the row is there`}
-          >
-            {g.sounds[0]}
-          </button>
-        ))}
-      </div>
+      {/* The add bar lives in `Grid` now — it has to, since adding a track opens the sound browser
+          on it and `Grid` is what owns the popover. See `GridProps.onAdd`. */}
 
       <details className="source">
         <summary>the same loop, as Strudel</summary>

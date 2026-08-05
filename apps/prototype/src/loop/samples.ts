@@ -67,6 +67,15 @@ export const SOUND_GROUPS: readonly SoundGroup[] = [
 export const ALL_SOUNDS: readonly string[] = SOUND_GROUPS.flatMap((g) => g.sounds);
 
 /**
+ * What a new drum track starts on, before the browser is used to pick something else.
+ *
+ * It lives here rather than in the app for the reason the rest of this file exists: a default that
+ * is not a pack key is a mute track with no error, and `samples.test.ts` only checks the names it
+ * can find in *this* file. A string typed into a component is outside that net.
+ */
+export const DEFAULT_DRUM = 'bd';
+
+/**
  * What each abbreviation means, in words.
  *
  * ❗**The short name is the only name the UI shows.** `bd` is what goes in the pattern, what a

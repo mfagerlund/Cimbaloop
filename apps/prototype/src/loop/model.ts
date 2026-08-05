@@ -1286,12 +1286,31 @@ export function setSound(loop: Loop, id: string, sound: string): Loop {
   }));
 }
 
+/**
+ * How many hits a new track arrives with.
+ *
+ * ❗**Not zero, and this is the one place the editor puts notes down by itself.** The reason is
+ * auditioning: picking a voice happens in the sound browser, which stays open and plays each sample
+ * as you select it — but a one-shot tells you what a sample *is*, not how it sits in the loop, and
+ * an empty track contributes nothing to the loop to sit in. So choosing a hat used to mean pick
+ * blind, close, paint, listen, reopen. Four evenly spread hits make the new track audible from the
+ * first click, and `clr` empties it in one if the rhythm is not wanted.
+ *
+ * Four rather than "every step": it is a rhythm rather than a texture, and on a pitched track it is
+ * four tonic notes — the shortest thing that is audibly in the key without being a drone.
+ */
+export const NEW_ROW_HITS = 4;
+
 export function addRow(loop: Loop, sound: string, pitched = false): Loop {
   const used = new Set(loop.rows.map((r) => r.id));
   let n = loop.rows.length + 1;
   while (used.has(`r${n}`)) n++;
+  const id = `r${n}`;
   const make = pitched ? emptyPitchedRow : emptyRow;
-  return { ...loop, rows: [...loop.rows, make(`r${n}`, sound, loop.base)] };
+  const added = { ...loop, rows: [...loop.rows, make(id, sound, loop.base)] };
+  // `min`, because a 4-step grid cannot hold four hits *and* be a rhythm — there it is every step,
+  // which is what a spread of 4 over 4 means anyway.
+  return applySpread(added, id, Math.min(NEW_ROW_HITS, loop.base));
 }
 
 export function removeRow(loop: Loop, id: string): Loop {

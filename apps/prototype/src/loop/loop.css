@@ -20,8 +20,31 @@
 
   --lit: #e0a33f;
   --lit-soft: #7a5a20;
+  /* The pitched row's cool counterpart to `--lit`. Named because two places need it and both used to
+     spell it as a literal — `.row--pitched` and the add bar, which is exactly the pair that has to
+     agree: a button that makes a pitched track and the track it makes. */
+  --lit-pitched: #6fd8b2;
+  --lit-pitched-soft: #2f6f5c;
   --head: #6fb2d8;
   --bad: #d2705a;
+
+  /**
+   * The three weights of grid rule. Read as a hierarchy or they are just noise: the step is quiet,
+   * the group of four is countable, and the cycle is the one you can find without looking.
+   *
+   * ❗**The scale starts above `--line`, and the first attempt started below it.** A rule is drawn in
+   * the 0.25rem gap between two cells, and both of those cells carry a 1px `--line` border — so the
+   * gap is already two bright-ish edges with a sliver of row background between them. `--rule-step`
+   * was `#21261e`, *darker* than the borders flanking it, which makes it invisible by construction
+   * rather than subtle. It showed up first in the piano roll, where a lane is 17px tall and those
+   * borders are most of what you see, and where the report was simply "there are no hairlines".
+   *
+   * So the floor here is `--line`, not the panel: a grid rule competes with the cell borders, never
+   * with the background.
+   */
+  --rule-step: #363d30;
+  --rule-beat: #4e563f;
+  --rule-bar: #6f7a5c;
 
   --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, monospace;
   --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -95,8 +118,7 @@ button {
 /* ── transport ──────────────────────────────────────────────────────────────────────────── */
 
 .transport,
-.add,
-.add--pitched {
+.add {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -309,6 +331,8 @@ kbd {
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
+  /* The grid rules are one overlay positioned against this box — see `.grid__rules`. */
+  position: relative;
   /* Painting means dragging across cells; without this the browser starts a text selection. */
   user-select: none;
   touch-action: none;
@@ -319,11 +343,42 @@ kbd {
   scrollbar-width: thin;
   padding-bottom: 0.2rem;
 
-  --cell: 1.85rem;
-  --cell-gap: 0.25rem;
+  /**
+   * ❗**30px and 6px at a 16px root, and the whole numbers are deliberate.** These were 1.85rem
+   * (29.6px) and 0.25rem, giving a step pitch of 33.6px — and a 1px rule repeating on a fractional
+   * pitch lands on a different sub-pixel every step: 31.6, 65.2, 98.8, 132.4, **166.0**. The fifth
+   * splits exactly half across two pixels, each getting half the intensity, and renders visibly
+   * fainter than its neighbours — reported, precisely, as "a weak hairline on the fifth". At a 36px
+   * pitch every rule lands on a pixel boundary and they are all the same line.
+   *
+   * The gap is 6px rather than 4 for the same reason: a rule needs room to be a rule. At 4px it sat
+   * one pixel off two cell borders and read as a smudge between them.
+   *
+   * It only holds at 100% zoom, which is fine — this buys crispness, it is not load-bearing.
+   */
+  --cell: 1.875rem;
+  --cell-gap: 0.375rem;
   --steps: 8;
+  /* The row's own horizontal padding. A variable because `--rules-x` measures from it: the overlay
+     has to start exactly where the cells do, and that was two literals to keep equal. */
+  --row-pad: 0.8rem;
+  /* Steps per cycle — written from React, and the only one of these numbers that is *musical*. It is
+     what makes the strongest grid rule mean something: the cycle boundary is where the loop comes
+     round, so a 12-step row against an 8-step grid shows its bar line at 8 and wraps at 12. That
+     drift is the polymeter, drawn rather than explained. */
+  --base: 8;
   /* The step column, identical on every row — the longest row's width, set from `--steps`. */
   --strip: calc(var(--steps) * (var(--cell) + var(--cell-gap)) - var(--cell-gap));
+
+  /* One step's footprint, cell plus the gap after it — the period every grid rule repeats on. */
+  --pitch: calc(var(--cell) + var(--cell-gap));
+  --beat: calc(4 * var(--pitch));
+  --bar: calc(var(--base) * var(--pitch));
+  /* Where step 1 begins, measured from the grid's left edge: the row's border, its padding, the head
+     column and the gap after it. Every row puts its cells there — that is what `--head-w` being one
+     fixed width buys — so one overlay drawn at this x lines up with all of them, compact and roll
+     alike. */
+  --rules-x: calc(1px + var(--row-pad) + var(--head-w) + var(--head-gap));
 
   /**
    * The head column, identical on every row for the same reason `--strip` is: the cells begin where
@@ -343,10 +398,95 @@ kbd {
    * time and therefore drops the whole declaration. The playhead stopped being drawn, silently, from
    * a change that was purely about column widths. `css.test.ts` now fails on any custom property
    * declared as both a colour and a length.
+   *
+   * ❗**14.75rem and not 14.8, because `--rules-x` has to be a whole pixel.** Step 1 begins at
+   * `1px + --row-pad + --head-w + --head-gap`, and at 14.8rem that is 261.8px — so every grid rule,
+   * however carefully its own arithmetic lands on a boundary, is shifted 0.8px and antialiased into
+   * two half-bright ones. The `--cell` pitch and this offset both have to be integral or neither is
+   * worth doing. 0.8 + 14.75 + 0.7 = 16.25rem = 260px, plus the border, is 261. Still above the
+   * 14.6rem the widest head actually needs.
    */
-  --head-w: 14.8rem;
+  --head-w: 14.75rem;
   /* The head's own gap to the cells. The roll's gutter reuses it, so the two agree by construction. */
   --head-gap: 0.7rem;
+}
+
+/**
+ * The grid rules — three weights, one element, drawn over **everything**.
+ *
+ * ❗**One overlay for the whole grid, not a background per strip**, and the second version is the one
+ * that works. Painting them as each strip's own background meant every row drew its own copy, which
+ * put three faults in the same feature at once: the box could come out narrower than the cells it
+ * held (a shrinkable flex item, so the rules stopped part-way along a row while the cells carried
+ * on), each row's copy started again at that row's left edge so nothing lined up *between* rows, and
+ * the lines could not cross the gap between two rows at all — a row's own opaque panel ends there.
+ * A rule that restarts at every track is not a rule, it is decoration that happens to repeat.
+ *
+ * Here there is exactly one of them, positioned at `--rules-x`, spanning the grid top to bottom. It
+ * needs no agreement between rows because there is nothing to agree: every row already puts step 1
+ * at the same x, and this is drawn at that x once.
+ *
+ * ❗**Above the row panels and below the cells — that is what `z-index: 0` on the grid's first child
+ * buys, and both halves are load-bearing.** A row's panel background is painted in the block-
+ * background phase, before any positioned element, so an absolutely positioned overlay clears it and
+ * the line survives from one track to the next. The cells are `position: relative` with `z-index:
+ * auto`, which paints in the *same* phase as `z-index: 0` — in tree order — and this element is the
+ * grid's first child, so every cell paints over it.
+ *
+ * ❗That ordering is not tidiness, it is the fix for two real defects, both found by review after
+ * the first version put this on top at `z-index: 2`:
+ *  - **A tie's bridge lives in the gap too.** `.cell--tied::before` fills exactly the space a rule
+ *    is drawn in, so an overlay above it ran a hairline down the middle of every held note — in the
+ *    view whose whole job is showing a tie as one bar. Underneath, the bridge covers the rule and
+ *    the note stays whole.
+ *  - **A nudged row moves its cells and the rules do not.** `.cells` translates by
+ *    `--nudge * --pitch`; the overlay is global and cannot follow every row independently. On top,
+ *    a 1/8 nudge (4.5px at this pitch) painted a rule straight across a lit step. Underneath, the
+ *    cells simply occlude it, and what shows through the row's own gaps is the *global* grid — which
+ *    is the thing a nudge is displacement from, so it reads as information rather than damage.
+ *
+ * ❗`pointer-events: none` — it spans every cell in the grid, and without it the whole surface stops
+ * taking clicks. Still required at `z-index: 0`: painting order and hit testing are separate.
+ *
+ * ❗Order is reversed from reading order: the first background-image paints on **top**, so the bar
+ * wins the position it shares with a beat, and a beat wins over a step. Written the other way round
+ * the strongest line is the one you never see.
+ *
+ * The lines run from `x - 1px` to `x` rather than `x ± 0.5px`: centring on a half-pixel makes the
+ * browser antialias one 1px line into two half-bright ones, which is the *other* way to arrive at
+ * the smudge that `--cell`'s whole-pixel pitch exists to avoid. The bar is 2px and straddles the
+ * boundary deliberately — at twice the width there is no half to lose.
+ */
+.grid__rules {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--rules-x);
+  width: var(--strip);
+  z-index: 0;
+  pointer-events: none;
+  background-image:
+    repeating-linear-gradient(
+      to right,
+      transparent 0 calc(var(--bar) - var(--cell-gap) / 2 - 1px),
+      var(--rule-bar) calc(var(--bar) - var(--cell-gap) / 2 - 1px)
+        calc(var(--bar) - var(--cell-gap) / 2 + 1px),
+      transparent calc(var(--bar) - var(--cell-gap) / 2 + 1px) var(--bar)
+    ),
+    repeating-linear-gradient(
+      to right,
+      transparent 0 calc(var(--beat) - var(--cell-gap) / 2 - 1px),
+      var(--rule-beat) calc(var(--beat) - var(--cell-gap) / 2 - 1px)
+        calc(var(--beat) - var(--cell-gap) / 2),
+      transparent calc(var(--beat) - var(--cell-gap) / 2) var(--beat)
+    ),
+    repeating-linear-gradient(
+      to right,
+      transparent 0 calc(var(--pitch) - var(--cell-gap) / 2 - 1px),
+      var(--rule-step) calc(var(--pitch) - var(--cell-gap) / 2 - 1px)
+        calc(var(--pitch) - var(--cell-gap) / 2),
+      transparent calc(var(--pitch) - var(--cell-gap) / 2) var(--pitch)
+    );
 }
 
 .row {
@@ -363,7 +503,9 @@ kbd {
     'text text  text';
   align-items: center;
   gap: 0.2rem var(--head-gap);
-  padding: 0.5rem 0.8rem;
+  /* ❗The horizontal half is `--row-pad`, not a literal: `--rules-x` measures the overlay's start
+     from it, so the two must be the same number and a literal here is a number that can drift. */
+  padding: 0.5rem var(--row-pad);
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -406,7 +548,10 @@ kbd {
   flex-wrap: wrap;
 }
 
+/* ❗`position: relative` only to lift it over `.grid__rules`. Text is painted in an earlier phase
+   than a positioned element, so without this the grid rules run through the row's source readout. */
 .row__text {
+  position: relative;
   grid-area: text;
   /* Indented to the cells, now that `text` is its own full-width band rather than sharing a row
      with the head — so the source still lines up under the pattern it describes. */
@@ -513,8 +658,8 @@ kbd {
    a wheel is hits on one and pitch on the other. Cool against the drums' warm amber, so a glance
    down the grid separates them without reading a single label. */
 .row--pitched {
-  --lit: #6fd8b2;
-  --lit-soft: #2f6f5c;
+  --lit: var(--lit-pitched);
+  --lit-soft: var(--lit-pitched-soft);
 }
 
 .cell__deg {
@@ -609,10 +754,41 @@ kbd {
   width: 9rem;
 }
 
-/* The second add bar. Same shape as the first, tinted to match the rows it makes. */
-.add--pitched .toggle {
-  border-color: #2f6f5c;
-  color: #6fd8b2;
+/**
+ * The add bar — one line, two buttons.
+ *
+ * ❗**Each is tinted as the track it makes**, which was the point of the complaint that produced
+ * this: the pitched bar matched the pitched rows and the drum bar matched nothing, so one half of
+ * the surface explained itself and the other half did not. The colour is the same variable the row
+ * uses, not a matching literal, because "matching" is a thing that stops being true.
+ */
+.add__b {
+  font: 0.78rem var(--mono);
+  background: var(--panel-lift);
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  padding: 0.3rem 0.75rem;
+  color: var(--ink-dim);
+}
+
+.add__b--drum {
+  border-color: var(--lit-soft);
+  color: var(--lit);
+}
+
+.add__b--pitched {
+  border-color: var(--lit-pitched-soft);
+  color: var(--lit-pitched);
+}
+
+.add__b--drum:hover {
+  border-color: var(--lit);
+  background: rgb(224 163 63 / 0.12);
+}
+
+.add__b--pitched:hover {
+  border-color: var(--lit-pitched);
+  background: rgb(111 216 178 / 0.12);
 }
 
 /* Two stacked bars in the corner: "this step holds more notes than the number shown". Not a count
@@ -659,7 +835,9 @@ kbd {
   grid-area: roll;
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  /* Lanes touch. They carry their own 1px borders, so they still read as separate, and the grid
+     rules cross them from the overlay above rather than being drawn per lane. */
+  gap: 0;
   margin: 0.35rem 0 0.1rem;
   padding: 0.35rem 0;
   border-top: 1px solid var(--line);
@@ -685,8 +863,12 @@ kbd {
   color: var(--ink-dim);
 }
 
+/* `flex: none` so the box is always exactly its cells. It no longer carries the grid rules — those
+   are one overlay now — but a strip that can be laid out narrower than its own contents was a real
+   fault, and it is one line to not have. */
 .roll__cells {
   display: flex;
+  flex: none;
   gap: var(--cell-gap);
   --nudge: 0;
   transform: translateX(calc(var(--nudge) * (var(--cell) + var(--cell-gap))));
@@ -844,7 +1026,10 @@ kbd {
  * pushing the grid's horizontal scrollbar out by the length of a sentence. Capping it caps its
  * contribution to the row's intrinsic width, so it wraps and costs the grid nothing.
  */
+/* `position: relative` for the same reason `.row__text` has it — text paints below a positioned
+   element, and the grid rules would otherwise be drawn through this line. */
 .roll__hint {
+  position: relative;
   margin: 0.4rem 0 0;
   padding-left: calc(var(--head-w) + var(--head-gap));
   max-width: calc(58ch + var(--head-w) + var(--head-gap));

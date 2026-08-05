@@ -150,6 +150,15 @@ export function EditorHelp(): JSX.Element {
       </p>
       <p>
         <strong>
+          <kbd>+ drum</kbd> and <kbd>+ pitched</kbd>
+        </strong>{' '}
+        add a track and open that same browser on it, so the whole kit is in reach at the moment you
+        are choosing — not eight names now and the rest later. The new track starts on four evenly
+        spread hits, which is what lets you hear the sound <em>in the loop</em> rather than only as a
+        one-shot; <kbd>clr</kbd> empties it in one click when you know what you want.
+      </p>
+      <p>
+        <strong>
           <kbd>×2</kbd> gives a row a second bar
         </strong>{' '}
         — twice the steps, with the second half starting as a copy of the first. Nothing sounds
@@ -168,6 +177,12 @@ export function EditorHelp(): JSX.Element {
       <p>
         Everything is live. There is no apply button, and no point in the loop at which it stops to
         listen to you.
+      </p>
+      <p>
+        The grid is ruled in three weights: a hairline between steps, a stronger line every four, and
+        the strongest at the <strong>cycle</strong> — where the loop comes round. That last one is
+        the only one that means something musical, and it is how a short row makes itself obvious: it
+        wraps before the line, or after it.
       </p>
 
       <h3>Pitched rows</h3>

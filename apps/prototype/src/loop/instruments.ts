@@ -78,6 +78,16 @@ export const MELODIC_GROUPS: readonly SoundGroup[] = [
 export const ALL_MELODIC: readonly string[] = MELODIC_GROUPS.flatMap((g) => g.sounds);
 
 /**
+ * What a new pitched track starts on. An oscillator, for the three reasons in the header: it holds
+ * a pitch exactly, it sustains for as long as the note does, and it cannot lose its first hit to a
+ * cold fetch. Whatever the player picks next, this one is never the thing that went wrong.
+ *
+ * Here rather than in a component so `samples.test.ts` — which reads superdough's own
+ * `registerSynthSounds` — has it in scope. A synth name has no pack to be checked against.
+ */
+export const DEFAULT_MELODIC = 'sawtooth';
+
+/**
  * What each melodic voice is, in words. Same contract as `SOUND_LABELS`, including the `?`.
  *
  * ❗**A label ending in `?` is folklore, not evidence.** Where the filenames name a pitch or an

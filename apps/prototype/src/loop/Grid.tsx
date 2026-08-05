@@ -139,6 +139,16 @@ export interface GridProps {
   onSpread: (id: string, hits: number) => void;
   onClear: (id: string) => void;
   onRemove: (id: string) => void;
+  /**
+   * Add a track and hand back its id, so the sound browser can be opened **on it**.
+   *
+   * ❗Returning the id is the whole reason this is shaped like this. The add buttons used to live in
+   * `App`, one per sound group, labelled with that group's first name — which offered 8 of the 38
+   * drum voices and made `hh` unreachable at the moment you are choosing an instrument. The browser
+   * is the tool for choosing one: it stays open, it names every sample, it auditions on selection.
+   * So adding a track opens it, and that needs the new row's id in the same event that created it.
+   */
+  onAdd: (pitched: boolean) => string;
 }
 
 /** Which cell the pointer is over, so a number key knows what it is talking about. */
@@ -313,10 +323,17 @@ export function Grid(props: GridProps): JSX.Element {
     <>
       <div
         className="grid"
-        style={{ '--steps': String(widest) } as CSSProperties}
+        // `--base` is the cycle in steps, and it is what the strongest grid rule is drawn on — see
+        // `loop.css`. The other two weights are fixed (every step, every four); only this one is a
+        // property of the music rather than of the eye.
+        style={{ '--steps': String(widest), '--base': String(props.loop.base) } as CSSProperties}
         onPointerUp={stop}
         onPointerLeave={stop}
       >
+        {/* ❗The grid rules, as one element over the whole grid rather than a background per row —
+            see `.grid__rules`. It is `pointer-events: none` and covers every cell there is, so if it
+            ever stops being that, the entire grid stops taking clicks. */}
+        <div className="grid__rules" aria-hidden="true" />
         {props.loop.rows.map((row) => (
           <RowView
             key={row.id}
@@ -343,6 +360,41 @@ export function Grid(props: GridProps): JSX.Element {
             onMenu={setMenu}
           />
         ))}
+      </div>
+
+      {/* ❗One line and two buttons, where this was two full bars of eight and six name buttons.
+          Those offered the first sound of each group and nothing else — so `hh`, a kit with a closed
+          hat, an open hat and a ride in it, could not be reached at all until after a track existed.
+          Lengthening the list was the wrong fix: the *browser* is how a voice gets chosen, because
+          it stays open, names every sample and plays each one as you select it. Adding a track now
+          opens it, on the track it just made, with the whole catalogue in reach.
+
+          The anchor is taken before `onAdd`, not after: it is the click's own position and the add
+          is what re-renders. */}
+      <div className="add">
+        <span className="tool__label">add</span>
+        <button
+          type="button"
+          className="add__b add__b--drum"
+          onClick={(e) => {
+            const anchor = anchorAt(e);
+            setMenu({ kind: 'sound', id: props.onAdd(false), anchor });
+          }}
+          title="A new drum track, with the sound browser open on it — every kit, every sample, each one played as you pick it. It starts on four evenly spread hits so you can hear it in the loop; clr empties it."
+        >
+          + drum
+        </button>
+        <button
+          type="button"
+          className="add__b add__b--pitched"
+          onClick={(e) => {
+            const anchor = anchorAt(e);
+            setMenu({ kind: 'sound', id: props.onAdd(true), anchor });
+          }}
+          title="A new pitched track — cells are scale degrees rather than hits. Opens the browser on it: oscillators first, then the melodic samples."
+        >
+          + pitched
+        </button>
       </div>
 
       {menu !== null && open !== undefined && menu.kind === 'cell' && (

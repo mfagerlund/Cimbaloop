@@ -77,6 +77,7 @@ import {
   inheritedVariant,
   isCustom,
   litCells,
+  NEW_ROW_HITS,
   loopDoc,
   matchedSpread,
   paint,
@@ -1311,6 +1312,33 @@ describe('the pitched edits', () => {
     expect(drum!.pitched).toBe(false);
     expect(pitched!.pitched).toBe(true);
     expect(pitched!.octave).toBe(3);
+  });
+
+  /**
+   * ❗A new track is **not** empty, and that is the one place the editor writes notes by itself.
+   *
+   * The reason is auditioning rather than composition: the sound browser opens on the track the
+   * moment it is added, and it plays each sample as you select it — but a one-shot says what a
+   * sample *is*, not how it sits in the loop, and an empty track adds nothing to the loop to sit in.
+   * Four hits is the smallest thing that makes the choice audible in context.
+   */
+  test('a new track arrives with an even spread, audible from the first click', () => {
+    const l = addRow(starterLoop(), 'cp');
+    const row = l.rows[l.rows.length - 1]!;
+    expect(litCells(row).filter(Boolean)).toHaveLength(NEW_ROW_HITS);
+    // Evenly, not clumped at the front: it has to read as a rhythm, since it is one.
+    expect(litCells(row)).toEqual([true, false, true, false, true, false, true, false]);
+  });
+
+  test('a pitched track is seeded on the tonic, so the notes are in the key', () => {
+    const l = addRow(starterLoop(), 'sawtooth', true);
+    const row = l.rows[l.rows.length - 1]!;
+    expect(row.cells.filter((c) => c.on).map(cellRoot)).toEqual([0, 0, 0, 0]);
+  });
+
+  test('clr is the whole undo — one click and the new track is empty', () => {
+    const l = clearRow(addRow(starterLoop(), 'cp'), 'r5');
+    expect(litCells(l.rows[l.rows.length - 1]!).some(Boolean)).toBe(false);
   });
 });
 

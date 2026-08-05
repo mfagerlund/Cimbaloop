@@ -69,9 +69,212 @@ describe('loop.css custom properties', () => {
   test('every var() refers to a property that is declared somewhere', () => {
     const declared = new Set(declarations().map((d) => d.name));
     const used = new Set([...BODY.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]!));
-    // `--steps`, `--nudge` and `--in-step` are written from React as inline styles, and are declared
-    // here as well precisely so this holds and so a row renders sanely before any of them is set.
+    // `--steps`, `--base`, `--nudge` and `--in-step` are written from React as inline styles, and are
+    // declared here as well precisely so this holds and so a row renders sanely before any is set.
     expect([...used].filter((n) => !declared.has(n))).toEqual([]);
+  });
+
+  /**
+   * ❗The same check across the seam, which is where it actually bites.
+   *
+   * A property React writes and the stylesheet never declares is *not* a missing value — it makes
+   * every `var()` reading it invalid at computed-value time, which drops the **whole declaration**
+   * that contains it. `--base` is read inside the grid rules' `calc()`, so forgetting it would not
+   * lose the bar line, it would lose all three weights of rule at once, with no error and CSS that
+   * still parses. Exactly the `--head` failure, arriving from the other side.
+   */
+  test('every custom property set from React is declared in the stylesheet', () => {
+    const declared = new Set(declarations().map((d) => d.name));
+    const written = new Set(
+      readdirSync(fileURLToPath(HERE))
+        .filter((f) => f.endsWith('.tsx'))
+        .flatMap((f) => [
+          ...readFileSync(fileURLToPath(new URL(f, HERE)), 'utf8').matchAll(/'(--[\w-]+)'\s*:/g),
+        ])
+        .map((m) => m[1]!),
+    );
+    expect(
+      [...written].filter((n) => !declared.has(n)),
+      'React writes it, the stylesheet never declares it — every calc() reading it is dropped whole',
+    ).toEqual([]);
+  });
+});
+
+/**
+ * Resolve a custom property to pixels, following `var()` and `calc()`, with `1rem = 16px`.
+ *
+ * A deliberately small evaluator: `+ - * /`, parentheses, `rem`, `px` and bare numbers is the entire
+ * grammar these declarations use. Anything outside it throws rather than guessing, because a
+ * silently-wrong number here would be worse than no test.
+ */
+function resolvePx(name: string, seen: Set<string> = new Set()): number {
+  if (seen.has(name)) throw new Error(`${name} is defined in terms of itself`);
+  const found = declarations().find((d) => d.name === name);
+  if (found === undefined) throw new Error(`${name} is not declared`);
+  const flat = found.value.replace(/var\((--[\w-]+)\)/g, (_, ref: string) =>
+    String(resolvePx(ref, new Set([...seen, name]))),
+  );
+  return evaluate(flat.replaceAll('calc(', '(').replace(/([\d.]+)rem/g, (_, n) => String(Number(n) * 16)).replace(/([\d.]+)px/g, '$1'));
+}
+
+/**
+ * `+ - * /` and parentheses over decimal literals. No identifiers, no functions, no state.
+ *
+ * ❗**Scanned, not `match`ed.** `src.match(/…/g)` silently *drops* everything it does not recognise,
+ * so `30garbage` tokenised to `[30]` and evaluated to a clean, integral, entirely fictional 30 — a
+ * guard that reports a pass for input it could not read is worse than no guard. Every character now
+ * has to belong to a token or the whole thing throws.
+ */
+function evaluate(src: string): number {
+  const tokens: string[] = [];
+  for (let i = 0; i < src.length; ) {
+    const rest = src.slice(i);
+    const m = /^(?:\s+|([\d.]+)|([()+\-*/]))/.exec(rest);
+    if (m === null) throw new Error(`cannot tokenise "${src}" at ${JSON.stringify(rest.slice(0, 12))}`);
+    if (m[1] !== undefined || m[2] !== undefined) tokens.push(m[0]);
+    i += m[0].length;
+  }
+  let at = 0;
+  const peek = (): string | undefined => tokens[at];
+  const sum = (): number => {
+    let v = product();
+    for (let op = peek(); op === '+' || op === '-'; op = peek()) {
+      at++;
+      v = op === '+' ? v + product() : v - product();
+    }
+    return v;
+  };
+  const product = (): number => {
+    let v = atom();
+    for (let op = peek(); op === '*' || op === '/'; op = peek()) {
+      at++;
+      v = op === '*' ? v * atom() : v / atom();
+    }
+    return v;
+  };
+  const atom = (): number => {
+    const t = tokens[at++];
+    if (t === '(') {
+      const v = sum();
+      if (tokens[at++] !== ')') throw new Error(`unbalanced parentheses in "${src}"`);
+      return v;
+    }
+    if (t === '-') return -atom();
+    if (t === undefined || !/^[\d.]+$/.test(t)) throw new Error(`cannot evaluate "${src}"`);
+    return Number(t);
+  };
+  const value = sum();
+  if (at !== tokens.length) throw new Error(`trailing tokens in "${src}"`);
+  return value;
+}
+
+/**
+ * ❗**Every length the grid rules are built on has to be a whole pixel, and this has now failed
+ * three times in three different places.**
+ *
+ * A 1px line whose position is fractional is not drawn as a 1px line: the browser antialiases it
+ * across two pixels at roughly half intensity each, and how bad that looks depends on the fraction,
+ * so it varies from step to step. The failures, in order:
+ *
+ *  - `--cell: 1.85rem` gave a 33.6px pitch, so the rules drifted .6, .2, .8, .4, .0 across the
+ *    pixel grid and the *fifth* one — the exact 50/50 split — was reported as visibly weaker.
+ *  - the lines were specified as `x ± 0.5px`, which puts both edges on half-pixels no matter how
+ *    good the pitch is.
+ *  - `--head-w: 14.8rem` made `--rules-x` 261.8px, shifting the whole overlay by 0.8px and undoing
+ *    both of the above.
+ *
+ * Each was a different file location, each looked like a rounding detail, and each produced the same
+ * symptom. So the invariant is asserted on the numbers rather than defended one edit at a time.
+ */
+describe('the grid geometry lands on whole pixels', () => {
+  test.each(['--cell', '--cell-gap', '--pitch', '--beat', '--bar', '--rules-x', '--strip'])(
+    '%s is an integer number of px',
+    (name) => {
+      const value = resolvePx(name);
+      expect(
+        value,
+        `${name} is ${value}px — a fractional length smears every 1px rule across two`,
+      ).toBe(Math.round(value));
+    },
+  );
+});
+
+/**
+ * ❗The whole-pixel test above says nothing about whether the rules exist — delete the overlay and it
+ * stays green, because it only reads numbers. This is the part that checks the feature is wired.
+ *
+ * It is deliberately three narrow claims rather than a rendering test: the element is rendered, the
+ * stylesheet has a rule for it, and it is inert to the pointer. That last one is the only line here
+ * whose absence is a *catastrophe* rather than a cosmetic loss — the overlay spans every cell in the
+ * grid, so without `pointer-events: none` the entire editing surface silently stops taking clicks.
+ */
+describe('the grid rules are actually wired up', () => {
+  const RULES = /\.grid__rules\s*\{([^}]*)\}/.exec(BODY)?.[1] ?? '';
+
+  test('the overlay element is rendered', () => {
+    const grid = readFileSync(fileURLToPath(new URL('./Grid.tsx', HERE)), 'utf8');
+    expect(grid).toContain('className="grid__rules"');
+  });
+
+  test('it is inert to the pointer', () => {
+    expect(RULES, '.grid__rules has no rule at all').not.toBe('');
+    expect(RULES.replace(/\s+/g, ' ')).toContain('pointer-events: none');
+  });
+
+  test('it draws all three weights', () => {
+    const weights = [...RULES.matchAll(/var\((--rule-(?:step|beat|bar))\)/g)].map((m) => m[1]!);
+    expect(new Set(weights)).toEqual(new Set(['--rule-step', '--rule-beat', '--rule-bar']));
+  });
+});
+
+/**
+ * Relative luminance of a `#rrggbb`, per WCAG — the only ordering that matches what an eye does.
+ *
+ * ❗It **throws** on anything that is not six hex digits, rather than returning `NaN`. The comparison
+ * below is `<=`, and every comparison against `NaN` is false, so a rule respelled as a perfectly
+ * valid `rgb(…)` — which the stylesheet's own classifier accepts — would have made the ordering test
+ * pass by being unreadable. A guard must fail loudly on input it cannot judge, never quietly.
+ */
+function luminance(colour: string): number {
+  if (!/^#[0-9a-f]{6}$/i.test(colour)) {
+    throw new Error(`luminance() understands #rrggbb only, got "${colour}" — widen it or respell the value`);
+  }
+  const ch = (at: number): number => {
+    const v = Number.parseInt(colour.slice(at, at + 2), 16) / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * ch(1) + 0.7152 * ch(3) + 0.0722 * ch(5);
+}
+
+/**
+ * ❗The grid rules have to out-rank the borders they sit between, and the first version did not.
+ *
+ * A rule is painted in the 0.25rem gap between two cells, and both of those cells carry a 1px
+ * `--line` border — so the gap already contains two bright edges. `--rule-step` started at `#21261e`,
+ * *darker* than `--line`, which is not "subtle", it is invisible: there is no viewing condition
+ * under which a dim line between two brighter ones reads as a line. It went unnoticed in the compact
+ * row, where a cell is 41px tall, and was reported immediately in the piano roll, where a lane is 17
+ * and the borders are most of the gap.
+ *
+ * The ordering below is the whole design of the feature — three weights only exist if they are three
+ * — and it is the kind of thing a palette tweak silently flattens.
+ */
+describe('the grid rules are a hierarchy', () => {
+  test('each weight is brighter than the cell border it sits between, and than the one below it', () => {
+    const value = (name: string): string => {
+      const found = declarations().find((d) => d.name === name);
+      expect(found, `${name} is not declared`).toBeDefined();
+      return found!.value;
+    };
+    const ladder = ['--line', '--rule-step', '--rule-beat', '--rule-bar'].map((n) => ({
+      name: n,
+      lum: luminance(value(n)),
+    }));
+    const wrong = ladder
+      .slice(1)
+      .filter((r, i) => r.lum <= ladder[i]!.lum)
+      .map((r) => `${r.name} is no brighter than ${ladder[ladder.indexOf(r) - 1]!.name}`);
+    expect(wrong, 'a grid rule dimmer than what it sits between cannot be seen').toEqual([]);
   });
 });
 
