@@ -228,6 +228,12 @@ export function EditorHelp(): JSX.Element {
         kick.
       </p>
       <p>
+        <kbd>zen</kbd> hides everything that is not the grid — the title, the readouts, the add
+        buttons, each track&rsquo;s own numbers — for the stretch where you are writing the parts
+        rather than setting the piece up. It only ever hides and tightens: nothing moves, so step 1
+        is in the same place either way and the toggle costs you no re-orientation.
+      </p>
+      <p>
         Everything is live. There is no apply button, and no point in the loop at which it stops to
         listen to you.
       </p>

@@ -1717,3 +1717,51 @@ kbd {
   font-size: 0.82rem;
   color: var(--ink-faint);
 }
+
+/* ── zen ────────────────────────────────────────────────────────────────────────────────────
+ *
+ * Everything that is not the music, gone — for the stretch of work where you are writing the parts
+ * rather than setting the piece up. What goes: the page title, the four loop readouts, the add
+ * buttons, each track's own numbers, the drum track's filename, and the Strudel panel at the foot.
+ * What stays: ▶, the way back out, the manual, and the grid.
+ *
+ * ❗**It hides and it tightens; it must never *move* anything.** Not one rule here touches
+ * `--head-w`, `--cell`, `--cell-gap` or `--row-pad`, because those are what put step 1 at a
+ * particular x — redeclaring any of them under `.shell--zen` would make the whole grid jump sideways
+ * on a toggle that is supposed to be about attention. It is tempting: with the numbers gone the head
+ * is 1.4rem taller than it needs to be. It is not worth it, and a *second* declaration of `--head-w`
+ * would also silently defeat `css.test.ts`'s whole-pixel and head-fits checks, which resolve the
+ * first one they find. The vertical padding is fair game, and is where the tightening comes from
+ * alongside the six blocks that stop being rendered at all.
+ *
+ * ❗The way out stays on screen. A mode whose switch is part of the chrome it hides is a trap, and
+ * that is the single most likely way to get this wrong — so it is asserted rather than remembered.
+ *
+ * ❗**Last in the file, and that is not only tidiness.** Every rule here is an override, and
+ * `css.test.ts` reads the stylesheet as text: a `.shell--zen .row__file` sitting *above* the real
+ * `.row__file` is what a naive scan finds first, which is precisely how the legibility guard came to
+ * fail against a rule it had never read. `ruleBody` now requires a whole selector, but overrides
+ * still belong after the things they override.
+ */
+.shell--zen {
+  padding-top: 0.5rem;
+}
+
+.shell--zen .top__bar,
+.shell--zen .source,
+.shell--zen .transport__stats,
+.shell--zen .add__b,
+.shell--zen .row__stats,
+.shell--zen .row__file {
+  display: none;
+}
+
+/* The head is one line now, and one line is shorter than a cell — so the row's height comes from the
+   music, which is the whole idea. */
+.shell--zen .row {
+  padding-block: 0.25rem;
+}
+
+.shell--zen .grid {
+  gap: 0.2rem;
+}

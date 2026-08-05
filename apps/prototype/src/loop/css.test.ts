@@ -227,10 +227,21 @@ describe('the grid rules are actually wired up', () => {
   });
 });
 
-/** The declarations of one rule, by selector, with comments already stripped. */
+/**
+ * The declarations of one rule, by selector, with comments already stripped.
+ *
+ * ❗**The selector has to be a whole selector, not a substring of one** — the same lesson as
+ * stripping the comments, one level down. `.shell--zen .row__file` ends in `.row__file {`, so a
+ * plain search found the *zen* rule and reported that `.row__file` sets no colour; the legibility
+ * test then failed on a rule it had never read. Requiring the match to start a selector (after `{`'s
+ * matching `}`, after a `,` in a list, or at the top of the file) is what distinguishes a rule for
+ * this element from a rule for this element *inside something else*.
+ */
 function ruleBody(selector: string): string {
-  const at = new RegExp(`${selector.replace(/[.\-]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(BODY);
-  expect(at, `${selector} has no rule at all`).not.toBeNull();
+  const at = new RegExp(`(?:^|[},])\\s*${selector.replace(/[.\-]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(
+    BODY,
+  );
+  expect(at, `${selector} has no rule of its own`).not.toBeNull();
   return at![1]!.replace(/\s+/g, ' ');
 }
 
@@ -319,6 +330,44 @@ describe('pressing play does not move the transport', () => {
     // not. What is being ruled out is a *label*.
     const wide = glyphs.filter((g) => [...g].length !== 1);
     expect(wide, 'a play button state wide enough to move everything after it').toEqual([]);
+  });
+});
+
+/**
+ * ❗**Zen hides chrome. The two things it must not do are move the music and hide its own way out.**
+ *
+ * Both are the kind of mistake that is one line away at all times. Redeclaring `--head-w` under
+ * `.shell--zen` is *tempting* — the head is a line shorter with the numbers gone — and it would put
+ * step 1 at a different x, so a toggle about attention would make the whole grid jump sideways. It
+ * would also silently defeat two tests above, which resolve the first declaration they find.
+ *
+ * And a mode is a trap if its switch is part of what it hides. Nothing catches that but looking,
+ * once, in the mode — which is exactly the check nobody repeats after the next rule is added here.
+ */
+describe('zen hides chrome without moving the music', () => {
+  const ZEN = [...BODY.matchAll(/(\.shell--zen[^{]*)\{([^}]*)\}/g)].map((m) => ({
+    selector: m[1]!.replace(/\s+/g, ' ').trim(),
+    body: m[2]!.replace(/\s+/g, ' '),
+  }));
+
+  test('there is a zen mode at all', () => {
+    expect(ZEN.length, 'no .shell--zen rules — the class is applied and styles nothing').toBeGreaterThan(0);
+    const app = readFileSync(fileURLToPath(new URL('./App.tsx', HERE)), 'utf8');
+    expect(app, 'nothing ever applies the class').toContain('shell--zen');
+  });
+
+  test('no zen rule redeclares a length the grid geometry is built from', () => {
+    const geometry = ['--head-w', '--head-gap', '--cell', '--cell-gap', '--row-pad', '--strip', '--pitch'];
+    const bad = ZEN.flatMap((r) => geometry.filter((n) => r.body.includes(`${n}:`)).map((n) => `${r.selector} sets ${n}`));
+    expect(bad, 'zen would move step 1 — the grid jumps sideways on the toggle').toEqual([]);
+  });
+
+  test('it does not hide the transport, ▶, or the switch that leaves it', () => {
+    const hidden = ZEN.filter((r) => /display: none/.test(r.body)).flatMap((r) =>
+      r.selector.split(',').map((s) => s.trim()),
+    );
+    const trapped = hidden.filter((s) => /(\.transport|\.btn--play|\.toggle)$/.test(s));
+    expect(trapped, 'zen hides its own way out — the mode cannot be left').toEqual([]);
   });
 });
 

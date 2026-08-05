@@ -65,6 +65,14 @@ export function App(): JSX.Element {
   const [booting, setBooting] = useState(false);
   const [swapMode, setSwapMode] = useState<SwapMode>('immediate');
   const [showText, setShowText] = useState(false);
+  /**
+   * Zen — everything that is not the grid, hidden.
+   *
+   * ❗Component state and nothing more: it is a property of what you are doing right now, not of the
+   * music, so it is not in `Loop`, not in a preset and not in a URL — the same argument that keeps
+   * the piano roll's expanded/collapsed out of the document.
+   */
+  const [zen, setZen] = useState(false);
   const [preset, setPreset] = useState('');
   const [step, setStep] = useState<number | null>(null);
   const [hushed, setHushed] = useState(false);
@@ -262,7 +270,7 @@ export function App(): JSX.Element {
   );
 
   return (
-    <div className="shell">
+    <div className={`shell ${zen ? 'shell--zen' : ''}`}>
       {/* ❗**No prose out here at all now.** It was three paragraphs, then one, and one was still one
           too many: a sentence printed permanently over an instrument is read once and occupies the
           surface forever. Everything it said is the opening of `EditorHelp`, behind the ⓘ in the
@@ -367,6 +375,22 @@ export function App(): JSX.Element {
           title="A new pitched track — cells are scale degrees rather than hits. Opens the browser on it: oscillators first, then the melodic samples."
         >
           + pitched
+        </button>
+
+        {/* ❗Stays visible in zen, along with ▶ — a mode you cannot see the way out of is a mode you
+            are stuck in, and hiding chrome is exactly the change that would take its own switch with
+            it. `css.test.ts` asserts no zen rule hides the transport or this button. */}
+        <button
+          type="button"
+          className={`toggle ${zen ? 'toggle--on' : ''}`}
+          onClick={() => setZen(!zen)}
+          title={
+            zen
+              ? 'leave zen — bring back the title, the readouts, the add buttons and each track’s numbers'
+              : 'zen — hide everything that is not the grid, for when you are working on the parts rather than the setup'
+          }
+        >
+          zen
         </button>
 
         <Info title="How the loop editor works" label="how it works">
