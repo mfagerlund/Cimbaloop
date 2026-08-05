@@ -150,6 +150,7 @@ describe('the report', () => {
     cycleTicks: CYCLE_TICKS,
     late: 0,
     parses: 900,
+    seen: 42,
     attempts: { paint: { tried: 100, found: 100 }, slide: { tried: 900, found: 900 } },
     lines: [],
   };
@@ -162,6 +163,17 @@ describe('the report', () => {
   test('a missed selector voids the run, whatever the tick count says', () => {
     expect(verdict({ ...run, attempts: { paint: { tried: 100, found: 0 } } }).outcome).toBe('void');
     expect(verdict({ ...run, late: 0 }).outcome).toBe('pass');
+  });
+
+  /**
+   * ❗The check that comes before even the selector check. `late` is counted by patching the console,
+   * so a patch that never installed reports zero and PASSES — the harness's own failure mode,
+   * reproduced inside it. `[cyclist] start` alone guarantees a line, so zero means a dead monitor.
+   */
+  test('a monitor that saw nothing voids the run before anything else is considered', () => {
+    expect(verdict({ ...run, seen: 0 }).outcome).toBe('void');
+    // And it outranks a clean selector sheet, which is the case that would otherwise read as a pass.
+    expect(verdict({ ...run, seen: 0, late: 0 }).outcome).toBe('void');
   });
 
   test('the cached run passes on zero and fails on any', () => {

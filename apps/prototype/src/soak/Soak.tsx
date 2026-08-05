@@ -185,6 +185,7 @@ export function Soak(): JSX.Element {
     cycleTicks: CYCLE_TICKS,
     late,
     parses,
+    seen: mon.current?.seen ?? 0,
     attempts: counts.attempts,
     lines: mon.current?.lines ?? [],
   };
@@ -232,6 +233,7 @@ export function Soak(): JSX.Element {
         <Num k="elapsed" v={`${(elapsed / 1000).toFixed(0)}s`} />
         <Num k="late ticks" v={String(late)} bad={late > 0 && cached} />
         <Num k="parses" v={String(parses)} />
+        <Num k="console lines" v={String(mon.current?.seen ?? 0)} bad={(mon.current?.seen ?? 0) === 0 && phase === 'done'} />
         <Num k="cycles" v={String(Math.floor(counts.ticks / CYCLE_TICKS))} />
         {Object.entries(counts.attempts).map(([k, a]) => (
           <Num key={k} k={k} v={`${a.found}/${a.tried}`} bad={a.found < a.tried} />

@@ -39,6 +39,14 @@ export interface Run {
   late: number;
   /** krill parses over the whole run, from the counting runtime. */
   parses: number;
+  /**
+   * ❗**Proof of life for the instrument itself.** `late` is counted by patching `console.log`, so a
+   * patch that never installed reports `late: 0` — a PASS earned by measuring nothing, which is the
+   * harness's own failure mode reproduced one level inside it. `@strudel/core`'s `logger` calls
+   * `console.log` for every line it emits, `[cyclist] start` among them, so a run that boots an
+   * engine and sees **zero** console lines has a dead monitor rather than a quiet one.
+   */
+  seen: number;
   attempts: Record<string, Attempt>;
   lines: readonly { at: number; text: string }[];
 }
@@ -51,6 +59,14 @@ export type Outcome = 'void' | 'pass' | 'fail' | 'inconclusive' | 'control-faile
  * idle page. Silence from a broken instrument reads exactly like success.
  */
 export function verdict(run: Run): { outcome: Outcome; text: string } {
+  // ❗Before the selectors, because it is the more basic failure: a dead monitor cannot report a
+  // dropped tick, so `late: 0` from a run that saw no console output at all is not a result.
+  if (run.seen === 0) {
+    return {
+      outcome: 'void',
+      text: 'VOID — the console monitor saw nothing all run. `[cyclist] start` alone should have reached it, so the patch is not installed and the dropped-tick count means nothing.',
+    };
+  }
   const missed = Object.entries(run.attempts).filter(([, a]) => a.found < a.tried);
   if (missed.length > 0) {
     return {
@@ -95,6 +111,7 @@ export function format(run: Run): string {
     `| dropped ticks (\`skip query: too late\`) | **${run.late}** |`,
     `| duration | ${seconds.toFixed(0)} s |`,
     `| krill parses | ${run.parses} |`,
+    `| console lines seen | ${run.seen} |`,
     `| parses per second | ${seconds > 0 ? (run.parses / seconds).toFixed(1) : '—'} |`,
     `| document | ${run.sections} sections × ${run.tracks} tracks, ${run.occurrences} occurrences |`,
     `| cps | ${run.cps} |`,
