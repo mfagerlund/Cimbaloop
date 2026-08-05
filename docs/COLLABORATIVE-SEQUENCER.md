@@ -396,24 +396,22 @@ Costs and risks:
 
 ### 8.4 Recommendation
 
-Use **self-hosted Hocuspocus/Yjs for the production shared document** and **Supabase/Postgres for
-product data**. Hocuspocus is an open-source TypeScript WebSocket backend for Yjs that can synchronize
-arbitrary structured data and run on the Cimbaloop VPS
-([Hocuspocus](https://tiptap.dev/hocuspocus/)). Supabase Auth and Postgres hold account users,
-projects, folders, tags, membership, publication, forks and durable checkpoints. Hocuspocus handles
-the live room, presence and persistence hooks; Cimbaloop retains responsibility for authorization,
-snapshots and musical validation.
+Use a **self-hosted authoritative TypeScript room service** for live musical state and
+**Supabase/Postgres for product data and durable collaboration records**. Browsers submit typed
+commands; the authority validates them against the current `Loop`, commits accepted events with a
+monotonic project sequence and broadcasts those facts. Socket.IO supplies rooms, connections,
+acknowledgements and reconnect transport, while Cimbaloop owns retry-safe command ids,
+snapshot-plus-event-tail recovery and musical semantics.
 
-Liveblocks remains a useful optional spike because it removes server work, but it is a hosted,
-metered service rather than the production default for a permanently free product. Its free plan
-currently includes 3,000 realtime collaboration minutes per month and pauses affected features at
-hard limits ([Liveblocks free plan](https://liveblocks.io/docs/pricing/plans/free)). Four students in
-one 45-minute session consume 180 minutes, so the allowance covers only about 16 such group sessions.
-Paid usage is currently $0.002 per connected user-minute
-([pricing FAQ](https://liveblocks.io/docs/pricing/faqs)).
+This matches the existing pure TypeScript model, the online-only requirement and the accepted
+friendly-group conflict policy. Different cells both apply; later accepted writes to the same atomic
+cell win; an edit inside a deleted entity is rejected. It avoids both collaboration-minute billing
+and CRDT machinery that an authoritative total order does not need.
 
-This recommendation trusts friendly collaborators and accepts last-writer-wins for the same atomic
-musical value. Preserve provider-neutral project snapshots so the sync engine remains replaceable.
+The complete protocol, optimistic-rebase algorithm, persistence rules and spike gate are specified
+in [`specs/collaboration-protocol.md`](specs/collaboration-protocol.md). Liveblocks remains useful
+reference material but is not an implementation dependency. Hocuspocus/Yjs is reconsidered only if
+offline or multi-master editing becomes a product requirement.
 
 ## 9. Provisional data model
 
@@ -435,6 +433,9 @@ Revision(id, projectId, parentRevisionIds[], authorId, createdAt,
          message?, schemaVersion, snapshot, publicationId?)
 Publication(id, projectId, revisionId, license, contributorCredits,
             publishedAt, withdrawnFromListingAt?)
+ProjectHead(projectId, currentSequence, schemaVersion, currentDocument)
+ProjectEvent(projectId, sequence, commandId, actorSessionId, events, committedAt)
+ProjectSnapshot(snapshotId, projectId, sequence, schemaVersion, document, createdAt)
 ```
 
 Indexes must support:
@@ -467,7 +468,7 @@ Indexes must support:
 - Export and account deletion policies are required before calling the service production-ready.
 - Backups must include restore drills; “a backup exists” is not an acceptance test.
 
-## 11. Live collaboration — deferred design brief
+## 11. Live collaboration
 
 The later collaboration design must answer these with a prototype, not prose alone:
 
@@ -482,39 +483,36 @@ The later collaboration design must answer these with a prototype, not prose alo
 9. What is ephemeral presence, and what belongs in durable history?
 10. How is a collaboration session checkpointed into an immutable revision?
 
-### 11.1 Provisional recommendation
+### 11.1 Selected protocol for the spike
 
-Implement the same atomic document contract in **Hocuspocus/Yjs**; a Liveblocks spike may validate
-the interaction more quickly before the self-hosted implementation:
+Use the authoritative command/event protocol in
+[`specs/collaboration-protocol.md`](specs/collaboration-protocol.md):
 
-1. Store scenes and rows in `LiveMap`/`LiveList` structures with stable ids.
-2. Store each cell's internally related state—`on`, degrees, hold and per-step overrides—as one
-   atomic JSON-valued property. Different cells remain independently editable.
-3. Express every user gesture as one Yjs transaction. Other clients observe one coherent document
-   update; local undo groups the corresponding transaction.
-4. Use a single mutation for cross-cell gestures such as extending a tie, applying a spread or
-   transposing a row. Last-server-arrival is acceptable where two batches genuinely collide.
-5. Keep presence, focus and local audition state ephemeral rather than in Storage.
-6. Persist Yjs documents through Hocuspocus hooks and export deliberate checkpoints into Supabase.
-7. Audio remains local. Clients share musical state and bar boundaries, not an audio stream.
+1. Move the browser-independent `Loop` model and typed edit functions into a shared package.
+2. Separate requests (`ProjectCommand`) from accepted facts (`ProjectEvent`).
+3. Implement a deterministic in-memory project authority and two optimistic client replicas before
+   adding a network.
+4. Keep each client's confirmed state, confirmed sequence and pending local commands separately;
+   derive the visible state by replaying pending commands over the confirmed base.
+5. On every accepted event or rejection, rebuild the optimistic projection. A gap in accepted
+   sequence triggers recovery.
+6. Put the same authority behind Socket.IO, then commit `ProjectHead` and `ProjectEvent` atomically
+   in Postgres before broadcasting.
+7. Keep presence ephemeral and audio local.
 
-This is “atomic-ish,” not a serializable database transaction: a gesture is transmitted and undone
-as a unit, while Yjs' conflict-free structures decide concurrent writes. That is sufficient
-for the stated friendly-group threat model unless the spike demonstrates torn invariants, surprising
-resurrection after deletion or unacceptable loss of edits.
-
-No SignalR or custom collaboration algorithm is needed in this design. Hocuspocus is the long-lived
-TypeScript room service. The fallback is a custom authoritative operation service backed by
-Supabase/Postgres, retained only if the shared-document model fails measured collision cases.
+Socket.IO guarantees ordering for messages that arrive but provides at-most-once delivery by
+default. Command ids, acknowledgements, durable event sequences and reconnect offsets therefore
+belong to Cimbaloop rather than being assumed from the transport
+([delivery guarantees](https://socket.io/docs/v4/delivery-guarantees/)).
 
 ### 11.2 What hosted systems do and do not solve
 
 #### Hosted Supabase
 
 Supabase remains the relational product database for accounts, ownership, folders, tags, projects,
-forks and exported revisions. Its Realtime service is not needed for the musical room when
-Liveblocks already supplies synchronization and presence. Avoid running two realtime systems for
-the same fact.
+forks, accepted events, snapshots and exported revisions. Its Realtime service is not the
+authoritative musical room: the TypeScript service orders commands and Socket.IO broadcasts
+committed events. Avoid running two realtime paths for the same fact.
 
 #### Liveblocks
 
@@ -525,15 +523,16 @@ Cimbaloop responsible for mapping the musical model into its shared types, disti
 guest capabilities, validating domain invariants and storing product metadata. Its anonymous-room
 usage limits and long-term cost also matter for a free product.
 
-If used, prototype it against the collision script before building deeper product infrastructure. Measure
-whole-chord edits, ties, row deletion, scene ordering and client-local undo. Build the authoritative
-operation fallback only for a failure we can demonstrate.
+It is not selected because its participant-minute economics conflict with a permanently free public
+service and the authoritative model is small enough to own. Do not spend spike time implementing a
+second Liveblocks version unless a later estimate needs measured comparison data.
 
 #### Yjs or another CRDT
 
-Yjs is the selected production shared-document model. Hocuspocus supplies its self-hosted TypeScript
-WebSocket server and extension hooks; Cimbaloop must still implement persistence, authorization,
-snapshots and domain-invariant handling. Offline editing can remain out of scope initially.
+Yjs/Hocuspocus remains the strongest fallback if offline or multi-master editing becomes essential.
+It is not selected for the initial online room because a central authority already supplies a total
+order and deterministic rejection rules; adding a CRDT would not remove authorization, persistence,
+snapshots or musical invariant handling.
 
 #### Firebase/Firestore
 
@@ -612,13 +611,14 @@ source history or license.
 ### Phase 4 — Live-collaboration protocol spike
 
 - Run the three-browser experiment in §11.
-- Implement Hocuspocus/Yjs first. Exercise transaction grouping, reconnect, persistence and local
-  undo under the collision script. Optionally reproduce the script in Liveblocks to estimate the
-  development time it would save, but do not make the metered service a production dependency. A
-  constrained track-lease policy is an interaction option, not a transport.
-- Measure latency, convergence, write volume and playback alignment.
-- Decide the authoritative state, transport, reconnect behavior and undo semantics.
-- Revisit Firebase versus Postgres/VPS using those measurements.
+- Implement the in-memory authority, optimistic replicas and loopback transport from the protocol
+  specification. Exercise duplicate retry, rejection, rebase and snapshot recovery under a
+  deterministic collision script.
+- Put the same authority behind Socket.IO, then add the atomic Postgres commit and run three real
+  browsers. A constrained track lease is an interaction option, not a transport.
+- Measure latency, convergence, correction frequency, write volume and playback alignment.
+- Confirm or revise the selected protocol, reconnect behavior and undo semantics.
+- Revisit hosted Supabase versus self-hosted Postgres/VPS using those measurements.
 
 **Exit:** a recorded decision and a working ugly prototype demonstrate convergence under collision
 and reconnect. No production collaboration UI is built before this gate passes.
@@ -663,7 +663,7 @@ session with a loop none of them would have made alone.
 
 ## 14. Open decisions
 
-1. Firebase or Postgres/VPS after the collaboration spike.
+1. Hosted Supabase or self-hosted Postgres/VPS after the collaboration spike.
 2. Email magic link versus email/password for the non-Google login path.
 3. Guest-room expiry and whether the musical project outlives the room by default.
 4. Whether project tags are editor-controlled or owner-controlled.
@@ -672,4 +672,5 @@ session with a loop none of them would have made alone.
 7. Whether the arrangement is shared live during editing or changed only by the owner initially.
 8. Account deletion and orphaned-project ownership policy.
 9. Revision checkpoint frequency and retention after real snapshot measurements.
-10. The synchronization protocol, playback clock and conflict UX defined by Phase 4.
+10. The playback clock and conflict UX validated by Phase 4; the proposed synchronization protocol
+    is defined in `specs/collaboration-protocol.md`.

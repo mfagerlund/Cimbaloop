@@ -1,6 +1,6 @@
 # Collaboration findings
 
-Status: **Self-hosted Hocuspocus/Yjs production direction; Liveblocks is prototype-only.**
+Status: **authoritative TypeScript command/event service selected for the Phase 4 spike.**
 Recorded 2026-08-05. Companion roadmap:
 [`COLLABORATIVE-SEQUENCER.md`](../COLLABORATIVE-SEQUENCER.md).
 
@@ -106,12 +106,12 @@ Because Cimbaloop and its pure musical model are TypeScript, adding a .NET servi
 SignalR would split the implementation without solving its difficult semantics. A TypeScript
 WebSocket room service can reuse the exact edit validation and model functions used in the browser.
 
-## 3. Fallback collaboration model
+## 3. Selected collaboration model
 
-The earlier recommendation was to start with a **central authoritative ordered operation stream**.
-The accepted friendly-group threat model and tolerance for last-writer-wins make this the fallback,
-not the first implementation. It remains documented because it is the escape route if direct
-Liveblocks mutations cannot preserve atomic-ish gestures or recover cleanly.
+Use a **central authoritative ordered command/event stream**. The accepted friendly-group threat
+model, online-only first scope and tolerance for last-writer-wins make this simpler than either a
+hosted shared document or a self-hosted CRDT. The complete protocol and optimistic client algorithm
+are specified in [`../specs/collaboration-protocol.md`](../specs/collaboration-protocol.md).
 
 ```text
 browser ── typed edit ──▶ room authority ── accepted edit + sequence ──▶ browsers
@@ -177,8 +177,7 @@ Security and change delivery. **Cimbaloop manages how a typed musical edit becom
 project document.** Supabase does not understand or aggregate `paint`, `move note`, `stack chord` or
 `delete row` operations for us.
 
-If the fallback room service is required, use a **materialized current document plus an operation
-log**, not pure event sourcing:
+Use a **materialized current document plus an operation log**, not pure event sourcing:
 
 ```text
 ProjectHead(
@@ -188,14 +187,13 @@ ProjectHead(
   currentDocument jsonb
 )
 
-ProjectOperation(
+ProjectEvent(
   projectId,
   sequence,
-  operationId,
-  actorId,
+  commandId,
+  actorSessionId,
   baseSequence,
-  kind,
-  payload,
+  events,
   committedAt
 )
 
@@ -209,10 +207,10 @@ ProjectSnapshot(
 )
 ```
 
-Required constraints include unique `(projectId, sequence)` and globally unique `operationId`.
+Required constraints include unique `(projectId, sequence)` and globally unique `commandId`.
 The room authority keeps the current project model in memory, applies an accepted edit with the
 shared TypeScript model, and commits two things atomically: the new `currentDocument/currentSequence`
-and the accepted `ProjectOperation`. The commit uses the previous sequence as a compare-and-swap;
+and the accepted `ProjectEvent` batch. The commit uses the previous sequence as a compare-and-swap;
 if another authority advanced the project first, the stale commit fails and must reload rather than
 overwrite it.
 
@@ -312,7 +310,21 @@ user-minute ([pricing FAQ](https://liveblocks.io/docs/pricing/faqs)). The offici
 no supported self-hosted Liveblocks Storage edition was found. Therefore it is prototype-only for a
 service intended to remain free.
 
-### 5.3 Yjs and CRDTs
+### 5.3 Socket.IO
+
+Socket.IO is the selected transport boundary, not the collaboration model. It supplies project
+rooms, broadcasting, acknowledgements, retries and reconnect machinery. It guarantees the order of
+messages that arrive, but its default delivery guarantee is at-most-once. Cimbaloop must therefore
+retain unique command ids, acknowledgements, durable accepted-event sequences and
+snapshot-plus-tail reconnect recovery
+([delivery guarantees](https://socket.io/docs/v4/delivery-guarantees/)).
+
+Socket.IO connection-state recovery can restore rooms and missed packets after a temporary outage,
+but it is explicitly not guaranteed to succeed. It is an optimization over Cimbaloop's durable
+recovery protocol, never a replacement for it
+([connection-state recovery](https://socket.io/docs/v4/connection-state-recovery/)).
+
+### 5.4 Yjs and CRDTs
 
 Yjs supplies convergent shared structures and a selective undo manager whose history can be scoped
 by operation origin
@@ -320,11 +332,11 @@ by operation origin
 multi-master synchronization or heavy concurrent structural editing is required.
 
 It still requires a network provider, persistence, authorization, snapshots and domain invariant
-handling. Hocuspocus provides the self-hosted TypeScript WebSocket provider and server extension
-surface, making Yjs the current production candidate even for an initially always-online room
-([Hocuspocus](https://tiptap.dev/hocuspocus/)).
+handling. Hocuspocus provides a capable self-hosted TypeScript WebSocket provider
+([Hocuspocus](https://tiptap.dev/hocuspocus/)), but Yjs is deferred until offline or multi-master
+editing becomes a real requirement.
 
-### 5.4 Firebase/Firestore
+### 5.5 Firebase/Firestore
 
 Firestore realtime listeners and transactions solve observation and atomic storage races, not
 collaborative editing semantics. One project document produces last-writer-wins replacement.
@@ -390,10 +402,11 @@ For five minutes they edit separate rows. Then deliberately:
 
 ### 7.2 Compare
 
-Implement the scenario in self-hosted Hocuspocus/Yjs first. Optionally repeat it in Liveblocks as a
-time-to-market comparison, with a strict test budget. Implement the TypeScript authoritative
-operation service backed by Supabase only if Yjs demonstrates a named failure: torn multi-object
-gestures, bad delete/edit resurrection, unusable undo or inadequate recovery.
+Implement the scenario with an in-memory TypeScript authority, two optimistic replicas and a
+loopback transport first. Simulate delay, duplicate submission, lost acknowledgement, rejection and
+sequence gaps deterministically. Then put the same authority behind Socket.IO and Postgres and run
+the three-browser scenario. Reconsider Hocuspocus/Yjs only if the spike exposes a named requirement
+for multi-master merging rather than an ordinary implementation defect.
 
 ### 7.3 Measure
 
@@ -417,16 +430,19 @@ every rejected edit. “All browsers ended up looking approximately right” is 
 
 Current production direction:
 
-- **Shared musical document:** self-hosted Hocuspocus/Yjs with atomic transaction-level gestures.
+- **Shared musical document:** authoritative TypeScript command/event service with one ordered stream
+  per project.
 - **Product backend:** hosted Supabase Auth + Postgres for accounts, metadata and exported
   revisions.
-- **Room authorization:** Hocuspocus authorization hooks for account members and project-scoped guests.
-- **Durability:** Hocuspocus persistence hooks plus deliberate Supabase checkpoints.
-- **Presence:** Yjs awareness; do not duplicate ephemeral presence in Supabase.
+- **Transport:** Socket.IO rooms, acknowledgements and reconnect assistance behind a narrow adapter.
+- **Room authorization:** server validation for account members and project-scoped guest capabilities.
+- **Durability:** atomic Postgres project-head/event commits plus deliberate checkpoints.
+- **Presence:** ephemeral Socket.IO messages; do not duplicate presence in Supabase.
 - **Conflicts:** last-server-arrival is acceptable for writes to the same atomic value.
 - **Audio:** local rendering with shared musical/bar state.
-- **Prototype shortcut:** Liveblocks only for a small, budget-capped interaction spike.
-- **Fallback:** TypeScript authoritative operation service + Supabase operation log.
-- **Deferred unless required:** offline operation.
+- **Optimistic UI:** confirmed state plus replayable pending commands; rebuild after every accepted
+  event or rejection.
+- **Deferred unless required:** Yjs/Hocuspocus and offline operation.
+- **Reference only:** Liveblocks; do not implement a second collaboration path in the first spike.
 - **Not recommended:** adopting .NET solely for SignalR; duplicating realtime state in Liveblocks
   and Supabase; whole-project Firestore overwrites.
