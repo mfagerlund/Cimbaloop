@@ -548,6 +548,13 @@ may disappear without visible resolution.
 
 ## 12. Delivery phases
 
+❗**Superseded as a build order by [`ROADMAP.md`](ROADMAP.md), agreed 2026-08-05.** The phases below
+remain the record of what each body of work *contains*, and R0–R5 cite them. What changed is the
+order and the scope: a local multi-document phase is inserted that this section does not have, the
+mixer's schema is inserted before any durable network data, and the protocol spike is pulled ahead
+of Phase 3's publishing, history and forks. `ROADMAP.md` §3 states each departure and its reason.
+Where the two disagree, `ROADMAP.md` wins.
+
 ### Phase 0 — Reframe and protect the current instrument
 
 - Mark this plan as the active product direction without deleting the historical game research.

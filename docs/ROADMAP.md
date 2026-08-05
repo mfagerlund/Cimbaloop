@@ -1,0 +1,435 @@
+# Cimbaloop — Roadmap
+
+Status: **active build order, agreed 2026-08-05.** This document decides *what order* the four
+remaining bodies of work happen in and *what has to be true* before each one is called done. It
+does not replace [`COLLABORATIVE-SEQUENCER.md`](COLLABORATIVE-SEQUENCER.md), which remains the
+product brief — but where its §12 delivery phases and this document disagree, **this document
+wins**, and §3 below says exactly where they disagree and why.
+
+Phases here are numbered **R0–R5** deliberately. `PLAN.md` has Phases 0–5, `SONG-MODEL.md` has
+Stages 0–4 and `COLLABORATIVE-SEQUENCER.md` has Phases 0–6; three overlapping numbering schemes is
+already one too many, and an unqualified "Phase 2" in a commit message currently means nothing.
+
+## 1. The four bodies of work
+
+Asked as four, and they are not four independent options — two of them constrain the others.
+
+| | | |
+|---|---|---|
+| **Library** | Many songs rather than one: named, listed, opened, duplicated, deleted, all local | R1 |
+| **Server** | Accounts, projects, cloud persistence | R4 |
+| **Collaboration** | Two to four people editing one song live | R3 spike, R5 production |
+| **Mixer** | "Several LPFs. A nice LPF editor. Same LPF for all tracks? One per track? Multiple connected to several tracks?" | R2 |
+
+## 2. How this order was arrived at
+
+Two reviewers answered the same brief independently and without seeing each other: the Codex CLI
+(a different vendor's model) and an Opus-class subagent with no memory of the authoring. Each was
+told to verify claims against the code and to disagree with the existing documents where it had
+grounds. Both did.
+
+They agreed, independently, on: the library first; the mixer's **schema** frozen before anything is
+stored on a server or replicated; no routing graph; collaboration last and loopback-first; and that
+the seventeen closure-based gestures in `App.tsx` are the real blocker for collaboration.
+
+They disagreed on one thing — whether the server precedes the collaboration spike. The resolution
+taken here is in §3.3.
+
+Everything in §4 below was verified by reading `node_modules` directly, not from documentation.
+
+## 3. Where this departs from `COLLABORATIVE-SEQUENCER.md` §12
+
+Three departures, all deliberate.
+
+### 3.1 A local multi-document phase is inserted, which §12 does not have
+
+§12 goes from Phase 1 (local trust, one song) straight to Phase 2 (accounts and cloud projects).
+That means the first time "open a different song" exists, it exists *behind* authentication,
+network latency, permissions and a provider adapter — so every failure is ambiguous, and the
+singleton wiring in `App.tsx` gets replaced anyway. The library is where document identity,
+switching, deletion and schema migration get settled, and none of those questions is easier with
+a server attached.
+
+### 3.2 The mixer's schema is inserted before durable network data
+
+§12 does not mention the mixer at all. §4 below shows it is a **schema** question, not a UI
+question, and a schema change made after data lives on a server and is replicated between peers
+costs a migration across heads, snapshots, events and connected replicas. Made now, it costs a
+`SCHEMA_VERSION` bump and one `shapeSong` case.
+
+### 3.3 The collaboration spike is pulled ahead of publishing, history and forks
+
+§12 runs Phase 2 (accounts, folders, tags, invitations) and Phase 3 (revisions, publishing,
+licensing, forks) *before* the Phase 4 protocol spike. That is months of commodity product
+furniture — all buildable, none of it validating the product thesis — ahead of the one piece of
+work that can falsify the plan.
+
+The spike as specified in `specs/collaboration-protocol.md` needs **no network at all**: an
+in-memory authority, two optimistic replicas, a loopback transport. It can therefore run before
+the server exists.
+
+❗The reviewer who argued the other way was right about scope, and that survives here: the *spike*
+needs no server, but *shipping* collaboration does. Hence R3 (spike, no network) and R5
+(production, after R4).
+
+## 4. The mixer, as this engine actually is
+
+Measured against the installed packages — `superdough@1.3.0`, `@strudel/core@1.2.6` — by reading
+them. This section is the reason R2 exists as its own phase and the reason it is small.
+
+### 4.1 `lpf` is per voice. There is no shared LPF node anywhere
+
+`lpf` is an alias for the event property `cutoff` (`@strudel/core/controls.mjs:1204`). For every
+hap, `superdough` pulls a `BiquadFilterNode` from a pool (`superdough.mjs:347`) into *that voice's*
+FX chain and sets it from the hap's `cutoff` (`:660`). Every sounding event owns its filter.
+
+So **"the same LPF on three tracks" cannot be one filter filtering their sum.** It is three filters
+per note, all set to the same number.
+
+❗The loss from that is smaller than it first appears, and the correction is worth recording because
+the intuitive answer is wrong: a biquad is **linear and time-invariant**, so filtering each track
+and then summing is mathematically identical to summing and then filtering. For a *static* filter a
+shared value genuinely is a shared node, audibly. The difference only becomes real for a per-note
+filter envelope (each voice's filter restarts at its own onset, so the voices are no longer
+time-invariant with respect to each other) or for the nonlinear ladder/drive filter types. Since
+`Track.lpf` is a static number today, a named shared LPF is **honest, not a compromise**.
+
+### 4.2 What is genuinely orbit-global
+
+`class Orbit` (`superdoughoutput.mjs:19`) owns exactly one of each, shared by every event on that
+orbit:
+
+| | |
+|---|---|
+| `reverbNode` | `getReverb` (`:69`) — regenerates the shared impulse response when `roomsize`/`roomfade`/`roomlp`/`roomdim` change |
+| `delayNode` | `getDelay` (`:53`) — `setValueAtTime` on the shared node for `delaytime`/`delayfeedback` |
+| `djfNode` | `getDjf` (`:41`) — the one true bus filter, see §4.3 |
+| output gain | `duck` (`:102`), targeted by `duckorbit` (`controls.mjs:971`) |
+
+`room` and `delay` **amounts** are per-event sends into those shared nodes. Everything else a mixer
+would want — gain, pan, cutoff, resonance, shape, crush, vowel, tremolo, phaser — is per event.
+
+**P9 is a gift here.** One orbit per track means orbit-global *equals* track-global, so per-track
+reverb and delay sends are safe and nearly free — `room` and `delay` are already in
+`FULL_VOCABULARY` and emitted by nothing.
+
+❗**Per-cell `room`/`delay` must be refused.** A control pattern on an orbit-global parameter
+regenerates the impulse response per event; that is the measured trap already recorded in
+`CLAUDE.md`. `CELL_CONTROLS` must not grow these two.
+
+### 4.3 `djf` is a real bus filter, and it leaks
+
+`getDjf` splices a worklet into the orbit's summing node, so it filters everything on that orbit.
+`DJFProcessor` (`worklets.mjs:313`) takes `0..1` — `0.5` is bypass, below is lowpass, above is
+highpass, resonance fixed at `0.1`, cutoff `(v*11)^4`. It is a DJ filter knob, not an editable
+filter, and it is the only genuinely shared filter reachable without changing routing.
+
+❗**The node is created lazily and never removed** (`if (this.djfNode == null)`), and it retains the
+last value any event gave it. A track that sends `djf` intermittently leaves its bus filtered.
+Same family as the reverb-regeneration trap; if `djf` is ever offered, it must be emitted on every
+event of the track or not at all.
+
+### 4.4 A real shared filter is possible, and is a trap
+
+Any event can `.bus(n)` to send its post-FX signal into a numbered bus (`superdough.mjs:956`), and
+the special sound `s("bus").n(3)` receives that bus and plays it through a **full event FX chain**,
+including `cutoff` (`synth.mjs:372`). That is a genuine shared filter over several tracks' sum.
+
+It is not a mixer insert, and the reason is in the receiver: it is a **scheduled voice with an ADSR
+and a lifetime** — `holdend = begin + value.duration`, then `bus.disconnect(envGain)`. A persistent
+insert would need a hidden, gapless receiver layer per bus, costing an orbit each under P9,
+restarting its filter state at every retrigger, with each source track's dry path suppressed or the
+track is heard twice. **That is engine work, not UI work, and it is out of scope.** Both reviewers
+reached this independently.
+
+### 4.5 Therefore
+
+The three readings of the original question are three different-sized commitments:
+
+| Reading | What it is | Schema change | Verdict |
+|---|---|---|---|
+| One LPF per track | A per-track value stamped on every note | None — `Track.lpf` already persists | **Build in R2** |
+| The same LPF on several tracks | A named, linked value; still N filters, audibly identical for a static filter (§4.1) | Effect ids, typed params, ordered assignments | **Decide the shape in R2** |
+| Several LPFs wired to several tracks, as real routing | §4.4's bus receiver, or shared orbits (which is O8) | Large | **No** |
+
+## 5. Phases
+
+Each phase has an **entry**, the **work**, and a **signoff** — a checkable list, ending with a line
+that a human has to countersign. A phase is not done because its tests are green; several of these
+gates are explicitly things no test can substitute for, which is the lesson Phase 0 already taught.
+
+Costs are **provisional estimates**, marked as such per house style. Nothing here has been measured.
+
+---
+
+### R0 — Close the gate that is already owed
+
+**Entry:** none. This is outstanding work, not new work.
+
+`COLLABORATIVE-SEQUENCER.md` §12 Phase 1 and `SONG-MODEL.md` §8 Stage 3 both have exit criteria
+that have never been run. Everything after this builds on an instrument whose central performance
+claim is unverified.
+
+**Work**
+
+- The **browser soak**: a scripted workload at a stated cps on a stated device, console captured,
+  over a song with at least six sections. Zero `skip query: too late`.
+  ❗`skip query: too late` is a bare `console.log` in `cyclist.mjs` and is **not** on the
+  `strudel.log` event channel, so `onStrudelLog` cannot see it. The soak has to read the console.
+- ❗An **uncached control run** that is *expected to fail* — with the `partChain` memo and the
+  `Chain → Pattern` cache disabled. A soak that passes both ways has measured a gentle workload,
+  not a working cache. This is the same discipline as `rebuild.test.ts`'s control run.
+- Include a **filter-knob drag** in the workload. A mixer knob invalidates the `partChain` memo
+  (`sameTrack` includes `lpf` and `gain`), re-parsing every section that track plays in, per 60 ms
+  coalesce tick, on the scheduler's thread. That is the bug `coalesce()` exists for, and R2 is the
+  most natural way to walk back into it. Measuring it here means R2 has a baseline.
+- The **playtest**: a person builds a two-minute arrangement from four sections without opening the
+  source panel.
+
+**Signoff**
+
+- [ ] Soak run recorded: device, cps, section count, duration, console captured, zero `skip query: too late`.
+- [ ] Control run recorded and **failed**, with the numbers.
+- [ ] Playtest run by someone who is not us; observations written into `DECISIONS.md` under Measured.
+- [ ] ❗The Phase 0 playtest observations from 2026-08-04, which `CLAUDE.md` records as never
+      written down, are recovered or declared lost.
+- [ ] **Countersigned:** the instrument holds under a real arrangement.
+
+*Estimate: 2–3 days, provisional.*
+
+---
+
+### R1 — The local library
+
+**Entry:** R0 signed off.
+
+**Work**
+
+- `Song` gains `projectId`, `createdAt`, `updatedAt`. Cheap now; a migration later.
+- An **async `ProjectStore`** interface, per `COLLABORATIVE-SEQUENCER.md` §8.1, with an IndexedDB
+  adapter. The local library is the first implementation of the interface the server will later
+  implement again — not throwaway UI.
+- One-time migration of the existing `cimbaloop.song.v1` localStorage song into the store.
+- List, open, rename, duplicate, delete. Quota and async-failure handling.
+- ❗**Opening a song uses `reset`, not `set`.** Undo crossing between two different pieces of music
+  lands every later redo in whichever one the pointer happened to be in — the rule `App.tsx`
+  already follows for file import.
+- ❗**The restore-in-initialiser rule survives.** `useState(loadSong)` assumes a synchronous read;
+  IndexedDB is async. Either gate the boot or keep a `last-open` mirror in `localStorage`. Reading
+  the autosave in an effect renders the starter beat first and puts the load in the undo stack.
+
+**Signoff**
+
+- [ ] `readSong`/`checkSong` is the only path into the app for a stored song. No `JSON.parse(…) as Song` anywhere.
+- [ ] A song created, closed, reopened and duplicated survives a browser restart with byte-identical `serialiseSong` output.
+- [ ] The one-time migration is tested from a real v1 payload, and is idempotent.
+- [ ] Quota exhaustion produces a message, not a blank editor.
+- [ ] **Countersigned:** put in front of 6–8 people for two sessions a week apart. Success is at
+      least five creating a second song, reopening the intended one, and recovering after a reload
+      with **zero export/import coaching and no lost work**. ❗If people do not return to a second
+      song, cloud organisation is premature and R4 should be reconsidered before it is built.
+
+*Estimate: 1–2 weeks, provisional.*
+
+---
+
+### R2 — The mixer, narrowly
+
+**Entry:** R1 signed off. §4 is the brief.
+
+**Work**
+
+- A **per-track LPF editor** worth using — cutoff and resonance, drawn, with the value legible.
+  No schema change: `Track.lpf` and the per-cell overrides already persist.
+- Per-track `room` and `delay` sends (§4.2). Free, safe under P9, and already in the vocabulary.
+- ❗**Freeze the effect schema**, whether or not the UI exposes it: are effects *values on tracks*,
+  or *named objects with ids, typed parameters and ordered assignments*? This is the whole reason
+  R2 precedes R4. Decide it, write it into `SCHEMA_VERSION`, and leave the UI narrow.
+- Define precedence against the **existing per-cell `lpf` override** (`CELL_CONTROLS`, `cellLpf`,
+  emitted with the `LPF_OPEN` fallback). A named shared filter and a per-cell override are two
+  authorities over one value and the rule has to be written down.
+- Refuse per-cell `room`/`delay` explicitly, with a test.
+
+**Signoff**
+
+- [ ] The effect schema decision is recorded in `DECISIONS.md` with its rejected alternatives.
+- [ ] A filter drag under the R0 soak workload produces no `skip query: too late`, measured against
+      R0's baseline.
+- [ ] Per-cell `room`/`delay` is refused by a test that names §4.2 as the reason.
+- [ ] No routing graph was built. §4.4 stands as the recorded reason.
+- [ ] **Countersigned:** the filter editor is used, by ear, to make something sound better.
+
+*Estimate: 2–3 weeks, provisional.*
+
+---
+
+### R3 — The collaboration spike, with no network
+
+**Entry:** R2 signed off, so the schema has stopped moving.
+
+This is the phase that can falsify the plan, and it is the reason the server comes after it.
+
+**Work**
+
+- ❗**Rewrite `specs/collaboration-protocol.md` first.** It still addresses `rowId`, `Row` and
+  `Loop` with five commands; it predates the part/section/occurrence model entirely. It has to be
+  rewritten, not wired up.
+- Move the browser-independent model into a shared package (`packages/sequencer-model`), per the
+  spec's §4: `model.ts`, `commands.ts`, `events.ts`, `decide.ts`, `evolve.ts`.
+- **Name every gesture as a serialisable command.** This is §6 below and is the bulk of the work.
+- In-memory authority, two optimistic replicas, loopback transport. Duplicate retry, rejection,
+  rebase, snapshot recovery, under a deterministic collision script.
+
+**Signoff**
+
+- [ ] Every gesture has a command, an event, and an end-to-end test. §6's completeness gate passes.
+- [ ] The deterministic collision script converges, with rejection and reconnect exercised.
+- [ ] Two replicas driven by a scripted collision produce **hap-identical** documents, not merely
+      structurally equal ones.
+- [ ] The rewritten protocol spec matches what was built.
+- [ ] **Countersigned:** two people, two browsers, one hacked relay, twenty minutes. Did it feel
+      faster than working alone? ❗A "no" here is a plan-level finding and stops R4/R5 until it is
+      understood — that is what this phase is for.
+
+*Estimate: 2–3 weeks, provisional, plus 1–2 weeks for §6 alone.*
+
+---
+
+### R4 — A thin server
+
+**Entry:** R3 signed off, so both the schema (R2) and the command vocabulary (R3) have stopped
+moving. That is the whole argument for this order.
+
+**Work**
+
+- Account auth, project list, one owner, private projects, validated cloud heads, export.
+- Reuse R1's `ProjectStore` boundary. `readSong` validates server JSON exactly as it validates a
+  file — **the trust boundary does not weaken because the bytes came from us**.
+- Durable compare-and-commit, which R5 needs.
+
+**Explicitly not here:** folders, tags, public publishing, guest rooms, licensing, forks, revision
+browsing. Those are `COLLABORATIVE-SEQUENCER.md` §12's Phases 2–3 and they are furniture; they come
+after there is evidence anyone wants the room.
+
+**Signoff**
+
+- [ ] A permission matrix — owner, editor, viewer, visitor, unauthenticated — tested as rules, not
+      as hidden buttons.
+- [ ] A song round-trips through the server with hap equality **plus** `cps` plus layer
+      id/name/orbit/mute, the same gate `SONG-MODEL.md` Stage 1 used, for the same reason.
+- [ ] Backup **restore** drill run. "A backup exists" is not an acceptance test.
+- [ ] **Countersigned:** two accounts share a private project asynchronously without either losing work.
+
+*Estimate: 4–6 weeks, provisional.*
+
+---
+
+### R5 — Collaboration for real
+
+**Entry:** R4 signed off.
+
+**Work:** the same authority behind Socket.IO, atomic Postgres commit, presence, attribution,
+reconnect, visible conflict handling, session checkpointing.
+
+**Signoff**
+
+- [ ] The §11 three-browser experiment: three users, one project, five minutes each on a different
+      track, then a deliberate collision, then a disconnect and reconnect. Converges, playback
+      stays usable, no edit disappears without visible resolution.
+- [ ] Latency, convergence, correction frequency, write volume and playback alignment measured and
+      recorded.
+- [ ] **Countersigned:** three people finish a session without coordinating through an external
+      call about who is allowed to touch what — and leave with a loop none of them would have made
+      alone.
+
+*Estimate: 6–10 weeks, provisional.*
+
+## 6. Commands: every action, end to end
+
+This is a hard requirement on R3 and the reason R3 has its own weeks.
+
+### 6.1 The gap, counted
+
+`App.tsx` today:
+
+| Route | Count | Serialisable? |
+|---|---:|---|
+| `edit(trackId, f)` where `f` is a `Loop → Loop` closure | 17 | **No** |
+| `command(e: SongEdit)` → `applyEdit` | 3 | Yes |
+| `setSong((s) => …)` calling a helper directly | 6 | The command exists; the call site skips it |
+
+So the entire cell and part vocabulary — paint, tie, transpose, chord, spread, per-step controls,
+length, repeat, clear — has **no serialisable representation at all**. `SongEdit` covers structural
+edits only.
+
+❗This was a *deliberate* departure, recorded in `SONG-MODEL.md` §8 Stage 1: the gestures are
+already pure `Row → Row` functions with their own rules, and a serialisable verb per gesture would
+have been a second spelling of each. That reasoning was correct for a single-user editor and does
+not survive contact with a network. R3 is where it is paid for, and the estimate reflects that.
+
+The six direct `setSong` calls are a smaller problem than they look — `track.setVoice`,
+`track.remove` and `track.move` **already exist** in the `SongEdit` union; the call sites simply do
+not use them. Three one-line fixes, not missing vocabulary.
+
+### 6.2 What "end to end" means for a command
+
+Every command gets one test that runs the whole path. Not a unit test of `decide`, and not a UI
+test — the whole path, because every seam in it has already produced a bug in this repo:
+
+```
+gesture → Command → decide(state, cmd) → Event[] → evolve(state, events) → Song → evalDoc → haps
+```
+
+The assertions, in order:
+
+1. **The gesture produces the command.** No handler reaches a model function directly. Enforced by
+   §6.3, not by inspection.
+2. **`decide` accepts or rejects with a reason.** A rejection is a value, never a throw.
+3. **`evolve` is deterministic** — same events, same state, byte-identical result.
+4. **Two replicas converge.** Apply the command optimistically on replica A, deliver the accepted
+   events to both, and require A and B to be identical. This is the assertion that catches a
+   resolver-shaped command: a tie is a *request* the model truncates, a note drag *deletes* what it
+   crosses, and any cell edit *drops the row's Euclidean spelling*. A command that records only what
+   was asked for diverges from one that records what happened.
+5. **The result is hap-identical**, not merely structurally equal. `SONG-MODEL.md` Stage 1 learned
+   that hap equality alone is not enough either — so this is haps **plus** `cps` **plus** layer
+   id/name/orbit/mute, since `setcps` is not recoverable from haps and a muted layer evaluates to
+   silence.
+6. **Undo.** The command's inverse, applied after intervening remote events, produces a defensible
+   state. §4.3 of the product brief is explicit that a command is not its own inverse and must
+   carry the prior state of what it touched.
+
+### 6.3 The completeness gate
+
+A list of commands each with a test is a list you can leave one off — the exact failure this repo
+has already paid for four times over with the engine-in-a-ref bug. So the requirement is not "write
+a test per command", it is **a gate that fails when a command has no test**:
+
+- A **source scan** over `App.tsx`, `Grid.tsx`, `Roll.tsx` and `menus.tsx` that fails on any
+  handler reaching a model mutator outside the command path. Same shape as
+  `engine-swap.test.ts`'s "the engine is held in state" scan and `css.test.ts`'s scans — and, per
+  the `:disabled` lesson, **it runs on a comment-stripped copy**, because the first version of that
+  scan passed by reading a comment.
+- A **table-driven suite** over the command union, so adding a variant without adding a row fails
+  to compile — an exhaustive `switch` returning the test case, not a hand-maintained array.
+- ❗A **negative control** for both: deliberately add a command with no test and a handler that
+  bypasses the path, and confirm each gate goes red. A gate whose negative control was never run is
+  a gate that has not been tested.
+
+## 7. Open decisions this roadmap does not close
+
+1. **The effect schema shape** — values on tracks, or named objects with assignments (§4.5). R2
+   decides it; it is listed here because it is the single decision with the widest blast radius.
+2. Whether `djf` is offered at all, given §4.3's leak.
+3. `SONG-MODEL.md` §11's open decisions **3** (structural edits mid-play re-map absolute time), 5
+   (per-section `base`), 6 (per-section key), 7 (shared-part UI), 8 (audition a section against the
+   song). Decision 3 became *reachable* when the song model shipped and is the one most likely to
+   be forced by R3.
+4. `COLLABORATIVE-SEQUENCER.md` §14's fourteen, none of which are closed here — this document
+   orders work, it does not choose a provider or a licence.
+5. **D6 and the corpus.** The public-publishing direction in the product brief and the
+   closed-source PoC guardrail in `CLAUDE.md` are in tension, and the vendored `corpus/` must not
+   ship. Owed before anything is public, i.e. before R4's exit.
+6. The **`packages/loopgraph` disposition.** It is the only code `CLAUDE.md` calls "the only code
+   with a future", written for a game the product brief supersedes. `equiv/` grades player input
+   against a target; nothing in R0–R5 needs that. Decide what it is for, or decide it is dormant.

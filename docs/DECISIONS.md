@@ -711,3 +711,59 @@ as well as the method spelling, which is the intended reading.
 player chain their own `.orbit(…)`. O8's note above says the vocabulary must not offer a second
 way to set it. Both cannot hold as written; the fix is a mechanism that pins the orbit without
 exposing the name, and it is owed before Phase 4.
+
+## Measured — the audio engine's effect topology, 2026-08-05
+
+Read from the installed packages (`superdough@1.3.0`, `@strudel/core@1.2.6`), not from
+documentation, while deciding what a "mixer" can be. Full write-up in `ROADMAP.md` §4.
+
+- **`lpf` is per voice.** It aliases the event property `cutoff` (`controls.mjs:1204`), and every
+  hap pulls its own `BiquadFilterNode` from a pool into that voice's FX chain
+  (`superdough.mjs:347`, applied at `:660`). **There is no shared LPF node in the engine.**
+
+- **The loss from that is smaller than the intuitive answer**, and the correction is the useful
+  part: a biquad is linear and time-invariant, so filtering each track then summing is
+  *mathematically identical* to summing then filtering. For a static filter a shared value **is** a
+  shared node, audibly. The difference appears only under a per-note filter envelope — each voice's
+  filter restarts at its own onset, so the voices stop being time-invariant relative to each other —
+  or under the nonlinear ladder/drive types. `Track.lpf` is a static number, so a named shared LPF
+  is honest rather than a compromise.
+
+- **Orbit-global state is exactly four things** (`superdoughoutput.mjs:19`): one `reverbNode`, one
+  `delayNode`, one `djfNode` and the output gain that `duckorbit` ducks. `room` and `delay` amounts
+  are per-event *sends* into the shared nodes. Under P9 (one orbit per track) orbit-global equals
+  track-global, so per-track reverb and delay sends are safe and already in `FULL_VOCABULARY`,
+  emitted by nothing. ❗Per-**cell** `room`/`delay` must be refused: a control pattern on an
+  orbit-global parameter regenerates the impulse response per event.
+
+- **`djf` is the one true bus filter, and it leaks.** `getDjf` (`:41`) splices a worklet into the
+  orbit's summing node; `DJFProcessor` (`worklets.mjs:313`) takes 0..1, 0.5 bypass, below lowpass,
+  above highpass, resonance fixed at 0.1. The node is created lazily and **never removed**, keeping
+  the last value any event gave it — so a track that sends `djf` intermittently leaves its bus
+  filtered. Same family as the reverb-regeneration trap.
+
+- **A genuinely shared filter is reachable, and is a trap.** An event can `.bus(n)`
+  (`superdough.mjs:956`) and the special sound `s("bus")` receives that sum through a full event FX
+  chain including `cutoff` (`synth.mjs:372`). But the receiver is a **scheduled voice with an ADSR
+  and a lifetime** — `holdend = begin + value.duration`, then it disconnects. A persistent insert
+  would need a hidden gapless receiver layer per bus, an orbit each under P9, filter state
+  restarting at every retrigger, and each source track's dry path suppressed. Engine work, not UI
+  work; recorded as rejected rather than unexamined.
+
+**How this was found matters.** Two reviewers answered one brief independently — the Codex CLI and
+an Opus subagent with no memory of the authoring. They agreed on the order; each found something
+the other and the author missed. The `bus`/`s("bus")` route above was found by one of them after
+the author had already told the user `djf` was the only shared filter — a confident wrong claim
+about this codebase, made from a partial read of the same file.
+
+## Open — the build order, 2026-08-05
+
+`ROADMAP.md` is the agreed order: **R0** close the gate already owed (soak + playtest) · **R1**
+local library · **R2** mixer, narrowly, with the effect schema frozen · **R3** collaboration spike
+with no network · **R4** thin server · **R5** collaboration for real. It departs from
+`COLLABORATIVE-SEQUENCER.md` §12 in three named places and says why in its §3.
+
+The decision with the widest blast radius, and it is **not** closed: whether an effect is a value on
+a track or a named object with an id, typed parameters and ordered assignments. R2 decides it, and
+R2 exists before R4 because a schema change made after data lives on a server and is replicated
+between peers costs a migration across heads, snapshots, events and connected replicas.

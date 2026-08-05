@@ -57,7 +57,9 @@ node tools/ingest/period-histogram.mjs                    # ~1 min, EXECUTES the
 
 | Path | What |
 |---|---|
-| `docs/PLAN.md` | The phased build plan. The long one; start here |
+| `docs/ROADMAP.md` | **The agreed build order, R0–R5, with a signoff per phase. Start here.** §4 is the measured brief on what a "mixer" can be in this engine; §6 is the end-to-end contract every command owes |
+| `docs/COLLABORATIVE-SEQUENCER.md` | The product direction — a shared live sequencer, not a game. Its §12 phases are superseded as an *order* by `ROADMAP.md` and remain the record of what each contains |
+| `docs/PLAN.md` | The game's phased build plan. The long one, and now history: the record of how LoopGraph and the sequencer arrived here |
 | `docs/DECISIONS.md` | Settled (D1–D13), Verified (Strudel facts), Measured, Open |
 | `docs/specs/{equiv,period,security}.md` | The three pinned specs |
 | `docs/GLOSSARY.md` | Terms used precisely |
