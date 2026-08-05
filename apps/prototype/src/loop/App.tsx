@@ -29,6 +29,7 @@ import {
   clearRow,
   loopDoc,
   loopVoices,
+  moveRow,
   paint,
   removeRow,
   rowText,
@@ -408,6 +409,7 @@ export function App(): JSX.Element {
         onLength={(id, n) => setLoop((l) => setLength(l, id, n))}
         onRepeat={(id, times) => setLoop((l) => repeatRow(l, id, times))}
         onSpread={(id, hits) => setLoop((l) => applySpread(l, id, hits))}
+        onMove={(id, by) => setLoop((l) => moveRow(l, id, by))}
         onClear={(id) => setLoop((l) => clearRow(l, id))}
         onRemove={(id) => setLoop((l) => removeRow(l, id))}
         // ❗The one handler that computes the next loop rather than passing an updater, because the
@@ -423,14 +425,14 @@ export function App(): JSX.Element {
       {/* The add bar lives in `Grid` now — it has to, since adding a track opens the sound browser
           on it and `Grid` is what owns the popover. See `GridProps.onAdd`. */}
 
+      {/* ❗No note under it any more. It explained why the panel is read-only in terms of
+          `emitMini`, krill's parse tree and `import.ts` — three names that mean something to whoever
+          builds this and nothing to whoever is using it. The panel's own title says what it is; that
+          the text does not go back the other way is a fact about *our* backlog, not about the loop
+          on screen, and it belongs in `PLAN.md` where it already is. */}
       <details className="source">
         <summary>the same loop, as Strudel</summary>
         <pre>{source}</pre>
-        <p className="sub">
-          Grid → text is free; `emitMini` already writes it. Text → grid is the other half of
-          LoopGraph and does not exist yet — it needs krill's parse tree mapped into `MiniTree`,
-          which is Phase 1's <code>import.ts</code>.
-        </p>
       </details>
     </div>
   );

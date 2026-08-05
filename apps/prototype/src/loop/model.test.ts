@@ -80,6 +80,7 @@ import {
   NEW_ROW_HITS,
   loopDoc,
   matchedSpread,
+  moveRow,
   paint,
   removeRow,
   rowChain,
@@ -732,6 +733,49 @@ describe('editing', () => {
  * as long to come round rather than playing twice as fast. If it were a subdivision, `×2` would be a
  * tempo control wearing the wrong label — and the cells would look right either way.
  */
+describe('re-sorting the tracks', () => {
+  const ids = (l: Loop): string[] => l.rows.map((r) => r.id);
+
+  test('a track swaps with its neighbour, and nothing else moves', () => {
+    const l = starterLoop();
+    const before = ids(l);
+    expect(ids(moveRow(l, before[1]!, -1))).toEqual([before[1], before[0], ...before.slice(2)]);
+  });
+
+  test('down is the mirror of up, so a move and its inverse leave the order alone', () => {
+    const l = starterLoop();
+    const id = l.rows[0]!.id;
+    expect(ids(moveRow(moveRow(l, id, 1), id, -1))).toEqual(ids(l));
+  });
+
+  // Identically, not merely equal: the panel disables its buttons on `moveRow(l, id, by) !== l`,
+  // so a decline that returned a fresh object would light both arrows at both ends of the grid.
+  test('it declines at either end, and at a row that is not there', () => {
+    const l = starterLoop();
+    expect(moveRow(l, l.rows[0]!.id, -1)).toBe(l);
+    expect(moveRow(l, l.rows[l.rows.length - 1]!.id, 1)).toBe(l);
+    expect(moveRow(l, 'no-such-row', -1)).toBe(l);
+  });
+
+  /**
+   * ❗**The claim the whole feature rests on.** Rows are stacked rather than chained, so their order
+   * is a reading order — but `loopDoc` numbers orbits *positionally*, so moving a track does rewrite
+   * two of them. What has to survive is P9: one orbit per layer either way. If a reorder could ever
+   * make two layers share one, a muted track would be able to alter its neighbour's reverb (O8) and
+   * this button would silently be a mixing control.
+   */
+  test('it is sound-preserving — the same haps, and still one orbit per layer', () => {
+    const l = starterLoop();
+    const moved = moveRow(l, l.rows[1]!.id, -1);
+    const orbits = loopDoc(moved).layers.map((x) => x.orbit);
+    expect(new Set(orbits).size).toBe(orbits.length);
+    // Read off the engine at the new index and compared with the old one: the track that moved
+    // plays exactly what it played, and so does the track it moved past.
+    expect(cycleOnsets(moved, 0, 0)).toEqual(cycleOnsets(l, 1, 0));
+    expect(cycleOnsets(moved, 1, 0)).toEqual(cycleOnsets(l, 0, 0));
+  });
+});
+
 describe('repeating a row', () => {
   const four = () => soloRow({ cells: rowFrom('r1', 'bd', 'x..x').cells }, 4);
 

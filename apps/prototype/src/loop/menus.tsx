@@ -516,21 +516,39 @@ export function RowMenu({
   base,
   loopKey,
   anchor,
+  canMoveUp,
+  canMoveDown,
   onClose,
   onRow,
   onTranspose,
   onChord,
+  onMove,
+  onClear,
+  onRemove,
 }: {
   row: Row;
   base: number;
   loopKey: Key;
   anchor: Anchor;
+  /**
+   * Whether the reorder applies, **as the model answers it** — the caller asks `moveRow(...) !== l`
+   * rather than passing an index for this panel to compare against a count. Same discipline as the
+   * chord buttons two fields up: a button that declines has to know it from the verb it calls.
+   */
+  canMoveUp: boolean;
+  canMoveDown: boolean;
   onClose: () => void;
   onRow: (patch: Partial<Row>) => void;
   /** Shift every note in the row by whole degrees. */
   onTranspose: (by: number) => void;
   /** Apply one chord edit to every lit step of the row. */
   onChord: (edit: ChordEdit) => void;
+  /** Up or down the stack. `-1` is towards the top of the grid. */
+  onMove: (by: number) => void;
+  /** Empty the steps, keeping the voice and everything else. */
+  onClear: () => void;
+  /** Delete the track. */
+  onRemove: () => void;
 }): JSX.Element {
   const nudge = shiftSteps(row, base);
   // A shift picked at one grid size and read at another is no longer a round fraction of a step.
@@ -705,6 +723,67 @@ export function RowMenu({
           {row.rev ? 'reversed' : 'forwards'}
         </button>
       </Field>
+
+      {/* ❗Reordering is here rather than as a handle on the track, and the reason is the gesture the
+          grid already owns: **the left button on a track is drag-to-paint**. A drag handle in the
+          head would be the one place a press-and-move means something else, on the surface where
+          press-and-move is the whole instrument. Two buttons cost one click per position and cannot
+          be confused with painting. */}
+      <Field
+        label="order"
+        hint="Move this track up or down the grid. Tracks are stacked, not chained, so the order changes nothing about the sound — it is what lets you put the drums together and find the kick without reading."
+      >
+        <span className="hits">
+          <button
+            type="button"
+            className="hits__b"
+            disabled={!canMoveUp}
+            onClick={() => onMove(-1)}
+            title={canMoveUp ? 'one place up the grid' : 'already the top track'}
+          >
+            ↑ up
+          </button>
+          <button
+            type="button"
+            className="hits__b"
+            disabled={!canMoveDown}
+            onClick={() => onMove(1)}
+            title={canMoveDown ? 'one place down the grid' : 'already the bottom track'}
+          >
+            ↓ down
+          </button>
+        </span>
+      </Field>
+
+      {/* The two verbs that destroy something, in the one place they cannot be hit on the way past.
+          They used to be a `clr` and an `×` parked in a column of their own past the end of every
+          track — which made every row as wide as the widest thing beside the music, put a delete
+          button one slip away from the last step, and gave a 4-step loop a block of chrome hanging
+          off it. Neither is used minute-to-minute; both are irreversible. */}
+      <div className="pop__foot">
+        <button
+          type="button"
+          className="toggle"
+          onClick={() => {
+            onClear();
+            onClose();
+          }}
+          title="Empty every step, keeping the sound, the length and the levels."
+        >
+          clear steps
+        </button>
+        <button
+          type="button"
+          className="toggle toggle--danger"
+          onClick={() => {
+            onRemove();
+            onClose();
+          }}
+          title="Delete this track and everything on it."
+        >
+          delete track
+        </button>
+      </div>
     </Popover>
   );
 }

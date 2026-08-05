@@ -484,18 +484,26 @@ kbd {
     );
 }
 
+/**
+ * ❗**Two columns, and the third one going away is the point.** It held a `clr` and an `×` at
+ * `minmax(max-content, 1fr)` — so every track was as wide as the widest label beside its music,
+ * and a four-step loop had a block of chrome hanging past its last step with nothing in the same
+ * column on any other row. Both verbs are irreversible and neither is used minute to minute, so
+ * they are in the `⋯` panel now. What is left is the head and the steps: the track ends where the
+ * music does.
+ */
 .row {
   display: grid;
-  grid-template-columns: var(--head-w) var(--strip) minmax(max-content, 1fr);
-  /* ❗The roll spans all three columns rather than sitting in the `cells` column, and its own
-     degree gutter is `--head-w` wide above a `--head-gap`, so its note boxes begin at exactly the x
-     where `.cells` begins. Placing it in the `cells` column instead would have pushed every box
-     right by the width of the gutter, and the roll would have been internally consistent and
-     misaligned with every other row. */
+  grid-template-columns: var(--head-w) var(--strip);
+  /* ❗The roll spans both columns rather than sitting in the `cells` column, and its own degree
+     gutter is `--head-w` wide above a `--head-gap`, so its note boxes begin at exactly the x where
+     `.cells` begins. Placing it in the `cells` column instead would have pushed every box right by
+     the width of the gutter, and the roll would have been internally consistent and misaligned with
+     every other row. */
   grid-template-areas:
-    'head cells tools'
-    'roll roll  roll'
-    'text text  text';
+    'head cells'
+    'roll roll'
+    'text text';
   align-items: center;
   gap: 0.2rem var(--head-gap);
   /* ❗The horizontal half is `--row-pad`, not a literal: `--rules-x` measures the overlay's start
@@ -671,14 +679,6 @@ kbd {
 .row__mute--on {
   border-color: var(--bad);
   color: var(--bad);
-}
-
-.row__tools {
-  grid-area: tools;
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  flex-wrap: wrap;
 }
 
 /* ❗`position: relative` only to lift it over `.grid__rules`. Text is painted in an earlier phase

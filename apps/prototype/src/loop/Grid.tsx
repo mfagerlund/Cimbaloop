@@ -71,6 +71,7 @@ import {
   isCustom,
   litCells,
   matchedSpread,
+  moveRow,
   noteAt,
   rowText,
   shiftSteps,
@@ -135,6 +136,8 @@ export interface GridProps {
   /** `times` copies of the row end to end — the picker cannot express this, it pads with rests. */
   onRepeat: (id: string, times: number) => void;
   onSpread: (id: string, hits: number) => void;
+  /** Up or down the stack — `-1` is towards the top. Declined at either end by the model. */
+  onMove: (id: string, by: number) => void;
   onClear: (id: string) => void;
   onRemove: (id: string) => void;
   /**
@@ -379,7 +382,7 @@ export function Grid(props: GridProps): JSX.Element {
             const anchor = anchorAt(e);
             setMenu({ kind: 'sound', id: props.onAdd(false), anchor });
           }}
-          title="A new drum track, with the sound browser open on it — every kit, every sample, each one played as you pick it. It starts on four evenly spread hits so you can hear it in the loop; clr empties it."
+          title="A new drum track, with the sound browser open on it — every kit, every sample, each one played as you pick it. It starts on four evenly spread hits so you can hear it in the loop; ⋯ › clear steps empties it."
         >
           + drum
         </button>
@@ -421,10 +424,17 @@ export function Grid(props: GridProps): JSX.Element {
           base={props.loop.base}
           loopKey={props.loop.key}
           anchor={menu.anchor}
+          // The model's own answer to "does this move apply", rather than an index compared against
+          // a count in the panel — `moveRow` returns the loop identically when it declines.
+          canMoveUp={moveRow(props.loop, menu.id, -1) !== props.loop}
+          canMoveDown={moveRow(props.loop, menu.id, 1) !== props.loop}
           onClose={close}
           onRow={(patch) => props.onRow(menu.id, patch)}
           onTranspose={(by) => props.onRowTranspose(menu.id, by)}
           onChord={(edit) => props.onChordRow(menu.id, edit)}
+          onMove={(by) => props.onMove(menu.id, by)}
+          onClear={() => props.onClear(menu.id)}
+          onRemove={() => props.onRemove(menu.id)}
         />
       )}
       {menu !== null && open !== undefined && menu.kind === 'sound' && (
@@ -485,8 +495,6 @@ function RowView({
   onTranspose,
   onHold,
   onRow,
-  onClear,
-  onRemove,
 }: GridProps & {
   row: Row;
   base: number;
@@ -656,10 +664,13 @@ function RowView({
             type="button"
             className={`chip chip--more ${timed ? 'chip--on' : ''}`}
             onClick={(e) => onMenu({ kind: 'row', id: row.id, anchor: anchorAt(e) })}
+            // ❗Names `order`, `clear` and `delete` explicitly. They used to be two buttons parked
+            // past the end of the track and are now only in this panel, so this tooltip is the one
+            // thing standing between "it is one click away" and "it is gone".
             title={
               timed
-                ? `Read over ${row.slow} cycle${row.slow === 1 ? '' : 's'}${row.shift === 0 ? '' : `, nudged ${nudge > 0 ? 'late' : 'early'}`} — and gain, speed, filter, reverse`
-                : 'span, nudge, speed, filter, reverse'
+                ? `Read over ${row.slow} cycle${row.slow === 1 ? '' : 's'}${row.shift === 0 ? '' : `, nudged ${nudge > 0 ? 'late' : 'early'}`} — and gain, speed, filter, reverse, order, clear, delete`
+                : 'span, nudge, speed, filter, reverse — and order, clear, delete'
             }
           >
             {timed
@@ -781,25 +792,13 @@ function RowView({
         })}
       </div>
 
-      {/* What is left out here after the head took the numbers: the two buttons that remove
-          something. Deliberately the residue rather than the leftovers — a readout you click to
-          edit and a button that empties the row should not be neighbours. */}
-      <div className="row__tools">
-        <button type="button" className="toggle" onClick={() => onClear(row.id)} title="clear row">
-          clr
-        </button>
-        <button
-          type="button"
-          className="toggle toggle--danger"
-          onClick={() => onRemove(row.id)}
-          title="remove row"
-        >
-          ×
-        </button>
-      </div>
+      {/* ❗**Nothing follows the cells.** A `clr` and an `×` used to sit in a third column here, and
+          they were the only thing in the editor that made a track wider than its music: the column
+          was `minmax(max-content, 1fr)`, so a four-step loop got a block of chrome hanging past its
+          last step and every row was as wide as the widest label beside it. Both verbs are
+          irreversible, neither is used minute-to-minute, and one of them was a delete button one
+          slip from the last cell — so they are in the `⋯` panel, at the foot, under `order`. */}
 
-      {/* The grid and the text are the same object. This direction is free today — text back into
-          the grid needs krill's parse tree mapped into MiniTree, which is Phase 1. */}
       {/* Under the row and inside it, so the roll inherits `--steps` and lines up with the compact
           cells above it — see `Roll`'s header on why that alignment is not cosmetic. */}
       {open && row.pitched && (

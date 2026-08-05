@@ -1325,6 +1325,33 @@ export function removeRow(loop: Loop, id: string): Loop {
   return { ...loop, rows: loop.rows.filter((r) => r.id !== id) };
 }
 
+/**
+ * Move a track up or down the stack.
+ *
+ * ❗**Order is a reading order, not a mix**, which is exactly why it is worth being able to change
+ * and safe to change freely: the rows are stacked, not chained, so nothing about the sound depends
+ * on which one is third. What does depend on it is whether you can *find* the kick, and a grid whose
+ * tracks are in the order they happened to be added is one you search rather than scan. Drums
+ * together, then the bass, then the top line is how every sequencer has ever been laid out.
+ *
+ * ❗It **renumbers the orbits** — `loopDoc` assigns `orbit: i + 1` — and that is sound-preserving
+ * only because of P9: every row has an orbit to itself before and after, so the two that swapped
+ * swap buses rather than start sharing one. If orbits ever stop being positional this is a caller of
+ * that decision, not a bystander.
+ *
+ * Declines rather than clamps at either end, returning the loop **identically**, so a caller asks
+ * the model whether the move applies (`moveRow(l, id, -1) === l`) instead of re-deriving the rule
+ * from an index it would have to look up itself.
+ */
+export function moveRow(loop: Loop, id: string, by: number): Loop {
+  const at = loop.rows.findIndex((r) => r.id === id);
+  const to = at + by;
+  if (at < 0 || to < 0 || to >= loop.rows.length) return loop;
+  const rows = [...loop.rows];
+  rows.splice(to, 0, ...rows.splice(at, 1));
+  return { ...loop, rows };
+}
+
 export function clearRow(loop: Loop, id: string): Loop {
   return mapRow(loop, id, (r) => ({
     ...r,
