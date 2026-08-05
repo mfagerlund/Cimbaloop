@@ -109,11 +109,11 @@ set of **parts**, and a **section** says which part each track plays and for how
 ```text
 Song
 ├── metadata: name, tags, visibility, owner, license defaults
-├── cps, key
-├── tracks[]:   the mixer — sound, variant, gain, speed, lpf, pitched, octave, muted
-├── parts{}:    patterns — cells, euclid, rev, slow, shift
-├── sections[]: name, bars, base, and one part per track (or silence)
-├── song[]:     ordered section ids with repeat counts
+├── cps, key, base
+├── tracks[]:   the mixer — orbit, sound, variant, gain, speed, lpf, pitched, octave, muted
+├── parts{}:    patterns, each belonging to one track — cells, euclid, rev, slow, shift
+├── sections[]: name, bars, and one part per track (or silence)
+├── song[]:     ordered occurrences, each with its own id
 └── schemaVersion
 ```
 
@@ -127,21 +127,29 @@ seams it opens and the staged work plan. What matters at product level is here.
 - The drums keep playing while the bass drops out for eight bars, which is what arranging is. A
   scene model that snapshots the whole loop cannot do that without duplicating every track, and
   fixing the kick afterwards then means fixing it in six places.
-- Two consequences are structural rather than cosmetic. A fixed track list means **a track keeps its
-  orbit for the song's whole length**, so P9's one-orbit-per-layer rule holds by construction rather
-  than by a new rule; and it means the **voice set is known when the project loads**, so the sample
-  warm runs once instead of dropping the first hit of every new sound in every new section.
-- A section's length is declared in **cycles**. Parts free-wrap inside it, exactly as a polymetric
-  row already wraps inside a cycle. The editor *suggests* a length from the parts' true periods and
-  never imposes one.
-- `cps` and `key` belong to the song; `base` belongs to the section.
-- Duplicating a section copies its parts, and the copies diverge. The data model permits two
-  sections to reference one part; the first version does not offer it.
+- ❗**A section's length is constrained, not free.** Measured: `arrange`'s sections do not restart
+  between passes, so a part whose period exceeds its section drifts — a song with any polymetric
+  track plays a *different chorus every time round*, silently. A section's length must therefore be
+  a multiple of the period of every part in it. The constraint is invisible until polymeter is used,
+  and then it is that part's own length, which is the number the player already has in mind.
+- **A part belongs to one track.** A cell may override `sound`, `variant`, `gain`, `speed` and
+  `lpf`, and `pitched` decides whether a cell is a hit or a scale degree — so a part is not a
+  track-agnostic rhythm, and a drum part on a pitched track would be a well-formed document that
+  plays a drone. `cps`, `key` and `base` belong to the song.
+- Duplicating a section copies its parts, and the copies diverge. Two sections may reference one
+  part of the same track; the first version does not offer it in the UI.
 - Playback either loops the selected section or plays the song. **The arrangement is expressed as a
-  pattern, not as a scheduler that swaps documents on a timer** — a pattern is a function of cycle
-  time, so an edit mid-song hot-swaps without losing the song's position.
+  pattern, not as a scheduler that swaps documents on a timer** — so an edit to a part hot-swaps
+  without losing position. Editing the *structure* re-maps it, and there is currently no way to set
+  the transport's position at all; both are open decisions in the brief, not solved problems.
 - Still excluded: clips at arbitrary timeline positions, per-track section lengths, and a track
   changing part mid-section. Those are the DAW timeline §3.2 rules out.
+
+❗Two arguments for this model that appeared in the first draft — that a fixed track list stabilises
+the reverb/delay buses, and that it makes sample warming a load-time job — are **wrong**, and are
+kept in the brief because each names a real defect to fix. Orbits are assigned by array index today
+and any reorder renumbers them; and a *part* introduces voices too, through per-cell overrides. The
+model choice rests on the musical argument above.
 
 ### 4.2 Identity
 
@@ -386,17 +394,22 @@ Costs and risks:
 
 ### 8.4 Recommendation
 
-Use **Firebase Authentication + Firestore for the first server-backed product**, behind the store
-interfaces above. It is the shortest route to testing accounts, private projects, histories and
-invites. Guest rooms still require deliberately project-scoped credentials and authorization; a
-global anonymous Firebase identity is not by itself the guest-room model. Put budget alerts and
-emulator-tested security rules in place before real users. Free to users does not mean free to
-operate, particularly if every live gesture becomes a billed database write.
+Use **hosted Supabase for the first server-backed product**, behind the store interfaces above:
+Supabase Auth for account users, Postgres for projects/members/revisions/accepted operations, and
+private Realtime channels for presence and committed-operation notification where they fit. Issue
+project-scoped guest credentials through Cimbaloop's own authorization endpoint; a global anonymous
+provider identity is not by itself the guest-room model.
 
-Revisit Firebase versus Postgres immediately after the live-collaboration protocol spike. If the
-protocol requires an authoritative WebSocket service or an append-heavy operation log, a small API
-and Postgres—managed or on the VPS—may be the more honest long-term architecture. Do not choose a
-realtime database API as a substitute for designing concurrent musical edits.
+This choice follows from the collaboration shape rather than from Realtime marketing: memberships,
+folders, fork ancestry and an append-only ordered operation log are relational, and an authoritative
+TypeScript room service can persist them in Postgres. Start hosted rather than on the VPS so the
+product experiment does not begin with database operations work. Preserve ordinary SQL migrations
+and provider-neutral application schemas so a later move to managed Postgres or the VPS is real.
+
+Put spend limits, Row Level Security tests and operation-rate limits in place before real users.
+Free to users does not mean free to operate, particularly if every pointer movement becomes a
+database write. Do not choose Supabase Realtime as a substitute for designing concurrent musical
+edits; §11 assigns validation, ordering and undo semantics to Cimbaloop.
 
 ## 9. Provisional data model
 
@@ -465,6 +478,85 @@ The later collaboration design must answer these with a prototype, not prose alo
 9. What is ephemeral presence, and what belongs in durable history?
 10. How is a collaboration session checkpointed into an immutable revision?
 
+### 11.1 Provisional recommendation
+
+Start the spike from a **central authoritative ordered operation stream**, not shared mutable
+documents and not peer-to-peer state:
+
+1. A client applies a typed musical edit optimistically and sends it with `operationId`, `actorId`,
+   `projectId` and the last accepted sequence it has seen.
+2. The room authority validates the actor's scope and the edit against the current project state.
+3. It accepts, rejects or transforms the edit, assigns the next monotonic room sequence and
+   broadcasts the accepted operation.
+4. Every client applies accepted operations in sequence and reconciles an optimistic edit with the
+   authoritative version.
+5. Postgres stores the append-only accepted operations and periodic full snapshots. Reconnect loads
+   the latest snapshot plus operations after its sequence.
+6. Presence, cursor/focus and audition state are ephemeral and never enter the musical log.
+7. Undo submits a new inverse operation attributed to the same actor; it does not rewind the room.
+8. Audio remains local. Clients converge on musical state and bar boundaries; they do not stream a
+   shared audio mix.
+
+This is intentionally simpler than a CRDT for an online room of two to four people. A total order
+does not make every collision musically correct—the model still needs rules for edit-versus-delete,
+same-cell edits and structural changes—but it makes every accepted result reproducible, auditable
+and recoverable.
+
+The room authority requires a centralized service but not specifically SignalR. SignalR is an
+ASP.NET transport and scaling framework; adopting a .NET service only for sockets would split this
+TypeScript codebase without solving validation, merge semantics, undo or persistence. A TypeScript
+WebSocket room service can reuse the existing pure musical model on both client and server.
+
+### 11.2 What hosted systems do and do not solve
+
+#### Hosted Supabase
+
+Supabase is a strong candidate for account auth, Postgres metadata, revision/operation storage,
+Row Level Security, private room channels and slow-changing Presence. Realtime Broadcast can carry
+accepted operations to clients, preferably emitted after a database commit. It does **not** itself
+provide a collaborative document model, semantic conflict resolution, actor-scoped undo or a
+guaranteed durable operation history.
+
+Two Supabase shapes are worth measuring:
+
+- **Small TypeScript room service + hosted Supabase:** the service owns validation and ordering;
+  Supabase owns auth, Postgres and durable history. This is the provisional favorite because the
+  server can call the same `ProjectEdit` functions as the browser.
+- **Stateless validation endpoint + compare-and-commit Postgres function + Supabase Broadcast:**
+  fewer long-lived services, but concurrent validation/retry and high-frequency gestures may make
+  it more complicated than the WebSocket service it avoids.
+
+Do not let browsers broadcast authoritative edits directly to each other. Supabase can authorize
+channel membership, but a permitted client can still send malformed or forbidden musical edits
+unless an application authority validates them.
+
+#### Liveblocks
+
+Liveblocks Storage is the closest hosted “document model that solves this”: it supplies persistent
+conflict-free maps/lists/objects, presence, room permissions, undo-oriented APIs and stored version
+snapshots. It could remove most transport and synchronization operations work. It still leaves
+Cimbaloop responsible for mapping the musical model into its shared types, distinguishing host and
+guest capabilities, validating domain invariants and storing product metadata. Its anonymous-room
+usage limits and long-term cost also matter for a free product.
+
+Prototype Liveblocks against the same collision script as the authoritative operation service. Do
+not select it from a feature list alone; measure how naturally whole-chord clamps, row deletion,
+scene ordering and “undo only my edit” fit its conflict rules.
+
+#### Yjs or another CRDT
+
+A CRDT such as Yjs is the strongest candidate if offline editing, multi-master synchronization or
+frequent structural concurrency becomes essential. It supplies convergent shared structures and
+selective undo primitives, but still needs a provider/server, persistence, authorization,
+snapshots and Cimbaloop-specific invariant handling. For the initial always-online room it is a
+candidate to test, not the default complexity budget.
+
+#### Firebase/Firestore
+
+Firestore listeners and transactions are useful storage primitives, not a collaboration model.
+Writing one project document makes concurrent edits last-writer-wins; splitting every cell into a
+document moves conflicts and billing rather than defining their musical meaning.
+
 Minimum prototype scenario: three browsers, three authenticated users, one shared project; each
 edits a different track for five minutes, then two deliberately collide on the same part. Repeat with
 one authenticated host and three guest sessions. Disconnect and reconnect one browser. The result
@@ -477,24 +569,29 @@ may disappear without visible resolution.
 
 - Mark this plan as the active product direction without deleting the historical game research.
 - Correct root/bass and triad/alternate-degree terminology in code and UI.
-- Prove `arrange` at the seam before anything depends on it — [SONG-MODEL.md](SONG-MODEL.md) §8
-  Stage 0. Record what a shift, a tie and a polymetric part actually do at a section boundary.
-- Split `Row` into `Track` and `Part`; resolve a section back into today's `Loop` so the editor and
-  its model tests are untouched.
-- Replace the sequential `r1`, `r2` row ids with generated opaque ids. Two peers adding a track
-  concurrently currently both mint `r5`, and the collision silently merges two tracks.
+- Assert the measured seam behaviour as tests — [SONG-MODEL.md](SONG-MODEL.md) §8 Stage 0. A
+  shifted row, an overhanging tie and the section-length constraint. The non-restart half is already
+  on record in `docs/specs/period.md` §5 and is cited, not re-derived.
+- Split `Row` into `Track` and `Part`, and land the write-back with it: `resolve` is only half an
+  adapter, and every one of the editor's ~28 `setLoop` callbacks now commits somewhere different.
+- Replace the sequential `r1`…`r5` row ids with generated opaque ids, and make a track's orbit a
+  stored field rather than its array index. Two peers adding a track concurrently currently both
+  mint the same id, and any reorder currently renumbers every bus.
 - Preserve and expand the existing model tests.
 
-**Exit:** a current loop round-trips through a versioned song snapshot with no musical change,
-asserted by hap equality rather than structural comparison.
+**Exit:** a current loop round-trips through a versioned song snapshot with no musical change —
+asserted by hap equality **plus** tempo and layer metadata, since `setcps` is not recoverable from
+haps and a muted layer evaluates to silence.
 
 ### Phase 1 — Local trust
 
 - Sections and the song list: add, duplicate, rename, reorder, remove, repeat counts.
 - Loop-this-section and play-the-song, with the arrangement expressed as a pattern.
-- Command-based undo/redo with pre-images.
-- Part-chain memoisation, and the swap-latency measurement that proves a six-section song does not
-  cost the scheduler its tick.
+- Command-based undo/redo, each command declaring its own pre-image.
+- The evaluated-pattern cache that keeps `evalDoc`'s parse count flat in the number of sections,
+  plus the browser soak that proves a six-section song does not cost the scheduler its tick. The
+  existing swap-latency callback cannot measure this — in cycle mode it is dominated by the wait for
+  the boundary.
 - Local autosave as crash protection, clearly labelled as local.
 
 **Exit:** a user builds a two-minute arrangement from four sections, undoes mistakes, reloads
@@ -502,7 +599,7 @@ without losing work, and the music does not stop during any of it.
 
 ### Phase 2 — Accounts and cloud projects
 
-- Provider-neutral store interfaces and Firebase adapters.
+- Provider-neutral store interfaces and hosted Supabase adapters.
 - Authentication, user profiles and handles.
 - Explicit member-project and facilitated-guest-room modes.
 - Generated guest actors, expiring room invitations, lock/close/revoke controls and a guest UI with
@@ -531,7 +628,9 @@ source history or license.
 ### Phase 4 — Live-collaboration protocol spike
 
 - Run the three-browser experiment in §11.
-- Compare at least an operation server, a CRDT-based approach and a constrained track-lease model.
+- Compare the provisional TypeScript operation service + hosted Supabase against Liveblocks
+  Storage; include Yjs/CRDT only if offline or structural-concurrency evidence justifies it. A
+  constrained track-lease policy is an interaction option on either architecture, not a transport.
 - Measure latency, convergence, write volume and playback alignment.
 - Decide the authoritative state, transport, reconnect behavior and undo semantics.
 - Revisit Firebase versus Postgres/VPS using those measurements.
