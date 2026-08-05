@@ -940,6 +940,17 @@ ones a later session should not have to re-derive:
   still a synchronous read in a `useState` initialiser — the flash-and-undo-stack rule), IndexedDB
   keeps the shelf. Ordering follows: a failed shelf write costs the list, never the song on screen.
 
+❗**Discoverability finding, same day, and it is the clipping lesson again one surface up.** The
+library shipped behind a `songs 2` button in the transport and was asked about within the hour —
+*"how do I switch between songs? how do I save? where's the list?"* — with that button visible in the
+bar. The cause was not the button: **the song's name appeared nowhere on screen**, so the thing being
+edited read as *the* loop rather than as one named document among several, and a shelf of documents
+is not something you go looking for when you do not believe you have one. Fixed by making the song
+the *first readout* in the transport (`song  first beat`, plus `of 3`), which is how the other four
+facts in that bar already work — the readout is the button that opens the panel behind it.
+**Generalisation: a feature that announces itself only in the label of its own control is not
+discoverable. The thing it operates on has to be visible first.**
+
 ❗**And one finding that outlives R1: `serialiseSong` sorts keys at every level.** `JSON.stringify`
 emits in insertion order, so the same song serialised from `songFromLoop` and from `shapeSong`
 differed by where `createdAt` was declared — and R1's acceptance test is a byte comparison across a
