@@ -11,11 +11,15 @@
  * What the fake cannot do is run out of space, so quota is asserted against `memoryStore(limit)` and
  * against the classifier directly. That is stated rather than papered over.
  */
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import { IDBFactory } from 'fake-indexeddb';
 import { starterSong, type Song } from './song.ts';
 import { readSong, serialiseSong } from './storage.ts';
 import { idbStore } from './idb.ts';
+import { size, when } from './Library.tsx';
 import {
   type ProjectStore,
   duplicateProject,
@@ -160,6 +164,42 @@ describe.each(adapters)('the ProjectStore contract — %s', (_name, make) => {
   });
 });
 
+/**
+ * ❗**As close to "a browser restart" as a headless test gets, and the gap is stated.**
+ *
+ * `fake-indexeddb` is in-memory, so it cannot outlive a process — what a shared `IDBFactory` across
+ * two `idbStore` instances *does* prove is that nothing is being held in a JS map beside the
+ * database, which is the way a store passes every other test here and then loses everything on
+ * reload. The remaining claim — that the browser keeps the file — is the browser's, and is checked
+ * by hand at R1's countersign.
+ */
+describe('a second store on the same database', () => {
+  test('finds what the first one wrote, byte for byte', async () => {
+    const factory = new IDBFactory();
+    const first = idbStore(factory);
+    const song = named('survivor');
+    const written = await first.write(song, AT);
+    const copy = await first.write(duplicateProject(song, LATER), LATER);
+    first.close();
+
+    const second = idbStore(factory);
+    const back = await second.read(song.projectId);
+    expect(serialiseSong((back as { value: Song }).value, AT)).toBe(
+      serialiseSong((written as { value: Song }).value, AT),
+    );
+    expect(((await second.list()) as { value: unknown[] }).value).toHaveLength(2);
+    expect(((await second.read((copy as { value: Song }).value.projectId)) as { value: Song }).value.name)
+      .toBe('survivor copy');
+  });
+
+  test('a closed store refuses rather than reopening behind your back', async () => {
+    const store = idbStore(new IDBFactory());
+    await store.write(named('x'), AT);
+    store.close();
+    expect(await store.list()).toMatchObject({ ok: false, fault: 'unavailable' });
+  });
+});
+
 describe('quota', () => {
   test('a full store reports it, and does not throw', async () => {
     const store = memoryStore(10);
@@ -228,6 +268,74 @@ describe('the store when the browser will not have one', () => {
     expect((await store.list()).ok).toBe(false);
     expect((await store.list()).ok).toBe(true);
     expect(attempts).toBe(2);
+  });
+});
+
+/**
+ * R1's first signoff line, as a test rather than a fact that happens to hold today.
+ *
+ * ❗**A source scan, and that is the honest shape for this claim.** What is being asserted is that no
+ * *future* door skips the boundary — a new store, a paste handler, a URL hash reader — and no runtime
+ * test can say anything about code that has not been written. `engine-swap.test.ts` is the same
+ * shape, for the same reason: some invariants live in where the calls are, not in what they return.
+ */
+describe('there is one door', () => {
+  const SRC = fileURLToPath(new URL('./', import.meta.url));
+  const sources = (): { file: string; text: string }[] =>
+    readdirSync(SRC)
+      .filter((f) => (f.endsWith('.ts') || f.endsWith('.tsx')) && !f.endsWith('.test.ts'))
+      .map((file) => ({ file, text: readFileSync(join(SRC, file), 'utf8') }));
+
+  test('only readSong parses a stored song', () => {
+    const guilty = sources()
+      // Comments name `JSON.parse` while explaining why nothing calls it — the same trap that made
+      // `css.test.ts` pass its own negative control by reading a comment as a rule.
+      .map((s) => ({ ...s, text: s.text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '') }))
+      .filter((s) => s.text.includes('JSON.parse') && s.file !== 'storage.ts')
+      .map((s) => s.file);
+    expect(guilty, 'a second path into the editor that never met checkSong').toEqual([]);
+  });
+
+  test('checkSong is what readSong ends with', () => {
+    const storage = readFileSync(join(SRC, 'storage.ts'), 'utf8');
+    expect(storage).toContain('checkSong(song)');
+  });
+
+  test('every adapter reads through readSong rather than storing live objects', () => {
+    for (const file of ['idb.ts', 'library.ts']) {
+      const text = readFileSync(join(SRC, file), 'utf8');
+      expect(text, `${file} does not import readSong`).toContain('readSong');
+      expect(text, `${file} keeps a Song object rather than its bytes`).toContain('serialiseSong');
+    }
+  });
+});
+
+describe('what a row says', () => {
+  const NOW = Date.parse('2026-08-05T12:00:00.000Z');
+  const ago = (mins: number): string => new Date(NOW - mins * 60_000).toISOString();
+
+  test.each([
+    [0, 'just now'],
+    [1, '1 min ago'],
+    [59, '59 min ago'],
+    [60, '1 h ago'],
+    [23 * 60, '23 h ago'],
+    [25 * 60, 'yesterday'],
+    // ❗Past two days it is a date, not "3 days ago". The relative form reads as precision the
+    // timestamp does not have — it says when a save landed, not when the work was done — and a date
+    // is what anybody actually navigates an old library by.
+    [50 * 60, '2026-08-03'],
+  ])('%i minutes ago reads as %s', (mins, expected) => {
+    expect(when(ago(mins), NOW)).toBe(expected);
+  });
+
+  test('a timestamp that is not one does not print NaN at somebody', () => {
+    expect(when('whenever', NOW)).toBe('—');
+  });
+
+  test('the size is in kB, because the only question it answers is about the quota', () => {
+    expect(size(1024)).toBe('1.0 kB');
+    expect(size(204_800)).toBe('200 kB');
   });
 });
 

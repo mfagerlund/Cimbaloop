@@ -2406,6 +2406,157 @@ kbd {
   color: var(--ink-faint);
 }
 
+/* ── the library ────────────────────────────────────────────────────────────────────────────
+ *
+ * A list of songs, in the modal the manual and the Strudel panel already use.
+ *
+ * ❗**A row is one wide button plus two small ones**, not a row of text with an "open" button at the
+ * end. The whole line is the target, because a list of songs is a list of things to open — the same
+ * lesson the 6px resize grip taught, where a real affordance was findable only by somebody who
+ * already knew it was there.
+ */
+.lib__where {
+  color: var(--ink-faint);
+  font-size: 0.8rem;
+}
+
+.lib__tools {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.8rem 0;
+}
+
+.lib__saved {
+  font: 0.75rem var(--mono);
+  color: var(--ink-faint);
+}
+
+.lib__empty {
+  color: var(--ink-faint);
+  font-style: italic;
+}
+
+.lib__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.lib__row {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.15rem 0.3rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+}
+
+/* The open song is marked, not hidden — a library that omits what you are looking at is one you
+   count wrong. `--lit` because it is where the attention already is, not an error. */
+.lib__row--here {
+  border-color: color-mix(in srgb, var(--lit) 40%, var(--line));
+  background: color-mix(in srgb, var(--lit) 7%, transparent);
+}
+
+.lib__open {
+  flex: 1;
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  padding: 0.35rem 0.45rem;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  color: var(--ink);
+  font: 0.85rem var(--mono);
+  text-align: left;
+  cursor: pointer;
+}
+
+.lib__open:hover:not(:disabled) {
+  background: var(--panel-lift);
+  border-color: var(--line);
+}
+
+/* ❗The open song's row is disabled — there is nothing to open — so it needs to say so rather than
+   looking like a button that stopped working. The default cursor is half the message. */
+.lib__open:disabled {
+  cursor: default;
+  opacity: 0.75;
+}
+
+.lib__name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lib__when,
+.lib__size {
+  flex: none;
+  font-size: 0.75rem;
+  color: var(--ink-faint);
+}
+
+.lib__size {
+  width: 5rem;
+  text-align: right;
+}
+
+.lib__here {
+  font: 0.7rem var(--mono);
+  color: var(--lit);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.lib__b {
+  flex: none;
+  padding: 0.25rem 0.5rem;
+  background: var(--panel-lift);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  color: var(--ink-dim);
+  font: 0.78rem var(--mono);
+  cursor: pointer;
+}
+
+.lib__b:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.lib__b:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* The one destructive button in the app, and the only place `--bad` is a *button*. */
+.lib__b--bad {
+  color: var(--bad);
+  border-color: color-mix(in srgb, var(--bad) 45%, var(--line));
+}
+
+.lib__b--bad:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--bad) 22%, var(--panel-lift));
+  color: var(--ink);
+}
+
+.lib__input {
+  flex: 1;
+  padding: 0.3rem 0.45rem;
+  background: var(--panel-lift);
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  color: var(--ink);
+  font: 0.85rem var(--mono);
+}
+
 /* ── zen ────────────────────────────────────────────────────────────────────────────────────
  *
  * Everything that is not the music, gone — for the stretch of work where you are writing the parts

@@ -77,6 +77,9 @@ import {
 } from './song.ts';
 import { useHistory } from './history.ts';
 import { fileNameFor, loadSong, readSong, saveSong, serialiseSong } from './storage.ts';
+import { importedProject, renameProject } from './library.ts';
+import { useLibrary } from './useLibrary.ts';
+import { Library } from './Library.tsx';
 
 /**
  * The play button's three states.
@@ -186,6 +189,24 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
   const [head, setHead] = useState<Head>(STOPPED);
   const [hushed, setHushed] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The library modal. Session state, like zen and the Strudel panel. */
+  const [shelf, setShelf] = useState(false);
+  /**
+   * The songs this browser is holding — `useLibrary` owns the store and this owns the document.
+   *
+   * ❗**`mirror` is the `ReadResult` this session already read, not a fresh `loadSong()`.** Calling
+   * it again would re-read the same bytes through `readSong`, which **mints a new `projectId` for a
+   * v1 payload every time** — so the migration would file the song under an id the open document
+   * does not have, and the next autosave would file it a second time under the id it does. One
+   * upgrade, two library entries, and the copy the player then opens is the one that stops being
+   * updated. The whole hazard is that `readSong` is honestly non-deterministic on old input.
+   */
+  const library = useLibrary({ mirror: () => restored });
+  const { save: shelve } = library;
+  /** One banner. A store failure is exactly as worth reporting as an autosave failure. */
+  useEffect(() => {
+    if (library.error !== null) setError(library.error);
+  }, [library.error]);
   /**
    * Which panel is open — see `Menu`.
    *
@@ -339,16 +360,27 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
       if (problem === null) {
         saveFailed.current = false;
         setSaved(`saved ${now.toTimeString().slice(0, 5)}`);
-        return;
+      } else {
+        setSaved('not saved');
+        if (!saveFailed.current) {
+          saveFailed.current = true;
+          setError(problem);
+        }
       }
-      setSaved('not saved');
-      if (!saveFailed.current) {
-        saveFailed.current = true;
-        setError(problem);
-      }
+      /**
+       * ❗**The library write is second, and its failure does not cost the open song.** The mirror is
+       * *which song is on screen* and the store is *the shelf*; a full disk or a private window fails
+       * the store while the mirror keeps working, so the next boot restores exactly what you were
+       * looking at and only the list is stale. Writing the store first and the mirror only on success
+       * would trade the thing you are working on for the catalogue of things you are not.
+       */
+      void shelve(song, now.toISOString());
     }, 1000);
     return () => clearTimeout(at);
-  }, [song]);
+    // ❗`shelve` and not `library`: the hook returns a fresh object every render, and depending on it
+    // would clear and restart this timeout on *every* render — so a session that renders more often
+    // than once a second would never autosave at all. The callback itself is stable.
+  }, [song, shelve]);
 
   /** A refused autosave is worth one line, once — the reason is the whole value of reporting it. */
   useEffect(() => {
@@ -533,12 +565,42 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
           setError(`${file.name}: ${found.error}`);
           return;
         }
-        resetSong(found.song);
-        setSectionId(found.song.sections[0]!.id);
-        setPreset('');
-        setMenu(null);
+        // ❗A new project, never the one the file was exported from — `importedProject` states the
+        // case. Keeping the id would let an older export silently overwrite newer work, through the
+        // button people press when they are already afraid of losing something.
+        openSong(importedProject(found.song, new Date().toISOString()));
       })
       .catch((err: unknown) => setError(`could not read ${file.name}: ${(err as Error).message}`));
+  };
+
+  /**
+   * Put a different document on screen.
+   *
+   * ❗**`resetSong`, never `setSong`** — the rule import has always followed and the one R1 restates:
+   * leaving the previous song one ctrl+Z away means undo crossing between two pieces of music, and
+   * every later redo landing in whichever one the pointer happened to be in. A song is a session.
+   *
+   * ❗And it saves the outgoing song **now** rather than letting the 1 s debounce catch it. Switching
+   * songs is the one action that makes the debounce lossy: the timer belongs to a `song` that is
+   * about to stop existing, and its cleanup runs before it ever fires.
+   */
+  const openSong = (next: Song) => {
+    const at = new Date().toISOString();
+    if (next.projectId !== song.projectId) {
+      // The outgoing song to the shelf…
+      saveSong(song, at);
+      void shelve(song, at);
+    }
+    // …and the incoming one to the mirror **now**, not in a second. ❗The mirror is what the next
+    // boot restores, so leaving it holding the previous song means closing the tab within a second
+    // of switching reopens the song you just left — the one moment somebody is most sure they
+    // changed something.
+    saveSong(next, at);
+    resetSong(next);
+    setSectionId(next.sections[0]!.id);
+    setPreset('');
+    setMenu(null);
+    setShelf(false);
   };
 
   /**
@@ -746,6 +808,25 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
             the one button here that says `.toggle--on` while its panel is up — the modal is the
             only surface that covers the grid, so unlike a popover you can lose track of what opened
             it. */}
+        {/* ❗It says how many, and that is the whole discoverability argument. A button labelled
+            "songs" is a place you go when you already believe there is something there; one that
+            says "songs 3" is the fact itself, and it is the fact somebody reloading the page after
+            an hour's work most wants to see before they touch anything. */}
+        <button
+          type="button"
+          className={`toggle ${shelf ? 'toggle--on' : ''}`}
+          // ❗Re-list on opening, not on every save. A save happens once a second while editing and
+          // only patches the row it wrote, so its `bytes` is one edit stale and another tab's work
+          // is invisible — both of which are fine until somebody is *looking* at the list.
+          onClick={() => {
+            if (!shelf) library.refresh();
+            setShelf(!shelf);
+          }}
+          title="Every song this browser is holding — open one, rename, copy or delete. Saved on this machine only; export a file to move a song anywhere else."
+        >
+          songs {library.ready ? library.rows.length : '…'}
+        </button>
+
         <button
           type="button"
           className={`toggle ${source ? 'toggle--on' : ''}`}
@@ -890,6 +971,40 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
           saved={saved}
           onExport={exportSong}
           onImport={importSong}
+        />
+      )}
+
+      {shelf && (
+        <Library
+          rows={library.rows}
+          ready={library.ready}
+          openId={song.projectId}
+          saved={saved}
+          onClose={() => setShelf(false)}
+          onOpen={(id) => {
+            void library.read(id).then((found) => found !== null && openSong(found));
+          }}
+          // ❗A new song is `starterSong`, not an empty grid — the same thing a first-ever boot puts
+          // on screen. Four silent rows are a worse invitation than a beat you can immediately
+          // change, and this app has no "play this to hear what it does" step to fall back on.
+          onNew={() => openSong({ ...starterSong(), name: 'untitled' })}
+          onDuplicate={() => {
+            void library
+              .duplicate(song, new Date().toISOString())
+              .then((copy) => copy !== null && openSong(copy));
+          }}
+          // ❗Renaming the open song has to change the **document**, not just the shelf: the autosave
+          // one second later writes whatever `song` holds, so a store-only rename would be undone by
+          // the next keystroke. `command` puts it in the undo stack, where a rename belongs.
+          onRename={(id, name) => {
+            if (id === song.projectId) command({ kind: 'song.update', patch: { name } });
+            else {
+              void library.read(id).then((found) => {
+                if (found !== null) void library.save(renameProject(found, name), new Date().toISOString());
+              });
+            }
+          }}
+          onRemove={(id) => void library.remove(id)}
         />
       )}
 

@@ -287,6 +287,46 @@ export function EditorHelp(): JSX.Element {
 
       <h3>Sections, and the song</h3>
       <ArrangeHelp />
+      <h3>Keeping your songs</h3>
+      <LibraryHelp />
+    </>
+  );
+}
+
+/**
+ * ❗Written to answer the two questions that decide whether somebody trusts the editor with an
+ * evening's work: *where did it go*, and *what happens if I close this*. Neither is guessable, and
+ * the second one has a real limit — clearing the browser's site data takes the library with it —
+ * which is stated rather than glossed, because the person who finds that out for themselves does so
+ * at the worst possible moment.
+ */
+export function LibraryHelp(): JSX.Element {
+  return (
+    <>
+      <p>
+        Everything saves itself, a second after you stop touching it — there is no save button, and
+        closing the tab loses nothing. Reopening the editor brings back exactly the song you were
+        working on, at the section you were editing.
+      </p>
+      <p>
+        <kbd>songs</kbd> in the transport is <strong>everything this browser is holding</strong>, with
+        a count on it. Click a song to open it, <kbd>✎</kbd> to rename, <kbd>✕</kbd> to delete,
+        and <kbd>+ new song</kbd> to start another one — the one you were on is saved first, so
+        switching costs nothing. <strong>Deleting is the one thing here that ctrl+Z does not undo</strong>,
+        which is why it asks.
+      </p>
+      <p>
+        <kbd>duplicate this one</kbd> copies the song you have open and switches to the copy, leaving
+        the original untouched. That is how to try a different arrangement without risking the one
+        that already works.
+      </p>
+      <p className="modal__aside">
+        The library lives <em>in this browser, on this machine</em> — not in an account. Another
+        browser, another computer or a cleared cache will not have it, and clearing the site data
+        deletes it. <strong>Export</strong> writes the song to a file you own, which is the only copy
+        that outlives the browser; import reads one back <em>as a new song</em>, so recovering an old
+        file can never overwrite the version you have been working on.
+      </p>
     </>
   );
 }
