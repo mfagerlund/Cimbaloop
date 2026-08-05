@@ -691,6 +691,39 @@ export function moveDegree(loop: Loop, id: string, index: number, from: number, 
 }
 
 /**
+ * **The roll's vertical drag** — one note, or the whole chord, decided by which note was grabbed.
+ *
+ * A chord's lowest note is its bass, and a bass line is a thing you move: dragging it is nearly
+ * always "put this chord somewhere else", not "make this chord a fourth wider by leaving the top
+ * two behind". The upper notes are the voicing, and dragging one of those is exactly how you revoice
+ * — so the two readings do not compete, they belong to different notes. Grab the bottom and the
+ * whole stack goes with it (`transposeStep`, so the clamp sees the chord and the intervals survive);
+ * grab any other and only that note moves (`moveDegreeRow`).
+ *
+ * ❗**One verb for both surfaces of the same gesture.** The roll draws the drag before it commits and
+ * `Grid` commits it on release — two call sites, and had each decided for itself which of the two
+ * moves this was, the preview could show a chord sliding and the release move one note. That is the
+ * `tieCells` lesson: a fact two components each derive is a fact that will eventually differ.
+ *
+ * A single-note step has no distinction to make: it is its own lowest note, and both paths land on
+ * the same degree.
+ */
+export function dragNoteRow(row: Row, index: number, from: number, to: number): Row {
+  const c = row.cells[index];
+  if (!row.pitched || c === undefined || !c.on) return row;
+  const degs = cellDegrees(c);
+  if (degs.length < 2 || degs[0] !== from) return moveDegreeRow(row, index, from, to);
+  const moved = transposeStep(c, to - from);
+  // Identically when the chord has nowhere to go, so the caller can test for a no-op by identity —
+  // and so a chord pinned against the ceiling stays a chord rather than collapsing onto one note.
+  return moved === c ? row : { ...row, cells: row.cells.map((x, i) => (i === index ? moved : x)) };
+}
+
+export function dragNote(loop: Loop, id: string, index: number, from: number, to: number): Loop {
+  return mapRow(loop, id, (r) => dragNoteRow(r, index, from, to));
+}
+
+/**
  * The note a step belongs to: where it starts, and how many steps it currently sounds.
  *
  * ❗What every **incremental** tie edit has to aim at, and it has to be both halves.
@@ -909,10 +942,19 @@ export function loopDoc(loop: Loop): Doc {
 
 // ── edits ───────────────────────────────────────────────────────────────────────────────────
 
-const mapRow = (loop: Loop, id: string, f: (r: Row) => Row): Loop => ({
-  ...loop,
-  rows: loop.rows.map((r) => (r.id === id ? f(r) : r)),
-});
+/**
+ * ❗**Identically when nothing moved**, so a verb that declines declines all the way up.
+ *
+ * `dragNoteRow`, `holdOverRow` and `moveDegreeRow` all return their row unchanged when the edit does
+ * not apply, and `moveRow` promises the same at the loop level — but a `{...loop}` here handed the
+ * caller a new object anyway, which is a different answer to the same question depending on which
+ * layer you ask. It also costs: `setLoop` with a fresh object is a render plus a full `evalDoc`,
+ * which re-parses every track's mini string, for an edit that changed nothing.
+ */
+const mapRow = (loop: Loop, id: string, f: (r: Row) => Row): Loop => {
+  const rows = loop.rows.map((r) => (r.id === id ? f(r) : r));
+  return rows.every((r, i) => r === loop.rows[i]) ? loop : { ...loop, rows };
+};
 
 /** Every cell edit goes through here, and every cell edit drops the euclid **spelling** with it. */
 const mapCell = (loop: Loop, id: string, index: number, f: (c: Cell) => Cell): Loop =>
@@ -973,16 +1015,19 @@ export function toggleDegree(loop: Loop, id: string, index: number, deg: number)
  * would let a chord pushed against the end of the range *collapse* — `[12,14]` transposed up twice
  * becomes `[14,14]`, i.e. a single note, and nothing brings the interval back on the way down.
  */
+export function transposeStep(c: Cell, by: number): Cell {
+  if (!c.on) return c;
+  const degs = cellDegrees(c);
+  const room = Math.max(
+    MIN_DEGREE - degs[0]!,
+    Math.min(MAX_DEGREE - degs[degs.length - 1]!, Math.round(by)),
+  );
+  // Identically when there is no room, which is what `dragNoteRow` reads to decline a drag.
+  return room === 0 ? c : { ...c, degs: degs.map((d) => d + room) };
+}
+
 export function transposeCell(loop: Loop, id: string, index: number, by: number): Loop {
-  return mapCell(loop, id, index, (c) => {
-    if (!c.on) return c;
-    const degs = cellDegrees(c);
-    const room = Math.max(
-      MIN_DEGREE - degs[0]!,
-      Math.min(MAX_DEGREE - degs[degs.length - 1]!, Math.round(by)),
-    );
-    return room === 0 ? c : { ...c, degs: degs.map((d) => d + room) };
-  });
+  return mapCell(loop, id, index, (c) => transposeStep(c, by));
 }
 
 /**

@@ -528,6 +528,23 @@ kbd {
 }
 
 /**
+ * The track the open panel belongs to.
+ *
+ * ❗**Layout-neutral, and that is not optional here.** `.row` already carries a 1px border, so this
+ * changes its *colour* and adds an out-of-flow ring — a second border, or padding, would move every
+ * step in the track sideways the moment a panel opened, which is the one thing the fixed-`--cell`
+ * grid exists to prevent. Same rule the tie bridge follows: decoration must not be laid out.
+ *
+ * It answers a question the panel cannot: a popover opens at the pointer and is then pushed back
+ * inside the viewport, and two tracks can both be `bd`, so neither position nor name identifies one.
+ * The outline does, for as long as the panel is up.
+ */
+.row--panel {
+  border-color: var(--lit-soft);
+  box-shadow: 0 0 0 1px var(--lit-soft);
+}
+
+/**
  * The track head — two lines in the space one line used to centre itself in.
  *
  * ❗**Sticky, and that is what makes a 32-step row readable.** The grid is one horizontal scroller

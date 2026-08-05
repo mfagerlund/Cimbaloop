@@ -64,6 +64,7 @@ import {
   stackedShape,
   clearedBy,
   holdOver,
+  dragNote,
   moveDegree,
   noteAt,
   setHold,
@@ -1198,6 +1199,58 @@ describe('ties', () => {
     expect(moveDegree(loop, 'r1', 0, 5, 6).rows[0]!.cells[0]).toEqual(loop.rows[0]!.cells[0]);
     // A dark step has no note to move.
     expect(moveDegree(loop, 'r1', 2, 0, 3).rows[0]!.cells[2]).toEqual(loop.rows[0]!.cells[2]);
+  });
+
+  /**
+   * ❗The two readings of the same drag, and which note you grabbed is the whole of the difference.
+   * `moveDegree` above is still the primitive; `dragNote` is what the roll actually calls, and the
+   * reason it is one function rather than a branch in `Grid` is that the preview and the release are
+   * two call sites — the `tieCells` lesson.
+   */
+  test('dragging a chord by its bass note takes the whole chord, intervals intact', () => {
+    const loop = soloPitched({ cells: melodyRow('r1', 'sine', '0,2,4 - - -').cells }, 4);
+    const up = dragNote(loop, 'r1', 0, 0, 3);
+    expect(cellDegrees(up.rows[0]!.cells[0]!)).toEqual([3, 5, 7]);
+    // Vertical only: the note never leaves its step, so the tie is untouched.
+    expect(slotsOf(up.rows[0]!).map((s) => [s.at, s.steps])).toEqual([[0, 4]]);
+    // And it is reversible, because the drag is always computed from where the note started.
+    expect(cellDegrees(dragNote(up, 'r1', 0, 3, 0).rows[0]!.cells[0]!)).toEqual([0, 2, 4]);
+  });
+
+  test('dragging any other note of the chord voices it — only that note moves', () => {
+    const loop = soloPitched({ cells: melodyRow('r1', 'sine', '0,2,4 . . .').cells }, 4);
+    expect(cellDegrees(dragNote(loop, 'r1', 0, 4, 5).rows[0]!.cells[0]!)).toEqual([0, 2, 5]);
+    expect(cellDegrees(dragNote(loop, 'r1', 0, 2, 3).rows[0]!.cells[0]!)).toEqual([0, 3, 4]);
+    // The middle note dragged *below* the bass makes that note the bass — nothing is special about
+    // the degree, only about which one is lowest at the moment of the grab.
+    expect(cellDegrees(dragNote(loop, 'r1', 0, 2, -1).rows[0]!.cells[0]!)).toEqual([-1, 0, 4]);
+  });
+
+  test('a single note has no distinction to make — both paths land on the same degree', () => {
+    const loop = soloPitched({ cells: melodyRow('r1', 'sine', '0 . . .').cells }, 4);
+    expect(dragNote(loop, 'r1', 0, 0, 5)).toEqual(moveDegree(loop, 'r1', 0, 0, 5));
+    expect(cellDegrees(dragNote(loop, 'r1', 0, 0, 999).rows[0]!.cells[0]!)).toEqual([MAX_DEGREE]);
+  });
+
+  /**
+   * ❗The clamp-the-structure rule, on the one gesture that can reach the ceiling by accident. A
+   * per-note clamp would turn `[12,14]` dragged up into `[14,14]` — one note, and nothing brings the
+   * interval back on the way down. Declining **identically** is what lets the roll's preview show
+   * nothing happening rather than showing a chord collapsing.
+   */
+  test('a chord against the end of the range declines rather than collapsing', () => {
+    const loop = soloPitched({ cells: melodyRow('r1', 'sine', '12,14 . . .').cells }, 4);
+    expect(dragNote(loop, 'r1', 0, 12, 13)).toBe(loop);
+    expect(dragNote(loop, 'r1', 0, 12, 99)).toBe(loop);
+    // Down still has room, and takes the top note with it.
+    expect(cellDegrees(dragNote(loop, 'r1', 0, 12, 10).rows[0]!.cells[0]!)).toEqual([10, 12]);
+  });
+
+  test('a drum row and a dark step have no note to drag', () => {
+    const drums = { ...soloPitched(), rows: [rowFrom('r1', 'bd', 'x.x.')] };
+    expect(dragNote(drums, 'r1', 0, 0, 3)).toBe(drums);
+    const loop = soloPitched({ cells: melodyRow('r1', 'sine', '0,2 . . .').cells }, 4);
+    expect(dragNote(loop, 'r1', 2, 0, 3)).toBe(loop);
   });
 
   test('a drum row has no ties to draw', () => {

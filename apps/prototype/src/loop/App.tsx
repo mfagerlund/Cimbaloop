@@ -38,7 +38,7 @@ import {
   setDegrees,
   toggleDegree,
   holdOver,
-  moveDegree,
+  dragNote,
   repeatRow,
   setLength,
   setSub,
@@ -417,7 +417,7 @@ export function App(): JSX.Element {
         onSub={(id, i, sub) => setLoop((l) => setSub(l, id, i, sub))}
         onDegrees={(id, i, degs) => setLoop((l) => setDegrees(l, id, i, degs))}
         onToggleDegree={(id, i, deg) => setLoop((l) => toggleDegree(l, id, i, deg))}
-        onMoveDegree={(id, i, from, to) => setLoop((l) => moveDegree(l, id, i, from, to))}
+        onDragNote={(id, i, from, to) => setLoop((l) => dragNote(l, id, i, from, to))}
         onTranspose={(id, i, by) => setLoop((l) => transposeCell(l, id, i, by))}
         onHold={(id, at, steps) =>
           // ❗`holdOver`, not `setHold`: every tie *gesture* clears what is in the way. `setHold`

@@ -91,6 +91,25 @@ export function Popover({
   );
 }
 
+/**
+ * Which track a panel is editing — the tail of every per-track panel's title.
+ *
+ * ❗**A panel opens where you clicked, not next to what it edits.** `useLayoutEffect` above pushes it
+ * back inside the viewport, so a panel opened near an edge lands somewhere the anchor no longer
+ * explains; and `spread — 16 steps` or `step 3 of 16` is true of any number of tracks at once. Four
+ * of the five panels named their *subject* and never their *object*.
+ *
+ * Naming it is only half the fix and deliberately so: two tracks can both be `bd`, and no word here
+ * separates them. What does is `.row--panel` — the track the open panel belongs to is outlined in
+ * the grid the whole time, which needs no vocabulary and cannot be ambiguous. This is what that
+ * outline says when the panel happens to be covering it.
+ *
+ * A string rather than a `Row`, so this module still knows nothing about the model.
+ */
+export const OfTrack = ({ name }: { name: string }): JSX.Element => (
+  <span className="pop__of"> · {name}</span>
+);
+
 /** One labelled control line inside a popover. */
 export function Field({
   label,

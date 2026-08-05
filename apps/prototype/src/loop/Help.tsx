@@ -29,9 +29,11 @@ export function RollHelp(): JSX.Element {
       </p>
       <p>
         <strong>Click to place a note</strong>; two in the same column is a <em>chord</em>.{' '}
-        <strong>Drag a note up or down to move it</strong>, whatever its length — one note of a
-        chord moves on its own, while the track&rsquo;s <kbd>±</kbd> and the step panel move the
-        whole chord together and keep its intervals.
+        <strong>Drag a note up or down to move it</strong>, whatever its length. Which notes come
+        with it depends on the one you grab: <strong>the bottom note of a chord takes the whole
+        chord</strong>, intervals intact, because that is its bass and moving a bass is moving the
+        chord — while dragging any note above it moves that note alone, which is how you voice one
+        by hand. The track&rsquo;s <kbd>±</kbd> and the step panel always move the whole step.
       </p>
       <p>
         Every note carries a <strong>handle on its right end</strong>.{' '}
@@ -201,6 +203,12 @@ export function EditorHelp(): JSX.Element {
         number you are reading. A chip lights when it is saying something other than the default — a
         density that happens to be an even spread, a track read over two cycles, a track nudged off
         the grid.
+      </p>
+      <p>
+        Whichever panel is open, <strong>the track it is editing is outlined in the grid</strong>,
+        and the panel&rsquo;s own title ends with that track&rsquo;s name. A panel opens where you
+        clicked and is then nudged back inside the window, so where it happens to sit is not an
+        answer — and <em>spread — 16 steps</em> is true of any number of tracks at once.
       </p>
       <p>
         <kbd>len</kbd> also holds <strong>×2</strong> and <strong>×3</strong>, which give the track

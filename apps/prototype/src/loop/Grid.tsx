@@ -103,10 +103,12 @@ export interface GridProps {
   /** Add or remove one note at a step — the roll's click. */
   onToggleDegree: (id: string, index: number, deg: number) => void;
   /**
-   * Move **one** note of a step to another degree — the roll's vertical drag. Not `onTranspose`,
-   * which moves the whole step: dragging one note out of a chord has to leave the others alone.
+   * The roll's vertical drag — one note, or the whole chord when the note grabbed is its bass. Not
+   * `onTranspose`, which always moves the whole step: dragging a note *out* of a chord is how you
+   * revoice one, and that has to leave the others alone. `dragNoteRow` owns which of the two it is,
+   * so the roll's preview and this release cannot disagree about it.
    */
-  onMoveDegree: (id: string, index: number, from: number, to: number) => void;
+  onDragNote: (id: string, index: number, from: number, to: number) => void;
   /** Relative — the wheel. Separate so the clamp sees the sum rather than the delta. */
   onTranspose: (id: string, index: number, by: number) => void;
   /**
@@ -233,7 +235,7 @@ export function Grid(props: GridProps): JSX.Element {
       // Dragging away and back lands on `to === deg`, which is a deliberate no-op rather than the
       // click: you did drag, and you undid it.
       if (move.moved) {
-        if (move.to !== move.deg) props.onMoveDegree(move.id, move.at, move.deg, move.to);
+        if (move.to !== move.deg) props.onDragNote(move.id, move.at, move.deg, move.to);
       } else if (move.click.kind === 'remove') {
         props.onToggleDegree(move.id, move.at, move.deg);
       } else {
@@ -369,6 +371,11 @@ export function Grid(props: GridProps): JSX.Element {
               setMove((m) => (m === null || m.to === deg ? m : { ...m, to: deg, moved: true }))
             }
             open={expanded.has(row.id)}
+            // ❗Which track the open panel belongs to, said in the grid rather than only in the
+            // panel. A popover opens at the pointer and is then pushed back inside the viewport, so
+            // where it lands stops being an answer; and `spread — 16 steps` is true of any track.
+            // Naming the sound in the title is the other half, and cannot separate two `bd` tracks.
+            panel={menu !== null && menu.kind !== 'loop' && menu.id === row.id}
             onToggleRoll={() => toggleRoll(row.id)}
             onOpen={setMenu}
           />
@@ -462,6 +469,7 @@ function RowView({
   onMoveStart,
   onMoveTo,
   open,
+  panel,
   onToggleRoll,
   onOpen,
   onPaint,
@@ -484,6 +492,8 @@ function RowView({
   onMoveStart: (at: number, deg: number, click: MoveClick) => void;
   onMoveTo: (deg: number) => void;
   open: boolean;
+  /** A panel is open over this track — see `.row--panel`. */
+  panel: boolean;
   onToggleRoll: () => void;
   /** Open a panel over this row. Narrower than `GridProps.onMenu`, which can also close one. */
   onOpen: (m: Menu) => void;
@@ -514,7 +524,11 @@ function RowView({
   const timed = row.slow > 1 || row.shift !== 0;
 
   return (
-    <div className={`row ${row.muted ? 'row--muted' : ''} ${row.pitched ? 'row--pitched' : ''}`}>
+    <div
+      className={`row ${row.muted ? 'row--muted' : ''} ${row.pitched ? 'row--pitched' : ''} ${
+        panel ? 'row--panel' : ''
+      }`}
+    >
       {/* ❗Two lines, in the height one line was being centred in. A cell is 2.6rem and the head's
           controls are 1.6rem, so the row was already committed to a height it was not using — while
           the same row's length, density and level lived in a 22rem tools column out past the music.

@@ -41,9 +41,9 @@ import {
   type Row,
   cellDegrees,
   clearedBy,
+  dragNoteRow,
   headCell,
   holdOverRow,
-  moveDegreeRow,
   shiftSteps,
   slotsOf,
   tieCells,
@@ -206,7 +206,7 @@ export function Roll({
     resize !== null
       ? holdOverRow(row, resize.at, resizeSteps(resize))
       : move !== null && move.moved
-        ? moveDegreeRow(row, move.at, move.deg, move.to)
+        ? dragNoteRow(row, move.at, move.deg, move.to)
         : row;
   /**
    * The notes the drag would clear, drawn from the row as it still is. They have to be shown from
@@ -237,6 +237,20 @@ export function Roll({
    * the long note, which is a rule you could only learn by breaking something.
    */
   const ties = tieCells(shown);
+
+  /**
+   * `step → its chord's bass note`, for the steps that hold a chord at all.
+   *
+   * ❗Computed once per row rather than per box. It is read inside a loop over degrees × steps, and
+   * `cellDegrees` sorts and de-dupes — the kind of per-render work that shows up as `skip query: too
+   * late` rather than as slowness, because the scheduler shares this thread.
+   */
+  const bass = new Map<number, number>();
+  for (const [i, c] of shown.cells.entries()) {
+    if (!c.on) continue;
+    const degs = cellDegrees(c);
+    if (degs.length > 1) bass.set(i, degs[0]!);
+  }
 
   /** `deg → step → the note covering it`, so every box is answered by two lookups. */
   const byLane = new Map<number, Map<number, NoteRun>>();
@@ -273,6 +287,19 @@ export function Roll({
                 const held = run !== undefined && !starts;
                 /** About to be cleared by the resize under the pointer, and not yet gone. */
                 const going = doomed.get(deg)?.has(i) ?? false;
+                /**
+                 * The bass note of a chord — the one whose drag takes the whole stack with it.
+                 * Read at the note's *own* step, so every box of a held chord says the same thing
+                 * the box you would grab does.
+                 *
+                 * ❗It changes the tooltip and nothing else, deliberately. A marker would have to be
+                 * a fourth thing drawn on a 28×16px box already carrying the tie bridge, the
+                 * playhead ring and the about-to-be-cleared strike — and it would say what the roll
+                 * already shows: the bass note is the bottom box of the stack, which is what a roll
+                 * is *for*. The drag itself is the other half, since the preview moves the whole
+                 * chord while you are still holding it.
+                 */
+                const isBass = run !== undefined && bass.get(run.start) === deg;
                 const tie = ties[i];
                 // The column belongs to a note that started earlier — whether or not *this* lane is
                 // one of the notes in it.
@@ -297,9 +324,9 @@ export function Roll({
                     aria-pressed={run !== undefined}
                     title={
                       held
-                        ? `drag up or down to move this note · click to end it here${ends ? ', again to shorten it a step' : ''}`
+                        ? `drag up or down to move ${isBass ? 'the whole chord' : 'this note'} · click to end it here${ends ? ', again to shorten it a step' : ''}`
                         : starts
-                          ? 'drag up or down to move this note · click to remove it · the handle on its right end sets how long it is held'
+                          ? `drag up or down to move ${isBass ? 'the whole chord — this is its bass note, and the notes above it come along' : 'this note'} · click to remove it · the handle on its right end sets how long it is held`
                           : under
                             ? // The whole column is spoken for, so say what the click will cost
                               // before it is spent. A tie is a property of the step, not of the

@@ -11,7 +11,7 @@
 import type { JSX } from 'react';
 import { ChordHelp, SpreadHelp } from './Help.tsx';
 import { Info } from './Info.tsx';
-import { type Anchor, Field, Popover } from './Popover.tsx';
+import { type Anchor, Field, OfTrack, Popover } from './Popover.tsx';
 import { SoundOptions } from './SoundOptions.tsx';
 import { euclidOnsets, spreadName } from './euclid.ts';
 import { PRESETS } from './presets.ts';
@@ -177,9 +177,10 @@ export function CellMenu({
         <>
           step {index + 1}
           <span className="pop__of"> of {row.cells.length}</span>
+          <OfTrack name={row.sound} />
         </>
       }
-      label={`step ${index + 1} of ${row.cells.length}`}
+      label={`step ${index + 1} of ${row.cells.length}, on ${row.sound}`}
       onClose={onClose}
     >
       {row.pitched && (
@@ -996,7 +997,17 @@ export function LengthMenu({
   const steps = row.cells.length;
 
   return (
-    <Popover anchor={anchor} title={`length — ${steps} steps`} onClose={onClose}>
+    <Popover
+      anchor={anchor}
+      title={
+        <>
+          length — {steps} steps
+          <OfTrack name={row.sound} />
+        </>
+      }
+      label={`length — ${steps} steps, on ${row.sound}`}
+      onClose={onClose}
+    >
       <Field
         label="steps"
         hint="How many steps this track has. Growing it pads the new steps with rests; shrinking drops the ones off the end."
@@ -1092,12 +1103,13 @@ export function SpreadMenu({
       title={
         <>
           spread — {steps} steps
+          <OfTrack name={row.sound} />
           <Info title="Euclidean spreads">
             <SpreadHelp />
           </Info>
         </>
       }
-      label={`spread — ${steps} steps`}
+      label={`spread — ${steps} steps, on ${row.sound}`}
       onClose={onClose}
     >
       <div className="spreads">
