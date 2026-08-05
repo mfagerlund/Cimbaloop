@@ -35,8 +35,10 @@ import {
   addTrack,
   applyEdit,
   atCycle,
+  barsNeeded,
   blankPart,
   checkSong,
+  clippedIn,
   duplicateSection,
   editPart,
   freeOrbit,
@@ -742,6 +744,83 @@ describe('checkSong', () => {
     const wrong = { ...song.sections[0]!, parts: { ...song.sections[0]!.parts, [t0.id]: song.sections[0]!.parts[t1.id]! } };
     expect(checkSong({ ...song, sections: [wrong] }).some((m) => m.includes('wrong track'))).toBe(true);
     expect(checkSong({ ...song, song: [] })).toContain('the arrangement is empty — there is no song to play');
+  });
+});
+
+/**
+ * ❗**A warning, and it has to stay one.** Reported from the 2026-08-05 playtest: a section set to
+ * one bar silently cuts a part that is longer, "maybe that's on purpose, so it's a slight warning,
+ * not an error". So the model reports it, `checkSong` does not, and the false-positive case below is
+ * the one that decides whether anybody keeps looking at the mark.
+ */
+describe('a part longer than its section is cut, and says so', () => {
+  /** 32 steps on a 16-step grid is two cycles. `lit` is how many of them are painted. */
+  const song32 = (lit: number, bars: number, slow = 1): Song => {
+    const base = starterSong();
+    const row = base.tracks[0]!;
+    const sectionId = first(base);
+    const partId = base.sections[0]!.parts[row.id]!;
+    const cells = Array.from({ length: 32 }, (_, i) => ({ ...cell(), on: i < lit }));
+    return {
+      ...base,
+      base: 16,
+      parts: { ...base.parts, [partId]: { ...base.parts[partId]!, cells, slow } },
+      sections: base.sections.map((s) => (s.id === sectionId ? { ...s, bars } : s)),
+    };
+  };
+
+  test('a two-cycle part in a one-bar section is reported, with what it needs', () => {
+    const clipped = clippedIn(song32(32, 1), first(song32(32, 1)));
+    expect(clipped).toHaveLength(1);
+    expect(clipped[0]!.needs).toBe(2);
+    expect(barsNeeded(song32(32, 1), first(song32(32, 1)))).toBe(2);
+  });
+
+  test('the same part in a two-bar section is not', () => {
+    expect(clippedIn(song32(32, 2), first(song32(32, 2)))).toEqual([]);
+  });
+
+  /**
+   * ❗**The false positive that would make the mark noise.** A row grown to 32 steps with hits only
+   * in the first sixteen loses nothing when the section cuts it. Warning off `cells.length` would
+   * fire on every row anybody lengthened and thought better of — and a warning that is usually
+   * wrong is ignored on the day it is right.
+   */
+  test('empty tail steps are not material, so they are not clipped', () => {
+    expect(clippedIn(song32(16, 1), first(song32(16, 1)))).toEqual([]);
+    expect(clippedIn(song32(17, 1), first(song32(17, 1)))).toHaveLength(1);
+  });
+
+  /** `slow` multiplies the time the same steps take, so it can clip a part that otherwise fits. */
+  test('a slowed part needs proportionally more room', () => {
+    expect(clippedIn(song32(16, 1, 2), first(song32(16, 1, 2)))).toHaveLength(1);
+    expect(barsNeeded(song32(16, 1, 2), first(song32(16, 1, 2)))).toBe(2);
+  });
+
+  test('a silent slot cannot be cut short', () => {
+    const s = song32(32, 1);
+    const trackId = s.tracks[0]!.id;
+    const silent = { ...s, sections: s.sections.map((x) => ({ ...x, parts: { ...x.parts, [trackId]: null } })) };
+    expect(clippedIn(silent, first(silent))).toEqual([]);
+  });
+
+  /** ❗It is legal. The one thing this must never become is a reason to refuse a song. */
+  test('clipping is never an error', () => {
+    const s = song32(32, 1);
+    expect(checkSong(s)).toEqual([]);
+    expect(clippedIn(s, first(s))).toHaveLength(1);
+  });
+
+  test('a fractional overhang rounds up to a whole bar, since bars are whole', () => {
+    const s = song32(20, 1);
+    expect(clippedIn(s, first(s))[0]!.needs).toBe(1.25);
+    expect(barsNeeded(s, first(s))).toBe(2);
+  });
+
+  /** A section that fits reports its own length, so the button never offers to shrink anything. */
+  test('barsNeeded leaves a section that fits alone', () => {
+    const s = song32(16, 4);
+    expect(barsNeeded(s, first(s))).toBe(4);
   });
 });
 

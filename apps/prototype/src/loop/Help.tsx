@@ -354,7 +354,11 @@ export function ArrangeHelp(): JSX.Element {
         section sounding the same on every pass — a 5-step track in a 4-bar section would otherwise
         play a different figure each time — and it is the same behaviour every hardware sequencer
         has. The cost is that a polymeter is a texture <em>inside</em> a section rather than
-        something that resolves across one.
+        something that resolves across one. When a part is longer than the section it plays in, an
+        amber <kbd>✂</kbd> appears on the section chip and says which tracks are cut and how much
+        room they want; clicking it grows the section to fit. It is a warning rather than an error,
+        because cutting is sometimes exactly what you mean — a two-bar fill over a one-bar section
+        alternates for free.
       </p>
     </>
   );

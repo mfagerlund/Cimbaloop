@@ -864,3 +864,31 @@ occurrences, ~130 s each, every gesture finding its target in both runs.
   so no mini string changes and `rt.mini` is never called. It still exercises `evalDoc` plus a full
   React reconcile per coalesced commit, which is what it is there for. Roughly 224 of the cached
   run's 250 parses are the painting (16 paints × 14 cycles).
+
+## Measured — the song editor, played, 2026-08-05
+
+R0's playtest gate: a person building an arrangement from sections in the real editor. **It works
+out.** One observation, and it is the kind that only a playtest produces — everything about it was
+correct, tested and documented, and it was still wrong on the surface:
+
+- ❗**A section shorter than its parts cuts them, silently.** §4.1's `ribbon(0, bars)` is doing
+  exactly what it is specified to do, `Help.tsx` explained it, and the length `<select>`'s own
+  tooltip said it. None of that reaches somebody who has just painted 32 steps into a 1-bar section
+  and is listening to sixteen of them. Asked for as "a warning would be nice… maybe that's on
+  purpose, so it's a slight warning, not an error."
+
+  Built as `clippedIn`/`barsNeeded` plus a `✂` on the section chip in amber (`--lit`, the attention
+  colour) rather than red (`--bad`, the error colour), which **grows the section to fit when
+  pressed**. `checkSong` never sees it: a part longer than its section is legal and sometimes the
+  point — a two-bar fill over a one-bar section is an A/B alternation for free.
+
+  Two design points worth keeping. It measures the **last lit step**, not `cells.length`: a row
+  grown to 32 with hits in the first sixteen loses nothing, and a warning that fires on every row
+  anybody lengthened and thought better of is one that is ignored on the day it is right. And it
+  **offers the remedy** instead of only reporting — when the cut is a surprise, growing the section
+  is the only thing anybody wants, and when it is deliberate the mark is a glyph you leave alone.
+
+- **Generalisation.** Correct-and-documented is not the same as *visible at the moment it bites*.
+  This is the same shape as the `:disabled` finding — a decline nobody drew — one surface up: a
+  model behaviour nobody drew. The documentation was not missing; the **signal at the point of
+  surprise** was.

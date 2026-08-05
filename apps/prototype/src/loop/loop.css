@@ -611,6 +611,28 @@ kbd {
 }
 
 /**
+ * A part in this section is longer than the section, so the ribbon cuts it.
+ *
+ * ❗**`--lit`, not `--bad`.** Amber is this stylesheet's attention colour and red is its error
+ * colour, and cutting a part is not an error — a two-bar fill over a one-bar section is a deliberate
+ * technique. The mark says *look at this*, which is what was asked for: a slight warning. It sits
+ * next to the length picker because that is the number it is about and the number that fixes it.
+ */
+.sec__clip {
+  width: 1.35rem;
+  height: 1.35rem;
+  display: grid;
+  place-items: center;
+  font: 0.72rem var(--mono);
+  color: var(--lit);
+  border-radius: 50%;
+}
+
+.sec__clip:hover {
+  background: rgb(224 163 63 / 0.16);
+}
+
+/**
  * The arrangement, drawn to length.
  *
  * ❗**Proportional, because that is the one thing a strip can show that a list cannot** — a 2-bar

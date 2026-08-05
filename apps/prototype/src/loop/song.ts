@@ -52,6 +52,7 @@ import {
   loopVoices,
   rowChain,
   rowText,
+  slotsOf,
   starterLoop,
 } from './model.ts';
 import { variantCount } from './samples.ts';
@@ -530,6 +531,73 @@ export function originShift(song: Song, origin: number): number {
   // straight off the audio clock would otherwise put a 17-digit literal in the emitted source and in
   // every `Fraction` built from it.
   return Number((((origin % total) + total) % total).toFixed(6));
+}
+
+/**
+ * One track whose part does not fit the section it plays in — §4.1's ribbon cuts it at the end.
+ *
+ * ❗**A warning, never an error.** A part longer than its section is legal and sometimes the point:
+ * a two-bar fill over a one-bar section is how you get an A/B alternation for free, and `checkSong`
+ * must keep admitting it. What it must not be is *silent* — a row painted to 32 steps in a one-bar
+ * section plays its first sixteen for ever and the rest is never heard, which looks like a bug in
+ * the editor rather than a consequence of a number in a `<select>`.
+ */
+export interface Clipped {
+  trackId: TrackId;
+  /** Cycles this part needs to be heard in full. Fractional — 20 steps of 16 is 1.25. */
+  needs: number;
+}
+
+/**
+ * Which tracks are cut short in `sectionId`, and by how much.
+ *
+ * ❗**Measured from the last *lit* step, not from `cells.length`.** A row grown to 32 steps with
+ * hits only in the first sixteen loses nothing when the section cuts it, so warning on the
+ * allocated length would fire on every row anybody ever lengthened and then thought better of —
+ * and a warning that is usually wrong is one that gets ignored while it is right. Ties count,
+ * because a note held past the boundary is audibly truncated: `slotsOf` is what resolves them, and
+ * it is the same function the grid draws from.
+ *
+ * `shift` is deliberately not modelled. It rotates the whole pattern rather than extending it, so
+ * it can move *which* material is lost but not *how much*, and reading it here would mean
+ * duplicating `rowChain`'s ordering rules in a second place — the `tieCells` trap.
+ */
+export function clippedIn(song: Song, sectionId: SectionId): Clipped[] {
+  const section = sectionAt(song, sectionId);
+  if (section === undefined) return [];
+  const bars = Math.max(1, Math.floor(section.bars));
+  const out: Clipped[] = [];
+
+  for (const track of song.tracks) {
+    const partId = section.parts[track.id];
+    // `null` is "deliberately silent here" and `undefined` is a track with no slot: neither sounds,
+    // so neither can be cut.
+    if (partId === null || partId === undefined) continue;
+    const part = song.parts[partId];
+    if (part === undefined) continue;
+
+    const row = rowOf(track, part);
+    const last = slotsOf(row).reduce((n, s) => (row.cells[s.at]?.on === true ? Math.max(n, s.at + s.steps) : n), 0);
+    if (last === 0) continue;
+
+    const needs = (last / song.base) * Math.max(1, row.slow);
+    // A hair of tolerance: `20 / 16 * 1` is exact here, but a base and a length that do not divide
+    // can land a whisker over an integer and a warning that fires on 1.0000000000000002 bars is
+    // noise. Anything genuinely clipped is over by at least one step.
+    if (needs > bars + 1e-9) out.push({ trackId: track.id, needs });
+  }
+  return out;
+}
+
+/**
+ * The length `sectionId` would need for nothing to be cut — what the *fit* button offers.
+ *
+ * Rounded **up** to a whole cycle: a section is a number of bars, and 1.25 is not one of them.
+ */
+export function barsNeeded(song: Song, sectionId: SectionId): number {
+  const clipped = clippedIn(song, sectionId);
+  if (clipped.length === 0) return sectionAt(song, sectionId)?.bars ?? 1;
+  return Math.min(MAX_BARS, Math.ceil(Math.max(...clipped.map((c) => c.needs))));
 }
 
 /** Total length of the arrangement in cycles — what the playhead is a position within. */

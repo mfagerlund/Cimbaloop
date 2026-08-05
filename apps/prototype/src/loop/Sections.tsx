@@ -30,6 +30,7 @@
 import type { CSSProperties, JSX, PointerEvent as ReactPointerEvent } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import {
+  type Clipped,
   MAX_BARS,
   MAX_OCCURRENCES,
   MAX_SECTIONS,
@@ -39,6 +40,8 @@ import {
   type SectionId,
   type Song,
   type SongEdit,
+  barsNeeded,
+  clippedIn,
   placeSong,
   songLength,
 } from './song.ts';
@@ -148,6 +151,11 @@ export function Sections(props: SectionsProps): JSX.Element {
             <SectionChip
               key={s.id}
               section={s}
+              // Computed here rather than in the chip: the chip is handed a `Section`, and a section
+              // does not know which parts play in it — that is the song's fact.
+              clipped={clippedIn(song, s.id)}
+              needs={barsNeeded(song, s.id)}
+              nameOf={(id) => song.tracks.find((t) => t.id === id)?.sound ?? '?'}
               selected={s.id === current}
               // Sounding *right now*, which is a different fact from selected and has to look it:
               // in song mode you are usually editing one section and hearing another.
@@ -290,6 +298,9 @@ export function Sections(props: SectionsProps): JSX.Element {
  */
 function SectionChip({
   section,
+  clipped,
+  needs,
+  nameOf,
   selected,
   sounding,
   onSelect,
@@ -300,6 +311,9 @@ function SectionChip({
   full,
 }: {
   section: Section;
+  clipped: Clipped[];
+  needs: number;
+  nameOf: (id: string) => string;
   selected: boolean;
   sounding: boolean;
   onSelect: () => void;
@@ -359,6 +373,27 @@ function SectionChip({
           </option>
         ))}
       </select>
+      {/* ❗**A warning, and it hands you the remedy rather than nagging.** A part longer than its
+          section is legal and sometimes deliberate — a two-bar fill over a one-bar section is a free
+          A/B alternation — so this is never an error and `checkSong` never sees it. But it is
+          otherwise *silent*: the material simply never plays, which reads as a broken editor rather
+          than as a number in the `<select>` beside it. Pressing it grows the section to fit, which
+          is the only thing anybody wants when the warning was a surprise. */}
+      {clipped.length > 0 && (
+        <button
+          type="button"
+          className="sec__clip"
+          onClick={() => onEdit({ kind: 'section.update', sectionId: section.id, patch: { bars: needs } })}
+          aria-label={`${clipped.length} ${clipped.length === 1 ? 'track is' : 'tracks are'} cut short — grow this section to ${needs} bars`}
+          title={`Cut short at ${section.bars} ${section.bars === 1 ? 'bar' : 'bars'}: ${clipped
+            .map((c) => `${nameOf(c.trackId)} needs ${round(c.needs)}`)
+            .join(', ')}.\nThe rest never plays. Click to grow this section to ${needs} ${
+            needs === 1 ? 'bar' : 'bars'
+          } — or leave it, if cutting is what you meant.`}
+        >
+          ✂
+        </button>
+      )}
       <span className="sec__tools">
         <button
           type="button"
@@ -399,5 +434,11 @@ function SectionChip({
  * whose `value` is not among its options renders **blank**, and a song loaded from a file may carry
  * any legal length.
  */
+/** `1.25 bars`, not `1.25 bar` and not `1.2500000000000002`. Spelled with its unit, per the header. */
+function round(cycles: number): string {
+  const n = Math.round(cycles * 100) / 100;
+  return `${n} ${n === 1 ? 'bar' : 'bars'}`;
+}
+
 const barsOptions = (current: number): number[] =>
   [...new Set([...SECTION_BARS, Math.max(1, Math.min(MAX_BARS, current))])].sort((a, b) => a - b);

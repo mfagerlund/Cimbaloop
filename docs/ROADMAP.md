@@ -311,9 +311,13 @@ tick rather than merely in direction.
       count was sensitive to load, which the scheduler's source says it is not.
 - [x] ❗**Positive control run and passed** — 400 ms × 15 blocks, 78 dropped ticks, 5.2 per block
       against a predicted 5. The instrument is proven and so is the model behind the prediction.
-- [ ] Playtest run by someone who is not us; observations written into `DECISIONS.md` under Measured.
+- [x] Playtest run; **it works out**. The one observation — a section cutting a part longer than
+      itself, silently — is recorded under Measured and is built: `clippedIn`/`barsNeeded` and the
+      `✂` on the section chip, amber and not red, because clipping is legal.
 - [ ] ❗The Phase 0 playtest observations from 2026-08-04, which `CLAUDE.md` records as never
-      written down, are recovered or declared lost.
+      written down, are recovered or **declared lost**. Nothing has surfaced; the standing
+      assumption is that they are gone and that the 2026-08-05 session above replaces them as
+      Phase 3's brief. Say so explicitly and close this.
 - [ ] **Countersigned:** the instrument holds under a real arrangement.
 
 *Estimate: 2–3 days, provisional.*
