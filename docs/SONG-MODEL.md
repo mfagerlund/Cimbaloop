@@ -4,8 +4,9 @@ Status: **built — Stages 0 to 4.** Written 2026-08-05, revised twice the same 
 independent review — round 1 falsified three of its claims and both of its supporting arguments,
 round 2 falsified two of the fixes and found a matching defect in `period.ts` — and implemented the
 same day. The editor edits a `Song`; `resolve` hands the grid today's `Loop`, so every gesture in
-`model.ts` carried over unchanged. Open decisions 1, 2, 4 and 9 are closed by what was built; 3, 5,
-6, 7, 8 and 10 remain, and 10 is now the only one with a cost attached (see §8 Stage 2).
+`model.ts` carried over unchanged. Open decisions 1, 2, 4, 9 and 10 are closed by what was built;
+3, 5, 6, 7 and 8 remain, and **3 is the only one that is now reachable rather than theoretical** —
+editing a section's length mid-song re-maps every absolute cycle after it.
 
 The code: `apps/prototype/src/loop/song.ts` (the model, `resolve`, `applyEdit`, both documents),
 `Sections.tsx` (the two strips), `history.ts` (undo), `storage.ts` (the load boundary), with
@@ -716,10 +717,12 @@ were not what the plan predicted:
   still costs 36 — a benchmark whose only run is the fast one cannot tell a working cache from a
   workload that was too gentle.
 
-**Still owed:** §5.1's compiled-node-budget check (open decision 10). `rebuild.test.ts` pins that the
-ordinary maximum shape evaluates, which is evidence and not a guard: nothing yet refuses a
-structural edit that would push the generated `Doc` past `maxNodes`, so that wall is still one a
-player could meet with only undo to get back.
+- **§5.1's compiled-node budget is a check, not a cap** (open decision 10). `songFits` builds the
+  document and asks the real validator, and the four gestures that can grow it — add a section,
+  duplicate one, insert an occurrence, add a track — refuse rather than committing. Never per
+  keystroke: those are rare clicks, and building one document to answer is the cost of the swap that
+  would have followed anyway. `rebuild.test.ts` walks a fixture past `maxNodes` so the guard is not
+  a line nobody has seen fire, and asserts that what it refuses is exactly what `evalDoc` throws on.
 
 ### Stage 2 — as originally written
 
@@ -842,7 +845,9 @@ because coalescing is entirely about time.
 8. Whether `sectionDoc` and `songDoc` ever run at once (audition a section against the song).
 9. ~~§7.1's cache and the vocabulary check~~ — **decided**: keyed on vocabulary identity, made
    structural by living on the `Runtime`. See Stage 2.
-10. §5.1's compiled-node budget: check the generated `Doc` before committing an edit, or derive
-    Song-level caps proved to imply `maxNodes`. **The one open decision with a cost already
-    attached** — nothing refuses a structural edit that would push the document past `maxNodes`, so
-    the wall is reachable with only undo to get back.
+10. ~~§5.1's compiled-node budget~~ — **decided**: check the generated `Doc`, on the four growing
+    gestures only. Song-level caps proved to imply `maxNodes` was the other option and the
+    arithmetic kills it — 32 tracks × 64 occurrences is 2048 entries, so caps tight enough to be
+    safe would forbid songs that are obviously fine. `songFits` builds the document and asks the
+    real validator; `rebuild.test.ts` walks a fixture into the wall so the guard is not a line
+    nobody has seen fire.

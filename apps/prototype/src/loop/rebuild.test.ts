@@ -29,6 +29,7 @@ import {
   editRow,
   sectionDoc,
   songDoc,
+  songFits,
   songFromLoop,
 } from './song.ts';
 
@@ -236,6 +237,26 @@ describe('a growing song still fits the IR budget', () => {
       song = applyEdit(song, { kind: 'song.insert', sectionId: song.sections[0]!.id, at: 0 });
     }
     expect(() => evalDoc(songDoc(song), makeRuntime(FULL_VOCABULARY))).not.toThrow();
+    expect(songFits(song)).toBeNull();
+  });
+
+  /**
+   * ❗**The wall is real, and this is what walks into it.** Nothing about the per-track or
+   * per-section caps forbids this shape — it is 24 tracks and a long arrangement, each of which is
+   * individually legal — and the generated document is past `maxNodes`, so it does not merely play
+   * badly, it does not play. `songFits` is what the four growing gestures ask before committing;
+   * without a test that reaches the limit, the guard is a line nobody has ever seen fire.
+   */
+  test('and a song that has outgrown maxNodes is refused rather than committed', () => {
+    let song = fixture(24, 24);
+    for (let i = 0; i < 40; i++) {
+      song = applyEdit(song, { kind: 'song.insert', sectionId: song.sections[i % 24]!.id, at: 0 });
+    }
+    const problem = songFits(song);
+    expect(problem, 'the fixture no longer reaches the limit — widen it or the guard is untested').not.toBeNull();
+    expect(problem).toContain('node');
+    // And the guard agrees with the thing it is standing in for: what it refuses, `evalDoc` throws on.
+    expect(() => evalDoc(songDoc(song), makeRuntime(FULL_VOCABULARY))).toThrow();
   });
 
   test('adding a track keeps every section paintable, however many there are', () => {

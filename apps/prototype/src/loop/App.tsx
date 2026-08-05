@@ -68,6 +68,7 @@ import {
   sectionDoc,
   setTrackVoice,
   songDoc,
+  songFits,
   songFromLoop,
   songText,
   songVoices,
@@ -417,6 +418,31 @@ export function App(): JSX.Element {
   const command = useCallback((e: SongEdit) => setSong((s) => applyEdit(s, e)), [setSong]);
 
   /**
+   * The four gestures that can make the document **bigger**, guarded — §5.1's compiled-node budget,
+   * which is the last of the plan's open decisions with a cost attached.
+   *
+   * ❗Every occurrence duplicates a whole part chain, so per-track and per-section caps that each
+   * look generous compose into a song that refuses to evaluate: no partial degradation, no way back
+   * except undo, and no warning. `songFits` builds the document and asks the real validator, which
+   * is only affordable because these are rare clicks — never a keystroke.
+   *
+   * It refuses rather than truncating, and says which gesture it refused. A silent decline is
+   * indistinguishable from a broken button, and this one would be pressed again immediately.
+   */
+  const grow = useCallback(
+    (next: Song, what: string): boolean => {
+      const problem = songFits(next);
+      if (problem !== null) {
+        setError(`this song is as big as it can get — ${what} would not play (${problem})`);
+        return false;
+      }
+      setSong(next);
+      return true;
+    },
+    [setSong],
+  );
+
+  /**
    * Add a track and hand back its id, so the sound browser can be opened **on it**.
    *
    * ❗Returning the id is the whole reason this is a function rather than two `setSong` calls. The
@@ -437,8 +463,8 @@ export function App(): JSX.Element {
     }
     // Four evenly spread hits, so a new track is audible in the loop from the first click rather
     // than needing to be painted before it can be judged. `applySpread` on the fresh part.
-    setSong(editRow(next, live, trackId, (l, id) => applySpread(l, id, Math.min(4, song.base))));
-    return trackId;
+    const spread = editRow(next, live, trackId, (l, id) => applySpread(l, id, Math.min(4, song.base)));
+    return grow(spread, 'another track') ? trackId : null;
   };
 
   /** The loaded preset's name, or `null` — the chip's readout, and what lights it. */
@@ -725,18 +751,23 @@ export function App(): JSX.Element {
         onCurrent={setSectionId}
         playing={transport === 'song' ? head.occ : null}
         offset={head.offset}
-        onEdit={command}
+        // ❗`song.insert` grows the document and the other commands do not, so it is the one that
+        // goes through the budget guard. Splitting the callback would put the same list of "which
+        // commands grow" in two places; asking the edit itself is one.
+        onEdit={(e) =>
+          e.kind === 'song.insert'
+            ? grow(applyEdit(song, e), 'another pass')
+            : command(e)
+        }
         onAdd={() => {
           const { song: next, sectionId: id } = addSection(song);
           if (id === null) return;
-          setSong(next);
-          setSectionId(id);
+          if (grow(next, 'another section')) setSectionId(id);
         }}
         onDuplicate={(from) => {
           const { song: next, sectionId: id } = duplicateSection(song, from);
           if (id === null) return;
-          setSong(next);
-          setSectionId(id);
+          if (grow(next, 'a copy of that section')) setSectionId(id);
         }}
       />
 

@@ -39,6 +39,7 @@
  */
 import type { Chain, Doc } from '@cimbaloop/loopgraph/ir';
 import { chain, doc, layer, lit, op, section, signal, call } from '@cimbaloop/loopgraph/build';
+import { validateDoc } from '@cimbaloop/loopgraph/validate';
 import type { Key } from './instruments.ts';
 import {
   type Cell,
@@ -1114,6 +1115,33 @@ export function checkSong(song: Song): string[] {
   if (song.song.length === 0) bad.push('the arrangement is empty — there is no song to play');
   if (song.tracks.length > MAX_TRACKS) bad.push(`${song.tracks.length} tracks`);
   return bad;
+}
+
+/**
+ * Would this song's generated document still evaluate? `null` if so, the reason if not.
+ *
+ * ❗**§5.1's compiled-node budget, and it has to be checked rather than derived.** `evalDoc` calls
+ * `validateDoc` unconditionally against `maxNodes: 20 000`, and every occurrence duplicates a whole
+ * part chain — so per-track and per-section caps that each look generous compose into a song that
+ * simply refuses to evaluate. There is no partial degradation and no way back except undo, which is
+ * the definition of a wall the player cannot see coming.
+ *
+ * Song-level caps proved to imply `maxNodes` were the other option §5.1 offers, and the arithmetic
+ * kills it: 32 tracks × 64 occurrences is 2048 entries, and a 16-step part is well over ten nodes.
+ * Caps tight enough to be safe would forbid songs that are obviously fine.
+ *
+ * ❗So it is called on the **four growing gestures only** — add a section, duplicate one, insert an
+ * occurrence, add a track — and never per keystroke. Those are the only edits that can add entries,
+ * they are rare clicks, and building one document to answer the question is exactly the cost of the
+ * swap that would follow anyway.
+ */
+export function songFits(song: Song): string | null {
+  try {
+    validateDoc(songDoc(song));
+    return null;
+  } catch (e) {
+    return (e as Error).message;
+  }
 }
 
 /** What a variant picker may offer for this track. Re-exported so the UI has one source. */
