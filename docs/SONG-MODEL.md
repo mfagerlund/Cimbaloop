@@ -1,10 +1,16 @@
 # Cimbaloop — Song Model
 
-Status: **design settled, Stage 0 done.** Written 2026-08-05, revised twice the same day against
+Status: **built — Stages 0 to 4.** Written 2026-08-05, revised twice the same day against
 independent review — round 1 falsified three of its claims and both of its supporting arguments,
-round 2 falsified two of the fixes and found a matching defect in `period.ts`. §4.1's open decision
-is made (`ribbon` per entry) and shipped; the seam is measured and both of §3.2's consequences are
-decided by that measurement rather than by argument. What remains is Stage 1 onward.
+round 2 falsified two of the fixes and found a matching defect in `period.ts` — and implemented the
+same day. The editor edits a `Song`; `resolve` hands the grid today's `Loop`, so every gesture in
+`model.ts` carried over unchanged. Open decisions 1, 2, 4 and 9 are closed by what was built; 3, 5,
+6, 7, 8 and 10 remain, and 10 is now the only one with a cost attached (see §8 Stage 2).
+
+The code: `apps/prototype/src/loop/song.ts` (the model, `resolve`, `applyEdit`, both documents),
+`Sections.tsx` (the two strips), `history.ts` (undo), `storage.ts` (the load boundary), with
+`song.test.ts`, `rebuild.test.ts` (the parse-count benchmark), `history.test.ts` and
+`storage.test.ts` beside them.
 
 This is the detailed brief for §4 of [COLLABORATIVE-SEQUENCER.md](COLLABORATIVE-SEQUENCER.md), which
 states the model in a paragraph. It exists because the change is not an addition to the editor's
@@ -639,7 +645,30 @@ song, and the panel's promise is "the thing you are hearing, ready to paste".
 **Exit met:** the seam's behaviour is asserted by test, `period()` agrees with `queryArc` on
 `arrange` and `ribbon`, and both seam questions are decided.
 
-### Stage 1 — Split `Row`, keep the editor working
+### Stage 1 — Split `Row`, keep the editor working — **done**
+
+Built as written, with one deliberate departure and one thing the plan did not anticipate.
+
+- **The departure:** the seventeen cell and part gestures are *not* `SongEdit` cases. They are
+  already pure `Row → Row` functions with their own rules (a cell edit drops the euclid spelling, a
+  tie clears what it drags over), and a serialisable verb per gesture would be a second spelling of
+  each. `editRow(song, sectionId, trackId, f)` lifts any `Loop → Loop` verb onto the current
+  section's part, and that one adapter is why the grid, the roll, the panels and their tests carried
+  over untouched. `applyEdit` carries the commands whose meaning is more than a patch, which is what
+  §6's argument was actually about. Undo is the bounded `Song` snapshot §6 permits as the
+  alternative to per-command pre-images — and is the right trade here precisely because several
+  edits are resolvers rather than stored facts.
+- **What it did not anticipate:** `resolve` returning `{loop, silent, partOf}` was foreseen (§2.3);
+  what was not is that `editPart` has to **create** a part when the slot is `null`, because
+  `resolve` hands the grid a paintable empty row and the gesture would otherwise evaporate. That is
+  the one place the edit path makes state rather than transforming it, and un-silencing a track is
+  spelled as `editRow(…, l => l)` so there is no second code path that could disagree about what a
+  fresh part looks like.
+
+Preset migration: a preset replaces the song (`songFromLoop`), after `mark()`, so the previous song
+is one ctrl+Z away rather than gone.
+
+### Stage 1 — as originally written
 
 - `Track`, `Part`, `Section`, `Occurrence`; `resolve(song, sectionId): Loop`; **and the write-back
   half** — `applyEdit(song, edit): Song` arrives here, not in Stage 2. A read model alone cannot keep
@@ -665,7 +694,34 @@ evaluates to silence. ❗This exit does **not** exercise `arrange`: `stepcat` sh
 single section (`pattern.mjs:2903`), so `arrange([n,p])` is just `p.fast(n).slow(n)`. Stage 1 green
 is not evidence that anything in §3.2 or §4.1 works.
 
-### Stage 2 — Sections and the song, headless
+### Stage 2 — Sections and the song, headless — **done**
+
+Exit met, in `song.test.ts` and `rebuild.test.ts`. Three things are worth recording because they
+were not what the plan predicted:
+
+- **Open decision 9 is answered structurally.** The `Chain → Pattern` cache is a field of the
+  `Runtime`, so it shares an object with the `lookup` that *is* the vocabulary — a narrowed palette
+  is a different runtime and therefore a different cache. That is §7.1's "key it on vocabulary
+  identity", made unforgeable rather than remembered. It also refuses to cache while `ctx.scope` is
+  non-empty, since a chain under a lambda compiles differently per binding.
+- **§7.1 named two mechanisms and there were three.** `evalLayer` minted a fresh wrapper chain per
+  call to pin the orbit, so the cache missed *unconditionally* at every layer root. It did not show
+  in `songDoc`, where the memoised chain is reached through an `arrange` arg — only in `sectionDoc`,
+  where the layer root **is** the part chain, so the whole cache did nothing for the document you
+  actually edit against. No reading of either file would have shown that; the parse count did, on
+  its first run.
+- **The benchmark's numbers.** 6 tracks × 6 sections: 36 parses cold, 0 warm, **1** per painted step
+  at 2, 6 and 16 sections and at 2, 6 and 12 tracks. A track edit costs one per section it plays in;
+  `song.setBase` costs everything, correctly, because it re-periods everything. The uncached control
+  still costs 36 — a benchmark whose only run is the fast one cannot tell a working cache from a
+  workload that was too gentle.
+
+**Still owed:** §5.1's compiled-node-budget check (open decision 10). `rebuild.test.ts` pins that the
+ordinary maximum shape evaluates, which is evidence and not a guard: nothing yet refuses a
+structural edit that would push the generated `Doc` past `maxNodes`, so that wall is still one a
+player could meet with only undo to get back.
+
+### Stage 2 — as originally written
 
 - Section add/duplicate/rename/reorder/remove; occurrence insert/remove/reorder (§4.3 — **no repeat
   count**); `bars` unconstrained, every entry emitted as `.ribbon(0, bars)` (§4.1).
@@ -681,7 +737,35 @@ is not evidence that anything in §3.2 or §4.1 works.
 part in a 4-bar section sounds identical on both passes** (the `ribbon`, end to end); and `evalDoc`'s
 parse count per edit is flat in the number of occurrences on the pinned document.
 
-### Stage 3 — Surface, and the audio gate
+### Stage 3 — Surface — **built, gate not run**
+
+`Sections.tsx`: two strips, because they answer two questions. The upper one is the palette — every
+section that exists, once each, with rename, length, duplicate, delete, and `+` to append a pass.
+The lower one is the arrangement, each occurrence drawn **to its own length**, which is the one
+thing a strip can show that a list cannot. The row head is the track, the cells are the part, and
+the grid is otherwise unchanged.
+
+Two things that are not obvious from the plan:
+
+- **Open decision 2 is closed with `.late(origin mod total)`**, which is the only one of §3.4's
+  three options that keeps P1. Pressing **song** sets the origin to the next cycle boundary, so the
+  arrangement always starts at bar 1 however long the transport has been running; pressing it again
+  while already in song mode is the "from the top" gesture, which is why there is no fourth button.
+  A scheduler stop/start was rejected for the gap in the audio, and live-transport semantics because
+  "play the song" landing mid-chorus is not a semantics.
+- **The sweep glides and the state does not.** React reports the *step*, four to eight times a
+  second, and CSS interpolates with a `linear` transition. A playhead that set state per animation
+  frame is one of the three things that were stopping the music, and a visual nicety is not worth
+  reintroducing it.
+- **`here` is per section and `mute` is per song**, drawn differently on purpose. Collapsing them was
+  the reading §2.3 refuses, and it round-trips wrong: unmuting in the verse would unmute the chorus.
+
+❗**The exit is not met and cannot be met by this session** — it is "a person builds a two-minute
+arrangement from four sections without opening the source panel, and no `skip query: too late`
+appears in the console". That is a playtest and a soak, and the soak is §7.1's browser half, which
+is still owed with its uncached control run.
+
+### Stage 3 — as originally written
 
 - A section bar above the grid: named chips, current highlighted, add/duplicate/reorder.
 - A transport toggle: **loop this section** / **play the song**; the source panel labelled with which.
@@ -691,7 +775,29 @@ parse count per edit is flat in the number of occurrences on the pinned document
 **Exit:** a person builds a two-minute arrangement from four sections without opening the source
 panel, and no `skip query: too late` appears in the console during it.
 
-### Stage 4 — Persistence
+### Stage 4 — Persistence — **done**
+
+`storage.ts` is the load boundary, and it is **not** `validate.ts`: that validates IR on its way to
+the engine, this validates a `Song`, which has rules no `Doc` knows about. Every failure it catches
+is a silent one — a shared orbit is O8 arriving through the load path, a part on the wrong track
+plays a drone of tonics, an out-of-range variant plays a *different* sample, and a hyphenated id
+throws `InvalidDocError` on the first `evalDoc` and nowhere earlier.
+
+It **refuses rather than repairing** anything structural: a repaired song is a song that silently is
+not the one that was saved. Numbers out of range are clamped, unknown keys on a cell are dropped,
+and the result is asserted to still evaluate — "it parsed" says nothing about that.
+
+The autosave is read in the state initialiser, never in an effect: in an effect it renders the
+starter beat and replaces it a frame later, which is both a flash of somebody else's music over the
+player's work *and* one `setSong`, so ctrl+Z would take them back to the starter loop. Import uses
+`reset` rather than `set` for the same class of reason — undo crossing between two pieces of music
+would land every later redo in whichever one the pointer happened to be in.
+
+Undo arrived in Stage 1 with the editor (see there). It coalesces a drag into one step, costs
+nothing for a gesture that declines, and its transitions are pure functions on a clock passed in,
+because coalescing is entirely about time.
+
+### Stage 4 — as originally written
 
 - `SongDocument` with `schemaVersion` and the §5.1 validator at the trust boundary — distinct from
   `validate.ts`, which validates IR, not a Song.
@@ -722,15 +828,21 @@ panel, and no `skip query: too late` appears in the console during it.
 
 1. ~~§3.2's negative-`shift` mute~~ — **decided**, §3.2 consequence 1: the ribbon turns the silent
    mute into an audible split, and that is accepted rather than compensated.
-2. §3.4's transport origin: `.late(origin − now)` at each swap, or live-transport semantics.
-3. §3.3's structural-edit policy — proposed: preserve occurrence plus offset.
+2. ~~§3.4's transport origin~~ — **decided**: `.late(origin mod total)`, set to the next cycle
+   boundary when **song** is pressed. The only option that keeps P1; see Stage 3.
+3. §3.3's structural-edit policy — proposed: preserve occurrence plus offset. ❗Now *reachable*
+   rather than theoretical: the origin above is set only on an explicit gesture, so editing a
+   section's length mid-song re-maps every absolute cycle after it and the listener lands somewhere
+   else in the arrangement. Cheap and audible.
 4. ~~Whether an overhanging note (§3.2) is worth preventing~~ — **closed**: the ribbon prevents it,
    at no extra cost, §3.2 consequence 2.
 5. Per-section `base`, which requires `base` on `Part`.
 6. Whether a section may override the song key.
 7. Whether shared parts within a track get a UI before the collaboration spike.
 8. Whether `sectionDoc` and `songDoc` ever run at once (audition a section against the song).
-9. §7.1's cache and the vocabulary check: key the cache on vocabulary identity, or place it behind
-   the check. A `packages/loopgraph` decision with a D12 dimension, owed before Stage 2.
+9. ~~§7.1's cache and the vocabulary check~~ — **decided**: keyed on vocabulary identity, made
+   structural by living on the `Runtime`. See Stage 2.
 10. §5.1's compiled-node budget: check the generated `Doc` before committing an edit, or derive
-    Song-level caps proved to imply `maxNodes`.
+    Song-level caps proved to imply `maxNodes`. **The one open decision with a cost already
+    attached** — nothing refuses a structural edit that would push the document past `maxNodes`, so
+    the wall is reachable with only undo to get back.

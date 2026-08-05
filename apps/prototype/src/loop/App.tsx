@@ -136,6 +136,21 @@ export function App(): JSX.Element {
   /** Which section the grid is editing. Not necessarily the one sounding — see `Sections`. */
   const [sectionId, setSectionId] = useState(() => song.sections[0]!.id);
   const [transport, setTransport] = useState<Transport>('section');
+  /**
+   * Which absolute cycle the arrangement's bar 1 sits on — **`SONG-MODEL.md`'s open decision 2**.
+   *
+   * ❗One number of mutable state, and that is the whole of the fix. `cyclist`'s cycle counter is
+   * reset only by `stop()`, and `engine.now()` is the free-running `scheduler.now()`, so there is no
+   * way to *set* the transport's position: pressing **song** at bar 137 would start the arrangement
+   * at `137 mod total`, which is somewhere in the middle of it, with nothing wrong and nothing to
+   * blame. `songDoc` compensates with `.late(origin mod total)`.
+   *
+   * The alternative §3.4 lists — a scheduler stop/start, which genuinely does restart at cycle 0 —
+   * was rejected because it costs a gap in the audio, and P1 is the one promise this editor makes.
+   * Live-transport semantics were rejected because "play the song" landing mid-chorus is not a
+   * semantics, it is a bug people would learn to work around.
+   */
+  const [origin, setOrigin] = useState(0);
   const [booting, setBooting] = useState(false);
   const [swapMode, setSwapMode] = useState<SwapMode>('immediate');
   const [showText, setShowText] = useState(false);
@@ -206,9 +221,20 @@ export function App(): JSX.Element {
    * browser hushes precisely so it can play a sample, which needs that context alive.
    */
   const doc = useMemo(
-    () => (transport === 'song' ? songDoc(song, hushed) : sectionDoc(song, live, hushed)),
-    [song, live, transport, hushed],
+    () => (transport === 'song' ? songDoc(song, hushed, origin) : sectionDoc(song, live, hushed)),
+    [song, live, transport, hushed, origin],
   );
+
+  /**
+   * Start the arrangement at bar 1, from the **next cycle boundary**.
+   *
+   * ❗Not from `now`. A swap lands at the next boundary anyway in `cycle` mode, and in `immediate`
+   * mode starting a song part-way into a cycle would put every section boundary off the beat for as
+   * long as it played — a fractional origin is a permanent phase error, not a one-off nudge.
+   */
+  const fromTheTop = useCallback(() => {
+    setOrigin(Math.ceil(engine?.now() ?? 0));
+  }, [engine]);
 
   /**
    * ❗**Preload every sample the song can sound.** See `warm` — a sample's first hit is *dropped*,
@@ -335,7 +361,9 @@ export function App(): JSX.Element {
       const next: Head =
         transport === 'song'
           ? (() => {
-              const at = atCycle(song, now);
+              // ❗The same `origin` the document was built with — see `originShift`. Deriving the
+              // offset twice is how the marker ends up a section away from the music.
+              const at = atCycle(song, now - origin);
               if (at === null) return STOPPED;
               const step = Math.floor(at.offset * base);
               const sounding = song.song[at.index]?.sectionId;
@@ -349,7 +377,7 @@ export function App(): JSX.Element {
       frame = requestAnimationFrame(tick);
     });
     return () => cancelAnimationFrame(frame);
-  }, [engine, song, live, transport]);
+  }, [engine, song, live, transport, origin]);
 
   const start = () => {
     if (engine !== null || booting) return;
@@ -534,8 +562,18 @@ export function App(): JSX.Element {
           <button
             type="button"
             className={`seg__b ${transport === 'song' ? 'seg__b--on' : ''}`}
-            onClick={() => setTransport('song')}
-            title="Play the whole arrangement, section after section. The strip below shows where it is."
+            onClick={() => {
+              // ❗Pressing **song** is what sets the origin, so it always starts at bar 1. Pressing
+              // it again while already in song mode is the "from the top" gesture — which is why
+              // there is no fourth button for that: the switch you would reach for anyway does it.
+              fromTheTop();
+              setTransport('song');
+            }}
+            title={
+              transport === 'song'
+                ? 'restart the arrangement from bar 1, at the next cycle boundary'
+                : 'Play the whole arrangement from bar 1, section after section. The strip below shows where it is.'
+            }
           >
             song
           </button>
@@ -802,7 +840,16 @@ export function App(): JSX.Element {
         />
       )}
 
-      {source && <SourceModal song={song} transport={transport} onClose={() => setSource(false)} />}
+      {source && (
+        <SourceModal
+          song={song}
+          transport={transport}
+          // The `.late()` the transport added, so the text is the document that is playing rather
+          // than one that would sound the same only if you happened to press play at bar 0.
+          origin={transport === 'song' ? origin : 0}
+          onClose={() => setSource(false)}
+        />
+      )}
     </div>
   );
 }
@@ -827,13 +874,15 @@ export function App(): JSX.Element {
 function SourceModal({
   song,
   transport,
+  origin,
   onClose,
 }: {
   song: Song;
   transport: Transport;
+  origin: number;
   onClose: () => void;
 }): JSX.Element {
-  const text = useMemo(() => songText(song), [song]);
+  const text = useMemo(() => songText(song, origin), [song, origin]);
 
   /**
    * ❗**A copy button has to be able to say it failed.** `navigator.clipboard` is undefined outside a

@@ -342,13 +342,14 @@ export function sectionDoc(song: Song, sectionId: SectionId, hushed = false): Do
  *   function, and `eval.ts`'s `callable` requires one — so the obvious spelling throws
  *   `VocabularyError: silence` despite `silence` being in the vocabulary.
  */
-export function songDoc(song: Song, hushed = false): Doc {
+export function songDoc(song: Song, hushed = false, origin = 0): Doc {
   const sections = new Map(song.sections.map((s) => [s.id, s]));
+  const shift = originShift(song, origin);
   return doc(
     song.tracks.map((t) =>
       layer(
-        chain(
-          call(
+        {
+          source: call(
             'arrange',
             ...song.song.map((occ) => {
               const s = sections.get(occ.sectionId);
@@ -356,7 +357,21 @@ export function songDoc(song: Song, hushed = false): Doc {
               return section(bars, entryChain(song, t, s, bars));
             }),
           ),
-        ),
+          // ❗**`late` after `arrange`, and it is what makes "play the song" start at bar 1.**
+          //
+          // `cyclist`'s cycle counter is reset only by `stop()`; `setPattern` does not touch it, and
+          // `engine.now()` is the free-running `scheduler.now()`. So pressing play at bar 137 would
+          // otherwise start the arrangement at `137 mod total` — mid-chorus, with nothing wrong and
+          // nothing to blame. `SONG-MODEL.md` §3.4's three options were this, a scheduler stop/start,
+          // and accepting live-transport semantics. This one is the only one that keeps **P1**: a
+          // stop/start genuinely restarts at cycle 0 and costs a gap in the audio, which is the one
+          // thing this editor promises never to do.
+          //
+          // It is `origin mod total` rather than `origin`, because the arrangement's period *is*
+          // `total` — the two are the same pattern, and the small number keeps the emitted source
+          // readable and the rational arithmetic cheap.
+          ops: shift === 0 ? [] : [op('late', lit(shift))],
+        },
         {
           id: t.id,
           name: t.name ?? t.sound,
@@ -449,6 +464,22 @@ function entryChain(song: Song, track: Track, s: Section | undefined, bars: numb
  */
 const SILENCE: Chain = chain(signal('silence'));
 
+/**
+ * The arrangement's offset in absolute cycles, reduced into `[0, total)`.
+ *
+ * Exported because the playhead has to subtract exactly what `songDoc` added — two derivations of
+ * one number is the `tieCells` lesson, and here it would show as the marker sitting a section away
+ * from the music.
+ */
+export function originShift(song: Song, origin: number): number {
+  const total = songLength(song);
+  if (total <= 0 || !Number.isFinite(origin)) return 0;
+  // Rounded to a sensible number of places: `origin` is a cycle boundary in practice, but a float
+  // straight off the audio clock would otherwise put a 17-digit literal in the emitted source and in
+  // every `Fraction` built from it.
+  return Number((((origin % total) + total) % total).toFixed(6));
+}
+
 /** Total length of the arrangement in cycles — what the playhead is a position within. */
 export const songLength = (song: Song): number =>
   song.song.reduce((n, occ) => n + Math.max(1, Math.floor(sectionOf(song, occ)?.bars ?? 1)), 0);
@@ -515,8 +546,10 @@ export function songVoices(song: Song): { sound: string; variant: number }[] {
 }
 
 /** The song as Strudel source. One `$:` per track, each an `arrange` of its sections. */
-export function songText(song: Song): string {
+export function songText(song: Song, origin = 0): string {
   const placed = placeSong(song);
+  const shift = originShift(song, origin);
+  const tail = shift === 0 ? '' : `.late(${shift})`;
   const lines = song.tracks.map((t) => {
     const entries = placed.map((p) => {
       const partId = p.section === undefined ? null : (p.section.parts[t.id] ?? null);
@@ -527,7 +560,7 @@ export function songText(song: Song): string {
           : `${rowText(rowOf(t, part), song.base, song.key)}.ribbon(0, ${p.bars})`;
       return `  [${p.bars}, ${body}]`;
     });
-    return `${t.muted ? '// ' : ''}$: arrange(\n${entries.join(',\n')}\n)`;
+    return `${t.muted ? '// ' : ''}$: arrange(\n${entries.join(',\n')}\n)${tail}`;
   });
   return [`setcps(${Number(song.cps.toFixed(4))})`, ...lines].join('\n');
 }

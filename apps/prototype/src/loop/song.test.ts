@@ -42,6 +42,7 @@ import {
   freeOrbit,
   moveTrack,
   newId,
+  originShift,
   partUsage,
   placeSong,
   removeSection,
@@ -486,6 +487,46 @@ describe('songDoc — the three things that are only true when it runs', () => {
     song = applyEdit(song, { kind: 'song.insert', sectionId: first(song), at: 1 });
     const d = songDoc(song);
     for (const c of [0, 1, 2, 3]) expect(fingerprint(d, c + 4)).toEqual(fingerprint(d, c));
+  });
+
+  /**
+   * ❗**Open decision 2.** There is no way to *set* `cyclist`'s cycle counter — `stop()` is the only
+   * thing that resets it and `setPattern` does not — so pressing **song** at bar 137 would start the
+   * arrangement at `137 mod total`, which is somewhere in the middle of it. `songDoc` takes an
+   * origin and emits `.late(origin mod total)`.
+   *
+   * The assertion is the only one that means anything: what plays at absolute cycle `origin` must be
+   * what plays at cycle 0 with no origin at all — bar 1, whatever the clock says.
+   */
+  test('an origin puts bar 1 of the song wherever the transport happens to be', () => {
+    let song = songFromLoop({
+      cps: 0.5,
+      base: 4,
+      key: { tonic: 'C', mode: 'minor' },
+      rows: [rowFrom('r1', 'bd', 'x...')],
+    });
+    song = applyEdit(song, { kind: 'section.update', sectionId: first(song), patch: { bars: 2 } });
+    song = duplicateSection(song, first(song)).song;
+    const b = song.sections[1]!.id;
+    song = applyEdit(song, { kind: 'section.setPart', sectionId: b, trackId: song.tracks[0]!.id, partId: null });
+    // A ‖ silence, two bars each. Section A sounds; section B does not.
+    expect(songLength(song)).toBe(4);
+
+    const plain = songDoc(song);
+    const sounds = (d: Doc, c: number) => haps(d, c, c + 1).length > 0;
+    expect([0, 1, 2, 3].map((c) => sounds(plain, c))).toEqual([true, true, false, false]);
+
+    // Pressed at bar 138: `138 mod 4` is 2, so with no origin the song starts on section B — the
+    // silent one — and the player hears two bars of nothing before anything happens.
+    expect([138, 139, 140, 141].map((c) => sounds(plain, c))).toEqual([false, false, true, true]);
+    const shifted = songDoc(song, false, 138);
+    expect([138, 139, 140, 141].map((c) => sounds(shifted, c))).toEqual([true, true, false, false]);
+  });
+
+  test('the origin reduces modulo the arrangement, because that is its period', () => {
+    const song = starterSong();
+    expect(originShift(song, songLength(song) * 3)).toBe(0);
+    expect(originShift(song, -1)).toBe(songLength(song) - 1);
   });
 
   test('a hushed document is silent without stopping anything', () => {
