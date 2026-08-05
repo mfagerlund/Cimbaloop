@@ -167,7 +167,7 @@ function FilterField({ lpf, onFilter }: { lpf: Filter; onFilter: (f: Filter) => 
               onChange={(e) => set({ shape: e.target.value as SweepShape })}
             >
               {SWEEP_SHAPES.map((s) => (
-                <option key={s.id} value={s.id}>
+                <option key={s.id} value={s.id} title={s.hint}>
                   {s.label}
                 </option>
               ))}
@@ -738,7 +738,21 @@ export function RowMenu({
   const offered = NUDGES.some((n) => Math.abs(n - nudge) < 1e-9) ? NUDGES : [...NUDGES, nudge].sort((a, b) => a - b);
 
   return (
-    <Popover anchor={anchor} title={`track — ${row.sound}`} onClose={onClose}>
+    /**
+     * ❗**Two columns, and the panel is `wide` to hold them.** This is the tallest panel in the
+     * editor — eight fields before the filter on a pitched track — and the sweep added four more and
+     * a drawing, which put its foot off the bottom of the window. Re-placing it cannot help a panel
+     * taller than the viewport; only being shorter can. Reported twice, the second time with a
+     * screenshot, which is what a layout claim takes.
+     *
+     * The split is by *what the control is about*, not by length: the left column is *what the track
+     * plays* — its register, its notes, when they land — and the right is *how it sounds*. The filter
+     * is the bottom of the right column, so the sweep grows into the space below it rather than
+     * pushing every other control down the page.
+     */
+    <Popover anchor={anchor} title={`track — ${row.sound}`} onClose={onClose} wide>
+      <div className="pop__cols">
+      <div className="pop__col">
       {row.pitched && (
         <>
           <Field
@@ -811,22 +825,6 @@ export function RowMenu({
         </>
       )}
 
-      {/* ❗Gain lives here and not on the row, because on the row it was 4.5rem wide — about nine
-          pixels per 0.05 step, which is not a control, it is a guess. A slider is the one widget
-          whose usability *is* its width, so it belongs wherever there is width to give it. */}
-      <Field label="gain" hint="How loud the track is, before any step overrides it.">
-        <input
-          className="slider"
-          type="range"
-          min={0}
-          max={1}
-          step={0.05}
-          value={row.gain}
-          onChange={(e) => onRow({ gain: Number(e.target.value) })}
-        />
-        <span className="readout">{row.gain.toFixed(2)}</span>
-      </Field>
-
       <Field
         label="span"
         hint="Read the track over this many cycles — every step lasts that much longer. Note it does not skip cycles: to rest for a bar, leave the track's later steps empty."
@@ -863,22 +861,6 @@ export function RowMenu({
           {row.shift === 0 ? '—' : `${row.shift > 0 ? '+' : '−'}${Math.abs(row.shift).toFixed(4)}`}
         </span>
       </Field>
-
-      <Field label="speed" hint="Playback rate for every step that does not set its own.">
-        <select
-          className="pick"
-          value={row.speed}
-          onChange={(e) => onRow({ speed: Number(e.target.value) })}
-        >
-          {SPEEDS.map((s) => (
-            <option key={s} value={s}>
-              {s}×
-            </option>
-          ))}
-        </select>
-      </Field>
-
-      <FilterField lpf={row.lpf} onFilter={(lpf) => onRow({ lpf })} />
 
       <Field label="rev" hint="Play the cycle backwards.">
         <button
@@ -920,6 +902,44 @@ export function RowMenu({
           </button>
         </span>
       </Field>
+      </div>
+
+      <div className="pop__col">
+        {/* ❗Gain lives here and not on the row, because on the row it was 4.5rem wide — about nine
+            pixels per 0.05 step, which is not a control, it is a guess. A slider is the one widget
+            whose usability *is* its width, so it belongs wherever there is width to give it. */}
+        <Field label="gain" hint="How loud the track is, before any step overrides it.">
+          <input
+            className="slider"
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={row.gain}
+            onChange={(e) => onRow({ gain: Number(e.target.value) })}
+          />
+          <span className="readout">{row.gain.toFixed(2)}</span>
+        </Field>
+
+        <Field label="speed" hint="Playback rate for every step that does not set its own.">
+          <select
+            className="pick"
+            value={row.speed}
+            onChange={(e) => onRow({ speed: Number(e.target.value) })}
+          >
+            {SPEEDS.map((s) => (
+              <option key={s} value={s}>
+                {s}×
+              </option>
+            ))}
+          </select>
+        </Field>
+
+        {/* Last in its column on purpose: the sweep unfolds four more controls and a drawing, and
+            here they grow into empty space instead of pushing everything below them off the page. */}
+        <FilterField lpf={row.lpf} onFilter={(lpf) => onRow({ lpf })} />
+      </div>
+      </div>
 
       {/* The two verbs that destroy something, in the one place they cannot be hit on the way past.
           They used to be a `clr` and an `×` parked in a column of their own past the end of every

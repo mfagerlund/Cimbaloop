@@ -310,13 +310,13 @@ export const isSweep = (f: Filter): f is Sweep => typeof f === 'object' && f !==
  * has no period, which is fine for the editor and disqualifies it as a level's removable layer
  * (P8/O9). Stated here so the disqualification is a known property rather than a later surprise.
  */
-export const SWEEP_SHAPES: readonly { id: SweepShape; label: string }[] = [
-  { id: 'sine', label: 'sine — smooth, in and out' },
-  { id: 'saw', label: 'saw — climb, then drop' },
-  { id: 'perlin', label: 'perlin — a wander, never the same' },
-  { id: 'tri', label: 'tri — up and down, evenly' },
-  { id: 'cosine', label: 'cosine — sine, starting at the top' },
-  { id: 'square', label: 'square — a gate, two values' },
+export const SWEEP_SHAPES: readonly { id: SweepShape; label: string; hint: string }[] = [
+  { id: 'sine', label: 'sine — smooth', hint: 'Smooth, in and out. Half the sweeps in the corpus.' },
+  { id: 'saw', label: 'saw — rise, drop', hint: 'Climbs the whole way, then drops back at the seam.' },
+  { id: 'perlin', label: 'perlin — wanders', hint: 'A wander that never repeats. There is no line to draw.' },
+  { id: 'tri', label: 'tri — up and down', hint: 'Up over the first half of the pass, down over the second.' },
+  { id: 'cosine', label: 'cosine — from top', hint: 'A sine that begins at the top of its travel rather than the middle.' },
+  { id: 'square', label: 'square — a gate', hint: 'Two values and nothing between them — a gate, not a sweep.' },
 ];
 
 /** Cycles per pass. The corpus is bimodal — 1 is a sweep per cycle, 8 and 16 are arrangement-scale. */

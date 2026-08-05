@@ -1939,6 +1939,25 @@ kbd {
   gap: 0.5rem;
 }
 
+/* Two columns for the panel that has too many fields to be a list — see `RowMenu`.
+ *
+ * `auto-fit` with a floor rather than a flat `1fr 1fr`: `.pop`'s own `max-width: calc(100vw - 1rem)`
+ * can squeeze a wide panel below two usable columns, and a select at 7rem is not a control. Below
+ * the floor the two columns stack, which is the panel as it was. */
+.pop__cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  align-items: start;
+  gap: 0.45rem 0.9rem;
+}
+
+.pop__col {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
 .pop__label {
   font: 0.7rem var(--mono);
   letter-spacing: 0.09em;
@@ -1989,9 +2008,16 @@ kbd {
   color: var(--ink-faint);
 }
 
-/* Why a control declined — see `.lib__why`. A rule nobody wrote down reads as a broken panel. */
+/* Why a control declined — see `.lib__why`. A rule nobody wrote down reads as a broken panel.
+   The indent is `.pop__field`'s label column plus its gap, so the sentence starts under the control
+   it is about rather than under the word `LPF`. Named once here and used by `.sweep` too. */
+.pop__why,
+.sweep {
+  margin-left: calc(3.2rem + 0.5rem);
+}
+
 .pop__why {
-  margin: -0.15rem 0 0 3.7rem;
+  margin-top: -0.15rem;
   font: 0.72rem var(--mono);
   color: var(--ink-faint);
 }
@@ -2006,7 +2032,6 @@ kbd {
 
 .sweep {
   position: relative;
-  margin-left: 3.7rem;
   height: 2.6rem;
   border: 1px solid var(--line);
   border-radius: 4px;
