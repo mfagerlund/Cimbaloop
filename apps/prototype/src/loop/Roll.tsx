@@ -36,8 +36,6 @@
  * stopping. `noteRuns` walks the cells once and hands back exactly what each box needs to know.
  */
 import type { CSSProperties, JSX, RefObject } from 'react';
-import { RollHelp } from './Help.tsx';
-import { Info } from './Info.tsx';
 import { MAX_DEGREE, MIN_DEGREE } from './instruments.ts';
 import {
   type Row,
@@ -410,18 +408,19 @@ export function Roll({
         );
       })}
 
-      {/* ❗One line and an ⓘ, where this was a five-clause paragraph under *every* open roll.
-          Two reasons it has to be short rather than absent: it sits inside a row whose width is
-          `max-content`, so every word is width the whole grid has to scroll; and the three gestures
-          named here are the ones a player reported as broken when they were only undiscoverable, so
-          naming them where the roll is *is* the fix. The detail is one click away. */}
-      <p className="roll__hint">
-        Click to place · drag a note to move it · the handle on its right end sets how long it is
-        held · right-click for a chord on that note
-        <Info title="The piano roll">
-          <RollHelp />
-        </Info>
-      </p>
+      {/* ❗**There is no instruction line here, and there was — under every open roll, repeated per
+          track.** It shrank from a five-clause paragraph to one line and an ⓘ and it was still
+          wrong, because the cost is per *instance*: open four pitched tracks and the same sentence
+          is on screen four times, taking a band of height off the music each time. No sequencer
+          prints its manual once per channel.
+
+          It was defensible only while the gestures it named were genuinely undiscoverable — and
+          that was fixed in the surface, not in the prose: the grip is drawn always rather than on
+          hover, it answers a click as well as a drag, and every box carries its own title. The
+          paragraph was the second half of that fix and outlived the first. What replaces it is the
+          `▸` toggle's own tooltip, which names the same three gestures on the button you press to
+          get here, once, and only while the pointer is on it. The manual is behind the top bar's ⓘ,
+          where `RollHelp` is included whole. */}
     </div>
   );
 }

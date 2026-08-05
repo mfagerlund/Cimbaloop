@@ -1209,30 +1209,38 @@ export function clearCell(loop: Loop, id: string, index: number): Loop {
 }
 
 /**
- * Twice the steps, with the pattern repeated into the new half — **the way you get a second bar.**
+ * `times` copies of the row, end to end — **the way you get a second bar.**
  *
  * A row's length is a *polymeter* (`{…}%base`), not a subdivision, so this does not play the row
- * twice as fast: 16 steps against an 8-step grid take two cycles, and 32 take four. Nothing sounds
- * different the moment you press it, and that is the point — you double in order to *vary* the
- * second half, and starting from a copy is the difference between an edit and a re-entry.
+ * faster: 16 steps against an 8-step grid take two cycles, and 32 take four. Nothing sounds
+ * different the moment you press it, and that is the point — you repeat in order to *vary* the
+ * later copies, and starting from a copy is the difference between an edit and a re-entry.
  *
  * Growing through the steps picker cannot do this: `setLength` pads with rests, because 16→17 or
- * 16→20 has no repeat to make and guessing one would be worse than a rest. Doubling is the one
+ * 16→20 has no repeat to make and guessing one would be worse than a rest. Repeating is the one
  * resize where "what goes in the new space" has an answer.
+ *
+ * ❗**`times`, not a `double` and a `triple`.** ×3 is the same edit with a different multiplier, and
+ * writing it as its own verb would have been two copies of the ceiling check, the `euclid` reset and
+ * the deep copy — three places for them to disagree. It also makes the odd multiplier reachable,
+ * which is the interesting one: a 4-step row tripled is 12 against an 8-step grid, so it takes three
+ * cycles to come round rather than the two that any power of two gives you.
  *
  * ❗The copy is a copy. `Cell` is treated immutably everywhere, so sharing the objects would work
  * today and break the first time something writes through one — and `degs` is an array, which is
  * the half that would be shared silently.
  */
-export function doubleRow(loop: Loop, id: string): Loop {
+export function repeatRow(loop: Loop, id: string, times: number): Loop {
   return mapRow(loop, id, (r) => {
-    if (r.cells.length === 0 || r.cells.length * 2 > MAX_LENGTH) return r;
+    if (r.cells.length === 0 || times < 2 || r.cells.length * times > MAX_LENGTH) return r;
     return {
       ...r,
       // The stored `(hits, steps)` spelling is a claim about a rhythm this no longer is: tiling
       // `(3,8)` twice is two copies of it, not `(6,16)` spread evenly. Same rule as every cell edit.
       euclid: null,
-      cells: [...r.cells, ...r.cells.map((c) => (c.degs === undefined ? { ...c } : { ...c, degs: [...c.degs] }))],
+      cells: Array.from({ length: times }, () =>
+        r.cells.map((c) => (c.degs === undefined ? { ...c } : { ...c, degs: [...c.degs] })),
+      ).flat(),
     };
   });
 }

@@ -37,7 +37,7 @@ import {
   type Loop,
   MAX_LENGTH,
   lengthOptions,
-  doubleRow,
+  repeatRow,
   MAX_SUB,
   NUDGES,
   type Row,
@@ -732,18 +732,20 @@ describe('editing', () => {
  * as long to come round rather than playing twice as fast. If it were a subdivision, `×2` would be a
  * tempo control wearing the wrong label — and the cells would look right either way.
  */
-describe('doubling a row', () => {
+describe('repeating a row', () => {
   const four = () => soloRow({ cells: rowFrom('r1', 'bd', 'x..x').cells }, 4);
 
-  test('the second half starts as a copy of the first', () => {
-    const r = doubleRow(four(), 'r1').rows[0]!;
-    expect(r.cells).toHaveLength(8);
-    expect(r.cells.slice(4).map((c) => c.on)).toEqual(r.cells.slice(0, 4).map((c) => c.on));
+  test('each copy starts identical to the first', () => {
+    const r = repeatRow(four(), 'r1', 3).rows[0]!;
+    expect(r.cells).toHaveLength(12);
+    const first = r.cells.slice(0, 4).map((c) => c.on);
+    expect(r.cells.slice(4, 8).map((c) => c.on)).toEqual(first);
+    expect(r.cells.slice(8).map((c) => c.on)).toEqual(first);
   });
 
   test('it takes twice as long to come round — it does not play twice as fast', () => {
     const before = four();
-    const after = doubleRow(before, 'r1');
+    const after = repeatRow(before, 'r1', 2);
     // Cycle 0 is untouched, and cycle 1 is where the copy lands. Were the row a subdivision rather
     // than a polymeter, cycle 0 would already hold all eight steps and this would read [0, .375].
     expect(cycleOnsets(before, 0, 0)).toEqual([0, 0.75]);
@@ -751,15 +753,48 @@ describe('doubling a row', () => {
     expect(cycleOnsets(after, 0, 1)).toEqual([0, 0.75]);
   });
 
+  /**
+   * ❗**The argument for offering ×3 at all — and the first version of this test asserted something
+   * false.** It claimed a tripled row drifts against the cycle, and read three different bars off
+   * the engine to prove it. It got three identical ones, correctly: *tiling never changes what you
+   * hear*, whatever the multiplier, because N copies of a periodic pattern is the same pattern. A
+   * repeat is silent by construction, which is the whole reason it is safe to press.
+   *
+   * What ×3 actually buys is an **odd number of bars**, which no sequence of doublings can reach: a
+   * three-cycle phrase where bar 3 can differ from bars 1 and 2. So the test edits one copy, which
+   * is the point of repeating in the first place, and reads the phrase length off the engine.
+   */
+  test('an odd multiple gives an odd number of bars, which no doubling can reach', () => {
+    const three = repeatRow(four(), 'r1', 3);
+    expect(three.rows[0]!.cells).toHaveLength(12);
+    // Silent until varied — this is the claim the first version of this test got backwards.
+    expect([0, 1, 2].map((c) => cycleOnsets(three, 0, c))).toEqual([
+      [0, 0.75],
+      [0, 0.75],
+      [0, 0.75],
+    ]);
+
+    // Now vary the third copy only. Its first step is step 8 — the row is 4 steps against a 4-step
+    // cycle, so each copy is exactly one bar.
+    const varied = clearCell(three, 'r1', 8);
+    const cycles = [0, 1, 2, 3].map((c) => cycleOnsets(varied, 0, c));
+    expect(cycles[0]).toEqual([0, 0.75]);
+    expect(cycles[1]).toEqual([0, 0.75]);
+    expect(cycles[2]).toEqual([0.75]);
+    // …and cycle 3 is cycle 0 again: a three-bar phrase. ×2 and ×2 again give four bars, never
+    // three, which is the whole reason this multiplier is offered next to that one.
+    expect(cycles[3]).toEqual(cycles[0]);
+  });
+
   test('the copy is a copy — a chord in the first half is not the same array as its twin', () => {
     const src = soloPitched({ cells: melodyRow('r1', 'sine', '0,2,4 3').cells }, 2);
-    const r = doubleRow(src, 'r1').rows[0]!;
+    const r = repeatRow(src, 'r1', 2).rows[0]!;
     expect(cellDegrees(r.cells[2]!)).toEqual([0, 2, 4]);
     expect(r.cells[2]!.degs).not.toBe(r.cells[0]!.degs);
   });
 
   test('it drops the euclid spelling, because two copies of (3,8) is not (6,16)', () => {
-    const r = doubleRow(applySpread(soloRow({}, 8), 'r1', 3), 'r1').rows[0]!;
+    const r = repeatRow(applySpread(soloRow({}, 8), 'r1', 3), 'r1', 2).rows[0]!;
     expect(r.euclid).toBeNull();
     // The rhythm itself survives — it is only the *spelling* that stopped being true.
     expect(r.cells.slice(8).map((c) => c.on)).toEqual(r.cells.slice(0, 8).map((c) => c.on));
@@ -767,22 +802,35 @@ describe('doubling a row', () => {
 
   test('it declines at the ceiling rather than growing without bound', () => {
     const long = setLength(soloRow({}, 8), 'r1', MAX_LENGTH / 2);
-    expect(doubleRow(long, 'r1').rows[0]!.cells).toHaveLength(MAX_LENGTH);
-    const full = doubleRow(long, 'r1');
-    expect(doubleRow(full, 'r1').rows[0]!).toBe(full.rows[0]!);
+    expect(repeatRow(long, 'r1', 2).rows[0]!.cells).toHaveLength(MAX_LENGTH);
+    const full = repeatRow(long, 'r1', 2);
+    expect(repeatRow(full, 'r1', 2).rows[0]!).toBe(full.rows[0]!);
+    // ×3 from half the ceiling is over it, and declines where ×2 does not — the guard is on the
+    // product, not on the multiplier.
+    expect(repeatRow(long, 'r1', 3).rows[0]!).toBe(long.rows[0]!);
   });
 
-  test('every length ×2 can reach still runs, and the picker can still show it', () => {
+  test('a multiplier below 2 is a no-op, not a truncation', () => {
+    const src = four();
+    // `×1` is nothing to do and `×0` would silently *empty the row*, which is `clr`'s job and not a
+    // length control's. Both return the row untouched rather than something plausible.
+    for (const times of [0, 1]) expect(repeatRow(src, 'r1', times).rows[0]!).toBe(src.rows[0]!);
+  });
+
+  test('every length either multiplier can reach still runs, and the picker can still show it', () => {
     for (const n of LENGTHS) {
-      if (n * 2 > MAX_LENGTH) continue;
-      const loop = doubleRow(setLength(starterLoop(), 'r1', n), 'r1');
-      const what = `${n} doubled`;
-      expect(loop.rows[0]!.cells, what).toHaveLength(n * 2);
-      expect(() => validateDoc(loopDoc(loop)), what).not.toThrow();
-      expect(() => evalDoc(loopDoc(loop), makeRuntime(FULL_VOCABULARY)), what).not.toThrow();
-      // ❗A `<select>` whose value is missing from its options renders blank — 20 doubled is 40, and
-      // 40 is not in `LENGTHS`. This is the assertion that the picker keeps showing a number.
-      expect(lengthOptions(n * 2), what).toContain(n * 2);
+      for (const times of [2, 3]) {
+        if (n * times > MAX_LENGTH) continue;
+        const loop = repeatRow(setLength(starterLoop(), 'r1', n), 'r1', times);
+        const what = `${n} ×${times}`;
+        expect(loop.rows[0]!.cells, what).toHaveLength(n * times);
+        expect(() => validateDoc(loopDoc(loop)), what).not.toThrow();
+        expect(() => evalDoc(loopDoc(loop), makeRuntime(FULL_VOCABULARY)), what).not.toThrow();
+        // ❗A `<select>` whose value is missing from its options renders blank — 20 doubled is 40,
+        // and 40 is not in `LENGTHS`. The picker is buttons now, built from the same list, so the
+        // assertion still holds: the current length is always offered.
+        expect(lengthOptions(n * times), what).toContain(n * times);
+      }
     }
   });
 });

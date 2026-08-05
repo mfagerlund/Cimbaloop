@@ -57,14 +57,12 @@
 import type { CSSProperties, JSX, RefObject } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { type Anchor, anchorAt } from './Popover.tsx';
-import { CellMenu, RowMenu, SpreadMenu } from './menus.tsx';
+import { CellMenu, LengthMenu, RowMenu, SpreadMenu } from './menus.tsx';
 import {
   type Cell,
   type CellControl,
   type ChordEdit,
-  MAX_LENGTH,
   type Loop,
-  lengthOptions,
   NUDGE_DENOM,
   type Row,
   cellDegrees,
@@ -134,8 +132,8 @@ export interface GridProps {
   /** Name and variant together — the sound browser never changes one without meaning the other. */
   onVoice: (id: string, sound: string, variant: number) => void;
   onLength: (id: string, length: number) => void;
-  /** Twice the steps, second half a copy of the first — the picker cannot express this. */
-  onDouble: (id: string) => void;
+  /** `times` copies of the row end to end — the picker cannot express this, it pads with rests. */
+  onRepeat: (id: string, times: number) => void;
   onSpread: (id: string, hits: number) => void;
   onClear: (id: string) => void;
   onRemove: (id: string) => void;
@@ -166,7 +164,8 @@ type Menu =
   | { kind: 'cell'; id: string; index: number; anchor: Anchor; deg?: number }
   | { kind: 'row'; id: string; anchor: Anchor }
   | { kind: 'sound'; id: string; anchor: Anchor }
-  | { kind: 'spread'; id: string; anchor: Anchor };
+  | { kind: 'spread'; id: string; anchor: Anchor }
+  | { kind: 'length'; id: string; anchor: Anchor };
 
 /**
  * What a drag is currently doing.
@@ -439,6 +438,16 @@ export function Grid(props: GridProps): JSX.Element {
           onPick={(sound, variant) => props.onVoice(menu.id, sound, variant)}
         />
       )}
+      {menu !== null && open !== undefined && menu.kind === 'length' && (
+        <LengthMenu
+          row={open}
+          base={props.loop.base}
+          anchor={menu.anchor}
+          onClose={close}
+          onLength={(n) => props.onLength(menu.id, n)}
+          onRepeat={(times) => props.onRepeat(menu.id, times)}
+        />
+      )}
       {menu !== null && open !== undefined && menu.kind === 'spread' && (
         <SpreadMenu
           row={open}
@@ -476,8 +485,6 @@ function RowView({
   onTranspose,
   onHold,
   onRow,
-  onLength,
-  onDouble,
   onClear,
   onRemove,
 }: GridProps & {
@@ -497,6 +504,8 @@ function RowView({
   onMenu: (m: Menu) => void;
 }): JSX.Element {
   const lit = litCells(row);
+  /** How many steps of this row sound — the density readout, true of any paint. */
+  const hits = lit.reduce((n, on) => (on ? n + 1 : n), 0);
   const variants = row.pitched ? melodicVariantCount(row.sound) : variantCount(row.sound);
   const file = sampleFile(row.sound, row.variant);
   const spread = matchedSpread(row);
@@ -521,59 +530,143 @@ function RowView({
 
   return (
     <div className={`row ${row.muted ? 'row--muted' : ''} ${row.pitched ? 'row--pitched' : ''}`}>
+      {/* ❗Two lines, in the height one line was being centred in. A cell is 2.6rem and the head's
+          controls are 1.6rem, so the row was already committed to a height it was not using — while
+          the same row's length, density and level lived in a 22rem tools column out past the music.
+          The numbers moved under the name; the tools column kept the two buttons that destroy
+          something, which are the ones that should not sit next to a readout you click to edit. */}
       <div className="row__head">
-        <button
-          type="button"
-          className={`row__mute ${row.muted ? 'row__mute--on' : ''}`}
-          onClick={() => onRow(row.id, { muted: !row.muted })}
-          title={row.muted ? 'unmute' : 'mute'}
-        >
-          {row.muted ? 'M' : '●'}
-        </button>
-        {/* ❗One button, not two `<select>`s. The pair cost the same width and could not do the one
-            thing choosing a sample requires — let you hear it. `sn` has 52 samples with names like
-            `ST3T7SA`; picking from that list blind was the complaint that produced `SoundMenu`. */}
-        <button
-          type="button"
-          className="pick pick--voice"
-          onClick={(e) => onMenu({ kind: 'sound', id: row.id, anchor: anchorAt(e) })}
-          aria-label="sound"
-          title={
-            row.pitched
-              ? `${melodicHint(row.sound)} — click to browse and hear them`
-              : `${soundHint(row.sound)}${file === undefined ? '' : ` · :${row.variant} is ${file}`} — click to browse and hear them`
-          }
-        >
-          <span className="pick__name">{row.sound}</span>
-          {variants > 1 && <span className="pick__n">:{row.variant}</span>}
-        </button>
-        {/* The octave is the pitched row's identity as much as its sound is — a bass and a lead can
-            be the same oscillator two octaves apart — so it sits in the head rather than three
-            clicks deep in a panel. The key it is an octave *of* is the loop's, in the transport. */}
-        {/* The roll toggle. On the row rather than in a global "show rolls" switch, because which
-            part you are working on is the thing that changes minute to minute. */}
-        {row.pitched && (
+        <div className="row__id">
           <button
             type="button"
-            className={`row__roll ${open ? 'row__roll--on' : ''}`}
-            onClick={onToggleRoll}
-            aria-expanded={open}
-            title={open ? 'collapse to one line' : 'open the piano roll — place chords, drag note ends'}
+            className={`row__mute ${row.muted ? 'row__mute--on' : ''}`}
+            onClick={() => onRow(row.id, { muted: !row.muted })}
+            title={row.muted ? 'unmute' : 'mute'}
           >
-            {open ? '▾' : '▸'}
+            {row.muted ? 'M' : '●'}
           </button>
-        )}
-        {row.pitched && (
+          {/* ❗One button, not two `<select>`s. The pair cost the same width and could not do the one
+              thing choosing a sample requires — let you hear it. `sn` has 52 samples with names like
+              `ST3T7SA`; picking from that list blind was the complaint that produced `SoundMenu`. */}
           <button
             type="button"
-            className="pick pick--oct"
+            className="pick pick--voice"
+            onClick={(e) => onMenu({ kind: 'sound', id: row.id, anchor: anchorAt(e) })}
+            aria-label="sound"
+            title={
+              row.pitched
+                ? `${melodicHint(row.sound)} — click to browse and hear them`
+                : `${soundHint(row.sound)}${file === undefined ? '' : ` · :${row.variant} is ${file}`} — click to browse and hear them`
+            }
+          >
+            <span className="pick__name">{row.sound}</span>
+            {variants > 1 && <span className="pick__n">:{row.variant}</span>}
+          </button>
+          {/* The roll toggle. On the row rather than in a global "show rolls" switch, because which
+              part you are working on is the thing that changes minute to minute. */}
+          {row.pitched && (
+            <button
+              type="button"
+              className={`row__roll ${open ? 'row__roll--on' : ''}`}
+              onClick={onToggleRoll}
+              aria-expanded={open}
+              // ❗The roll's three gestures, on the button that opens it — this is what replaced the
+              // instruction line that used to sit under *every* open roll. A tooltip on the way in
+              // costs no height, appears once, and is read at the moment it is needed; a paragraph
+              // per track is the same sentence four times over, permanently.
+              title={
+                open
+                  ? 'collapse to one line'
+                  : 'open the piano roll — click to place a note, drag it to move it, drag its right end to hold it longer, right-click for a chord on that note'
+              }
+            >
+              {open ? '▾' : '▸'}
+            </button>
+          )}
+          {/* The octave is the pitched row's identity as much as its sound is — a bass and a lead can
+              be the same oscillator two octaves apart — so it sits in the head rather than three
+              clicks deep in a panel. The key it is an octave *of* is the loop's, in the transport. */}
+          {row.pitched && (
+            <button
+              type="button"
+              className="pick pick--oct"
+              onClick={(e) => onMenu({ kind: 'row', id: row.id, anchor: anchorAt(e) })}
+              title={`Degree 0 of this row is ${loop.key.tonic}${row.octave}. The key is set for the whole loop, up in the transport.`}
+            >
+              {loop.key.tonic}
+              {row.octave}
+            </button>
+          )}
+          {/* Where a pitched row keeps those two, a drum row shows the sample's own filename — see
+              `.row__file`. `cr` is a ride and `hh:1` is a crash, and the key never said so. */}
+          {!row.pitched && file !== undefined && (
+            <span className="row__file" title={`:${row.variant} is ${file} — a pack key is a folder name, not a description, so this is the only label that says what you are hearing.`}>
+              {file}
+            </span>
+          )}
+        </div>
+
+        <div className="row__stats">
+          <button
+            type="button"
+            className="chip"
+            onClick={(e) => onMenu({ kind: 'length', id: row.id, anchor: anchorAt(e) })}
+            title={`${row.cells.length} steps. Shorter than the grid and the row wraps early — two rows of different lengths drift against each other. Click for the lengths, and for ×2 and ×3.`}
+          >
+            <span className="chip__k">len</span>
+            <span className="chip__v">{row.cells.length}</span>
+          </button>
+
+          {/* The spread button, as the number it was already about. `spread` ↔ `3/8` said either what
+              the control does or what the row is, never both; `hits 4/16` is true of any row and
+              lights when that paint happens to *be* a Euclidean spread. */}
+          <button
+            type="button"
+            className={`chip ${spread === null ? '' : 'chip--on'}`}
+            onClick={(e) => onMenu({ kind: 'spread', id: row.id, anchor: anchorAt(e) })}
+            title={
+              `${hits} of ${row.cells.length} steps sound. ` +
+              (spread === null
+                ? 'Click to place n hits as evenly as the steps allow — a Euclidean rhythm.'
+                : `This row is ${spread} of ${row.cells.length}, spread evenly.`) +
+              (row.pitched ? ' A spread places the rhythm and leaves your notes where they are.' : '')
+            }
+          >
+            <span className="chip__k">hits</span>
+            <span className="chip__v">
+              {hits}/{row.cells.length}
+            </span>
+          </button>
+
+          {/* ❗The one number here that was not on the row *anywhere* — gain lived behind the `⋯`
+              and could only be read by opening it. A mixer that will not say how loud a track is is
+              not a mixer. The slider stays in the panel, where there is width to make it a control
+              rather than a guess. */}
+          <button
+            type="button"
+            className="chip"
             onClick={(e) => onMenu({ kind: 'row', id: row.id, anchor: anchorAt(e) })}
-            title={`Degree 0 of this row is ${loop.key.tonic}${row.octave}. The key is set for the whole loop, up in the transport.`}
+            title={`How loud this row is, before any step overrides it. Click for the slider — and for span, nudge, speed, filter and reverse.`}
           >
-            {loop.key.tonic}
-            {row.octave}
+            <span className="chip__k">gain</span>
+            <span className="chip__v">{row.gain.toFixed(2)}</span>
           </button>
-        )}
+
+          <button
+            type="button"
+            className={`chip chip--more ${timed ? 'chip--on' : ''}`}
+            onClick={(e) => onMenu({ kind: 'row', id: row.id, anchor: anchorAt(e) })}
+            title={
+              timed
+                ? `Read over ${row.slow} cycle${row.slow === 1 ? '' : 's'}${row.shift === 0 ? '' : `, nudged ${nudge > 0 ? 'late' : 'early'}`} — and gain, speed, filter, reverse`
+                : 'span, nudge, speed, filter, reverse'
+            }
+          >
+            {timed
+              ? `${row.slow > 1 ? `/${row.slow}` : ''}${row.shift === 0 ? '' : nudge > 0 ? '›' : '‹'}`
+              : '⋯'}
+          </button>
+        </div>
       </div>
 
       {/* The nudge is *drawn*, not just stored: the strip slides by exactly the fraction of a cell
@@ -688,69 +781,10 @@ function RowView({
         })}
       </div>
 
+      {/* What is left out here after the head took the numbers: the two buttons that remove
+          something. Deliberately the residue rather than the leftovers — a readout you click to
+          edit and a button that empties the row should not be neighbours. */}
       <div className="row__tools">
-        <label className="tool">
-          <span className="tool__label">steps</span>
-          <select
-            className="pick pick--steps"
-            value={row.cells.length}
-            onChange={(e) => onLength(row.id, Number(e.target.value))}
-            title="How many steps this row has. Fewer than the grid and it wraps early — two rows of different lengths drift against each other."
-          >
-            {lengthOptions(row.cells.length).map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        {/* ❗Beside the steps picker rather than in the ⋯ panel, because it *is* a length control and
-            the one the picker cannot express: growing through the picker pads with rests, since
-            16→20 has no repeat to make. Doubling is the only resize where what goes in the new space
-            has an answer. */}
-        <button
-          type="button"
-          className="toggle"
-          onClick={() => onDouble(row.id)}
-          disabled={row.cells.length * 2 > MAX_LENGTH}
-          title={
-            row.cells.length * 2 > MAX_LENGTH
-              ? `${row.cells.length} steps is as long as a row goes — ${MAX_LENGTH} is the ceiling`
-              : `Repeat this row into ${row.cells.length * 2} steps, so the second half starts as a copy of the first. It takes twice as long to come round; nothing sounds different until you change it.`
-          }
-        >
-          ×2
-        </button>
-
-        {/* Either `spread` or `3/8` — never `spread 3/8`, because the label and the reading are the
-            same word's worth of width and the button is a fixed size for both. */}
-        <button
-          type="button"
-          className={`toggle toggle--fixed ${spread === null ? '' : 'toggle--on'}`}
-          onClick={(e) => onMenu({ kind: 'spread', id: row.id, anchor: anchorAt(e) })}
-          title={
-            (spread === null
-              ? 'Place n hits as evenly as the steps allow — a Euclidean rhythm.'
-              : `This row is ${spread} of ${row.cells.length}, spread evenly.`) +
-            // On a pitched row it paints the rhythm and keeps the notes; what it does not do is
-            // adopt the `(3,8)` spelling, which would force every hit to one degree. See `rowTree`.
-            (row.pitched ? ' It places the rhythm and leaves your notes where they are.' : '')
-          }
-        >
-          {spread === null ? 'spread' : `${spread}/${row.cells.length}`}
-        </button>
-
-        <button
-          type="button"
-          className={`toggle toggle--fixed ${timed ? 'toggle--on' : ''}`}
-          onClick={(e) => onMenu({ kind: 'row', id: row.id, anchor: anchorAt(e) })}
-          title={`gain ${row.gain.toFixed(2)} — and span, nudge, speed, filter, reverse`}
-        >
-          {timed
-            ? `${row.slow > 1 ? `/${row.slow}` : ''}${row.shift === 0 ? '' : nudge > 0 ? ' ›' : ' ‹'}`
-            : '⋯'}
-        </button>
         <button type="button" className="toggle" onClick={() => onClear(row.id)} title="clear row">
           clr
         </button>

@@ -30,8 +30,10 @@ import {
   type Cell,
   type CellControl,
   type ChordEdit,
+  MAX_LENGTH,
   MAX_SUB,
   NUDGES,
+  lengthOptions,
   type Row,
   SPANS,
   SPEEDS,
@@ -703,6 +705,113 @@ export function RowMenu({
           {row.rev ? 'reversed' : 'forwards'}
         </button>
       </Field>
+    </Popover>
+  );
+}
+
+const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+
+/** The multipliers offered. See the note on ×3 in `LengthMenu`'s header — it is not "the next one". */
+const REPEATS = [2, 3] as const;
+
+/**
+ * The length picker — how many steps the row has, and the one resize the list cannot express.
+ *
+ * It is a panel rather than the `<select>` it replaced because the two controls belong together and
+ * a select cannot hold both: growing through the list **pads with rests** (16→20 has no repeat to
+ * make), while `×2` **repeats** the row into a second bar. Same field, opposite answers to "what
+ * goes in the new space", and the difference is worth one sentence at the point of choosing.
+ *
+ * ❗The multipliers are sound as *length* controls only because a row is a polymeter — `{…}%base`
+ * keeps the step duration, so ×2 makes the row take twice as long to come round rather than playing
+ * twice as fast. Were the length a subdivision, the identical cell array would have made this a
+ * tempo control wearing the wrong label.
+ *
+ * ❗**×3 is worth having beside ×2, and not because it is the next number.** Every power of two
+ * lands back on the grid's own bar line, so doubling a 4-step row against an 8-step cycle gives you
+ * somewhere to put a variation and nothing else. An *odd* multiple does not divide the cycle: 4→12
+ * comes round every three cycles, which is a phrase length you would otherwise have to build by
+ * hand. The same reason the step list has 3, 6, 7, 9 and 11 in it.
+ */
+export function LengthMenu({
+  row,
+  base,
+  anchor,
+  onClose,
+  onLength,
+  onRepeat,
+}: {
+  row: Row;
+  /** Steps per cycle, so the panel can say whether this row wraps early or late. */
+  base: number;
+  anchor: Anchor;
+  onClose: () => void;
+  onLength: (n: number) => void;
+  /** `times` copies of the row end to end. One callback with a multiplier, not a verb per number. */
+  onRepeat: (times: number) => void;
+}): JSX.Element {
+  const steps = row.cells.length;
+
+  return (
+    <Popover anchor={anchor} title={`length — ${steps} steps`} onClose={onClose}>
+      <Field
+        label="steps"
+        hint="How many steps this row has. Growing it pads the new steps with rests; shrinking drops the ones off the end."
+      >
+        <span className="hits hits--wrap">
+          {lengthOptions(steps).map((n) => (
+            <button
+              key={n}
+              type="button"
+              className={`hits__b ${n === steps ? 'hits__b--sel' : ''}`}
+              onClick={() => onLength(n)}
+              title={
+                n === base
+                  ? `${n} steps — in step with the grid`
+                  : `${n} steps — wraps ${n < base ? 'early' : 'late'} against the ${base}-step grid, so it comes back into line every ${(n * base) / gcd(n, base)} steps`
+              }
+            >
+              {n}
+            </button>
+          ))}
+        </span>
+      </Field>
+
+      <Field
+        label="repeat"
+        hint="Tile the row into that many copies of itself. Nothing sounds different the moment you press it — the row simply takes that much longer to come round, and now there is somewhere to put the variation."
+      >
+        <span className="hits">
+          {REPEATS.map((times) => {
+            const to = steps * times;
+            const fits = to <= MAX_LENGTH;
+            return (
+              <button
+                key={times}
+                type="button"
+                className="hits__b"
+                onClick={() => onRepeat(times)}
+                disabled={!fits}
+                title={
+                  fits
+                    ? `${times} copies of this row, end to end — ${to} steps, coming round every ${to / gcd(to, base)} cycle${to / gcd(to, base) === 1 ? '' : 's'}`
+                    : `${to} steps is past the ${MAX_LENGTH} a row goes to`
+                }
+              >
+                ×{times}
+              </button>
+            );
+          })}
+        </span>
+      </Field>
+
+      <p className="pop__note">
+        A row&rsquo;s length is a polymeter, not a subdivision: the steps stay the same duration and
+        the row wraps sooner or later than the {base}-step cycle. That drift is a rhythm you did not
+        have to write out — and it is why <strong>×3</strong> is not just a bigger <strong>×2</strong>
+        . Doubling lands back on the grid&rsquo;s own bar line; an odd multiple does not, so the row
+        comes round every three cycles instead of every one.
+      </p>
     </Popover>
   );
 }

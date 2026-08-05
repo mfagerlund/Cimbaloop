@@ -227,6 +227,66 @@ describe('the grid rules are actually wired up', () => {
   });
 });
 
+/** The declarations of one rule, by selector, with comments already stripped. */
+function ruleBody(selector: string): string {
+  const at = new RegExp(`${selector.replace(/[.\-]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(BODY);
+  expect(at, `${selector} has no rule at all`).not.toBeNull();
+  return at![1]!.replace(/\s+/g, ' ');
+}
+
+/**
+ * ❗**A sticky pane with a see-through background is a bug you cannot see until you scroll.**
+ *
+ * The head and the roll's degree gutter stay put while the grid scrolls horizontally under them —
+ * which is the whole reason a 32-step row is readable, since otherwise every track's name leaves the
+ * screen and what is left is identical squares. But stickiness and opacity are two independent
+ * declarations, and only the first one is obvious: drop the background and the cells slide *through*
+ * the track name, drop the `z-index` and they slide *over* it. Both look perfect at scroll 0, which
+ * is where a screenshot is taken.
+ *
+ * Three claims, no rendering: it sticks, it is opaque, and it out-ranks the cells (`z-index: auto`)
+ * and the grid rules (`0`) without reaching the popovers (`10`).
+ */
+describe('the track head survives a scroll', () => {
+  test.each(['.row__head', '.roll__deg'])('%s is sticky, opaque and above the cells', (selector) => {
+    const rule = ruleBody(selector);
+    expect(rule, `${selector} does not stick`).toContain('position: sticky');
+    expect(rule, `${selector} would let the cells scroll through it`).toMatch(
+      /background: var\(--panel[\w-]*\)/,
+    );
+    const z = /z-index: (\d+)/.exec(rule);
+    expect(z, `${selector} has no z-index — the cells paint over it`).not.toBeNull();
+    expect(Number(z![1]), `${selector} sits outside cells…popovers`).toBeGreaterThan(0);
+    expect(Number(z![1])).toBeLessThan(10);
+  });
+});
+
+/**
+ * ❗**The head is a fixed column and its contents are not, which is how the octave chip ended up half
+ * hidden behind step 1.**
+ *
+ * `--head-w` is one number that four other things measure from, so it is easy to add a control to
+ * the head and change nothing else — and the overflow lands on the *music*, not on the head. Line 1
+ * is the checkable half: every control on it declares a fixed width, so their sum plus the flex gaps
+ * is a number this can compare. Line 2's chips are content-sized and cannot be asserted statically;
+ * they are the reason for the slack this test leaves.
+ */
+describe('the track head fits its column', () => {
+  test('line 1 is narrower than --head-w', () => {
+    const width = (selector: string): number => {
+      const found = /(?:^| )(?:min-)?width: ([\d.]+)rem/.exec(ruleBody(selector));
+      expect(found, `${selector} has no fixed width — the head column cannot be budgeted`).not.toBeNull();
+      return Number(found![1]) * 16;
+    };
+    // A pitched row's head: mute, voice, roll toggle, octave, and the three gaps between them.
+    const controls = ['.row__mute', '.pick--voice', '.row__roll', '.pick--oct'].map(width);
+    const gap = Number(/gap: ([\d.]+)rem/.exec(ruleBody('.row__id'))![1]) * 16;
+    const needed = controls.reduce((a, b) => a + b, 0) + gap * (controls.length - 1);
+    const have = resolvePx('--head-w');
+    expect(needed, `the head's own controls are ${needed}px wide in a ${have}px column`).toBeLessThanOrEqual(have);
+  });
+});
+
 /**
  * Relative luminance of a `#rrggbb`, per WCAG — the only ordering that matches what an eye does.
  *
@@ -245,6 +305,56 @@ function luminance(colour: string): number {
   };
   return 0.2126 * ch(1) + 0.7152 * ch(3) + 0.0722 * ch(5);
 }
+
+/**
+ * ❗**A readout drawn faintly enough is not "subtle", it is absent — and it gets reported as the
+ * control being missing.**
+ *
+ * The track's length, hits and gain chips shipped as 8.8px of `--ink-faint` (2.92:1 against the
+ * panel) inside a `--line` border (1.27:1), and came back as "there used to be controls for setting
+ * steps — they're now missing". They were rendering. Every test was green, because nothing here can
+ * see a pixel and legibility is not a layout property.
+ *
+ * So it is asserted where it can be: on the tokens. These four are the readouts that are the **only
+ * place a fact appears** — no other surface says how long a row is, how many steps sound, how loud
+ * it is, or which file a drum key resolves to. That is the line: an annotation beside a big control
+ * may be faint (`.tool__label` is, deliberately), a sole carrier may not. 3:1 is WCAG's floor for
+ * large text and for anything non-textual; these are small, so it is a floor and not a target.
+ */
+describe('a readout that is the only copy of a fact is legible', () => {
+  const colourOf = (selector: string): string => {
+    const found = /(?:^| )color: var\((--[\w-]+)\)/.exec(ruleBody(selector));
+    expect(found, `${selector} sets no colour of its own — it inherits, and this cannot judge it`).not.toBeNull();
+    const token = declarations().find((d) => d.name === found![1]!);
+    expect(token, `${found![1]} is not declared`).toBeDefined();
+    return token!.value;
+  };
+  const ratio = (a: string, b: string): number => {
+    const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p) as [number, number];
+    return (x + 0.05) / (y + 0.05);
+  };
+
+  /** What all four of these sit on: the chips' own `--panel-lift`, and the row's `--panel` behind
+   *  `.row__file`. Judged against the lighter of the two is the wrong way round, so take the worse
+   *  case — whichever ground gives the smaller ratio. */
+  const grounds = ['--panel', '--panel-lift'].map((n) => {
+    const found = declarations().find((d) => d.name === n);
+    expect(found, `${n} is not declared`).toBeDefined();
+    return found!.value;
+  });
+
+  test.each(['.chip__k', '.chip__v', '.chip--more', '.row__file'])(
+    '%s reaches 3:1 against the panel it sits on',
+    (selector) => {
+      const ink = colourOf(selector);
+      const got = Math.min(...grounds.map((g) => ratio(ink, g)));
+      expect(
+        Number(got.toFixed(2)),
+        `${selector} is ${got.toFixed(2)}:1 — at this size that reads as texture, not as a value`,
+      ).toBeGreaterThanOrEqual(3);
+    },
+  );
+});
 
 /**
  * ❗The grid rules have to out-rank the borders they sit between, and the first version did not.

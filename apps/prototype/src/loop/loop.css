@@ -207,12 +207,6 @@ button {
   margin-left: auto;
 }
 
-/* Same reason as the two above: `2` and `32` are different widths and the row length changes. */
-.pick--steps {
-  flex: none;
-  width: 3.5rem;
-}
-
 .pick--variant {
   padding-inline: 0.15rem;
   color: var(--ink-dim);
@@ -280,14 +274,6 @@ kbd {
   border-radius: 5px;
   padding: 0.25rem 0.5rem;
   color: var(--ink-dim);
-}
-
-/* A tool button whose label changes with the row's state — `spread` ↔ `3/8`, `⋯` ↔ `/2 ›`.
-   Sized once for the longest label so the buttons after it do not slide sideways when a row is
-   edited, which made two rows' tools disagree about where anything was. */
-.toggle--fixed {
-  min-width: 4rem;
-  text-align: center;
 }
 
 .toggle:hover:not(:disabled) {
@@ -386,10 +372,17 @@ kbd {
    * step 1 in two different places.
    *
    * ❗Sized for the **widest** head there is, which is a pitched row's — mute (1.5) + voice (8) +
-   * roll toggle (1.3) + octave (2.6) + three 0.4 gaps = 14.6rem, plus slack. A drum row leaves the
-   * remainder empty on purpose. It is one number because three things are measured from it and they
-   * were three literals that had to be edited together; adding a control to the head now means
-   * changing this and nothing else.
+   * roll toggle (1.3) + octave (2.6) + three 0.4 gaps = 14.6rem, plus slack. It is one number
+   * because four things are measured from it and they were four literals that had to be edited
+   * together; adding a control to the head now means changing this and nothing else.
+   *
+   * ❗**The second line is free width, and that is the whole reason the head can hold the row's
+   * numbers.** A cell is 2.6rem tall and the head's controls are 1.6rem, so a head laid out as one
+   * centred line left ~1rem of vertical space unused on every track — while the row's length, hits
+   * and gain sat out to the *right* of the cells, in a tools column that was 22rem wide and made
+   * every row that much longer. `.row__stats` puts them under the name instead: the same data, no
+   * extra height, and 17rem off the row. What is left in the tools column is the two destructive
+   * buttons, which is the one thing that should not be next to a readout you click to edit.
    *
    * ❗**`--head-w`, not `--head`, and the `-w` is load-bearing.** `--head` is already the playhead's
    * blue up in `:root`, so declaring a length under that name here **shadowed the colour for
@@ -399,14 +392,16 @@ kbd {
    * a change that was purely about column widths. `css.test.ts` now fails on any custom property
    * declared as both a colour and a length.
    *
-   * ❗**14.75rem and not 14.8, because `--rules-x` has to be a whole pixel.** Step 1 begins at
-   * `1px + --row-pad + --head-w + --head-gap`, and at 14.8rem that is 261.8px — so every grid rule,
-   * however carefully its own arithmetic lands on a boundary, is shifted 0.8px and antialiased into
-   * two half-bright ones. The `--cell` pitch and this offset both have to be integral or neither is
-   * worth doing. 0.8 + 14.75 + 0.7 = 16.25rem = 260px, plus the border, is 261. Still above the
-   * 14.6rem the widest head actually needs.
+   * ❗**A whole number of pixels, or the grid rules smear.** Step 1 begins at
+   * `1px + --row-pad + --head-w + --head-gap`, and at the 14.8rem this was first written as that is
+   * 261.8px — so every grid rule, however carefully its own arithmetic lands on a boundary, is
+   * shifted 0.8px and antialiased into two half-bright ones. The `--cell` pitch and this offset both
+   * have to be integral or neither is worth doing. 0.8 + 16 + 0.7 = 17.5rem = 280px, plus the
+   * border, is 281. Any multiple of 0.0625rem works; 14.8 is not one. `css.test.ts` resolves the
+   * whole `var()`/`calc()` chain and fails a fractional result, which is the only form of this that
+   * survives an edit.
    */
-  --head-w: 14.75rem;
+  --head-w: 16rem;
   /* The head's own gap to the cells. The roll's gutter reuses it, so the two agree by construction. */
   --head-gap: 0.7rem;
 }
@@ -516,11 +511,149 @@ kbd {
   opacity: 0.45;
 }
 
+/**
+ * The track head — two lines in the space one line used to centre itself in.
+ *
+ * ❗**Sticky, and that is what makes a 32-step row readable.** The grid is one horizontal scroller
+ * (it has to be: rows stay in vertical register), so scrolling out to step 30 used to take every
+ * track's name, mute and numbers off the left edge with it — leaving a field of identical amber
+ * squares with nothing saying which row was the kick. Stuck at the scrollport's left edge, the head
+ * is always the thing you are reading a step *of*. `z-index: 2` puts it over the cells passing
+ * underneath (they are `position: relative`, `z-index: auto`) and over `.grid__rules` at 0; the
+ * background has to be opaque for the same reason, and is the row's own so there is no seam when
+ * nothing is scrolled. The popovers are at 10/11 and still win.
+ *
+ * The shadow is permanent rather than only-when-stuck, which CSS cannot detect anyway: at rest it
+ * falls into `--head-gap` and reads as the head sitting a little above the grid, which it does.
+ */
 .row__head {
   grid-area: head;
   display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.15rem;
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: var(--panel);
+  box-shadow: 8px 0 8px -8px rgb(0 0 0 / 0.55);
+}
+
+/* Line 1 — who this track is. Fixed height so the two lines add up to the same number on every row
+   whatever they hold, which is what keeps a drum row and a pitched row the same height. */
+.row__id {
+  display: flex;
   align-items: center;
   gap: 0.4rem;
+  height: 1.6rem;
+}
+
+/**
+ * The sample's own filename, where a pitched row keeps its roll toggle and octave.
+ *
+ * ❗Not decoration and not padding for an empty slot: **a pack key is a folder name, not a
+ * description**. `cr` is a ride (`RIDED0`…), `hh:1` is a crash, and `sn`'s 52 entries are ROM codes
+ * describing nothing. Every one of those is a real name, an in-range variant, a well-formed hap and
+ * the wrong instrument — the failure that survived a full preset review. The filename is the only
+ * label that is ever the truth, so the row shows it rather than making you open the browser to find
+ * out what you are listening to.
+ */
+.row__file {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: right;
+  font: 0.65rem var(--mono);
+  letter-spacing: 0.02em;
+  /* Not `--ink-faint`, for the reason spelled out on `.chip`: this is the only place the sample's
+     real name appears, and a fact that is written nowhere else does not get the faintest ink. */
+  color: var(--ink-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Line 2 — what this track is doing, as numbers. */
+.row__stats {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+/**
+ * One number and what it is a number of, as a button that opens the panel that sets it.
+ *
+ * A chip is a *readout first*: the row's length, its density and its level used to be invisible
+ * unless you opened something, and a sequencer that will not tell you how loud a track is is not
+ * showing you the track. Clicking the value you are reading is then the shortest route to changing
+ * it — which is why three of these open panels that are also reachable elsewhere. That is a
+ * feature: an entry point labelled with the thing it edits beats a row of anonymous buttons.
+ *
+ * ❗**These shipped once as 8.8px of `--ink-faint` on a `--line` border, and were reported as the
+ * controls being *missing*.** The numbers are right: the label was 2.92:1 against the panel and the
+ * border 1.27:1, which is not "subtle" — at that size and that contrast a chip is texture. The
+ * mistake underneath was inventing a visual language for it: every other button in this editor is
+ * `--panel-lift` on `--line-strong`, so a control drawn any other way is not read as a control even
+ * when it is legible. Terse means *few words*, never *faint small ones*, and the whole point of
+ * moving these onto the row was that they be read at a glance. `css.test.ts` now fails a readout
+ * that is the only place a fact appears and is drawn below 3:1.
+ */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  height: 1.25rem;
+  padding: 0 0.3rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  background: var(--panel-lift);
+  color: var(--ink-dim);
+}
+
+.chip:hover {
+  border-color: var(--lit);
+}
+
+/* Lit when the value is not the row's default — a matched spread, a span or a nudge. The colour is
+   `--lit`, which `.row--pitched` redefines, so a chip agrees with its own track without knowing
+   which kind of track it is on. */
+.chip--on {
+  border-color: var(--lit);
+  background: rgb(224 163 63 / 0.12);
+}
+
+.chip--on .chip__v {
+  color: var(--lit);
+}
+
+/* What the number is a number of. Dimmer than the value and never smaller than this: it is the only
+   thing that says whether `4/16` is a density or a length. */
+.chip__k {
+  font: 0.58rem var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+}
+
+.chip__v {
+  font: 0.7rem var(--mono);
+  color: var(--ink);
+  /* The three chips sit in a column down the grid and are read against each other far more often
+     than they are read alone, so the digits have to line up. */
+  font-variant-numeric: tabular-nums;
+}
+
+/* `⋯` and `/2 ›` are different lengths, so it is sized once for the longer one — a button whose
+   label changes with the row's state must not change width with it, or editing one row moves
+   everything after it and two rows stop agreeing about where anything is. */
+.chip--more {
+  min-width: 2.6rem;
+  justify-content: center;
+  font: 0.7rem var(--mono);
+  color: var(--ink);
+}
+
+.chip--on.chip--more {
+  color: var(--lit);
 }
 
 .row__mute {
@@ -852,10 +985,17 @@ kbd {
 }
 
 /* The degree gutter *is* the head column, so the note boxes start exactly where the compact cells
-   above them do. */
+   above them do — and it sticks for the same reason the head does: scrolled out to step 30, a roll
+   whose lane labels have gone is a field of boxes with no pitch on it. Lanes touch (`gap: 0`), so
+   the per-lane shadows join into the one edge the head above them draws. */
 .roll__deg {
   flex: none;
   width: var(--head-w);
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: var(--panel);
+  box-shadow: 8px 0 8px -8px rgb(0 0 0 / 0.55);
   text-align: right;
   padding-right: 0.2rem;
   font: 0.68rem var(--mono);
@@ -1016,30 +1156,6 @@ kbd {
 .roll__grip:hover {
   background: var(--head);
   border-left-color: var(--head);
-}
-
-/**
- * ❗The `max-width` is not typographic — it is what lets this wrap at all.
- *
- * `.row` is `min-width: max-content` so the step strip is never squeezed, and under max-content
- * sizing a paragraph has no width to wrap against: it lays out on one line and *widens the row*,
- * pushing the grid's horizontal scrollbar out by the length of a sentence. Capping it caps its
- * contribution to the row's intrinsic width, so it wraps and costs the grid nothing.
- */
-/* `position: relative` for the same reason `.row__text` has it — text paints below a positioned
-   element, and the grid rules would otherwise be drawn through this line. */
-.roll__hint {
-  position: relative;
-  margin: 0.4rem 0 0;
-  padding-left: calc(var(--head-w) + var(--head-gap));
-  max-width: calc(58ch + var(--head-w) + var(--head-gap));
-  font-size: 0.72rem;
-  color: var(--ink-dim);
-}
-
-.roll__hint code {
-  font-family: var(--mono);
-  color: var(--lit);
 }
 
 /* ── source ─────────────────────────────────────────────────────────────────────────────── */

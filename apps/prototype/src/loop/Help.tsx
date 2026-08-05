@@ -2,9 +2,14 @@
  * The manual — every sentence the editor used to print across itself, in one file.
  *
  * Kept as components rather than strings so the keys stay `<kbd>` and the emphasis survives, and
- * kept together so that "what does the tool claim it does" is one file to read. Each export is the
- * body of one ⓘ; `EditorHelp` is the whole thing and includes the others, so the roll's own button
- * and the manual's roll section cannot drift apart.
+ * kept together so that "what does the tool claim it does" is one file to read. `EditorHelp` is the
+ * whole thing and includes the others, so a section that also has its own ⓘ somewhere in the app
+ * cannot drift from the manual's copy of it.
+ *
+ * ❗`RollHelp` no longer has a button of its own, and that is the point: it was reached from a line
+ * of prose under **every open roll**, which is the same sentence once per track. Explanation belongs
+ * in one place you can go to, or on the control itself as a tooltip — never repeated per instance of
+ * the thing it explains.
  *
  * House rule for anything added here: a sentence earns its place by answering something a player
  * actually asked. Three of the paragraphs below exist because a playtester said the gesture did not
@@ -158,21 +163,40 @@ export function EditorHelp(): JSX.Element {
         one-shot; <kbd>clr</kbd> empties it in one click when you know what you want.
       </p>
       <p>
-        <strong>
-          <kbd>×2</kbd> gives a row a second bar
-        </strong>{' '}
-        — twice the steps, with the second half starting as a copy of the first. Nothing sounds
-        different the moment you press it; the row simply takes twice as long to come round, and now
-        there is somewhere to put the variation. That is the difference between editing a bar and
-        typing one in again.
+        <strong>Every track carries its own numbers under its name</strong> — <kbd>len</kbd> how many
+        steps it has, <kbd>hits</kbd> how many of them sound, <kbd>gain</kbd> how loud it is, and{' '}
+        <kbd>⋯</kbd> for the rest. Each one is the value <em>and</em> the way to change it: click the
+        number you are reading. A chip lights when it is saying something other than the default — a
+        density that happens to be an even spread, a row read over two cycles, a row nudged off the
+        grid.
+      </p>
+      <p>
+        <kbd>len</kbd> also holds <strong>×2</strong> and <strong>×3</strong>, which give the row
+        more bars: the copies start identical to the first, so nothing sounds different the moment
+        you press it — the row simply takes that much longer to come round, and now there is
+        somewhere to put the variation. That is the difference between editing a bar and typing one
+        in again. <strong>×3</strong> is not just a bigger ×2: doubling can only ever give you two,
+        four or eight bars, and a <em>three</em>-bar phrase is unreachable any other way.
       </p>
       <p className="modal__aside">
         A row&rsquo;s length is a <em>polymeter</em>, not a subdivision, so a longer row keeps the
         same step duration and wraps later rather than playing faster. It is also why rows of
         different lengths drift against each other — a 3-step row against a 4-step grid comes back
-        into line every twelve steps, which is a rhythm you did not have to write out. Growing a row
-        through the <strong>steps</strong> picker pads it with rests instead, because 16 to 20 has no
-        repeat to make.
+        into line every twelve steps, which is a rhythm you did not have to write out. Picking a
+        length from the list pads with rests instead of repeating, because 16 to 20 has no repeat to
+        make.
+      </p>
+      <p>
+        A drum track shows its <strong>sample&rsquo;s filename</strong> beside its name, where a
+        pitched track keeps its roll toggle and octave. It is there because a pack key is a folder
+        name and not a description: <code>cr</code> is a ride, <code>hh:1</code> is a crash, and{' '}
+        <code>sn</code>&rsquo;s fifty-two entries are ROM codes. The filename is the only label that
+        is always the truth about what you are hearing.
+      </p>
+      <p>
+        The grid scrolls sideways when a row is longer than the window, and the track heads{' '}
+        <strong>stay put</strong> while it does — so at step 30 you can still see which row is the
+        kick.
       </p>
       <p>
         Everything is live. There is no apply button, and no point in the loop at which it stops to
