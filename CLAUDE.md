@@ -9,9 +9,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 build order is `docs/ROADMAP.md`, R0–R5.
 
 **R0 is SIGNED OFF (2026-08-05)** — the browser soak, its cache control, a positive control that
-proves the monitor, and a song-editor playtest that works out. **R1 (the local library — a song
-survives a browser restart) is next**; `ROADMAP.md` §R1 is the brief. Its §6 completeness contract
-and §4 mixer brief govern everything after.
+proves the monitor, and a song-editor playtest that works out.
+
+**R1 is BUILT (2026-08-05) and awaiting its countersign** — the editor keeps a **library** of songs,
+not one song. `Song` carries `projectId`/`createdAt`/`updatedAt` at `SCHEMA_VERSION = 2`, minted by
+`readSong` when absent so the v1 migration is the door every song already comes through. `library.ts`
+is the async `ProjectStore` (D14) with a map adapter, `idb.ts` the IndexedDB one, and the contract
+suite runs unchanged against both — the server implements the same five methods at R4. The
+countersign is a *human* gate (6–8 people, two sessions a week apart) and is the one thing left.
+**R2 next**, and its order is confirmed: the **sweep** first (`<shape>.range(lo,hi).slow(n)`), then
+`lpenv`/resonance, and the per-step lane last or never (§4.6.1).
 
 **The loop editor now does pitched rows as well as drums** (2026-08-04). A row carries `pitched`,
 and a cell is then a list of **scale degrees** rather than a hit: same click/drag, same wheel (pitch
@@ -76,6 +83,7 @@ node tools/ingest/period-histogram.mjs                    # ~1 min, EXECUTES the
 | `apps/prototype/` | Phase 0's vertical prototype, **built**. `runtime.ts` is the only file that imports Strudel and doubles as the stand-in for `vocab.ts`; `engine.ts` is the IR hot-swap; `tiles.ts` is the board's model — every edit is a pure `Chain → Chain`, so `tiles.test.ts` tests the board without a browser; `board/` is React (Option A). `level.test.ts` runs P3's winnability gate headlessly |
 | `apps/prototype/src/loop/` | The loop editor — the surface that replaced the board after the playtest. `model.ts` is the whole model (no React, no audio: rows in, `Doc` out); `samples.ts` is the curated drum half of the pack and `instruments.ts` the melodic half (oscillators + melodic samples + the key/mode/octave vocabulary). **A row is `pitched` or not**, and that one flag decides whether a cell is a hit or a scale degree |
 | `apps/prototype/src/loop/song.ts` | The song model — `Track`/`Part`/`Section`/`Occurrence`, `resolve`, `editRow`/`editPart`, `applyEdit`, `sectionDoc`/`songDoc`, `checkSong`, `songFits`. `Sections.tsx` is the two strips, `history.ts` undo, `storage.ts` the load boundary. `rebuild.test.ts` is the parse-count benchmark |
+| `apps/prototype/src/loop/library.ts` | R1's library — the async `ProjectStore` (D14), `memoryStore`, the pure verbs and `migrate`. `idb.ts` is the IndexedDB adapter, `useLibrary.ts` the React side, `Library.tsx` the panel behind **songs N**. `library.test.ts` runs one contract suite over **both** adapters under `fake-indexeddb`, and holds the source scan proving `readSong` is the only door |
 | `apps/prototype/src/soak/` | `ROADMAP.md` R0's browser soak — `npm run soak`. Mounts the **real editor** and drives its real markup for a stated duration, counting `skip query: too late`. `workload.ts` splits the pure schedule from the DOM driving; the cache toggle is the control run, which is **expected to fail** |
 | `tools/ingest/` | `extract-corpus.mjs` (text only), `period-histogram.mjs` (executes patterns, hardened child), `strudel-node-resolver.mjs`, `extract-samples.mjs` (→ `sample-pack.ts`) |
 
@@ -857,6 +865,27 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
   `useState(loadSong)` makes it simply what the session started as. Same family one door along:
   importing a file uses `reset`, not `set`, because undo crossing between two different pieces of
   music lands every later redo in whichever one the pointer happened to be in.
+
+- **🛑 `JSON.stringify` emits keys in INSERTION order, so two spellings of the same song produce
+  different bytes — and R1's acceptance test was a byte comparison.** `songFromLoop` declares
+  `createdAt` last, `shapeSong` writes it third, and `{...song, name}` moves whichever key it
+  touches; so a song that had merely been read back once no longer matched itself. The comparison
+  was reporting the *construction history of the object* rather than the music in it, which is the
+  opposite of what a persistence test is for. `serialiseSong` now sorts keys at every level (arrays
+  untouched — order is meaning there), which also stops a `Record` like `parts` rewriting its whole
+  entry because an edit happened to enumerate it differently. Generalisation: **before comparing
+  serialised forms, make the serialisation a function of the value alone**, or the test passes and
+  fails on facts about the program. Found by the test failing, not by review.
+
+- **The library is two writes per save, and the ORDER is the whole design.** `localStorage` keeps
+  *which song is open* — so the boot is still `useState(loadSong)`, a synchronous read in the
+  initialiser, which is the rule that stops the starter beat flashing over your work and stops the
+  load landing in the undo stack. IndexedDB keeps the shelf. Mirror first: a full disk or a private
+  window then costs the *list*, never the song on screen. ❗And `useLibrary`'s `mirror` is the
+  `ReadResult` the session already read, **not a fresh `loadSong()`** — `readSong` mints a new
+  `projectId` for a v1 payload on *every* read, so re-reading would file the migration under an id
+  the open document does not have and the next autosave would file it again under the id it does.
+  One upgrade, two library entries, and the copy you then open is the one that stops being updated.
 
 - **The playhead problem has a third answer: report the step, and let CSS interpolate.** The song
   strip's sweep glides at 60fps while React commits four to eight times a second, because the

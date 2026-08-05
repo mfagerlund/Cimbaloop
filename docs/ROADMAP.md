@@ -330,7 +330,7 @@ tick rather than merely in direction.
 
 ---
 
-### R1 — The local library
+### R1 — The local library ▸ BUILT 2026-08-05, awaiting countersign
 
 **Entry:** R0 signed off.
 
@@ -349,12 +349,34 @@ tick rather than merely in direction.
   IndexedDB is async. Either gate the boot or keep a `last-open` mirror in `localStorage`. Reading
   the autosave in an effect renders the starter beat first and puts the load in the undo stack.
 
+**Built 2026-08-05.** `song.ts` carries the three identity fields at `SCHEMA_VERSION = 2`;
+`library.ts` is the interface plus a map adapter, `idb.ts` the IndexedDB one, `useLibrary.ts` the
+React side and `Library.tsx` the panel behind **songs N** in the transport. The contract suite runs
+unchanged against both adapters.
+
+❗**One finding worth carrying forward: `serialiseSong` now sorts keys at every level.** R1's own
+acceptance test compares bytes across a save and a reload, and `JSON.stringify` emits keys in
+*insertion* order — so a freshly built song and the same song read back differed by nothing but
+where `createdAt` happened to be declared. A byte comparison that also reports an object's
+construction history cannot prove a song survived, which is the one job it has here.
+
 **Signoff**
 
-- [ ] `readSong`/`checkSong` is the only path into the app for a stored song. No `JSON.parse(…) as Song` anywhere.
-- [ ] A song created, closed, reopened and duplicated survives a browser restart with byte-identical `serialiseSong` output.
-- [ ] The one-time migration is tested from a real v1 payload, and is idempotent.
-- [ ] Quota exhaustion produces a message, not a blank editor.
+- [x] `readSong`/`checkSong` is the only path into the app for a stored song. No `JSON.parse(…) as Song` anywhere.
+      Guarded by a **source scan** (`library.test.ts`, "there is one door") rather than a runtime
+      test, because the claim is about doors that have not been built yet.
+- [x] A song created, closed, reopened and duplicated survives a browser restart with byte-identical `serialiseSong` output.
+      ❗**Headlessly**, against the real adapter under `fake-indexeddb`, including a second
+      `idbStore` over the same database — which is what proves nothing is being held in a JS map
+      beside it. The fake is in-memory, so *a browser actually restarting* is the one part of this
+      line a test cannot make; it is checked by hand at the countersign below.
+- [x] The one-time migration is tested from a real v1 payload, and is idempotent.
+      It is `stamps()` inside `readSong`, not a separate pass — every path into the app already
+      comes through there, so there is no second door and no "have we migrated" flag to rot.
+- [x] Quota exhaustion produces a message, not a blank editor. Nothing in the store throws; a
+      failure is a value with a `fault` of `quota`/`unavailable`/`failed`, reported once per
+      distinct message, and the mirror is written *first* so a full disk costs the list rather than
+      the song on screen.
 - [ ] **Countersigned:** put in front of 6–8 people for two sessions a week apart. Success is at
       least five creating a second song, reopening the intended one, and recovering after a reload
       with **zero export/import coaching and no lost work**. ❗If people do not return to a second

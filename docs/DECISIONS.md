@@ -905,3 +905,45 @@ player found hard in the editor — a different surface, so it is not a substitu
 replacement. **The rule that would have prevented it: a playtest's write-up is part of the
 playtest.** An untranscribed session decays within a day, and a signoff box pointing at a memory is
 a box that can only ever be closed by declaring a loss.
+
+## D14 — The library is an interface with two implementations, and a song is dated by the thing that writes it
+
+*(Settled 2026-08-05, building R1. `ROADMAP.md` R1 is the brief; `library.ts` is the interface.)*
+
+`ProjectStore` is `COLLABORATIVE-SEQUENCER.md` §8.1's first application-owned interface, implemented
+by IndexedDB and by a map, and implemented again by a server at R4. Five decisions inside it are the
+ones a later session should not have to re-derive:
+
+- **Every method is async, including the ones IndexedDB could answer synchronously**, because a
+  server cannot — an interface whose local implementation is quietly synchronous accumulates callers
+  that all break at once, later, in a phase that is about something else.
+- **Nothing throws, and a read returns a `ReadResult`.** `readSong`'s reason for a load ("a load that
+  throws is a blank editor") holds harder for a write: an autosave fires on a timer nobody is
+  waiting for, and a `QuotaExceededError` escaping it tears down the render that fired it. And the
+  bytes in IndexedDB are exactly as untrusted as a file — R4's signoff says it outright, *the trust
+  boundary does not weaken because the bytes came from us* — so `read` goes back through `readSong`
+  and adapters store **serialised text**, never live objects. A map of live objects passes every
+  contract test while sharing structure with the caller, so a later edit retroactively changes what
+  was "saved": the exact illusion a store exists to dispel.
+- **`updatedAt` is stamped by the store, not by `applyEdit`.** A timestamp the edits maintain is a
+  timestamp in the undo stack — ctrl+Z would change when the song was modified — and every verb that
+  currently declines by identity would have to mint a new object to keep it honest, costing a render
+  and a full `evalDoc` per no-op. The document does not know what time it is; the thing that writes
+  it does.
+- **An imported file becomes a new project.** The alternative — a file *is* the project it was
+  exported from — makes re-importing an older export silently overwrite newer work, through the
+  button people press when they are already afraid of losing something. Minting costs a visible,
+  deletable duplicate. `createdAt` survives, because the music really was made then; the same rule
+  makes a v1 payload date from its `savedAt` rather than from now, so recovering old work does not
+  sort the library by when it was recovered.
+- **Two writes per save, mirror first.** `localStorage` keeps *which song is open* (so the boot is
+  still a synchronous read in a `useState` initialiser — the flash-and-undo-stack rule), IndexedDB
+  keeps the shelf. Ordering follows: a failed shelf write costs the list, never the song on screen.
+
+❗**And one finding that outlives R1: `serialiseSong` sorts keys at every level.** `JSON.stringify`
+emits in insertion order, so the same song serialised from `songFromLoop` and from `shapeSong`
+differed by where `createdAt` was declared — and R1's acceptance test is a byte comparison across a
+save and a reload. It was reporting the construction history of an object rather than the music in
+it. Arrays are untouched, because order is meaning there. Generalisation: **before comparing
+serialised forms, make the serialisation a function of the value alone** — otherwise the test passes
+or fails on facts about the program rather than about the data.
