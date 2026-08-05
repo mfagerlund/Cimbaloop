@@ -1,5 +1,15 @@
 # Cimbaloop
 
+**Cimbaloop is becoming a collaborative live loop sequencer:** two to four people editing the same
+piece at once, with projects, scenes, history, publishing and forks around the existing instrument.
+See the active [Collaborative Sequencer Plan](docs/COLLABORATIVE-SEQUENCER.md).
+
+The game direction below is retained as project history. Its prototype produced the sequencer and
+the research still explains many implementation decisions, but the game is no longer the intended
+product.
+
+## Previous direction
+
 A game that teaches you to build music loops by handing you a loop with a hole in it.
 
 A backing pattern plays. One layer is missing — the bassline, the hats, the counter-rhythm.
