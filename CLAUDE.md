@@ -5,8 +5,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Repository state
 
 **Phase 0 is COMPLETE. The exit criterion — a playtest with someone who is not us — passed
-2026-08-04, and the verdict was that it works well. Phase 1 (LoopGraph IR and roundtrip, the
-keystone) is next; `docs/PLAN.md` §Phase 1 is the brief.**
+2026-08-04, and the verdict was that it works well.** `PLAN.md`'s phase numbering is history; the
+build order is `docs/ROADMAP.md`, R0–R5.
+
+**R0 is SIGNED OFF (2026-08-05)** — the browser soak, its cache control, a positive control that
+proves the monitor, and a song-editor playtest that works out. **R1 (the local library — a song
+survives a browser restart) is next**; `ROADMAP.md` §R1 is the brief. Its §6 completeness contract
+and §4 mixer brief govern everything after.
 
 **The loop editor now does pitched rows as well as drums** (2026-08-04). A row carries `pitched`,
 and a cell is then a list of **scale degrees** rather than a hit: same click/drag, same wheel (pitch
@@ -82,9 +87,10 @@ IR hot-swap, live scoring, the ghost, five authored levels through P3's winnabil
 Option A's board (lanes as layers 1:1 with orbits, chains left to right, palette docked under the
 hole). `npm run prototype`. **It has been playtested by someone who is not us (2026-08-04) and it
 works** — that was the actual Phase 0 exit criterion, the one no amount of green tests substitutes
-for, and it is now met. ❗The *observations* from that session are not yet written down anywhere;
-if they still exist, they belong in `docs/DECISIONS.md` under Measured before they decay, because
-they are Phase 3's brief and nothing else in the repo records them.
+for, and it is now met. ❗The *observations* from that session were never written down and are
+**declared lost** (2026-08-05) — nobody remembered them when asked. The **2026-08-05 song-editor
+playtest** is Phase 3's brief in their place (`DECISIONS.md`, Measured). Rule that follows: **a
+playtest's write-up is part of the playtest**, or a signoff box ends up pointing at a memory.
 Everything else is answered, and `equiv` is now **implemented** as well as specified (its 36
 vectors run against the real engine; V21 came back falsified). The corpus is vendored (Spike C's coverage gate ✅ passes, the period
 histogram ❗ falsified the 16-cycle cap), the browser spikes are run (**S1** ✅ the sandboxed frame

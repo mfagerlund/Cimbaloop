@@ -892,3 +892,16 @@ correct, tested and documented, and it was still wrong on the surface:
   This is the same shape as the `:disabled` finding — a decline nobody drew — one surface up: a
   model behaviour nobody drew. The documentation was not missing; the **signal at the point of
   surprise** was.
+
+## Measured — the 2026-08-04 playtest observations are LOST, 2026-08-05
+
+Declared, not assumed. The Phase 0 playtest of 2026-08-04 passed and nobody wrote down what was
+observed; `CLAUDE.md` carried a ❗ asking for it and R0 carried a box waiting on it. Asked directly,
+nobody remembered it. It is **gone**, the box is closed as lost, and the 2026-08-05 song-editor
+session above is Phase 3's brief in its place.
+
+The cost is that we cannot say what a first-time player found hard on the board, only what today's
+player found hard in the editor — a different surface, so it is not a substitute, only a
+replacement. **The rule that would have prevented it: a playtest's write-up is part of the
+playtest.** An untranscribed session decays within a day, and a signoff box pointing at a memory is
+a box that can only ever be closed by declaring a loss.

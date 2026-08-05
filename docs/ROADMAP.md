@@ -248,7 +248,7 @@ Costs are **provisional estimates**, marked as such per house style. Nothing her
 
 ---
 
-### R0 — Close the gate that is already owed
+### R0 — Close the gate that is already owed ✅ SIGNED OFF 2026-08-05
 
 **Entry:** none. This is outstanding work, not new work.
 
@@ -314,11 +314,12 @@ tick rather than merely in direction.
 - [x] Playtest run; **it works out**. The one observation — a section cutting a part longer than
       itself, silently — is recorded under Measured and is built: `clippedIn`/`barsNeeded` and the
       `✂` on the section chip, amber and not red, because clipping is legal.
-- [ ] ❗The Phase 0 playtest observations from 2026-08-04, which `CLAUDE.md` records as never
-      written down, are recovered or **declared lost**. Nothing has surfaced; the standing
-      assumption is that they are gone and that the 2026-08-05 session above replaces them as
-      Phase 3's brief. Say so explicitly and close this.
-- [ ] **Countersigned:** the instrument holds under a real arrangement.
+- [x] ❗The Phase 0 playtest observations from 2026-08-04 are **declared LOST** (2026-08-05).
+      Nobody remembered them and nothing has surfaced; the 2026-08-05 session above is Phase 3's
+      brief in their place. Recorded under Measured with the rule that follows from it — **a
+      playtest's write-up is part of the playtest**, since a signoff box pointing at a memory can
+      only ever be closed by declaring a loss.
+- [x] **Countersigned:** the instrument holds under a real arrangement. — *Mattias, 2026-08-05.*
 
 *Estimate: 2–3 days, provisional.*
 
