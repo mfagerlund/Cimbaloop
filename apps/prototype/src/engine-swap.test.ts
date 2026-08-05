@@ -210,7 +210,11 @@ describe('the engine is held in state, so its arrival is a render', () => {
     // that cannot read current state. Everything else belongs in an effect keyed on `engine`.
     // Anchored on the real `boot(` call and stripped of comments — the first draft of this scan
     // matched the prose above it, which quotes the very shape it is looking for.
-    const call = /\bboot\(makeRuntime[\s\S]*?\.finally\(/.exec(src);
+    // ❗`makeRuntime` may now sit behind a default — `boot(runtime ?? makeRuntime(…))`, the seam
+    // `ROADMAP.md` R0's soak needs to boot the app with the evaluator cache off. So the anchor is
+    // "`boot(` with `makeRuntime` somewhere in its first argument", which the prose above cannot
+    // satisfy because it writes `boot(...)` and the `)` closes `[^)]*` first.
+    const call = /\bboot\([^)]*makeRuntime[\s\S]*?\.finally\(/.exec(src);
     expect(call, 'the boot(...) chain was not found').not.toBeNull();
     expect(call![0].replace(/\/\/[^\n]*/g, '')).not.toMatch(/\.setDoc\(|\.setSwapMode\(/);
   });

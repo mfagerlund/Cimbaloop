@@ -1,0 +1,162 @@
+/**
+ * The scripted workload — `ROADMAP.md` R0.
+ *
+ * ❗**Two halves, deliberately separated.** `plan(tick)` is pure and decides *what a person does
+ * when*; `perform` finds the element and dispatches the event. Only the second half can rot when the
+ * markup changes, and when it does it must **say so** rather than quietly measure an idle app — a
+ * soak whose selectors have gone stale reports a clean run, which is the most flattering possible
+ * failure. Hence `Outcome.found`, counted per kind and printed in the report.
+ *
+ * ## Why this shape of workload
+ *
+ * Not "an edit every frame for two minutes". That is harsher than any person and would fail without
+ * telling us anything about real use. The cycle below is what the editor is actually subjected to:
+ * bursts of painting at a human rate, one **slider drag at input-event rate**, a section switch, a
+ * mute, and a pause where somebody listens to what they just made.
+ *
+ * ❗The drag is the part R0 requires and the part that has already broken this app once: a
+ * `setSong` per pixel is one `evalDoc` per pixel, each re-parsing every part's mini string, on the
+ * thread Strudel's scheduler wakes on. `coalesce()` exists for exactly this and its floor is 60 ms,
+ * so a 1 s drag at 60 Hz should produce ~16 rebuilds rather than 60. If that ratio is wrong the
+ * soak is measuring a broken coalescer, not a slow evaluator.
+ *
+ * ❗**It drags `gain`, not `lpf`, and that is a finding rather than a shortcut.** The track's filter
+ * is a `<select>` today (`menus.tsx:705`) — there is no filter *knob* to drag, which is half of what
+ * R2 is for. `gain` is the right stand-in because the cost is identical: `sameTrack` lists `lpf` and
+ * `gain` side by side, so either invalidates the same `partChain` memo in the same way. When R2
+ * makes the filter continuous, this step changes its selector and nothing else.
+ */
+
+/** One thing a person does. Everything here is deterministic in `tick`. */
+export type Action =
+  | { kind: 'paint' }
+  | { kind: 'menu' }
+  | { kind: 'slide'; at: number }
+  | { kind: 'close' }
+  | { kind: 'section' }
+  | { kind: 'mute' };
+
+/** Driver period. 16 ms is one animation frame, i.e. the rate a real drag delivers input events. */
+export const TICK_MS = 16;
+
+/** Ticks in one repeating cycle of the script — 8 s. */
+export const CYCLE_TICKS = 500;
+
+/**
+ * What happens at `tick`, or `null` for a tick where nobody touches anything. Pure: the whole
+ * schedule is a function of the tick number, so a run is reproducible and the plan is testable
+ * without a browser.
+ *
+ * The cycle, in ticks (16 ms each):
+ *
+ * | | |
+ * |---|---|
+ * | 0–124 | painting, one every ~250 ms — a burst of eight steps |
+ * | 125 | open a track's panel |
+ * | 150–209 | **drag the gain slider, one input event per tick** |
+ * | 220 | close the panel |
+ * | 250 | switch to another section |
+ * | 260–384 | painting again, in the section just opened |
+ * | 400 | toggle a mute |
+ * | 401–499 | nothing. Somebody is listening |
+ */
+export function plan(tick: number): Action | null {
+  const t = tick % CYCLE_TICKS;
+  if (t < 125) return t % 16 === 0 ? { kind: 'paint' } : null;
+  if (t === 125) return { kind: 'menu' };
+  if (t >= 150 && t < 210) return { kind: 'slide', at: t - 150 };
+  if (t === 220) return { kind: 'close' };
+  if (t === 250) return { kind: 'section' };
+  if (t >= 260 && t < 385) return t % 16 === 4 ? { kind: 'paint' } : null;
+  if (t === 400) return { kind: 'mute' };
+  return null;
+}
+
+/** What `perform` did. `found: false` means the selector matched nothing — see the header. */
+export interface Outcome {
+  kind: Action['kind'];
+  found: boolean;
+}
+
+const pick = <T>(list: ArrayLike<T>, i: number): T | null => (list.length === 0 ? null : list[i % list.length]!);
+
+/** A real pointer event, so React's delegated listener treats it exactly as it treats a person's. */
+function press(el: Element): void {
+  el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, pointerId: 1 }));
+  el.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true, button: 0, pointerId: 1 }));
+}
+
+const click = (el: Element): void => {
+  el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
+};
+
+/**
+ * Apply one action to the live document.
+ *
+ * ❗`tick` is passed so successive actions of one kind hit *different* targets — always painting
+ * cell 0 of row 0 would toggle one step on and off and invalidate one part for the whole run, which
+ * is the cheapest possible workload wearing the costume of the intended one.
+ */
+export function perform(action: Action, tick: number, doc: Document = document): Outcome {
+  const found = (ok: boolean): Outcome => ({ kind: action.kind, found: ok });
+
+  switch (action.kind) {
+    case 'paint': {
+      const cells = doc.querySelectorAll('.cell');
+      // A prime stride, so the walk covers the grid instead of cycling a few columns.
+      const cell = pick(cells, Math.floor(tick / 16) * 7);
+      if (cell === null) return found(false);
+      press(cell);
+      return found(true);
+    }
+
+    case 'menu': {
+      // The `⋯` — last control in the head's readout strip, and the one that opens the track panel.
+      const more = doc.querySelectorAll('.row__stats button');
+      const el = pick(more, Math.floor(tick / CYCLE_TICKS) * 3 + more.length - 1);
+      if (el === null) return found(false);
+      click(el);
+      return found(true);
+    }
+
+    case 'slide': {
+      // Whatever range input the open panel put on screen. Deliberately not pinned to a label: the
+      // panel is the app's, and a selector that names a field would rot silently when it moves.
+      const slider = doc.querySelector<HTMLInputElement>('.pop input.slider');
+      if (slider === null) return found(false);
+      const min = Number(slider.min || 0);
+      const max = Number(slider.max || 1);
+      const step = Number(slider.step || 0.01);
+      // A sweep across the range and back, so the value genuinely changes on every event — React
+      // bails on a re-render when the value it is handed is the one it already has.
+      const phase = action.at / 60;
+      const raw = min + (max - min) * (phase < 0.5 ? phase * 2 : 2 - phase * 2);
+      slider.value = String(Math.round(raw / step) * step);
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+      return found(true);
+    }
+
+    case 'close': {
+      doc.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      // Escape is handled on `window` in places, so send it there too rather than guess which.
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      return found(true);
+    }
+
+    case 'section': {
+      const chips = doc.querySelectorAll('.sec');
+      const chip = pick(chips, Math.floor(tick / CYCLE_TICKS));
+      if (chip === null) return found(false);
+      click(chip);
+      return found(true);
+    }
+
+    case 'mute': {
+      const dots = doc.querySelectorAll('.row__mute');
+      const dot = pick(dots, Math.floor(tick / CYCLE_TICKS));
+      if (dot === null) return found(false);
+      click(dot);
+      return found(true);
+    }
+  }
+}

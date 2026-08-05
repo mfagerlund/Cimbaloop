@@ -156,6 +156,34 @@ export function makeRuntime(lookup: (name: string) => unknown, cached = true): R
   };
 }
 
+/** A `Runtime` that reports how many mini strings it has parsed. */
+export type Counting = Runtime & { parses: () => number };
+
+/**
+ * Wrap a runtime so krill parses can be counted.
+ *
+ * ❗**The primary number of every performance claim in this project is a count, not a time.**
+ * `rebuild.test.ts` counts parses per edit because a wall-clock mean on a laptop is noise and would
+ * report "no regression" whatever the truth; `ROADMAP.md` R0's browser soak counts them for the same
+ * reason, against a live scheduler. One wrapper, so the harness and the benchmark cannot disagree
+ * about what is being counted.
+ *
+ * It spreads the wrapped runtime, so `cache` — present or absent — carries through untouched. That
+ * matters: R0's control run is `makeRuntime(FULL_VOCABULARY, false)` wrapped in this, and a wrapper
+ * that rebuilt the object would have quietly restored the cache it exists to remove.
+ */
+export function counting(rt: Runtime): Counting {
+  let n = 0;
+  return {
+    ...rt,
+    mini: (source: string) => {
+      n += 1;
+      return rt.mini(source);
+    },
+    parses: () => n,
+  };
+}
+
 /**
  * `equiv`'s injected boundary. Note `Fraction(toString(q))` — the **string** form. Strudel's
  * `Fraction` wrapper silently ignores a second argument, so `Fraction(1, 96)` is `1`.

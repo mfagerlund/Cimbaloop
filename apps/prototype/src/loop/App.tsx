@@ -22,6 +22,7 @@
 import { type JSX, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isRoutineLog, onStrudelLog, warm } from '../audio.ts';
 import { type Engine, type SwapMode, boot } from '../engine.ts';
+import type { Runtime } from '@cimbaloop/loopgraph/eval';
 import { FULL_VOCABULARY, makeRuntime } from '../runtime.ts';
 import { Grid, type Menu } from './Grid.tsx';
 import { EditorHelp } from './Help.tsx';
@@ -103,7 +104,23 @@ interface Head {
 
 const STOPPED: Head = { step: null, occ: null, offset: 0 };
 
-export function App(): JSX.Element {
+export interface AppProps {
+  /**
+   * The runtime the engine evaluates with. Defaults to the full vocabulary with its caches on,
+   * which is the product.
+   *
+   * ❗It exists as a prop for exactly one caller: `ROADMAP.md` R0's soak owes an **uncached control
+   * run that is expected to fail**, and a soak that passes both ways has measured a gentle workload
+   * rather than a working cache. `makeRuntime(FULL_VOCABULARY, false)` is that control, and there is
+   * no other way to reach it — the call below is inside `start`. Note the cache is a field of the
+   * runtime *object*, beside the `lookup` that is the vocabulary (D12, escape shape 3), so handing
+   * one in cannot smuggle a pre-built `Pattern` past the whitelist: a caller who wants a different
+   * cache has to hand over a different vocabulary with it.
+   */
+  runtime?: Runtime | undefined;
+}
+
+export function App({ runtime }: AppProps = {}): JSX.Element {
   /**
    * ❗**The document, and the undo stack that owns it.** `useHistory` is `useState` plus a bounded
    * ring of previous values — §6's "or local undo keeps a bounded prior `Song` snapshot", which is
@@ -394,7 +411,7 @@ export function App(): JSX.Element {
     // cache fill, so a stale set costs a redundant fetch, while doing it *after* the engine is
     // installed costs a dropped hit in the first bar. The effect above keeps it current afterwards.
     const atClick = voices;
-    boot(makeRuntime(FULL_VOCABULARY), {
+    boot(runtime ?? makeRuntime(FULL_VOCABULARY), {
       onError: (err) => setError((err as Error).message),
     })
       .then(async (e) => {

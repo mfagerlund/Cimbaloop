@@ -1,0 +1,112 @@
+/**
+ * The harness's own chrome. Deliberately plain: it sits above the real editor, and anything
+ * expensive here would be load on the thread the run is measuring.
+ *
+ * ❗It declares no custom property of its own. `loop.css` owns that namespace, and a name declared
+ * in two places is the `--head` collision that silently deleted the playhead — a length shadowing a
+ * colour, invalid at computed-value time, so the whole declaration is dropped with no error.
+ */
+.soak {
+  padding: 0.75rem 1rem;
+  font: inherit;
+}
+
+.soak__top h1 {
+  margin: 0;
+  font-size: 1.1rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.soak__top p {
+  margin: 0.15rem 0 0.6rem;
+  font-size: 0.78rem;
+  opacity: 0.7;
+}
+
+.soak__ctl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.9rem;
+  align-items: center;
+  font-size: 0.82rem;
+}
+
+.soak__ctl label {
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.soak__ctl input[type='number'] {
+  width: 3.5rem;
+}
+
+.soak__note {
+  margin: 0.5rem 0 0;
+  font-size: 0.8rem;
+  opacity: 0.75;
+}
+
+.soak__nums {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.6rem 0;
+}
+
+.soak__n {
+  display: inline-flex;
+  gap: 0.35rem;
+  padding: 0.15rem 0.45rem;
+  border: 1px solid rgb(233 235 227 / 0.18);
+  border-radius: 0.25rem;
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.soak__n b {
+  font-weight: 500;
+  opacity: 0.55;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+/* A dropped tick is a hole in the music, so it is not a warning colour. */
+.soak__n--bad {
+  border-color: #d8756f;
+  color: #d8756f;
+}
+
+.soak__verdict {
+  margin: 0.4rem 0 0.8rem;
+  padding: 0.4rem 0.6rem;
+  border-left: 3px solid currentcolor;
+  font-size: 0.82rem;
+}
+
+.soak__verdict--ok {
+  color: #7ec97a;
+}
+
+.soak__verdict--bad {
+  color: #d8756f;
+}
+
+.soak__log {
+  margin-bottom: 0.8rem;
+  font-size: 0.72rem;
+}
+
+.soak__log pre {
+  max-height: 14rem;
+  overflow: auto;
+  margin: 0.3rem 0 0;
+  white-space: pre-wrap;
+}
+
+/* The editor below, fenced off so it is obvious which half is the instrument. */
+.soak__app {
+  border-top: 1px solid rgb(233 235 227 / 0.18);
+  padding-top: 0.5rem;
+}

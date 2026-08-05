@@ -183,6 +183,19 @@ claim is unverified.
   (`sameTrack` includes `lpf` and `gain`), re-parsing every section that track plays in, per 60 ms
   coalesce tick, on the scheduler's thread. That is the bug `coalesce()` exists for, and R2 is the
   most natural way to walk back into it. Measuring it here means R2 has a baseline.
+  ❗**There is no filter knob to drag.** The track's `lpf` is a `<select>` today
+  (`menus.tsx:705`) — which is half of what R2 is for. The soak drags **`gain`** instead, and the
+  substitution is exact rather than approximate: `sameTrack` lists `lpf` and `gain` side by side, so
+  either invalidates the same memo the same way. When R2 makes the filter continuous, the workload
+  changes one selector and the baseline still applies.
+
+**Built.** `npm run soak`, then press *run*. `apps/prototype/src/soak/` — `fixture.ts` builds the
+six-section song and seeds it through `serialiseSong` so the app's own `readSong` admits it,
+`workload.ts` splits the schedule (pure, tested) from the DOM driving (impure, and reports whether
+it found anything), `monitor.ts` patches the console because `skip query: too late` is not on the
+`strudel.log` channel, and `Soak.tsx` mounts the **real editor** and drives its real markup.
+`soak.test.ts` asserts everything the run's honesty depends on. The cache toggle is the control run;
+`App` takes a `runtime` prop for that and no other reason.
 - The **playtest**: a person builds a two-minute arrangement from four sections without opening the
   source panel.
 

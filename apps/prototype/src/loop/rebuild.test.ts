@@ -18,7 +18,7 @@
 import { describe, expect, test } from 'vitest';
 import { evalDoc, VocabularyError } from '@cimbaloop/loopgraph/eval';
 import type { Runtime } from '@cimbaloop/loopgraph/eval';
-import { FULL_VOCABULARY, makeRuntime, paletteVocabulary } from '../runtime.ts';
+import { type Counting, FULL_VOCABULARY, counting as count, makeRuntime, paletteVocabulary } from '../runtime.ts';
 import { type Loop, applySpread, paint, rowFrom, setSub } from './model.ts';
 import {
   type Song,
@@ -33,19 +33,14 @@ import {
   songFromLoop,
 } from './song.ts';
 
-/** A runtime that counts krill parses. Wraps the real one so nothing else about it differs. */
-function counting(cached = true): Runtime & { parses: () => number } {
-  const rt = makeRuntime(FULL_VOCABULARY, cached);
-  let n = 0;
-  return {
-    ...rt,
-    mini: (source: string) => {
-      n += 1;
-      return rt.mini(source);
-    },
-    parses: () => n,
-  };
-}
+/**
+ * A runtime that counts krill parses. Wraps the real one so nothing else about it differs.
+ *
+ * The wrapper itself now lives in `runtime.ts` beside `makeRuntime`, because `ROADMAP.md` R0's
+ * browser soak counts the same number against a live scheduler and the two must not be able to
+ * disagree about what they are counting.
+ */
+const counting = (cached = true): Counting => count(makeRuntime(FULL_VOCABULARY, cached));
 
 /** The pinned document: `tracks` tracks × `sections` sections × 16 steps. */
 function fixture(tracks: number, sections: number): Song {

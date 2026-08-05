@@ -18,7 +18,8 @@
     "spike:a": "vitest run spikes/a-headless",
     "spike:c": "vitest run spikes/c-parsing",
     "spike:browser": "vite --config spikes/vite.config.ts",
-    "prototype": "vite --config apps/prototype/vite.config.ts"
+    "prototype": "vite --config apps/prototype/vite.config.ts",
+    "soak": "vite --config apps/prototype/vite.config.ts --open /soak.html"
   },
   "devDependencies": {
     "@types/node": "^26.1.2",
