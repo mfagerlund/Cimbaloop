@@ -1,10 +1,10 @@
 # Cimbaloop — Song Model
 
-Status: **design settled, Stage 0 largely built.** Written 2026-08-05, revised twice the same day
-against independent review — round 1 falsified three of its claims and both of its supporting
-arguments, round 2 falsified two of the fixes and found a matching defect in `period.ts`. §4.1's
-open decision is now made (`ribbon` per entry) and shipped, together with the `period.ts` fix and
-its fixtures. What remains is Stage 1 onward.
+Status: **design settled, Stage 0 done.** Written 2026-08-05, revised twice the same day against
+independent review — round 1 falsified three of its claims and both of its supporting arguments,
+round 2 falsified two of the fixes and found a matching defect in `period.ts`. §4.1's open decision
+is made (`ribbon` per entry) and shipped; the seam is measured and both of §3.2's consequences are
+decided by that measurement rather than by argument. What remains is Stage 1 onward.
 
 This is the detailed brief for §4 of [COLLABORATIVE-SEQUENCER.md](COLLABORATIVE-SEQUENCER.md), which
 states the model in a paragraph. It exists because the change is not an addition to the editor's
@@ -214,16 +214,42 @@ losses and the truth is notes **bleeding across section boundaries**. `slotsOf` 
 the row's end and knows nothing about a section (`model.ts:558–580`), so this is reachable from the
 editor today.
 
-**Consequences to design against, not merely to record:**
+**❗The table above is bare `arrange`, and the emitted shape is not.** Every entry is wrapped in
+`ribbon(0, bars)` (§4.1), and the ribbon changes the seam as well as the phase, because the two
+constructions disagree about the `whole`:
 
-1. A negative `Row.shift` silently mutes the first hit of every section it plays in. Either the
-   emitted chain must compensate, or `shift < 0` is refused on a track whose part appears in a
-   multi-section song, or the loss is shown. Undecided — §11.
-2. An overhanging note is audible over the next section. For a drum row this is a flam; for a
-   `slow`ed melodic row it is a chord nobody wrote.
+```
+resetJoin (ribbon → restart):  inner_hap.whole.intersection(outer_hap.whole)   pattern.mjs:321
+_fastGap  (arrange → stepcat): clips the part, RECONSTRUCTS a longer whole     pattern.mjs:1833
+```
+
+`Hap.duration` comes off the `whole` and `hasOnset()` is `whole.begin == part.begin`, so those two
+lines decide both audible questions. Measured in `spikes/a-headless/09-section-seams.test.ts`:
+
+| | bare `arrange` | wrapped in `ribbon(0, n)` |
+|---|---|---|
+| an overhanging tie | rings its full length over the next section | **cut at the seam** |
+| a shifted row | the straddling step is **silently not triggered** | the step is **split, both halves sound** |
+| an unshifted row | exact | exact |
+
+**Consequences, both now decided:**
+
+1. **A shift makes the seam cut a step in two, and both halves sound** — nine attacks where the row
+   has eight steps, a flam at every section start. **Accepted, not compensated.** The alternative is
+   already available and is worse: applying the shift *outside* the ribbon restores the original
+   behaviour, in which the straddling step's `whole` begins before the seam, `hasOnset()` is false
+   and the hit is **silently dropped** once per section for as long as the shift is set. A gesture
+   that silently declines is indistinguishable from a broken one; an audible flam is diagnosable.
+   It also follows from §4.1 rather than contradicting it — a clip that loops wraps its edges, which
+   is what every hardware sequencer does. The spike pins the behaviour; saying so next to the shift
+   control is owed at Stage 3, since until the arrangement exists there is no seam to wrap at.
+2. **An overhanging note no longer escapes its section** — the ribbon clips the `whole` at the
+   window, so a `slow`ed melodic note ends at the seam instead of ringing into the next section, and
+   re-attacks when the window comes round. On a sample row with no `clip` this is inaudible either
+   way (the sampler plays the recording's own length, `sampler.mjs:313`); on a synth row the
+   envelope now ends where the section does. **Closed by §4.1** — no separate mechanism is owed.
 3. `arrange` has no "restart this part" hook, so every entry is wrapped in `ribbon(0, bars)` —
-   **settled, see §4.1.** That fixes the phase at each entry; it does *not* fix 1 or 2, which are
-   about `whole` overhanging the seam and are still open.
+   **settled, see §4.1.**
 
 ### 3.3 ❗A hot swap preserves absolute time, which is not the same as song position
 
@@ -593,24 +619,25 @@ song, and the panel's promise is "the thing you are hearing, ready to paste".
 
 ### Stage 0 — Establish the seam's behaviour
 
-- Write down §3.2's measured table as tests in `spikes/a-headless/`, covering the late/early shift
-  and the overhanging tie. (§4.1's half is **done** — P-F, the `ribbon` fix and the entry-length
-  rule are all asserted there now.)
-- Do **not** re-derive P-F; cite `specs/period.md` §5 and extend
-  `04-period-semantics.test.ts` instead.
-- ~~Fix `period.ts`'s `arrange` rule~~ — **done**, §4.1.1.
-- Decide §3.2's consequence 1 (negative `shift` muting a section's first hit): compensate, refuse,
-  or display.
-- ~~Decide §3.2's consequence 3~~ — **done**: `ribbon` per entry (§4.1), implemented with its
-  `period.ts` rule and tests on both sides.
-- ~~`arrange` enters `FULL_VOCABULARY`~~ — **done**, with `ribbon` and the source-position-only note.
-  Still owed: a `vocabulary.test.ts` case, since the spikes call `core.arrange` directly and the
-  vocabulary line is otherwise unexercised.
-- Decide §3.2's consequence 2 (the overhanging note) — open decision 4, currently assigned to no
-  stage.
+**Done.** In order:
 
-**Exit:** the seam's behaviour is asserted by test, `period()` agrees with `queryArc` on `arrange`
-and `ribbon`, and the two remaining seam questions are decided.
+- ~~Write §3.2's measured table as tests~~ — `spikes/a-headless/09-section-seams.test.ts`, and it
+  did not merely record the table: the table was measured on bare `arrange`, and under the ribbon
+  two of its three rows change. §4.1's half is in `04-period-semantics.test.ts` (P-F, the entry
+  -length rule, the ribbon fixtures).
+- ~~Fix `period.ts`'s `arrange` rule~~ — §4.1.1.
+- ~~Decide §3.2's consequence 3~~ — `ribbon` per entry (§4.1), with its `period.ts` rule and tests
+  on both sides.
+- ~~Decide §3.2's consequence 1~~ — accepted; the ribbon converts the silent mute into an audible
+  split and the alternative is the silent one.
+- ~~Decide §3.2's consequence 2~~ — closed; the ribbon clips the overhang.
+- ~~`arrange` enters `FULL_VOCABULARY`~~ — with `ribbon`, and now exercised through `evalDoc` by
+  `apps/prototype/src/runtime.test.ts` rather than only by spikes that call `core.arrange` direct.
+  (Not `loop/vocabulary.test.ts`, which is about the word "track" on the surface — a different
+  sense of the word, and the collision would have been the kind this repo keeps paying for.)
+
+**Exit met:** the seam's behaviour is asserted by test, `period()` agrees with `queryArc` on
+`arrange` and `ribbon`, and both seam questions are decided.
 
 ### Stage 1 — Split `Row`, keep the editor working
 
@@ -693,10 +720,12 @@ panel, and no `skip query: too late` appears in the console during it.
 
 ## 11. Open decisions
 
-1. §3.2's negative-`shift` mute: compensate in the emitted chain, refuse the shift, or show it.
+1. ~~§3.2's negative-`shift` mute~~ — **decided**, §3.2 consequence 1: the ribbon turns the silent
+   mute into an audible split, and that is accepted rather than compensated.
 2. §3.4's transport origin: `.late(origin − now)` at each swap, or live-transport semantics.
 3. §3.3's structural-edit policy — proposed: preserve occurrence plus offset.
-4. Whether an overhanging note (§3.2) is ever worth preventing, and at what cost.
+4. ~~Whether an overhanging note (§3.2) is worth preventing~~ — **closed**: the ribbon prevents it,
+   at no extra cost, §3.2 consequence 2.
 5. Per-section `base`, which requires `base` on `Part`.
 6. Whether a section may override the song key.
 7. Whether shared parts within a track get a UI before the collaboration spike.
