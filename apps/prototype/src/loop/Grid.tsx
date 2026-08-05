@@ -95,6 +95,18 @@ export interface GridProps {
   /** Every row temporarily muted, so the sound browser can audition against silence. */
   hushed: boolean;
   onHush: (on: boolean) => void;
+  /**
+   * Tracks that are **deliberately silent in the section on screen** — a `null` slot (§2.3).
+   *
+   * ❗Not the same fact as `Row.muted` and drawn differently on purpose. Mute is a property of the
+   * track, everywhere, for as long as it is set; this is a property of *this section*, and the
+   * chorus may well want the same track loud. Collapsing the two into one field was the reading
+   * `resolve` refuses, because it round-trips wrong: unmuting in the verse would unmute the whole
+   * song. The row is still drawn and still paintable — painting into it is how a track stops being
+   * silent here, and a track you cannot paint into is one that looks broken.
+   */
+  silent: ReadonlySet<string>;
+  onSilence: (id: string, silent: boolean) => void;
   /** `degs` is the pitched row's other half of a click — which notes to place. Ignored on a drum row. */
   onPaint: (id: string, index: number, on: boolean, degs?: number[]) => void;
   onSub: (id: string, index: number, sub: number) => void;
@@ -479,6 +491,8 @@ function RowView({
   onTranspose,
   onHold,
   onRow,
+  silent,
+  onSilence,
 }: GridProps & {
   row: Row;
   base: number;
@@ -522,12 +536,13 @@ function RowView({
   const head = headCell(row, step);
   const nudge = shiftSteps(row, base);
   const timed = row.slow > 1 || row.shift !== 0;
+  const quiet = silent.has(row.id);
 
   return (
     <div
       className={`row ${row.muted ? 'row--muted' : ''} ${row.pitched ? 'row--pitched' : ''} ${
         panel ? 'row--panel' : ''
-      }`}
+      } ${quiet ? 'row--silent' : ''}`}
     >
       {/* ❗Two lines, in the height one line was being centred in. A cell is 2.6rem and the head's
           controls are 1.6rem, so the row was already committed to a height it was not using — while
@@ -629,6 +644,24 @@ function RowView({
         </div>
 
         <div className="row__stats">
+          {/* ❗Per **section**, and it says so, because the one thing a reader has to be able to tell
+              is this from mute. It is drawn whether or not it is set: "this track is silent here"
+              and "this track could be silent here" are the same control, and hiding it until it is
+              on makes turning it on undiscoverable. */}
+          <button
+            type="button"
+            className={`chip chip--sect ${quiet ? 'chip--off' : ''}`}
+            onClick={() => onSilence(row.id, !quiet)}
+            title={
+              quiet
+                ? 'This track is silent in this section. Click to give it a part again — or just paint a step, which does the same thing.'
+                : 'Drop this track for this section only. Different from mute, which is the whole song.'
+            }
+          >
+            <span className="chip__k">here</span>
+            <span className="chip__v">{quiet ? 'off' : 'on'}</span>
+          </button>
+
           <button
             type="button"
             className="chip"

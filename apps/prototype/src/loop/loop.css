@@ -319,6 +319,377 @@ kbd {
   font: 0.8rem var(--mono);
 }
 
+/**
+ * A two-state switch drawn as one control — `loop` | `song`.
+ *
+ * Not two `.toggle`s: they are mutually exclusive, and two independent-looking buttons of which one
+ * is always lit invites the reading that both could be. One box with a moving highlight says
+ * "either/or" without a word.
+ */
+.seg {
+  display: flex;
+  flex: none;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--panel-lift);
+}
+
+.seg__b {
+  font: 0.72rem var(--mono);
+  padding: 0.3rem 0.6rem;
+  color: var(--ink-dim);
+  /* Both halves are sized for the wider label, so the highlight moving does not move the bar. */
+  min-width: 3.4rem;
+  text-align: center;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.seg__b:hover {
+  color: var(--ink);
+}
+
+.seg__b--on {
+  background: var(--lit);
+  color: #17130a;
+  font-weight: 600;
+}
+
+.undo {
+  display: flex;
+  gap: 0.2rem;
+}
+
+.undo__b {
+  width: 1.9rem;
+  height: 1.9rem;
+  display: grid;
+  place-items: center;
+  font-size: 0.95rem;
+  color: var(--ink-dim);
+  background: var(--panel-lift);
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+}
+
+.undo__b:hover:not(:disabled) {
+  border-color: var(--lit);
+  color: var(--ink);
+}
+
+/* See `.hits__b:disabled` — the top of an empty undo stack is the most ordinary disabled control
+   in the app and the one whose greying-out is read as information rather than as an obstacle. */
+.undo__b:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+/* ── arranging ──────────────────────────────────────────────────────────────────────────── */
+
+/**
+ * Two strips, and they answer two questions — see `Sections.tsx`.
+ *
+ * ❗The pair is one panel rather than two, because the whole point is reading them *against* each
+ * other: the sections line is the palette, the song line is what was made from it, and a chip in
+ * the first lights when a block in the second is sounding.
+ */
+.arr {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.55rem 0.8rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.arr__line {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 2rem;
+}
+
+/* Fixed width, so the two lines' contents start at the same x and read as a column. */
+.arr__label {
+  flex: none;
+  width: 4.2rem;
+  font: 0.58rem var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+}
+
+.arr__chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.arr__add {
+  font: 0.72rem var(--mono);
+  color: var(--ink-dim);
+  background: var(--panel-lift);
+  border: 1px dashed var(--line-strong);
+  border-radius: 6px;
+  padding: 0.3rem 0.55rem;
+}
+
+.arr__add:hover:not(:disabled) {
+  border-color: var(--lit);
+  border-style: solid;
+  color: var(--ink);
+}
+
+/* See `.hits__b:disabled`. */
+.arr__add:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.arr__len {
+  flex: none;
+  font: 0.7rem var(--mono);
+  color: var(--ink-dim);
+  font-variant-numeric: tabular-nums;
+  min-width: 2rem;
+  text-align: right;
+}
+
+/**
+ * One section, as a chip that is also its own small panel.
+ *
+ * ❗Its tools are **always drawn**, dimmed, rather than revealed on hover. A control that appears on
+ * hover is not a route — this editor has already shipped that mistake twice (the `▲▼` a click
+ * dismantled, and the 6px resize grip nobody could find) — and the layout has to be identical
+ * either way or the strip reflows under the pointer.
+ */
+.sec {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.2rem 0.3rem 0.2rem 0.45rem;
+  background: var(--panel-lift);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.sec:hover {
+  border-color: var(--lit-soft);
+}
+
+/* The section the grid is editing. Same language as `.row--panel`: colour plus an out-of-flow ring,
+   never a second border, so lighting one does not move the others. */
+.sec--sel {
+  border-color: var(--lit);
+  box-shadow: 0 0 0 1px var(--lit), 0 0 12px -4px var(--lit);
+}
+
+/**
+ * Sounding right now — a different fact from selected, and it has to look different rather than
+ * more. In song mode you are usually editing one section and hearing another, so if these two
+ * shared a colour the strip would be lying about which one your clicks are landing in.
+ */
+.sec--on {
+  background: rgb(111 178 216 / 0.14);
+}
+
+.sec--on .sec__name {
+  color: var(--head);
+}
+
+/**
+ * The name, as an input styled to look like a label.
+ *
+ * Renaming a section is the second thing anybody does, and a label plus a pencil button reads as a
+ * feature that is missing. `size` is set from the value's length in React, so the pill grows with
+ * the word instead of reserving room for one that is never typed.
+ */
+.sec__name {
+  font: 0.78rem var(--mono);
+  color: var(--ink);
+  background: none;
+  border: none;
+  border-radius: 4px;
+  padding: 0.1rem 0.2rem;
+  min-width: 1.6rem;
+}
+
+.sec__name:hover {
+  background: rgb(233 235 227 / 0.06);
+}
+
+.sec__name:focus {
+  outline: none;
+  background: rgb(233 235 227 / 0.1);
+}
+
+.sec__bars {
+  font: 0.68rem var(--mono);
+  color: var(--ink-dim);
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 0.1rem;
+}
+
+.sec__tools {
+  display: flex;
+  gap: 0.1rem;
+}
+
+.sec__t {
+  width: 1.35rem;
+  height: 1.35rem;
+  display: grid;
+  place-items: center;
+  font: 0.75rem var(--mono);
+  color: var(--ink-faint);
+  border-radius: 50%;
+}
+
+.sec__t:hover:not(:disabled) {
+  color: var(--ink);
+  background: rgb(233 235 227 / 0.09);
+}
+
+.sec__t--kill:hover:not(:disabled) {
+  color: var(--bad);
+}
+
+/* See `.hits__b:disabled`. */
+.sec__t:disabled {
+  opacity: 0.25;
+  cursor: default;
+}
+
+/**
+ * The arrangement, drawn to length.
+ *
+ * ❗**Proportional, because that is the one thing a strip can show that a list cannot** — a 2-bar
+ * intro next to an 8-bar chorus is a quarter of the width, and the *shape* of an arrangement is
+ * readable at a glance. `flex-grow: var(--bars)` is what carries the proportion; `--total` is the
+ * scale the sweep is a fraction of.
+ *
+ * ❗`min-width` breaks the proportion deliberately at the short end. A one-bar block beside a
+ * thirty-two-bar one would be four pixels of a control carrying three buttons, and a block you
+ * cannot hit is worse than a block drawn slightly too wide.
+ */
+.strip {
+  --total: 1;
+  display: flex;
+  align-items: stretch;
+  gap: 0.2rem;
+  flex: 1;
+  min-height: 2.1rem;
+}
+
+.strip__b {
+  --bars: 1;
+  flex: var(--bars) 1 0;
+  min-width: 4.4rem;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.2rem;
+  padding: 0 0.15rem 0 0.4rem;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: linear-gradient(180deg, var(--panel-lift), var(--panel));
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.strip__b:hover {
+  border-color: var(--lit-soft);
+}
+
+/* A block of the section being edited — the same lit language as `.sec--sel`, so the eye can pair
+   the two lines without reading either. */
+.strip__b--sel {
+  border-color: var(--lit);
+}
+
+/* Sounding. `--head`'s blue, matching the grid's playhead, because it is the same fact one scale up. */
+.strip__b--on {
+  border-color: var(--head);
+  box-shadow: 0 0 0 1px var(--head), 0 0 14px -6px var(--head);
+}
+
+.strip__name {
+  font: 0.75rem var(--mono);
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0.25rem 0;
+  flex: 1;
+  text-align: left;
+}
+
+.strip__b--on .strip__name {
+  color: var(--head);
+}
+
+.strip__tools {
+  display: flex;
+  gap: 0.05rem;
+  flex: none;
+}
+
+.strip__t {
+  width: 1.1rem;
+  height: 1.35rem;
+  display: grid;
+  place-items: center;
+  font: 0.7rem var(--mono);
+  color: var(--ink-faint);
+  border-radius: 3px;
+}
+
+.strip__t:hover:not(:disabled) {
+  color: var(--ink);
+  background: rgb(233 235 227 / 0.09);
+}
+
+.strip__t--kill:hover:not(:disabled) {
+  color: var(--bad);
+}
+
+/* See `.hits__b:disabled`. */
+.strip__t:disabled {
+  opacity: 0.2;
+  cursor: default;
+}
+
+/**
+ * The sweep.
+ *
+ * ❗**The transition is the whole trick, and it is a scheduler fix wearing a visual disguise.** The
+ * playhead's position is state, and state that changes per animation frame re-renders the grid 60
+ * times a second — which is one of the three things that were eating the main thread when the music
+ * kept stopping. So React reports the **step** (four to eight times a second) and CSS interpolates
+ * between them: the marker glides, and the thread the scheduler wakes on never hears about it.
+ *
+ * `linear`, not `ease` — a playhead that accelerates between beats is a playhead that lies about
+ * where the beat is.
+ */
+.strip__head {
+  --at: 0;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--at) * 100%);
+  width: 2px;
+  background: var(--head);
+  box-shadow: 0 0 8px var(--head);
+  pointer-events: none;
+  transition: left 110ms linear;
+}
+
 /* ── grid ───────────────────────────────────────────────────────────────────────────────── */
 
 .grid {
@@ -525,6 +896,44 @@ kbd {
 
 .row--muted {
   opacity: 0.45;
+}
+
+/**
+ * The track is deliberately silent **in this section** — a `null` slot.
+ *
+ * ❗**Drawn differently from `.row--muted`, and it has to be.** They are two facts: mute is the
+ * whole song, this is one section, and the chorus may well want the track loud. Fading it the same
+ * way would make the two indistinguishable at exactly the moment they disagree. So: still legible,
+ * with a slash pattern over the steps saying "nothing here" rather than "quiet". The row stays
+ * paintable — painting is how a track stops being silent here — which is why the cells are dimmed
+ * rather than covered by anything that takes the pointer.
+ */
+.row--silent {
+  border-color: var(--line);
+}
+
+.row--silent .cells,
+.row--silent .roll {
+  opacity: 0.34;
+}
+
+.row--silent .row__head {
+  opacity: 0.7;
+}
+
+/* The per-section switch, in the row's own numbers. `--head`'s blue for the same reason the song
+   strip uses it: this is a fact about the arrangement, not about the track's sound. */
+.chip--sect .chip__k {
+  color: var(--head);
+}
+
+.chip--off {
+  border-style: dashed;
+  border-color: var(--line-strong);
+}
+
+.chip--off .chip__v {
+  color: var(--ink-dim);
 }
 
 /**

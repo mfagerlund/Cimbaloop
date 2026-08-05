@@ -284,6 +284,66 @@ export function EditorHelp(): JSX.Element {
 
       <h3>The piano roll</h3>
       <RollHelp />
+
+      <h3>Sections, and the song</h3>
+      <ArrangeHelp />
+    </>
+  );
+}
+
+/**
+ * ❗Written around the one distinction that is not guessable — **the tracks are fixed and the parts
+ * change**. Everything else about arranging is standard enough to be discovered, and this is not:
+ * it is why `+ drum` in section B gives you a track in section A as well, and why muting is not the
+ * same button as dropping a track for one section.
+ */
+export function ArrangeHelp(): JSX.Element {
+  return (
+    <>
+      <p>
+        A <strong>section</strong> is a named stretch of the piece — an intro, a verse, a drop. The
+        tracks stay the same in all of them; what changes is <em>what each track plays</em>, which is
+        how arranging actually works: the drums keep going while the bass drops out.
+      </p>
+      <p>
+        The upper strip is <strong>every section that exists</strong>. Click one to edit it — the
+        grid below is always showing exactly one section. <kbd>+</kbd> appends another pass of it to
+        the song, <kbd>⧉</kbd> makes a copy <em>with copies of its parts</em>, so editing the copy
+        will not change the original, and the number beside the name is <strong>how many bars</strong>{' '}
+        it lasts.
+      </p>
+      <p>
+        The lower strip is <strong>the song</strong>: each block is one pass, in order, drawn to its
+        own length — so a 2-bar intro next to an 8-bar chorus is a quarter of the width and the shape
+        of the arrangement is readable without counting. <kbd>◂</kbd> <kbd>▸</kbd> move a pass,{' '}
+        <kbd>×</kbd> removes it. The same section twice is <em>two blocks</em>, because it is two
+        passes.
+      </p>
+      <p>
+        <kbd>loop</kbd> plays the one section you are editing, over and over — what you want while
+        writing a part. <kbd>song</kbd> plays the arrangement, and the marker sweeps the lower strip
+        so you can see where it is. You can edit while it plays, in either mode; nothing stops.
+      </p>
+      <p>
+        Every track&rsquo;s numbers start with <kbd>here</kbd>, which is <strong>on or off for this
+        section only</strong>. That is a different thing from <kbd>mute</kbd> beside the
+        track&rsquo;s name, which is the whole song: dropping the bass for the intro is{' '}
+        <kbd>here</kbd>, and silencing a track you are not sure about is mute. A section a track is
+        off in still shows the track, dimmed — painting a step brings it straight back.
+      </p>
+      <p>
+        <kbd>ctrl</kbd>+<kbd>Z</kbd> undoes anything: a painted step, a deleted section, a whole
+        track. A drag counts as one step rather than sixteen. <kbd>ctrl</kbd>+<kbd>shift</kbd>+
+        <kbd>Z</kbd> puts it back.
+      </p>
+      <p className="modal__aside">
+        A section is a <em>clip</em>: it loops to its own length, so a part longer than the section is
+        cut at the end and starts again from the top the next time round. That is what keeps a
+        section sounding the same on every pass — a 5-step track in a 4-bar section would otherwise
+        play a different figure each time — and it is the same behaviour every hardware sequencer
+        has. The cost is that a polymeter is a texture <em>inside</em> a section rather than
+        something that resolves across one.
+      </p>
     </>
   );
 }

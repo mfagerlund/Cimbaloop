@@ -557,8 +557,12 @@ export function editPart(
   const existingId = s.parts[track.id] ?? null;
   const existing = existingId === null ? undefined : song.parts[existingId];
   const base = existing ?? blankPart(track.id, song.base, newId('p'));
-  const next = f(rowOf(track, base));
-  if (existing !== undefined && next === rowOf(track, base)) return song;
+  // ❗One `rowOf`, held. Calling it twice and comparing gives two different objects, so the identity
+  // check would never fire and every declining gesture would still cost a render, a full `evalDoc`
+  // and an undo step.
+  const before = rowOf(track, base);
+  const next = f(before);
+  if (existing !== undefined && next === before) return song;
 
   const { track: nextTrack, part: nextPart } = splitRow(next, track, base);
   const unchangedTrack = sameTrack(track, nextTrack);
@@ -576,6 +580,32 @@ export function editPart(
           )
         : song.sections,
   };
+}
+
+/**
+ * Lift a **`Loop → Loop` verb** onto the part a track plays in a section — the bridge every editor
+ * gesture crosses.
+ *
+ * `model.ts`'s seventeen gestures all take `(loop, rowId, …)`, and they keep taking it: a one-row
+ * `Loop` carrying the song's own `cps`/`base`/`key` is exactly the context they read, and none of
+ * them looks at another row. So this is the whole adapter, and the reason the split cost the editor
+ * no rewriting.
+ *
+ * ❗Identity again, twice over — `f` declines by returning the same loop, `editPart` declines by
+ * returning the same song, and the `?? row` is the case where a verb returned a loop with no rows
+ * at all (`removeRow`), which is not a part edit and must not empty the part.
+ */
+export function editRow(
+  song: Song,
+  sectionId: SectionId,
+  trackId: TrackId,
+  f: (loop: Loop, id: TrackId) => Loop,
+): Song {
+  return editPart(song, sectionId, trackId, (row) => {
+    const one: Loop = { cps: song.cps, base: song.base, key: song.key, rows: [row] };
+    const out = f(one, row.id);
+    return out === one ? row : (out.rows[0] ?? row);
+  });
 }
 
 const sameTrack = (a: Track, b: Track): boolean =>
