@@ -236,7 +236,28 @@ to be the wrong shape in the hand.
    in `song.ts` broke: `chainKey` stringified a `Sweep` to `[object Object]` (a memo returning the
    *wrong chain*, silent) and `sameTrack`'s `===` reported every equal sweep as a change (a re-parse
    per render, on the scheduler's thread). `filterKey` is the one reading both now use.
-2. **`lpenv` + `resonance`** — 7 and 4 of 31. Per-note filter envelope; the acid/pluck sound.
+2. ✅ **`lpenv` + `resonance`** — 7 and 4 of 31. Per-note filter envelope; the acid/pluck sound.
+   **BUILT 2026-08-06.** `Track.resonance` and `Track.lpenv`, emitted under their full names
+   (`.resonance(12).lpenv(-4)`) rather than `lpq`/`lpe`, since a row's readout is a teaching surface.
+   Both were already in `equiv`'s whitelist — not by luck: `lpf` registers as the array
+   `['cutoff','resonance','lpenv']`, so the fan-out rule had pulled them in.
+   ❗**Three findings from measuring before building, all of which would have been wrong by
+   guessing.** (a) **Resonance's range is 8–20, not 0–1.** superdough's default `q` is 1 and the
+   *ladder* worklet clamps its resonance to `0..1` (`worklets.mjs:302`) — but the default model is
+   `12db`, a biquad whose `Q` is assigned unclamped, and the corpus's six uses are 8, 10, 10, 10, 12,
+   20. A 0–1 slider would have exposed the bottom 5% of the control and read as broken. (b) **Six of
+   the seven `lpenv` uses are negative** (`-4 -4 -4 -2 -2 -2 2`), i.e. start bright and fall, so the
+   control is symmetric and names both directions instead of offering a magnitude. (c) **Both do
+   nothing without a cutoff** — `superdough.mjs:659` wraps the whole filter block in
+   `if (fx.cutoff !== undefined)` — so `rowChain` declines to emit them when `lpf` is off and the
+   panel disables them with the reason, keeping the stored values (D15's discipline).
+   ❗**`lpattack` is measured, wanted, and deliberately NOT shipped.** All 7 corpus uses of `lpenv`
+   also set it, at 0.1–0.2 s against superdough's 5 ms default — so the corpus's envelope is a swell
+   where ours is a snap, and that difference is audible. It is out because `lpattack` is **absent
+   from `equiv`'s control whitelist**, and `equiv.md` §8 makes growing that a major version bump
+   *accompanied by* a re-run over every curated level reporting which `matchPct` values moved.
+   Widening a governed whitelist as a side effect of adding a slider is exactly what the house style
+   forbids. **Open, for a decision rather than for a build.**
 3. **A per-step lane** — last, and possibly never. The model already supports it; if it is built it
    should be because a graphical editor makes it worth doing, not because the corpus asked.
 
@@ -412,7 +433,8 @@ back badly, R2's work sits on a library whose shape may move.
 - ✅ A **per-track LPF editor** worth using — cutoff **and a sweep**, drawn, with the value legible.
   Built 2026-08-05; see §4.6.1 item 1 and D15. No schema change was needed for the fixed cutoff or
   the per-cell overrides; the sweep adds a structure to `Track.lpf`, which `readSong` shapes and
-  `filterKey` compares. **Resonance is item 2 and is not built.**
+  `filterKey` compares. **Resonance and the envelope followed as item 2 on 2026-08-06**, with
+  `lpattack` measured and held back for the `equiv`-whitelist reason recorded there.
 - ✅ Per-track `room` and `delay` sends (§4.2). Free, safe under P9, and already in the vocabulary.
   Built 2026-08-06 as two sliders in the track panel, emitted as scalars. ❗**`0` emits nothing
   rather than `.room(0)`** — `superdough.mjs:937` gates the whole reverb block on `room > 0` with no

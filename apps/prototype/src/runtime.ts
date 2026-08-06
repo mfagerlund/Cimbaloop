@@ -90,6 +90,18 @@ export const FULL_VOCABULARY = vocabulary({
   pan: core.pan,
   lpf: core.lpf,
   cutoff: core.cutoff,
+  /**
+   * ❗Both are the *full* spellings rather than `lpq`/`lpe`, because a row's readout is a teaching
+   * surface — `.lpf(800).resonance(10).lpenv(-4)` says what it does and `.lpf(800).lpq(10).lpe(-4)`
+   * does not. The corpus prefers `resonance` 4:2 over `lpq`, so this is also the commoner spelling.
+   *
+   * Both are already in `equiv`'s control whitelist, and not by luck: `lpf` is registered as the
+   * array `['cutoff','resonance','lpenv']`, so `lpf("800:10:-4")` fans out to all three, and the
+   * rule that every key a whitelisted primary fans out to must itself be whitelisted had already
+   * pulled them in. `lpattack` is **not** whitelisted, which is why it is not offered (§4.6.1).
+   */
+  resonance: core.resonance,
+  lpenv: core.lpenv,
   hpf: core.hpf,
   room: core.room,
   delay: core.delay,

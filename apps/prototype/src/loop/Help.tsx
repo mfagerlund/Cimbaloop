@@ -217,6 +217,17 @@ export function EditorHelp(): JSX.Element {
         fixed cutoff and the step overrides come back exactly as you left them.
       </p>
 
+      <p>
+        Under the filter are <kbd>resonance</kbd> and <kbd>envelope</kbd>, and both need a filter to
+        work on — with the <kbd>lpf</kbd> off they are greyed out, because with no cutoff there is
+        nothing for them to act on. <strong>Resonance</strong> emphasises the frequencies right at
+        the cutoff; past about 8 it whistles, which is where every use of it in the measured tunes
+        sits. <strong>Envelope</strong> moves the cutoff on every note, in octaves: positive opens
+        the filter as the note starts, negative starts it bright and drops it. Negative is the
+        commoner one by a long way. Resonance plus a negative envelope on a saw bass is the sound
+        people mean by acid.
+      </p>
+
       <h3>Room and delay</h3>
       <p>
         Beside the filter are two <strong>sends</strong>: <kbd>room</kbd> is reverb and{' '}

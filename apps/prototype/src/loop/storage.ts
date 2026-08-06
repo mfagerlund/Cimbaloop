@@ -27,8 +27,11 @@ import {
   type Cell,
   type Filter,
   type Loop,
+  LPENV_RANGE,
   MAX_LENGTH,
   MAX_SUB,
+  RESONANCE_DEFAULT,
+  RESONANCE_MAX,
   SWEEP_SHAPES,
   type SweepShape,
 } from './model.ts';
@@ -209,6 +212,8 @@ function shapeTrack(v: unknown): Track | null {
     // ❗Absent shapes to `0`, which is what makes D16's "additions need no version bump" true rather
     // than hoped for: every song written before this commit reads back dry, and `rowChain` emits no
     // `room`/`delay` op at `0`, so its bytes and its sound are both unchanged.
+    resonance: num(v['resonance'], RESONANCE_DEFAULT, 0, RESONANCE_MAX),
+    lpenv: num(v['lpenv'], 0, -LPENV_RANGE, LPENV_RANGE),
     room: num(v['room'], 0, 0, 1),
     delay: num(v['delay'], 0, 0, 1),
     pitched: bool(v['pitched']),

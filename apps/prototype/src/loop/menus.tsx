@@ -37,9 +37,12 @@ import {
   type ChordEdit,
   type Filter,
   type Loop,
+  LPENV_RANGE,
   MAX_LENGTH,
   MAX_SUB,
   NUDGES,
+  RESONANCE_DEFAULT,
+  RESONANCE_MAX,
   SWEEP_ENDS,
   SWEEP_RATES,
   SWEEP_SHAPES,
@@ -125,10 +128,31 @@ function SweepDraw({ sweep }: { sweep: Sweep }): JSX.Element {
  * showing is a value nothing on screen accounts for, and this is a live editor where the way back is
  * ctrl+Z rather than a remembered draft.
  */
-function FilterField({ lpf, onFilter }: { lpf: Filter; onFilter: (f: Filter) => void }): JSX.Element {
+function FilterField({
+  lpf,
+  resonance,
+  lpenv,
+  onFilter,
+  onRow,
+}: {
+  lpf: Filter;
+  resonance: number;
+  lpenv: number;
+  onFilter: (f: Filter) => void;
+  onRow: (patch: Partial<Row>) => void;
+}): JSX.Element {
   const sweep = isSweep(lpf) ? lpf : null;
   const mode = sweep !== null ? 'sweep' : lpf === null ? 'off' : 'fixed';
   const set = (patch: Partial<Sweep>): void => onFilter({ ...(sweep ?? DEFAULT_SWEEP), ...patch });
+  /**
+   * ❗**Both of the controls below do nothing without a cutoff, and the gate is superdough's own:**
+   * `superdough.mjs:659` wraps the entire filter block in `if (fx.cutoff !== undefined)`. So they
+   * are disabled rather than hidden, with the reason on them — the `.hits__b:disabled` rule, which
+   * this editor learned by shipping five chord buttons that declined correctly and invisibly.
+   * A *fixed* cutoff and a sweep both count; only `off` is off.
+   */
+  const noFilter = lpf === null;
+  const needsFilter = 'Set the filter to fixed or sweep first — with no cutoff there is no filter for this to act on.';
   return (
     <>
       <Field
@@ -210,6 +234,61 @@ function FilterField({ lpf, onFilter }: { lpf: Filter; onFilter: (f: Filter) => 
 
           <SweepDraw sweep={sweep} />
         </>
+      )}
+
+      {/* ❗The range is measured, and guessing it would have been wrong by an order of magnitude:
+          superdough's default `q` is 1 and its *ladder* worklet clamps resonance to 0..1, but the
+          default filter model is a biquad whose `Q` is assigned unclamped — and the corpus's six
+          uses are 8, 10, 10, 10, 12, 20. A 0..1 slider would have offered the bottom 5% of the
+          control and read as broken. */}
+      <Field
+        label="resonance"
+        hint="How much the filter emphasises the frequencies right at its cutoff. Past about 8 it starts to whistle, which is the point — every use of it in the tunes measured for this editor is between 8 and 20."
+      >
+        <input
+          className="slider"
+          type="range"
+          min={0}
+          max={RESONANCE_MAX}
+          step={0.5}
+          value={resonance}
+          disabled={noFilter}
+          title={noFilter ? needsFilter : undefined}
+          onChange={(e) => onRow({ resonance: Number(e.target.value) })}
+        />
+        <span className="readout">
+          {resonance === RESONANCE_DEFAULT ? 'none' : `Q ${resonance}`}
+        </span>
+      </Field>
+
+      {/* ❗Symmetric, and the negative half is not an afterthought: six of the corpus's seven uses
+          are negative. A control that offered only a magnitude would have made the commoner sound
+          unreachable. */}
+      <Field
+        label="envelope"
+        hint="Move the cutoff on every note, in octaves. Positive opens the filter as the note starts; negative starts it bright and drops it — which is what six of the seven uses in the measured tunes do."
+      >
+        <input
+          className="slider"
+          type="range"
+          min={-LPENV_RANGE}
+          max={LPENV_RANGE}
+          step={0.5}
+          value={lpenv}
+          disabled={noFilter}
+          title={noFilter ? needsFilter : undefined}
+          onChange={(e) => onRow({ lpenv: Number(e.target.value) })}
+        />
+        <span className="readout">
+          {lpenv === 0 ? 'none' : `${lpenv > 0 ? 'opens' : 'closes'} ${Math.abs(lpenv)}`}
+        </span>
+      </Field>
+
+      {noFilter && (resonance !== RESONANCE_DEFAULT || lpenv !== 0) && (
+        <p className="pop__why">
+          Resonance and the envelope are kept, and come back the moment this track has a filter
+          again.
+        </p>
       )}
     </>
   );
@@ -976,7 +1055,13 @@ export function RowMenu({
 
         {/* Last in its column on purpose: the sweep unfolds four more controls and a drawing, and
             here they grow into empty space instead of pushing everything below them off the page. */}
-        <FilterField lpf={row.lpf} onFilter={(lpf) => onRow({ lpf })} />
+        <FilterField
+          lpf={row.lpf}
+          resonance={row.resonance}
+          lpenv={row.lpenv}
+          onFilter={(lpf) => onRow({ lpf })}
+          onRow={onRow}
+        />
       </div>
       </div>
 

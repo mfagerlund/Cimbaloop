@@ -280,6 +280,15 @@ kbd {
   vertical-align: middle;
 }
 
+/* See `.hits__b:disabled`. Resonance and the envelope are the app's first disabled *sliders*: both
+   do nothing without a cutoff, because superdough wraps its whole filter block in
+   `if (fx.cutoff !== undefined)`. A decline nobody drew is a bug report waiting. */
+.slider:disabled {
+  accent-color: var(--ink-dim);
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .readout {
   font: 0.75rem var(--mono);
   color: var(--ink-dim);

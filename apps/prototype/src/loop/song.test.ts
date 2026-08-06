@@ -878,6 +878,11 @@ describe('a memo keyed on a track', () => {
       gain: { a: 0.8, b: 0.35 },
       speed: { a: 1, b: 2 },
       lpf: { a: null, b: 800 },
+      // ❗A cutoff, not `null`: both of these emit nothing without one (superdough gates its whole
+      // filter block on `cutoff !== undefined`), so probing them on an unfiltered track would
+      // assert that a field nothing reads is invisible — which is true and tests nothing.
+      resonance: { a: 1, b: 12 },
+      lpenv: { a: 0, b: -4 },
       room: { a: 0, b: 0.4 },
       delay: { a: 0, b: 0.4 },
       octave: { a: 3, b: 5 },
@@ -888,11 +893,13 @@ describe('a memo keyed on a track', () => {
 
     const bed = () => {
       const song = starterSong();
-      // A **pitched** track, so `octave` is a field that actually reaches the chain — on a drum row
-      // it is read by nothing, and probing it there would assert only that the memo key is noisy.
-      const track = song.tracks.find((t) => t.pitched)!;
+      // A **pitched** track with a **cutoff**: `octave` is read by nothing on a drum row, and
+      // `resonance`/`lpenv` are emitted by nothing without a filter. Probing either on a bed that
+      // cannot express it would assert that an ignored field is ignored.
+      const found = song.tracks.find((t) => t.pitched)!;
+      const track: Track = { ...found, lpf: 800 };
       const part = Object.values(song.parts).find((p) => p.trackId === track.id)!;
-      return { song, track, part };
+      return { song: applyEdit(song, { kind: 'track.update', trackId: track.id, patch: { lpf: 800 } }), track, part };
     };
 
     test('the probe list covers TrackMix, so a new field cannot arrive untested', () => {

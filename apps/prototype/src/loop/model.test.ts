@@ -33,6 +33,7 @@ import {
   BASES,
   CELL_CONTROLS,
   CELL_NUDGES,
+  RESONANCE_DEFAULT,
   type Cell,
   DEFAULT_SWEEP,
   SWEEP_SHAPES,
@@ -2326,6 +2327,73 @@ describe('a filter that moves', () => {
     expect(cutoffNow({ ...DEFAULT_SWEEP, from: 300, to: 4000 })).toBe(2150);
     expect(cutoffNow(800)).toBe(800);
     expect(cutoffNow(null)).toBeNull();
+  });
+});
+
+/**
+ * Resonance and the filter envelope — `ROADMAP.md` §4.6.1 item 2.
+ *
+ * Both are ordinary per-event controls, so nothing here is about the orbit. What they *do* have is a
+ * precondition: superdough builds no filter at all unless a cutoff is set, so a track with no `lpf`
+ * has nothing for either of them to act on.
+ */
+describe('the filter’s resonance and envelope', () => {
+  const filtered = (over: Partial<Row>): Row => ({
+    ...emptyRow('r1', 'bd', 4),
+    cells: Array.from({ length: 4 }, () => cell(true)),
+    lpf: 800,
+    ...over,
+  });
+  const solo = (row: Row): Loop => ({ cps: 0.5, base: 4, key: KEY, rows: [row] });
+
+  test('both reach the text and the hap, under the names a learner can read', () => {
+    // `resonance`/`lpenv`, not `lpq`/`lpe`: the readout's promise is source a player could have
+    // typed, and the aliases save characters nobody here is typing.
+    const text = rowText(filtered({ resonance: 12, lpenv: -4 }), 4, KEY);
+    expect(text).toContain('.resonance(12)');
+    expect(text).toContain('.lpenv(-4)');
+    const haps = rowHaps(solo(filtered({ resonance: 12, lpenv: -4 })), 0);
+    expect(haps).toHaveLength(4);
+    expect(haps[0]!.value['resonance']).toBe(12);
+    expect(haps[0]!.value['lpenv']).toBe(-4);
+  });
+
+  test('a negative envelope is a value, not an error — six of the corpus’s seven uses are', () => {
+    expect(rowText(filtered({ lpenv: -2 }), 4, KEY)).toContain('.lpenv(-2)');
+    expect(rowText(filtered({ lpenv: 2 }), 4, KEY)).toContain('.lpenv(2)');
+  });
+
+  test('superdough’s own defaults emit nothing, because they are the same sound', () => {
+    const text = rowText(filtered({ resonance: RESONANCE_DEFAULT, lpenv: 0 }), 4, KEY);
+    expect(text).not.toContain('resonance');
+    expect(text).not.toContain('lpenv');
+  });
+
+  /**
+   * ❗**`superdough.mjs:659` is `if (fx.cutoff !== undefined)` around the entire filter block**, so
+   * on a track with no `lpf` these two are controls that reach the hap and are then discarded. The
+   * readout's promise is that it describes the sound, so it must not claim a resonance that is
+   * having no effect — the same rule that stops a swept track emitting per-step cutoffs (D15).
+   */
+  test('with no filter, neither is emitted — a readout must not claim a sound that is not happening', () => {
+    const text = rowText(filtered({ lpf: null, resonance: 12, lpenv: -4 }), 4, KEY);
+    expect(text).not.toContain('resonance');
+    expect(text).not.toContain('lpenv');
+  });
+
+  test('and the values survive that, so switching the filter back on gives them back', () => {
+    // The stored value is untouched by the emitter declining it — `Row.hold`'s discipline. The
+    // panel is what says so; this is the half a test can hold.
+    const off = filtered({ lpf: null, resonance: 12, lpenv: -4 });
+    expect(off.resonance).toBe(12);
+    expect(off.lpenv).toBe(-4);
+    expect(rowText({ ...off, lpf: 800 }, 4, KEY)).toContain('.resonance(12)');
+  });
+
+  test('a sweep counts as a cutoff, so a moving filter resonates too', () => {
+    const text = rowText(filtered({ lpf: DEFAULT_SWEEP, resonance: 10 }), 4, KEY);
+    expect(text).toContain('.lpf(sine.range(300, 4000).slow(8))');
+    expect(text).toContain('.resonance(10)');
   });
 });
 

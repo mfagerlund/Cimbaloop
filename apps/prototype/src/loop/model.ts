@@ -176,6 +176,20 @@ export interface Row {
   /** A fixed cutoff in Hz, a `Sweep`, or `null` for none. See `Filter`. */
   lpf: Filter;
   /**
+   * The filter's resonance — `Q`. `RESONANCE_DEFAULT` (1) is superdough's own and emits nothing.
+   *
+   * ❗**Does nothing at all unless `lpf` is set**, and that is a hard gate rather than a subtlety:
+   * `superdough.mjs:659` wraps the entire filter block in `if (fx.cutoff !== undefined)`, so
+   * `.resonance(10)` on a track with no cutoff is a control that reaches the hap and is then
+   * discarded. `rowChain` therefore declines to emit it, and the panel disables it with the reason.
+   */
+  resonance: number;
+  /**
+   * The filter envelope's depth in octaves — `lpenv`. `0` is off and emits nothing; negative starts
+   * bright and falls. Gated on `lpf` exactly as `resonance` is.
+   */
+  lpenv: number;
+  /**
    * How much of this row goes to its orbit's reverb. `0` is dry and emits nothing.
    *
    * ❗**A send, not an effect** — and `0` emitting nothing is load-bearing rather than tidy:
@@ -401,6 +415,43 @@ export function shapeAt(shape: SweepShape, t: number): number | null {
 export const DEFAULT_SWEEP: Sweep = { shape: 'sine', from: 300, to: 4000, slow: 8 };
 
 /**
+ * Resonance — the filter's `Q`, and the range is **measured, because guessing it gets it wrong by
+ * an order of magnitude**.
+ *
+ * superdough's default is `q = 1` and the *ladder* worklet clamps its own resonance to `0..1`
+ * (`worklets.mjs:302`), so 0–1 is the obvious reading and it is the wrong filter: the default model
+ * is `12db`, a plain biquad whose `Q` is assigned unclamped (`helpers.mjs`, `filter[key].value = q`).
+ * The six corpus uses are **8, 10, 10, 10, 12, 20**. A 0–1 slider would have offered nothing but the
+ * bottom 5% of the control and read as broken.
+ *
+ * `1` is *not* a magic "off": it is superdough's own default, so emitting nothing and emitting
+ * `.resonance(1)` are the same sound, and the emitter takes the shorter one.
+ */
+export const RESONANCE_DEFAULT = 1;
+export const RESONANCE_MAX = 20;
+
+/**
+ * The filter envelope's depth, in **octaves above the cutoff** — `lpenv`.
+ *
+ * `createFilter` computes `min = 2^-offset · cutoff` and `max = 2^(|env|-offset) · cutoff` with
+ * `anchor` (hence `offset`) defaulting to 0, so `lpenv(2)` runs the cutoff up two octaves and back
+ * per note. **A negative value swaps the two ends**, starting bright and falling to the cutoff.
+ *
+ * ❗**Six of the corpus's seven uses are negative** (`-4, -4, -4, -2, -2, -2, 2`), which is the
+ * opposite of what a control labelled "envelope amount" suggests, and is why the range is symmetric
+ * and why the panel names both directions rather than offering a magnitude.
+ *
+ * ❗**Not shipped alongside it: `lpattack`, which all seven of those uses also set** (0.1–0.2s
+ * against superdough's 5 ms default, so the corpus's envelope is a swell where ours is a snap).
+ * It is out because `lpattack` is absent from `equiv`'s control whitelist, and `equiv.md` §8 makes
+ * growing that a major version bump *accompanied by* a re-run over every curated level — not
+ * something to do as a side effect of adding a slider. Recorded in `ROADMAP.md` §4.6.1 as the
+ * decision it is.
+ */
+export const LPENV_RANGE = 4;
+export const LPENV_OFF = 0;
+
+/**
  * A filter as a cache key and as an equality.
  *
  * ❗**Both callers are in `song.ts` and one of them is a correctness bug, not a performance one.**
@@ -471,6 +522,8 @@ export const emptyRow = (id: string, sound: string, length: number): Row => ({
   gain: 0.8,
   speed: 1,
   lpf: null,
+  resonance: RESONANCE_DEFAULT,
+  lpenv: LPENV_OFF,
   room: 0,
   delay: 0,
   rev: false,
@@ -1073,6 +1126,20 @@ export function rowChain(row: Row, base: number, key: Key): Chain {
   } else {
     const trackHz = row.lpf ?? LPF_OPEN;
     control('lpf', cells.map((c) => (c.lpf === undefined ? trackHz : (c.lpf ?? LPF_OPEN))), trackHz, LPF_OPEN);
+  }
+  /**
+   * ❗**Both are gated on there being a filter at all**, and the gate is superdough's, not a
+   * preference: `superdough.mjs:659` is `if (fx.cutoff !== undefined)` around the whole filter
+   * block, so a `resonance` or `lpenv` on a track with no cutoff is a control that reaches the hap
+   * and is then thrown away. Emitting it would make the readout claim a sound that is not happening.
+   *
+   * `row.lpf === null` is the only "no filter" — a *fixed* cutoff and a sweep both set `cutoff`, so
+   * a swept track resonates and enveloped exactly like a fixed one. The stored values survive the
+   * filter being switched off, same rule as the per-cell overrides under a sweep (D15).
+   */
+  if (row.lpf !== null) {
+    if (row.resonance !== RESONANCE_DEFAULT) ops.push(op('resonance', lit(row.resonance)));
+    if (row.lpenv !== LPENV_OFF) ops.push(op('lpenv', lit(row.lpenv)));
   }
   control('gain', cells.map((c) => cellGain(row, c)), row.gain);
 

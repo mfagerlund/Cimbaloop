@@ -322,6 +322,26 @@ describe('what it repairs rather than refusing', () => {
       }
     });
 
+    test('resonance and the envelope read back on their measured ranges', () => {
+      const t = (patch: Record<string, unknown>) =>
+        shaped((s) => Object.assign((s['tracks'] as Record<string, unknown>[])[0]!, patch)).tracks[0]!;
+      // Absent is superdough's own default and off, so a pre-R2 song is unchanged.
+      const old = shaped((s) => {
+        for (const x of s['tracks'] as Record<string, unknown>[]) {
+          delete x['resonance'];
+          delete x['lpenv'];
+        }
+      });
+      expect(old.tracks[0]!.resonance).toBe(1);
+      expect(old.tracks[0]!.lpenv).toBe(0);
+      // The corpus's own values pass through untouched — a clamp that ate them would be the bug.
+      expect(t({ resonance: 20 }).resonance).toBe(20);
+      expect(t({ lpenv: -4 }).lpenv).toBe(-4);
+      expect(t({ resonance: 1e6 }).resonance).toBe(20);
+      expect(t({ lpenv: -99 }).lpenv).toBe(-4);
+      expect(t({ lpenv: 'deep' }).lpenv).toBe(0);
+    });
+
     test('an amount is clamped to a send, which is all superdough will take', () => {
       expect(send('room', 0.4)).toBe(0.4);
       expect(send('delay', 0.4)).toBe(0.4);

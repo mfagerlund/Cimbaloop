@@ -947,6 +947,21 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
   a signal sits beside the *sound* of it: the picture is the signal, the music is a set of samples
   taken off it, and where they are taken is the whole difference.
 
+- **🛑 A filter control's range is a MEASUREMENT, and the plausible reading of the source is off by
+  an order of magnitude.** `resonance` looks like a 0–1 control: superdough's default `q` is 1, and
+  `worklets.mjs:302` literally does `resonance = clamp(resonance, 0, 1)`. That clamp belongs to the
+  **ladder** model; the default `ftype` is `12db`, a biquad whose `Q` is assigned straight through
+  (`helpers.mjs`, `filter[key].value = q`), and the corpus's six uses are **8, 10, 10, 10, 12, 20**.
+  A 0–1 slider would have offered the bottom 5% of the control and read as broken. Two more from the
+  same census, both the opposite of the intuitive default: **six of seven `lpenv` uses are negative**
+  (start bright, fall to the cutoff), and **all seven also set `lpattack`** to 0.1–0.2 s against a
+  5 ms default, so the corpus's filter envelope is a swell where the naive one is a snap. And the
+  precondition that governs all of them: **`superdough.mjs:659` wraps the entire filter block in
+  `if (fx.cutoff !== undefined)`**, so `resonance`/`lpenv` on a track with no `lpf` reach the hap and
+  are then discarded — emitted, plausible in the readout, doing nothing. Generalisation: **a control
+  whose default is a *neutral* value tells you nothing about its useful range**, and the clamp you
+  find first may belong to a code path you are not on.
+
 - **🛑 Adding a field to `Track` means editing FIVE enumerations of its fields, and the compiler can
   only see three.** `Track`, `rowOf`, `splitRow` and `shapeTrack` are typed, so a new field is a type
   error in each and TypeScript walks you to them — it found both track constructors on the first
