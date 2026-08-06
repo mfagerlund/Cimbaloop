@@ -1210,3 +1210,50 @@ different language and would need its own importer while exercising none of our 
 soliciting patterns from the Strudel community is the one irreversible act during the PoC. So the
 census stands on 31, with the docs' 498 as a second population rather than as more of the first —
 which is what makes the agreement on the drums load-bearing rather than decorative.
+
+## Measured — what browser storage actually limits, 2026-08-06
+
+Raised as *"the local storage thing is cray cray — as the owner of the browser I should be able to
+allow a site more. 5 MB? Aren't there other storage alternatives? This tool won't work offline at
+all even if we make it a PWA."* Three separate questions, and they have three different answers.
+
+**The 5 MB is `localStorage`'s, there is no permission that raises it, and the library is not on
+it.** The cap is a spec-era convention with no browser UI behind it — the answer to "as the owner I
+should be able to allow more" is *not for that API, ever*. `idb.ts` put the shelf on IndexedDB for
+exactly this reason, where the quota is a share of free disk (Chrome up to ~60% of the volume).
+`localStorage` keeps one key, the song that is open, and it keeps it because it is the only store
+that answers **synchronously**, which is what makes `useState(loadSong)` possible and what keeps the
+starter beat from flashing over the player's work.
+
+**`persist()` is the grant that exists, and it is about eviction rather than size.** Without it an
+origin is *best-effort*: a browser short of disk may evict the whole origin, IndexedDB included,
+with no prompt and no warning. Built as `quota.ts` + a line in the library panel.
+
+- **Nothing is gated on it, and nothing may become gated on it.** A refusal — or a browser with no
+  such API — changes what the panel is *entitled to promise*, and not one thing about how the editor
+  behaves. `quota.test.ts` scans for a branch on `persisted` in any save path.
+- **`persisted` is a tri-state and collapsing it is the real hazard.** `null` (no API, insecure
+  context) is one `!` away from `false`, and the difference on screen is between saying nothing
+  about eviction and telling somebody their work may be cleared — a false alarm about the one thing
+  they cannot check.
+- **Asked by a button, never at boot.** Chrome decides silently on engagement; **Firefox prompts**.
+  A permission dialog on page load, about a subject the player has not thought about yet, is the
+  reliable way to be told no permanently. Also guarded by scan.
+- `estimate()` gives usage against quota, which is worth showing for the same reason the panel
+  already says "this browser only": a limit nobody can see is one you meet by losing something. It
+  also makes `library.ts`'s already-handled `quota` fault something a player can anticipate.
+
+**Offline is not a storage problem and the PWA framing points at the wrong thing.** The bundle and
+IndexedDB work offline today. **The samples do not**: superdough fetches every one from
+`raw.githubusercontent.com` at play time, and a cold sample with no network is a *dropped voice*
+rather than an error — so an offline session today is oscillators-only, silently. Fixing it is a
+service worker caching those fetches into the Cache API (the same disk-share quota), which is not a
+small change and is **not in scope** unless somebody decides it is. Notes for whoever does:
+
+- The URLs are chosen inside superdough, so it is intercepting `fetch` for those origins, not a list
+  we maintain.
+- `warm()` already resolves the exact URL a trigger uses, including `getSoundIndex`'s modulo wrap,
+  so a deliberate "download the pack" action can drive the same path and let the worker cache the
+  results. That is the honest version; hoping a session happened to touch everything is not.
+- A service worker in dev is a well-known way to serve stale code. If it lands it must be off
+  outside a production build.

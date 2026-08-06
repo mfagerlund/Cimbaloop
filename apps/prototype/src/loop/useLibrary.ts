@@ -37,6 +37,7 @@ import {
   migrate,
 } from './library.ts';
 import { idbStore } from './idb.ts';
+import { type StorageState, UNKNOWN, askToPersist, readStorage } from './quota.ts';
 
 export interface Library {
   /** Newest first. Empty until the first list resolves — see `ready`. */
@@ -51,6 +52,14 @@ export interface Library {
   save: (song: Song, at: string) => Promise<Song | null>;
   duplicate: (song: Song, at: string, name?: string) => Promise<Song | null>;
   remove: (projectId: ProjectId) => Promise<void>;
+  /**
+   * What the *origin* is entitled to — whether the browser has agreed to keep this data, and how
+   * much room there is. See `quota.ts`; nothing here is gated on it, it decides what the library
+   * panel is allowed to promise.
+   */
+  storage: StorageState;
+  /** Ask the browser to keep the data. A button, never a boot: Firefox prompts. */
+  persist: () => void;
 }
 
 export interface LibraryOptions {
@@ -105,6 +114,28 @@ export function useLibrary({
   }, []);
 
   const refresh = useCallback(() => setTick((n) => n + 1), []);
+
+  /**
+   * The origin's own state, read once and re-read after a grant.
+   *
+   * ❗**Read-only at boot.** `readStorage` never prompts; `askToPersist` does, on Firefox, and is
+   * behind a button for that reason — see `quota.ts`. A permission dialog on load, about a subject
+   * the player has not thought about yet, is the reliable way to be told no permanently.
+   */
+  const [storage, setStorage] = useState<StorageState>(UNKNOWN);
+  useEffect(() => {
+    let live = true;
+    void readStorage().then((s) => {
+      if (live) setStorage(s);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const persist = useCallback(() => {
+    void askToPersist().then(setStorage);
+  }, []);
 
   /**
    * ❗**Refs updated every render, and read after the `await`s below.** These three arrive as inline
@@ -235,5 +266,7 @@ export function useLibrary({
     save,
     duplicate,
     remove,
+    storage,
+    persist,
   };
 }

@@ -1059,6 +1059,8 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
           ready={library.ready}
           openId={song.projectId}
           saved={saved}
+          storage={library.storage}
+          onPersist={library.persist}
           onClose={() => setShelf(false)}
           onOpen={(id) => {
             void library.read(id).then((found) => found !== null && openSong(found));

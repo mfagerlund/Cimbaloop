@@ -18,6 +18,7 @@
 import { type JSX, useState } from 'react';
 import { Modal } from './Info.tsx';
 import { type SongSummary } from './library.ts';
+import { type StorageState, storageLine } from './quota.ts';
 import { type ProjectId } from './song.ts';
 
 export interface LibraryProps {
@@ -33,6 +34,10 @@ export interface LibraryProps {
   onRename: (projectId: ProjectId, name: string) => void;
   onRemove: (projectId: ProjectId) => void;
   onClose: () => void;
+  /** What the browser will keep, and how much room there is — `quota.ts`. */
+  storage: StorageState;
+  /** Ask it to keep this origin's data. Offered only when it has said it might not. */
+  onPersist: () => void;
 }
 
 /** What one row is doing. Never two at once — a list with two open editors is a list you misread. */
@@ -66,6 +71,8 @@ export function Library({
   onRename,
   onRemove,
   onClose,
+  storage,
+  onPersist,
 }: LibraryProps): JSX.Element {
   const [mode, setMode] = useState<RowMode>(null);
   const [draft, setDraft] = useState('');
@@ -111,6 +118,26 @@ export function Library({
           Saved in <strong>this browser</strong>, on this machine — not to an account, and not
           anywhere you could reach from another computer. Export a song to a file to move it or to
           keep a copy that outlives the browser’s storage.
+        </p>
+
+        {/* ❗**The one line that is allowed to change what the sentence above promises**, and the
+            button beside it is the only permission this app ever asks for. See `quota.ts`: the grant
+            is about *eviction*, not about size, nothing is gated on it, and it is asked here rather
+            than at boot because Firefox prompts and a dialog on load is a No. `storage.persisted`
+            is a tri-state — a browser that will not answer is not a browser that refused, and
+            warning about eviction on the strength of a missing API is a false alarm. */}
+        <p className="lib__where">
+          {storageLine(storage)}
+          {storage.persisted === false && (
+            <button
+              type="button"
+              className="lib__b"
+              onClick={onPersist}
+              title="Mark this site's storage as persistent, so the browser keeps your songs instead of clearing them when disk runs short. It does not give the site more room, and refusing changes nothing about how the editor works."
+            >
+              ask it to keep them
+            </button>
+          )}
         </p>
 
         {naming === null ? (
