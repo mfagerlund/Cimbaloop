@@ -25,6 +25,7 @@ import {
   loopDoc,
   paint,
   rowFrom,
+  rowText,
   setLength,
   setVoice,
   starterLoop,
@@ -33,6 +34,8 @@ import {
 import {
   MAX_BARS,
   type Song,
+  type Track,
+  type TrackMix,
   addSection,
   addTrack,
   applyEdit,
@@ -855,6 +858,80 @@ describe('a memo keyed on a track', () => {
     const two = partChain(b.track, b.part, 8, { tonic: 'C', mode: 'minor' }, null);
     expect(one).not.toBe(two);
     expect(JSON.stringify(two)).toContain('saw');
+  });
+
+  /**
+   * ❗**Five places enumerate a track's fields, and the compiler can only see three of them.**
+   * `Track`, `rowOf`, `splitRow` and `shapeTrack` are all typed, so a new field is a type error in
+   * each — but `chainKey` joins fields into a string and `sameTrack` `&&`s comparisons, and both
+   * compile perfectly with a field left out. This codebase has paid four times for exactly that
+   * shape ("a list of inputs to keep complete is a thing you can leave one off", `CLAUDE.md`), and
+   * the two failure modes here are the ones from D15: a missing `chainKey` field is a memo that
+   * hands back the chain built for a **different value of it**, and a missing `sameTrack` field is
+   * an edit the document silently discards.
+   *
+   * So the probe list is enumerated from `TrackMix` itself at runtime: **a field added without a
+   * probe fails this test by name**, rather than being covered by nothing.
+   */
+  describe('every field of the mix is accounted for', () => {
+    const probes: Record<keyof TrackMix, { a: unknown; b: unknown }> = {
+      gain: { a: 0.8, b: 0.35 },
+      speed: { a: 1, b: 2 },
+      lpf: { a: null, b: 800 },
+      room: { a: 0, b: 0.4 },
+      delay: { a: 0, b: 0.4 },
+      octave: { a: 3, b: 5 },
+      muted: { a: false, b: true },
+      soloed: { a: false, b: true },
+      name: { a: undefined, b: 'the kick' },
+    };
+
+    const bed = () => {
+      const song = starterSong();
+      // A **pitched** track, so `octave` is a field that actually reaches the chain — on a drum row
+      // it is read by nothing, and probing it there would assert only that the memo key is noisy.
+      const track = song.tracks.find((t) => t.pitched)!;
+      const part = Object.values(song.parts).find((p) => p.trackId === track.id)!;
+      return { song, track, part };
+    };
+
+    test('the probe list covers TrackMix, so a new field cannot arrive untested', () => {
+      const { track } = bed();
+      const mix = Object.keys(track).filter(
+        (k) => !['id', 'orbit', 'pitched', 'sound', 'variant'].includes(k),
+      );
+      // `name` is optional and absent on a starter track, so it is checked from the other side.
+      for (const field of mix) expect(Object.keys(probes)).toContain(field);
+      expect(Object.keys(probes)).toContain('name');
+    });
+
+    for (const [field, { a, b }] of Object.entries(probes)) {
+      test(`${field} — if it changes the music, the memo key sees it`, () => {
+        const { track, part } = bed();
+        const key = { tonic: 'C', mode: 'minor' } as const;
+        const one = { ...track, [field]: a };
+        const two = { ...track, [field]: b };
+        // Does this field reach the emitted source at all? Some deliberately do not — `muted`,
+        // `soloed` and `name` are document-level, handled by `songDoc` rather than by `rowChain`.
+        const changesTheMusic = rowText(rowOf(one, part), 8, key) !== rowText(rowOf(two, part), 8, key);
+        // The same `Part` object both times: that is the WeakMap's key, so the string is the only
+        // thing that can tell the two calls apart.
+        const chainA = partChain(one, part, 8, key, null);
+        const chainB = partChain(two, part, 8, key, null);
+        if (changesTheMusic) expect(chainA).not.toBe(chainB);
+        else expect(JSON.stringify(chainA)).toBe(JSON.stringify(chainB));
+      });
+
+      test(`${field} — and an edit to it is not discarded`, () => {
+        const { song, track } = bed();
+        const from = applyEdit(song, { kind: 'track.update', trackId: track.id, patch: { [field]: a } });
+        const to = applyEdit(from, { kind: 'track.update', trackId: track.id, patch: { [field]: b } });
+        // `track.update` returns the *same object* when `sameTrack` says nothing moved, which is how
+        // a field missing from that comparison shows up: the edit lands nowhere and reports success.
+        expect(to).not.toBe(from);
+        expect(to.tracks.find((t) => t.id === track.id)![field as keyof Track]).toEqual(b);
+      });
+    }
   });
 
   test('and the same sweep spelled twice hits', () => {

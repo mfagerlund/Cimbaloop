@@ -206,6 +206,11 @@ function shapeTrack(v: unknown): Track | null {
     gain: num(v['gain'], 0.8, 0, 2),
     speed: num(v['speed'], 1, 0.05, 8),
     lpf: shapeFilter(v['lpf']),
+    // ❗Absent shapes to `0`, which is what makes D16's "additions need no version bump" true rather
+    // than hoped for: every song written before this commit reads back dry, and `rowChain` emits no
+    // `room`/`delay` op at `0`, so its bytes and its sound are both unchanged.
+    room: num(v['room'], 0, 0, 1),
+    delay: num(v['delay'], 0, 0, 1),
     pitched: bool(v['pitched']),
     octave: int(v['octave'], 3, 0, 8),
     muted: bool(v['muted']),

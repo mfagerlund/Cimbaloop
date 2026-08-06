@@ -118,6 +118,17 @@ export interface Cell {
  * row until it says otherwise", which is what `Inherit`'s ⤺ button and `isCustom`'s corner mark are
  * about. A degree is not an override of anything — it is the note itself, the pitched row's
  * equivalent of `on`, and a row has no degree to fall back to.
+ *
+ * ❗**`room` and `delay` are barred from this list, and it is a measured bar rather than a
+ * preference** — `ROADMAP.md` §4.2, enforced by `model.test.ts`. Every other control here is *per
+ * event*: superdough computes it inside the voice, so sixteen steps with sixteen values cost
+ * nothing. `room` and `delay` are **sends into nodes the orbit owns** (`Orbit.getReverb` /
+ * `Orbit.getDelay`, `superdoughoutput.mjs:19`), one of each per orbit, shared by every event on it.
+ * A control pattern over an orbit-global parameter re-tunes a node the whole track is already
+ * playing through, per event — the same family as the impulse-response regeneration trap. The
+ * *amount* is per event and safe; what a per-cell lane would tempt is the rest of the family
+ * (`roomsize`, `delaytime`), which is not, and a lane that offers only the amount is a lane whose
+ * next obvious feature is the unsafe one.
  */
 export const CELL_CONTROLS = ['sound', 'variant', 'gain', 'speed', 'lpf', 'nudge'] as const;
 export type CellControl = (typeof CELL_CONTROLS)[number];
@@ -164,6 +175,28 @@ export interface Row {
   speed: number;
   /** A fixed cutoff in Hz, a `Sweep`, or `null` for none. See `Filter`. */
   lpf: Filter;
+  /**
+   * How much of this row goes to its orbit's reverb. `0` is dry and emits nothing.
+   *
+   * ❗**A send, not an effect** — and `0` emitting nothing is load-bearing rather than tidy:
+   * `superdough.mjs:937` gates the whole reverb block on `room > 0` with no default, so a row that
+   * never mentions `room` is not connected to the bus at all. That is what made Spike D's first
+   * three drafts unable to discriminate anything, and it is why "off" must stay *absent* rather than
+   * become `.room(0)`.
+   *
+   * Safe under P9 and only under P9: one orbit per track means the shared reverb node this feeds is
+   * shared with nobody. See `CELL_CONTROLS` for why it cannot be per step.
+   */
+  room: number;
+  /**
+   * How much of this row goes to its orbit's delay. `0` is dry and emits nothing.
+   *
+   * The other two knobs are left at superdough's defaults on purpose, and they are good ones:
+   * `delaysync` is **3/16 of a cycle**, so the repeat is *tempo-relative* and stays musical when the
+   * song's cps changes, and `delayfeedback` is `0.5`. Both are gates as well as defaults —
+   * `delay > 0 && delaytime > 0 && delayfeedback > 0` — so a bare amount is the whole control.
+   */
+  delay: number;
   rev: boolean;
   /**
    * Read the row over this many cycles — every step lasts that much longer. `.slow(n)`.
@@ -438,6 +471,8 @@ export const emptyRow = (id: string, sound: string, length: number): Row => ({
   gain: 0.8,
   speed: 1,
   lpf: null,
+  room: 0,
+  delay: 0,
   rev: false,
   slow: 1,
   shift: 0,
@@ -1040,6 +1075,13 @@ export function rowChain(row: Row, base: number, key: Key): Chain {
     control('lpf', cells.map((c) => (c.lpf === undefined ? trackHz : (c.lpf ?? LPF_OPEN))), trackHz, LPF_OPEN);
   }
   control('gain', cells.map((c) => cellGain(row, c)), row.gain);
+
+  // The two orbit sends (§4.2). Scalars, so unlike the per-step controls above their position among
+  // the ops changes nothing — but **absent is not the same as zero** for either: superdough gates
+  // the reverb on `room > 0` and the delay on `delay > 0`, so emitting `.room(0)` would connect the
+  // track to a bus it does not use rather than describing silence on it.
+  if (row.room > 0) ops.push(op('room', lit(row.room)));
+  if (row.delay > 0) ops.push(op('delay', lit(row.delay)));
 
   // ❗`rev` after the controls, always. A control pattern is aligned to the *painted* cells;
   // reversing the sound before applying one would land every per-step value on the wrong step. For

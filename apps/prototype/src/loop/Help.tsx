@@ -217,6 +217,22 @@ export function EditorHelp(): JSX.Element {
         fixed cutoff and the step overrides come back exactly as you left them.
       </p>
 
+      <h3>Room and delay</h3>
+      <p>
+        Beside the filter are two <strong>sends</strong>: <kbd>room</kbd> is reverb and{' '}
+        <kbd>delay</kbd> is an echo. A send is not an effect you put the track through — the track is
+        still heard exactly as it was, and the send is how much of it is <em>also</em> heard in the
+        reverb or the echo. So turning one up adds, it does not replace, and at <em>dry</em> the
+        track is not touching them at all.
+      </p>
+      <p>
+        The echo&rsquo;s timing is not yours to set, on purpose: it repeats every{' '}
+        <sup>3</sup>&frasl;<sub>16</sub> of a cycle, so it follows the tempo and stays in time when
+        you change it. Both live on the <em>track</em> and there is no per-step version — reverb and
+        echo are one each per track, shared by every step in it, so &ldquo;more reverb on this
+        step&rdquo; is not a thing the sound engine can do.
+      </p>
+
       <p>
         A track&rsquo;s <kbd>⋯</kbd> also holds <strong>order</strong> — up and down the grid — and
         the two things that destroy something, <strong>clear steps</strong> and{' '}

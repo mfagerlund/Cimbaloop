@@ -31,6 +31,7 @@ import {
 import { noteRuns, rollWindow } from './Roll.tsx';
 import {
   BASES,
+  CELL_CONTROLS,
   CELL_NUDGES,
   type Cell,
   DEFAULT_SWEEP,
@@ -2325,5 +2326,79 @@ describe('a filter that moves', () => {
     expect(cutoffNow({ ...DEFAULT_SWEEP, from: 300, to: 4000 })).toBe(2150);
     expect(cutoffNow(800)).toBe(800);
     expect(cutoffNow(null)).toBeNull();
+  });
+});
+
+/**
+ * The two orbit sends — `ROADMAP.md` §4.2, D16.
+ *
+ * These are the only controls in this editor that reach a node the **orbit** owns rather than being
+ * computed inside the voice, and everything below follows from that one difference.
+ */
+describe('the sends into the orbit', () => {
+  const wet = (over: Partial<Row>): Row => ({
+    ...emptyRow('r1', 'bd', 4),
+    cells: Array.from({ length: 4 }, () => cell(true)),
+    ...over,
+  });
+  const solo = (row: Row): Loop => ({ cps: 0.5, base: 4, key: KEY, rows: [row] });
+
+  test('an amount reaches the text and the hap', () => {
+    expect(rowText(wet({ room: 0.4 }), 4, KEY)).toContain('.room(0.4)');
+    expect(rowText(wet({ delay: 0.35 }), 4, KEY)).toContain('.delay(0.35)');
+    const haps = rowHaps(solo(wet({ room: 0.4, delay: 0.35 })), 0);
+    expect(haps).toHaveLength(4);
+    for (const h of haps) {
+      expect(h.value['room']).toBe(0.4);
+      expect(h.value['delay']).toBe(0.35);
+    }
+  });
+
+  /**
+   * ❗**Absent, not `0`** — and this is the one assertion here that is about superdough rather than
+   * about taste. `superdough.mjs:937` gates the entire reverb block on `room > 0` with **no
+   * default**, so a track that never mentions `room` is not connected to the reverb bus at all;
+   * `.room(0)` would connect it and send nothing, which is a different graph for the same silence.
+   * That gate is also what made Spike D's first three drafts unable to discriminate anything.
+   */
+  test('dry emits nothing at all, which is not the same as emitting zero', () => {
+    const text = rowText(wet({ room: 0, delay: 0 }), 4, KEY);
+    expect(text).not.toContain('room');
+    expect(text).not.toContain('delay');
+  });
+
+  /**
+   * ❗**§4.2: `room` and `delay` may never become per-cell overrides.** `Orbit` (`superdoughoutput
+   * .mjs:19`) owns exactly one `reverbNode` and one `delayNode`, shared by every event on the orbit;
+   * `getReverb` regenerates the shared impulse response whenever an event disagrees with the last
+   * one about `roomsize`/`roomfade`/`roomlp`/`roomdim`, and `getDelay` does `setValueAtTime` on the
+   * shared node. A per-step lane over an orbit-global parameter re-tunes a node the whole track is
+   * already playing through, once per event.
+   *
+   * The list is the mechanism, so the list is what is asserted: `CELL_CONTROLS` is what the step
+   * panel enumerates, what `clearCellControl` clears and what `isCustom` marks a corner for, so
+   * growing it is the single edit that would make a per-cell send exist.
+   */
+  test('§4.2 — neither is a per-cell control, and CELL_CONTROLS is where that is enforced', () => {
+    expect(CELL_CONTROLS).not.toContain('room');
+    expect(CELL_CONTROLS).not.toContain('delay');
+    // And no cell-shaped value can smuggle one in: an extra key on a `Cell` reaches nothing,
+    // because `rowChain` reads the row for these two and never the cells.
+    const smuggled = wet({ room: 0.4 });
+    const withCellRoom: Row = {
+      ...smuggled,
+      cells: smuggled.cells.map((c, i) => (i === 1 ? ({ ...c, room: 0.9 } as Cell) : c)),
+    };
+    expect(rowText(withCellRoom, 4, KEY)).toBe(rowText(smuggled, 4, KEY));
+    expect(rowText(withCellRoom, 4, KEY)).toContain('.room(0.4)');
+  });
+
+  test('a send is a scalar, so it survives the operators that reshape the row', () => {
+    // `rev` reorders slots and `slow` stretches them; a per-step control has to be positioned
+    // against both (which is why `rev` comes after the controls). A scalar cannot be, and asserting
+    // it here is what would notice if one of these ever stopped being a scalar.
+    const text = rowText(wet({ room: 0.5, rev: true, slow: 2 }), 4, KEY);
+    expect(text).toContain('.room(0.5)');
+    expect(text.indexOf('.room(')).toBeLessThan(text.indexOf('.rev()'));
   });
 });

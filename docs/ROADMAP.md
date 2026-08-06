@@ -413,7 +413,17 @@ back badly, R2's work sits on a library whose shape may move.
   Built 2026-08-05; see §4.6.1 item 1 and D15. No schema change was needed for the fixed cutoff or
   the per-cell overrides; the sweep adds a structure to `Track.lpf`, which `readSong` shapes and
   `filterKey` compares. **Resonance is item 2 and is not built.**
-- Per-track `room` and `delay` sends (§4.2). Free, safe under P9, and already in the vocabulary.
+- ✅ Per-track `room` and `delay` sends (§4.2). Free, safe under P9, and already in the vocabulary.
+  Built 2026-08-06 as two sliders in the track panel, emitted as scalars. ❗**`0` emits nothing
+  rather than `.room(0)`** — `superdough.mjs:937` gates the whole reverb block on `room > 0` with no
+  default, so a dry track must stay *unconnected* to the bus rather than connected and sending
+  nothing. `delay` takes superdough's own `delaysync` of 3/16 cycle and feedback of 0.5, which are
+  tempo-relative and are also the block's gates, so the amount is the whole control.
+  ❗Adding two fields to `Track` meant editing **five** enumerations of its fields, of which the
+  compiler can only see three: `chainKey` joins fields into a string and `sameTrack` `&&`s
+  comparisons, and both compile fine with one left out — the two failure modes D15 recorded. The
+  guard is `song.test.ts`'s "every field of the mix is accounted for", enumerated from `TrackMix` at
+  runtime so a *future* field with no probe fails by name, and both its negative controls were run.
 - ✅ ❗**Freeze the effect schema**, whether or not the UI exposes it: are effects *values on
   tracks*, or *named objects with ids, typed parameters and ordered assignments*? This is the whole
   reason R2 precedes R4. **Decided 2026-08-06 as D16: values on tracks**, no registry and no ids —
@@ -427,7 +437,10 @@ back badly, R2's work sits on a library whose shape may move.
   sweep: one authority per track, the step panel declines visibly, and the stored overrides survive
   the sweep so turning it off gives them back. A *shared* filter is still undecided — that is the
   schema-freeze item below.
-- Refuse per-cell `room`/`delay` explicitly, with a test.
+- ✅ Refuse per-cell `room`/`delay` explicitly, with a test. `model.test.ts`, "§4.2 — neither is a
+  per-cell control, and `CELL_CONTROLS` is where that is enforced": the list is the mechanism (the
+  step panel enumerates it, `clearCellControl` clears from it, `isCustom` marks a corner from it), so
+  the list is what is asserted, plus a cell carrying a smuggled `room` key reaching nothing.
 
 **Signoff**
 
@@ -436,7 +449,8 @@ back badly, R2's work sits on a library whose shape may move.
       stubbed-empty `effects: {}`.
 - [ ] A filter drag under the R0 soak workload produces no `skip query: too late`, measured against
       R0's baseline.
-- [ ] Per-cell `room`/`delay` is refused by a test that names §4.2 as the reason.
+- [x] Per-cell `room`/`delay` is refused by a test that names §4.2 as the reason. `model.test.ts`,
+      2026-08-06.
 - [ ] No routing graph was built. §4.4 stands as the recorded reason.
 - [ ] **Countersigned:** the filter editor is used, by ear, to make something sound better.
 

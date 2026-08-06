@@ -298,6 +298,39 @@ describe('what it repairs rather than refusing', () => {
     });
   });
 
+  /**
+   * ❗**The sends are what makes D16's "an addition needs no version bump" checkable rather than
+   * asserted.** `SCHEMA_VERSION` stays at 2 across this commit, so every song written before it has
+   * no `room` and no `delay` — and the claim is that such a song still reads, still sounds the same,
+   * and is not quietly repaired into something else. Absent must shape to `0`, and `0` must emit
+   * nothing (`model.test.ts` holds that half).
+   */
+  describe('the orbit sends, added to a schema that did not bump', () => {
+    const send = (k: 'room' | 'delay', v: unknown): number =>
+      shaped((s) => ((s['tracks'] as Record<string, unknown>[])[0]![k] = v)).tracks[0]![k];
+
+    test('a song written before they existed reads back dry', () => {
+      const song = shaped((s) => {
+        for (const t of s['tracks'] as Record<string, unknown>[]) {
+          delete t['room'];
+          delete t['delay'];
+        }
+      });
+      for (const t of song.tracks) {
+        expect(t.room).toBe(0);
+        expect(t.delay).toBe(0);
+      }
+    });
+
+    test('an amount is clamped to a send, which is all superdough will take', () => {
+      expect(send('room', 0.4)).toBe(0.4);
+      expect(send('delay', 0.4)).toBe(0.4);
+      expect(send('room', 40)).toBe(1);
+      expect(send('delay', -3)).toBe(0);
+      expect(send('room', 'wet')).toBe(0);
+    });
+  });
+
   test('and whatever it repairs, the result still evaluates', () => {
     const song = shaped((s) => {
       s['cps'] = 'fast';

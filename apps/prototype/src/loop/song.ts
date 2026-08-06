@@ -82,6 +82,10 @@ export interface Track {
   speed: number;
   /** A fixed cutoff, a `Sweep`, or off — `model.ts`'s `Filter`. Compared through `filterKey`. */
   lpf: Filter;
+  /** Send into the orbit's reverb; `0` is dry and emits nothing. Per track only — §4.2, D16. */
+  room: number;
+  /** Send into the orbit's delay; `0` is dry and emits nothing. Per track only — §4.2, D16. */
+  delay: number;
   /** Immutable after creation — see `TrackMix`. */
   pitched: boolean;
   octave: number;
@@ -291,6 +295,8 @@ export function rowOf(track: Track, part: Part): Row {
     gain: track.gain,
     speed: track.speed,
     lpf: track.lpf,
+    room: track.room,
+    delay: track.delay,
     rev: part.rev,
     slow: part.slow,
     shift: part.shift,
@@ -309,6 +315,8 @@ export function splitRow(row: Row, track: Track, part: Part): { track: Track; pa
     gain: row.gain,
     speed: row.speed,
     lpf: row.lpf,
+    room: row.room,
+    delay: row.delay,
     pitched: row.pitched,
     octave: row.octave,
     muted: row.muted,
@@ -514,6 +522,8 @@ function chainKey(track: Track, base: number, key: Key, bars: number | null): st
     // `[object Object]` — so two different sweeps on one track would share a cache key and the memo
     // would hand back the chain built for the other one.
     filterKey(track.lpf),
+    track.room,
+    track.delay,
     track.pitched,
     track.octave,
   ].join('|');
@@ -744,6 +754,8 @@ export function songFromLoop(loop: Loop, name = 'untitled', at = new Date().toIS
       gain: r.gain,
       speed: r.speed,
       lpf: r.lpf,
+      room: r.room,
+      delay: r.delay,
       pitched: r.pitched,
       octave: r.octave,
       muted: r.muted,
@@ -883,6 +895,8 @@ const sameTrack = (a: Track, b: Track): boolean =>
   // Structural, for the reason above: `===` on two equal sweeps is false, and a track that reports
   // itself changed on every render re-parses its mini string on the scheduler's thread.
   filterKey(a.lpf) === filterKey(b.lpf) &&
+  a.room === b.room &&
+  a.delay === b.delay &&
   a.pitched === b.pitched &&
   a.octave === b.octave &&
   a.muted === b.muted &&
@@ -1015,6 +1029,8 @@ export function addTrack(song: Song, sound: string, pitched: boolean): { song: S
     gain: proto.gain,
     speed: proto.speed,
     lpf: proto.lpf,
+    room: proto.room,
+    delay: proto.delay,
     pitched,
     octave: proto.octave,
     muted: false,

@@ -937,6 +937,43 @@ export function RowMenu({
           </select>
         </Field>
 
+        {/* ❗**Sends, and only per track** (§4.2, D16). Both feed a node the *orbit* owns — one
+            reverb and one delay each — where everything else in this panel is computed inside the
+            voice. P9 is what makes them safe: one orbit per track means the shared node is shared
+            with nobody, so the send is per-track-global by construction rather than by care.
+            There is deliberately no per-step version, and the step panel does not offer one. */}
+        <Field
+          label="room"
+          hint="How much of this track goes to its reverb. A send, not an effect — the track is still heard dry as well. Per track only: reverb is a node the whole track plays through."
+        >
+          <input
+            className="slider"
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={row.room}
+            onChange={(e) => onRow({ room: Number(e.target.value) })}
+          />
+          <span className="readout">{row.room === 0 ? 'dry' : row.room.toFixed(2)}</span>
+        </Field>
+
+        <Field
+          label="delay"
+          hint="How much of this track goes to its echo. The repeat is 3/16 of a cycle, so it follows the tempo, and it feeds back at half."
+        >
+          <input
+            className="slider"
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={row.delay}
+            onChange={(e) => onRow({ delay: Number(e.target.value) })}
+          />
+          <span className="readout">{row.delay === 0 ? 'dry' : row.delay.toFixed(2)}</span>
+        </Field>
+
         {/* Last in its column on purpose: the sweep unfolds four more controls and a drawing, and
             here they grow into empty space instead of pushing everything below them off the page. */}
         <FilterField lpf={row.lpf} onFilter={(lpf) => onRow({ lpf })} />

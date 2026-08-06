@@ -947,6 +947,37 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
   a signal sits beside the *sound* of it: the picture is the signal, the music is a set of samples
   taken off it, and where they are taken is the whole difference.
 
+- **🛑 Adding a field to `Track` means editing FIVE enumerations of its fields, and the compiler can
+  only see three.** `Track`, `rowOf`, `splitRow` and `shapeTrack` are typed, so a new field is a type
+  error in each and TypeScript walks you to them — it found both track constructors on the first
+  `room`/`delay` build. `chainKey` joins fields into a **string** and `sameTrack` `&&`s comparisons;
+  both compile perfectly with a field left out, and the two failure modes are the ones D15 already
+  recorded from the other direction — a field missing from `chainKey` is a memo handing back the
+  chain built for a *different value of it* (wrong music, silent), a field missing from `sameTrack`
+  is an edit the document discards while reporting success. This is the same "a list of inputs to
+  keep complete is a thing you can leave one off" shape that cost four review rounds over the engine
+  refs. Guard: `song.test.ts`'s **"every field of the mix is accounted for"**, whose probe table is
+  checked against `Object.keys` of a real track at runtime, so **a future field with no probe fails
+  by name** rather than being silently uncovered. Both negative controls were run — deleting
+  `track.room` from `chainKey` fails the memo test, deleting it from `sameTrack` fails the edit test,
+  each naming `room`. Generalisation: **where the type system cannot enumerate for you, enumerate
+  from the type at runtime** — a hand-written list of fields to test rots exactly as fast as the
+  hand-written lists it is testing.
+
+- **`room` and `delay` are the only controls that reach a node the ORBIT owns, and `0` must emit
+  nothing at all.** Everything else in the track panel is computed inside the voice; these two are
+  sends into `Orbit.reverbNode`/`Orbit.delayNode` (`superdoughoutput.mjs:19`), one of each per orbit.
+  Two consequences that are not preferences. **Absent ≠ zero:** `superdough.mjs:937` gates the whole
+  reverb block on `room > 0` with no default, so a dry track must stay *unconnected* rather than
+  connected and sending nothing — the same fact that made Spike D's first three drafts unable to
+  discriminate anything. And **neither may ever join `CELL_CONTROLS`** (§4.2): a control pattern over
+  an orbit-global parameter re-tunes a node the whole track is already playing through, once per
+  event. What makes the amount safe at all is P9 — one orbit per track means the shared node is
+  shared with nobody. `delay` additionally rides superdough's own defaults, and they are good ones:
+  `delaysync` is 3/16 of a **cycle**, so the repeat is tempo-relative, and both it and
+  `delayfeedback` are gates as well as defaults (`delay > 0 && delaytime > 0 && delayfeedback > 0`),
+  which is why a bare amount is the whole control.
+
 ## Working on the docs
 
 `docs/DECISIONS.md` is **append-only**, newest at the bottom of each section, and points at
