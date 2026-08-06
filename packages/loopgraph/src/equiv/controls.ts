@@ -54,6 +54,23 @@ export const WHITELIST: ReadonlyMap<string, ControlSpec> = new Map<string, Contr
   ['decay', num(3)],
   ['sustain', num(3)],
   ['release', num(3)],
+  /**
+   * ❗**Added at 2.0.0**, and the four lines above are why it is a separate entry rather than an
+   * oversight corrected: `attack`/`decay`/`sustain`/`release` are the **amplitude** envelope, and
+   * `lpattack` is the *filter* envelope's — a different envelope on a different parameter, and
+   * whitelisting one says nothing about the other.
+   *
+   * Tier 3 by §4's rule as stated at the head of this table — it shapes the filter, so it changes
+   * *which sound is playing* rather than how much of it there is. That puts it inside `matchPct`,
+   * beside `cutoff`, `resonance` and `lpenv`.
+   *
+   * Admitted because the vendored corpus sets it in **all seven** of its `lpenv` uses, at 0.1–0.2 s
+   * against superdough's 5 ms default — so before this, a filter envelope that swells and one that
+   * snaps were *equal*, which the re-validation measured at exactly 100% on all five curated levels
+   * (`apps/prototype/src/revalidate.test.ts`). Unlike `hpenv` and `shapevol` below it is not a
+   * fan-out completion: `lpattack` is `registerControl('lpattack','lpa')`, a single name.
+   */
+  ['lpattack', num(3)],
   ['clip', num(3)],
   ['legato', num(3)],
   ['speed', num(3)],

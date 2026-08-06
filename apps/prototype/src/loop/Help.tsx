@@ -227,6 +227,13 @@ export function EditorHelp(): JSX.Element {
         commoner one by a long way. Resonance plus a negative envelope on a saw bass is the sound
         people mean by acid.
       </p>
+      <p>
+        <kbd>attack</kbd> is how long the envelope takes, and it only wakes up once the envelope has
+        some depth — on its own it would have nothing to travel over. The default is <em>snap</em>,
+        5&nbsp;ms; every use of it in the measured tunes is 100–200&nbsp;ms. That is most of the
+        difference between a filter that plucks and one that breathes, so it is worth a drag even
+        though it is the least obvious control here.
+      </p>
 
       <h3>Room and delay</h3>
       <p>

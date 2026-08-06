@@ -86,6 +86,8 @@ export interface Track {
   resonance: number;
   /** Filter envelope depth in octaves; negative falls. Nothing at `0`, nothing without `lpf`. */
   lpenv: number;
+  /** How long that envelope takes, in seconds. Emitted only when there is an envelope to shape. */
+  lpattack: number;
   /** Send into the orbit's reverb; `0` is dry and emits nothing. Per track only — §4.2, D16. */
   room: number;
   /** Send into the orbit's delay; `0` is dry and emits nothing. Per track only — §4.2, D16. */
@@ -301,6 +303,7 @@ export function rowOf(track: Track, part: Part): Row {
     lpf: track.lpf,
     resonance: track.resonance,
     lpenv: track.lpenv,
+    lpattack: track.lpattack,
     room: track.room,
     delay: track.delay,
     rev: part.rev,
@@ -323,6 +326,7 @@ export function splitRow(row: Row, track: Track, part: Part): { track: Track; pa
     lpf: row.lpf,
     resonance: row.resonance,
     lpenv: row.lpenv,
+    lpattack: row.lpattack,
     room: row.room,
     delay: row.delay,
     pitched: row.pitched,
@@ -532,6 +536,7 @@ function chainKey(track: Track, base: number, key: Key, bars: number | null): st
     filterKey(track.lpf),
     track.resonance,
     track.lpenv,
+    track.lpattack,
     track.room,
     track.delay,
     track.pitched,
@@ -766,6 +771,7 @@ export function songFromLoop(loop: Loop, name = 'untitled', at = new Date().toIS
       lpf: r.lpf,
       resonance: r.resonance,
       lpenv: r.lpenv,
+      lpattack: r.lpattack,
       room: r.room,
       delay: r.delay,
       pitched: r.pitched,
@@ -909,6 +915,7 @@ const sameTrack = (a: Track, b: Track): boolean =>
   filterKey(a.lpf) === filterKey(b.lpf) &&
   a.resonance === b.resonance &&
   a.lpenv === b.lpenv &&
+  a.lpattack === b.lpattack &&
   a.room === b.room &&
   a.delay === b.delay &&
   a.pitched === b.pitched &&
@@ -1045,6 +1052,7 @@ export function addTrack(song: Song, sound: string, pitched: boolean): { song: S
     lpf: proto.lpf,
     resonance: proto.resonance,
     lpenv: proto.lpenv,
+    lpattack: proto.lpattack,
     room: proto.room,
     delay: proto.delay,
     pitched,

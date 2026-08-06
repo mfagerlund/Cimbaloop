@@ -33,6 +33,7 @@ import {
   BASES,
   CELL_CONTROLS,
   CELL_NUDGES,
+  LPATTACK_DEFAULT,
   RESONANCE_DEFAULT,
   type Cell,
   DEFAULT_SWEEP,
@@ -2388,6 +2389,39 @@ describe('the filter’s resonance and envelope', () => {
     expect(off.resonance).toBe(12);
     expect(off.lpenv).toBe(-4);
     expect(rowText({ ...off, lpf: 800 }, 4, KEY)).toContain('.resonance(12)');
+  });
+
+  /**
+   * ❗**The attack is emitted only inside the envelope**, and this is the trap the whole gate exists
+   * for. `createFilter` decides `hasEnvelope` from
+   * `[lpattack, lpdecay, lpsustain, lprelease, lpenv].some(v => v !== undefined)` and then
+   * `env = nanFallback(env, 1, true)` — so `.lpf(800).lpattack(0.15)` with no `lpenv` beside it does
+   * not mean "an attack shaping nothing". It means **a one-octave filter envelope**, conjured out of
+   * a control that presents itself as being about timing, on a track whose panel says the envelope
+   * is off.
+   */
+  test('the attack is emitted only when there is an envelope — alone it would CREATE one', () => {
+    const alone = rowText(filtered({ lpenv: 0, lpattack: 0.15 }), 4, KEY);
+    expect(alone).not.toContain('lpattack');
+    const shaped = rowText(filtered({ lpenv: -3, lpattack: 0.15 }), 4, KEY);
+    expect(shaped).toContain('.lpenv(-3)');
+    expect(shaped).toContain('.lpattack(0.15)');
+  });
+
+  test('and the attack rides the same no-filter gate as the other two', () => {
+    expect(rowText(filtered({ lpf: null, lpenv: -3, lpattack: 0.15 }), 4, KEY)).not.toContain('lpattack');
+  });
+
+  test('superdough’s own 5 ms is spelled by saying nothing', () => {
+    expect(rowText(filtered({ lpenv: -3, lpattack: LPATTACK_DEFAULT }), 4, KEY)).not.toContain('lpattack');
+  });
+
+  test('a swelled envelope reaches the hap, which is what the equiv bump was for', () => {
+    // Before `lpattack` joined the whitelist at equiv 2.0.0, this hap and one without it compared
+    // **equal** — measured at exactly 100% on all five curated levels (`revalidate.test.ts`).
+    const haps = rowHaps(solo(filtered({ lpenv: -4, lpattack: 0.15 })), 0);
+    expect(haps[0]!.value['lpattack']).toBe(0.15);
+    expect(haps[0]!.value['lpenv']).toBe(-4);
   });
 
   test('a sweep counts as a cutoff, so a moving filter resonates too', () => {

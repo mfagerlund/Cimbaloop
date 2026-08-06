@@ -47,8 +47,17 @@ export * from './controls.ts';
 export * from './notes.ts';
 export * from './observe.ts';
 
-/** §8 — semver over `specs/equiv.md`, not over this code. */
-export const equivVersion = '1.0.0';
+/**
+ * §8 — semver over `specs/equiv.md`, not over this code.
+ *
+ * **2.0.0** (2026-08-06) — `lpattack` admitted to the whitelist at tier 3. A whitelist add is major
+ * by §8's table because it *can change the result on unchanged input*, and here it does: an attempt
+ * differing from a level's target only in `lpattack` scored **100%** at 1.0.0 on all five curated
+ * levels and scores less now. No curated level's own target carries the key, so no known-good answer
+ * moved. The re-run §8 requires is `apps/prototype/src/revalidate.test.ts`, kept as a job rather
+ * than a note, and the before/after numbers are in `DECISIONS.md` D17.
+ */
+export const equivVersion = '2.0.0';
 
 /**
  * §8. The spec writes this as `equivStamp()`, but a bare `equivVersion` is not a reproducible

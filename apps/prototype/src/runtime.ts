@@ -102,6 +102,14 @@ export const FULL_VOCABULARY = vocabulary({
    */
   resonance: core.resonance,
   lpenv: core.lpenv,
+  /**
+   * ❗**Setting this ALONE turns the filter envelope on with a depth of 1 octave.** `createFilter`
+   * decides `hasEnvelope` from `[lpattack, lpdecay, lpsustain, lprelease, lpenv].some(v => v !==
+   * undefined)` and then does `env = nanFallback(env, 1, true)` — so an attack with no `lpenv`
+   * beside it is not "an attack applied to nothing", it is a whole envelope nobody asked for.
+   * `rowChain` therefore emits it only when there is an envelope to shape.
+   */
+  lpattack: core.lpattack,
   hpf: core.hpf,
   room: core.room,
   delay: core.delay,

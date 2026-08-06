@@ -190,6 +190,11 @@ export interface Row {
    */
   lpenv: number;
   /**
+   * How long the envelope takes — `lpattack`, seconds. Gated on `lpenv` as well as on `lpf`, because
+   * emitting it alone *creates* an envelope. See `LPATTACK_DEFAULT`.
+   */
+  lpattack: number;
+  /**
    * How much of this row goes to its orbit's reverb. `0` is dry and emits nothing.
    *
    * ❗**A send, not an effect** — and `0` emitting nothing is load-bearing rather than tidy:
@@ -452,6 +457,28 @@ export const LPENV_RANGE = 4;
 export const LPENV_OFF = 0;
 
 /**
+ * How long the filter envelope takes to travel — `lpattack`, in seconds.
+ *
+ * The default is superdough's own (`getADSRValues`' fallback), so "untouched" and "unmentioned" are
+ * the same sound and the emitter takes the shorter spelling. The corpus sits at **0.1–0.2**, which
+ * is 20–40× that: the difference between a filter that *swells* and one that snaps, and it is why
+ * this is worth a control at all rather than a constant.
+ *
+ * ❗**Setting it ALONE turns the envelope on, one octave deep, with nothing having asked for one.**
+ * `createFilter` computes `hasEnvelope` from `[lpattack, lpdecay, lpsustain, lprelease, lpenv]
+ * .some(v => v !== undefined)` and then `env = nanFallback(env, 1, true)` — so an attack emitted
+ * beside `lpenv: 0` is not an attack shaping nothing, it is a whole envelope appearing from a
+ * control that claims to be about *timing*. `rowChain` emits it only when there is an envelope to
+ * shape, and the panel disables it until there is.
+ *
+ * ❗**Whitelisting this cost a major `equiv` bump** — 1.0.0 → 2.0.0, with the re-run §8 requires
+ * (D17, `revalidate.test.ts`). Until then a filter envelope that swells and one that snaps compared
+ * **equal**, measured at exactly 100% on all five curated levels.
+ */
+export const LPATTACK_DEFAULT = 0.005;
+export const LPATTACK_MAX = 0.5;
+
+/**
  * A filter as a cache key and as an equality.
  *
  * ❗**Both callers are in `song.ts` and one of them is a correctness bug, not a performance one.**
@@ -524,6 +551,7 @@ export const emptyRow = (id: string, sound: string, length: number): Row => ({
   lpf: null,
   resonance: RESONANCE_DEFAULT,
   lpenv: LPENV_OFF,
+  lpattack: LPATTACK_DEFAULT,
   room: 0,
   delay: 0,
   rev: false,
@@ -1139,7 +1167,13 @@ export function rowChain(row: Row, base: number, key: Key): Chain {
    */
   if (row.lpf !== null) {
     if (row.resonance !== RESONANCE_DEFAULT) ops.push(op('resonance', lit(row.resonance)));
-    if (row.lpenv !== LPENV_OFF) ops.push(op('lpenv', lit(row.lpenv)));
+    if (row.lpenv !== LPENV_OFF) {
+      ops.push(op('lpenv', lit(row.lpenv)));
+      // ❗Inside the `lpenv` branch, not beside it. `createFilter` turns the envelope on if *any* of
+      // its five inputs is defined and then defaults the depth to one octave — so `.lpattack(0.15)`
+      // emitted next to `lpenv: 0` would conjure an envelope from a control about timing.
+      if (row.lpattack !== LPATTACK_DEFAULT) ops.push(op('lpattack', lit(row.lpattack)));
+    }
   }
   control('gain', cells.map((c) => cellGain(row, c)), row.gain);
 

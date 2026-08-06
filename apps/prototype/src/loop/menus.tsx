@@ -37,6 +37,8 @@ import {
   type ChordEdit,
   type Filter,
   type Loop,
+  LPATTACK_DEFAULT,
+  LPATTACK_MAX,
   LPENV_RANGE,
   MAX_LENGTH,
   MAX_SUB,
@@ -132,12 +134,14 @@ function FilterField({
   lpf,
   resonance,
   lpenv,
+  lpattack,
   onFilter,
   onRow,
 }: {
   lpf: Filter;
   resonance: number;
   lpenv: number;
+  lpattack: number;
   onFilter: (f: Filter) => void;
   onRow: (patch: Partial<Row>) => void;
 }): JSX.Element {
@@ -153,6 +157,7 @@ function FilterField({
    */
   const noFilter = lpf === null;
   const needsFilter = 'Set the filter to fixed or sweep first — with no cutoff there is no filter for this to act on.';
+  const needsEnvelope = 'Give the envelope some depth first — with none, there is no travel for this to take time over.';
   return (
     <>
       <Field
@@ -281,6 +286,31 @@ function FilterField({
         />
         <span className="readout">
           {lpenv === 0 ? 'none' : `${lpenv > 0 ? 'opens' : 'closes'} ${Math.abs(lpenv)}`}
+        </span>
+      </Field>
+
+      {/* ❗Disabled until there IS an envelope, and that is a correctness gate rather than tidiness:
+          `createFilter` switches the envelope on if *any* of its five inputs is defined and then
+          defaults the depth to one octave, so an attack set beside `lpenv: 0` would conjure an
+          envelope out of a control that claims to be about timing. `rowChain` declines to emit it
+          for the same reason; this is the half that says so. */}
+      <Field
+        label="attack"
+        hint="How long the envelope takes to travel. superdough's default is 5 ms — a snap; every use of it in the measured tunes is 100–200 ms, which is a swell. This is most of the difference between a filter that plucks and one that breathes."
+      >
+        <input
+          className="slider"
+          type="range"
+          min={0}
+          max={LPATTACK_MAX}
+          step={0.005}
+          value={lpattack}
+          disabled={noFilter || lpenv === 0}
+          title={noFilter ? needsFilter : lpenv === 0 ? needsEnvelope : undefined}
+          onChange={(e) => onRow({ lpattack: Number(e.target.value) })}
+        />
+        <span className="readout">
+          {lpattack === LPATTACK_DEFAULT ? 'snap' : `${Math.round(lpattack * 1000)} ms`}
         </span>
       </Field>
 
@@ -1059,6 +1089,7 @@ export function RowMenu({
           lpf={row.lpf}
           resonance={row.resonance}
           lpenv={row.lpenv}
+          lpattack={row.lpattack}
           onFilter={(lpf) => onRow({ lpf })}
           onRow={onRow}
         />

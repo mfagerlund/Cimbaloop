@@ -340,6 +340,10 @@ describe('what it repairs rather than refusing', () => {
       expect(t({ resonance: 1e6 }).resonance).toBe(20);
       expect(t({ lpenv: -99 }).lpenv).toBe(-4);
       expect(t({ lpenv: 'deep' }).lpenv).toBe(0);
+      // The attack shapes to superdough's own default when absent, so a pre-2.0.0 song is unchanged.
+      expect(old.tracks[0]!.lpattack).toBe(0.005);
+      expect(t({ lpattack: 0.15 }).lpattack).toBe(0.15);
+      expect(t({ lpattack: 99 }).lpattack).toBe(0.5);
     });
 
     test('an amount is clamped to a send, which is all superdough will take', () => {

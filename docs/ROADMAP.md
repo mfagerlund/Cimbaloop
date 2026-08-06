@@ -251,13 +251,20 @@ to be the wrong shape in the hand.
    nothing without a cutoff** — `superdough.mjs:659` wraps the whole filter block in
    `if (fx.cutoff !== undefined)` — so `rowChain` declines to emit them when `lpf` is off and the
    panel disables them with the reason, keeping the stored values (D15's discipline).
-   ❗**`lpattack` is measured, wanted, and deliberately NOT shipped.** All 7 corpus uses of `lpenv`
-   also set it, at 0.1–0.2 s against superdough's 5 ms default — so the corpus's envelope is a swell
-   where ours is a snap, and that difference is audible. It is out because `lpattack` is **absent
-   from `equiv`'s control whitelist**, and `equiv.md` §8 makes growing that a major version bump
-   *accompanied by* a re-run over every curated level reporting which `matchPct` values moved.
-   Widening a governed whitelist as a side effect of adding a slider is exactly what the house style
-   forbids. **Open, for a decision rather than for a build.**
+   ✅ **`lpattack` followed, through §8's front door** — owner's call 2026-08-06, **D17**. All 7
+   corpus uses of `lpenv` also set it (0.1–0.2 s against superdough's 5 ms default), which is the
+   difference between a filter that swells and one that snaps. It was absent from `equiv`'s control
+   whitelist, so it cost the major bump `equiv.md` §8 requires — **`equivVersion` 1.0.0 → 2.0.0** —
+   with the mandated re-run kept as a job (`apps/prototype/src/revalidate.test.ts`) rather than as a
+   claim. Result: **no curated level's known-good answer moved** (100.00 → 100.00 on all five), while
+   an attempt differing *only* in `lpattack` went **100.00 → 66.67** — i.e. at 1.0.0 a filter
+   envelope that swells and one that snaps compared **equal**. `lpdecay`/`lpsustain`/`lprelease` stay
+   out at 0 corpus uses, recorded as a test rather than left as a gap.
+   ❗**Emitting the attack alone would CREATE an envelope.** `createFilter` sets `hasEnvelope` if any
+   of its five inputs is defined and then defaults the depth to one octave, so `.lpattack(0.15)`
+   beside `lpenv: 0` is a whole envelope from a control about timing. It is emitted only inside the
+   `lpenv` branch and the panel disables it until there is an envelope — the same shape as `room`'s
+   `0`-emits-nothing rule, and the generalisation is in D17.
 3. **A per-step lane** — last, and possibly never. The model already supports it; if it is built it
    should be because a graphical editor makes it worth doing, not because the corpus asked.
 

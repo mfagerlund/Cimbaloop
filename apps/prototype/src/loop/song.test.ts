@@ -883,6 +883,10 @@ describe('a memo keyed on a track', () => {
       // assert that a field nothing reads is invisible — which is true and tests nothing.
       resonance: { a: 1, b: 12 },
       lpenv: { a: 0, b: -4 },
+      // ❗The bed sets `lpenv` too — `lpattack` is emitted only when there is an envelope to shape,
+      // because emitting it alone would *create* one. Probing it against a flat envelope would
+      // assert that a deliberately-declined control is declined.
+      lpattack: { a: 0.005, b: 0.15 },
       room: { a: 0, b: 0.4 },
       delay: { a: 0, b: 0.4 },
       octave: { a: 3, b: 5 },
@@ -897,9 +901,10 @@ describe('a memo keyed on a track', () => {
       // `resonance`/`lpenv` are emitted by nothing without a filter. Probing either on a bed that
       // cannot express it would assert that an ignored field is ignored.
       const found = song.tracks.find((t) => t.pitched)!;
-      const track: Track = { ...found, lpf: 800 };
+      const bedPatch = { lpf: 800, lpenv: -2 } as const;
+      const track: Track = { ...found, ...bedPatch };
       const part = Object.values(song.parts).find((p) => p.trackId === track.id)!;
-      return { song: applyEdit(song, { kind: 'track.update', trackId: track.id, patch: { lpf: 800 } }), track, part };
+      return { song: applyEdit(song, { kind: 'track.update', trackId: track.id, patch: bedPatch }), track, part };
     };
 
     test('the probe list covers TrackMix, so a new field cannot arrive untested', () => {

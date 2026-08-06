@@ -235,6 +235,7 @@ grade a player on a key it cannot explain.
 | `hcutoff`, `hresonance` | 3 | num | 1e-3 / 1e-4 | High-pass counterpart. |
 | `hpenv` | 3 | num | 1e-4 | ❗**Added on implementation.** `hcutoff` registers as `['hcutoff','hresonance','hpenv']`, so `.hpf("800:.5:2")` writes it and the table as first written dropped it. See §5.4. |
 | `attack`, `decay`, `sustain`, `release` | 3 | num | 1e-6 | Envelope. `sustain` is a level/time control, **not** tier-1 duration — §6.1. |
+| `lpattack` | 3 | num | 1e-6 | ❗**Added at 2.0.0**, the major bump §8 requires, with the re-run recorded in `DECISIONS.md` D17 and kept as a job in `apps/prototype/src/revalidate.test.ts`. The row above is the **amplitude** envelope; this is the *filter* envelope's attack, a different envelope on a different parameter, so whitelisting those said nothing about this. Admitted because the vendored corpus sets it in **all 7** of its `lpenv` uses, at 0.1–0.2 s against superdough's 5 ms default — so at 1.0.0 a filter that swells and one that snaps compared **equal**. `lpdecay`/`lpsustain`/`lprelease` stay out: 0 corpus uses, and each would cost its own bump. Not a fan-out completion — `lpattack` is `registerControl('lpattack','lpa')`, a single name. |
 | `clip`, `legato` | 3 | num | 1e-6 | Shape the *sounding* length, not the `whole`. §6.1. |
 | `speed`, `begin`, `end` | 3 | num | 1e-6 | Playback rate and sample slice. |
 | `unit` | 3 | str | — | |

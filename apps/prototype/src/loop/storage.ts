@@ -27,6 +27,8 @@ import {
   type Cell,
   type Filter,
   type Loop,
+  LPATTACK_DEFAULT,
+  LPATTACK_MAX,
   LPENV_RANGE,
   MAX_LENGTH,
   MAX_SUB,
@@ -214,6 +216,7 @@ function shapeTrack(v: unknown): Track | null {
     // `room`/`delay` op at `0`, so its bytes and its sound are both unchanged.
     resonance: num(v['resonance'], RESONANCE_DEFAULT, 0, RESONANCE_MAX),
     lpenv: num(v['lpenv'], 0, -LPENV_RANGE, LPENV_RANGE),
+    lpattack: num(v['lpattack'], LPATTACK_DEFAULT, 0, LPATTACK_MAX),
     room: num(v['room'], 0, 0, 1),
     delay: num(v['delay'], 0, 0, 1),
     pitched: bool(v['pitched']),

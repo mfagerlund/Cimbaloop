@@ -947,6 +947,30 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
   a signal sits beside the *sound* of it: the picture is the signal, the music is a set of samples
   taken off it, and where they are taken is the whole difference.
 
+- **🛑 In superdough, NOT emitting is a meaning — "is this on" is derived from whether any parameter
+  was mentioned at all.** Three instances now, all silent, all found by reading the engine rather
+  than by testing the editor. `room > 0` gates the *entire* reverb block, so a dry track must stay
+  unconnected and `.room(0)` is a different graph for the same silence. `delay` likewise, plus
+  `delaytime > 0 && delayfeedback > 0`. And the sharpest: `createFilter` computes
+  `hasEnvelope = [lpattack, lpdecay, lpsustain, lprelease, lpenv].some(v => v !== undefined)` and
+  *then* `env = nanFallback(env, 1, true)` — so emitting `.lpattack(0.15)` beside `lpenv: 0` is not
+  an attack shaping nothing, it is **a one-octave filter envelope conjured from a control about
+  timing**, on a track whose panel says the envelope is off. The rule that falls out: **a neutral
+  value and no value are different inputs**, so an emitter that "helpfully" writes defaults turns
+  features on. `rowChain` emits the attack only inside the `lpenv` branch for exactly this.
+
+- **A whitelist add is a governed act with a price, and `equiv.md` §8 names it.** Admitting
+  `lpattack` cost `equivVersion` 1.0.0 → **2.0.0** plus a re-run over every curated level (D17).
+  Two things worth carrying forward. **A self-score cannot detect a whitelist change** — the same
+  haps on both sides agree about every key, in or out — so a re-validation built on self-scores
+  reports success for any implementation, the identical defect `equiv.md` V21 had. The measurement
+  is a **near miss**: an attempt differing from the target *only* in the new key, which went
+  100.00 → 66.67. And **200/3 is pinned rather than `< 100`**, because `matchPct` is the mean of
+  tiers 1–3 and a vaguer assertion would pass just as well had the key landed in the wrong tier —
+  which is the one part of a whitelist entry that is a judgement rather than a lookup. The re-run
+  lives in `apps/prototype/src/revalidate.test.ts` as a **job**, since an obligation discharged by
+  remembering to is precisely what §8 exists to prevent.
+
 - **🛑 A filter control's range is a MEASUREMENT, and the plausible reading of the source is off by
   an order of magnitude.** `resonance` looks like a 0–1 control: superdough's default `q` is 1, and
   `worklets.mjs:302` literally does `resonance = clamp(resonance, 0, 1)`. That clamp belongs to the

@@ -1087,3 +1087,72 @@ relative to the others, so filter-then-sum stops equalling sum-then-filter and a
 becomes a genuinely *different* sound rather than a convenience. That is an argument for §4.4's
 routing, which is rejected on the engine grounds above and does not become buildable because the
 schema changed shape. An envelope is still a value on a track.
+
+## D17 — `equiv` 2.0.0 admits `lpattack`, and this is the re-run §8 asks for
+
+`specs/equiv.md` §8 is the governing rule and it is deliberately expensive: *"the whitelist grows
+only at a major bump, and only accompanied by a re-run over every curated level reporting which
+levels' known-good answers changed `matchPct`."* Owner's call, 2026-08-06, on the measurement
+below. **`equivVersion` 1.0.0 → 2.0.0**, one key added, tier 3.
+
+**Why it is worth a major bump.** The vendored corpus sets `lpattack` in **all seven** of its
+`lpenv` uses, at 0.1–0.2 s against superdough's 5 ms default. That is not a detail: it is the whole
+difference between a filter envelope that *swells* and one that snaps, and it is what makes the
+corpus's acid basses sound like the record rather than like a click. R2's filter editor shipped
+`lpenv` without it precisely because of this rule, and the sound was audibly the poorer half.
+
+❗**It is not a correction of an oversight.** `attack`/`decay`/`sustain`/`release` have been
+whitelisted since 1.0.0 and are the **amplitude** envelope; `lpattack` is the *filter* envelope's,
+a different envelope on a different parameter. Whitelisting one said nothing about the other, which
+is why this is an add and not a patch. Nor is it a fan-out completion like `hpenv` and `shapevol`:
+`lpattack` is `registerControl('lpattack', 'lpa')`, a single name with nothing to fan out from.
+
+**The re-run, in numbers.** `apps/prototype/src/revalidate.test.ts` — kept as a *job* rather than
+as a note, because an obligation discharged by remembering to is the thing §8 exists to prevent.
+
+| Level | known-good answer | attempt differing **only** in `lpattack` |
+|---|---|---|
+| | 1.0.0 → 2.0.0 | 1.0.0 → 2.0.0 |
+| `straight-eight` | 100.00 → 100.00 | **100.00 → 66.67** |
+| `dark-hats` | 100.00 → 100.00 | **100.00 → 66.67** |
+| `euclid-three` | 100.00 → 100.00 | **100.00 → 66.67** |
+| `drop-the-octave` | 100.00 → 100.00 | **100.00 → 66.67** |
+| `roll-it` | 100.00 → 100.00 | **100.00 → 66.67** |
+
+**No curated level's known-good answer moved** — none of the five targets carries the key, so the
+mandated report is "nothing changed", and that is a measured nothing rather than an assumed one.
+What did change is the set of *wrong* answers that used to be accepted, which is the risk §8 is
+actually about: at 1.0.0 a filter envelope with a 150 ms swell scored **exactly 100%** against one
+with none, because the key was dropped from the value key and filed under `NormHap.unknown`.
+
+❗**A self-score cannot detect a whitelist change, and building the report around one would have
+reported success for any implementation.** Scoring a target against itself compares the same haps
+on both sides, so every key agrees whether or not it is in the value key. The near-miss column is
+the measurement; the self column is recorded only so that "it cannot move" is checked rather than
+asserted. Same failure shape as `equiv.md` V21, which compared a thing to itself and would have
+passed for any implementation.
+
+**200/3, not merely "less than 100".** `matchPct` is the mean of tiers 1–3 (§6.4) and `lpattack` is
+tier 3, so a key on every hap collapses that tier while tiers 1 and 2 are untouched. The test pins
+the exact figure, because a vaguer assertion would pass just as well had the key landed in the
+wrong tier — the one thing about this entry that was a judgement rather than a lookup.
+
+**Rejected: admitting the rest of the filter envelope while the bump is open.** `lpdecay`,
+`lpsustain` and `lprelease` have **0** corpus uses between them against `lpattack`'s 7. Taking them
+now would be cheaper — one bump instead of two — and that is exactly the reasoning §8 forbids: a
+whitelist that grows because growing is cheap is the silently-growing whitelist the rule is written
+against. Each costs its own major bump if it is ever wanted. `revalidate.test.ts` records the
+exclusion as a test, so it is a choice somebody made rather than a gap somebody left, and asserts
+the same three are absent from `FULL_VOCABULARY` too — the two lists agreeing is the property that
+would break first if one were widened carelessly.
+
+**❗A consequence in the editor, and it is a real trap rather than a note.** `createFilter` decides
+`hasEnvelope` from `[lpattack, lpdecay, lpsustain, lprelease, lpenv].some(v => v !== undefined)`
+and *then* `env = nanFallback(env, 1, true)`. So emitting `.lpattack(0.15)` beside `lpenv: 0` does
+not mean "an attack shaping nothing" — it means **a one-octave filter envelope**, conjured from a
+control that presents itself as being about timing, on a track whose panel says the envelope is
+off. `rowChain` therefore emits the attack only inside the `lpenv` branch, and the panel disables
+it until there is an envelope to shape. Generalisation, and it is the same one `room > 0` taught
+one commit earlier: **in superdough, "is this feature on" is frequently derived from whether any of
+its parameters was mentioned at all**, so *not emitting* is a meaning, and emitting a neutral value
+is not the same as staying silent.
