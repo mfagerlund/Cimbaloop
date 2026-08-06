@@ -7,3 +7,10 @@ coverage/
 .DS_Store
 *.log
 spikes/**/out/
+
+# The opportunistic sample from GitHub — `tools/ingest/collect-wild.mjs`.
+# ❗Deliberately uncommitted, and not only for size. `corpus/` is a census with per-entry provenance
+# whose numbers are quoted in DECISIONS.md and pinned by tests; this is a differently-shaped
+# population gathered without licence or author. Keeping it out of the tree is what stops a number
+# taken from it turning up in a document as though it came from the corpus.
+wild/
