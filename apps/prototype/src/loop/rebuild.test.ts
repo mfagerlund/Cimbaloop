@@ -170,6 +170,55 @@ describe('the per-edit rebuild', () => {
     evalDoc(songDoc(song), rt);
     expect(rt.parses() - before).toBe(0);
   });
+
+  /**
+   * ❗**What a slider drag costs — measured, after the plausible answer turned out to be wrong.**
+   *
+   * The reasoning that had to be checked: a **track** control is an op on the *outside* of the
+   * chain, and the chain's source is the part's mini string, which a drag never touches — so the
+   * evaluator ought to miss on the new outer object and then hit on the inner mini node, making a
+   * drag O(1) parses however long it runs. It does not. `rowChain` builds the whole chain afresh,
+   * mini node included, so **every commit of a drag costs a full parse of every part that track
+   * plays** — six here, one per section. A drag is the most expensive gesture in the editor, not the
+   * cheapest, and it is the one that arrives at 60 Hz.
+   *
+   * What actually holds the cost down is the coalescer, not the cache: sixteen commits a second
+   * rather than sixty. That is a much thinner margin than "the cache absorbs it", and it is worth
+   * knowing before anyone raises `IMMEDIATE_MIN_MS`'s floor or adds a control that bypasses it.
+   */
+  test('every commit of a track-control drag costs a full parse, per section that track plays in', () => {
+    const rt = counting();
+    let song = fixture(6, 6);
+    rebuild(song, rt);
+    const id = song.tracks[0]!.id;
+    const cost: number[] = [];
+    // Sixteen commits, i.e. one second of drag through the 60 ms coalescer.
+    for (let i = 1; i <= 16; i++) {
+      song = applyEdit(song, { kind: 'track.update', trackId: id, patch: { resonance: 1 + i * 0.5 } });
+      cost.push(rebuild(song, rt));
+    }
+    expect(cost).toEqual(Array<number>(16).fill(6));
+  });
+
+  /**
+   * ❗**But only in the document that plays every section.** While you are editing one section that
+   * is what is looping, and there the same drag costs one parse a commit — a sixth of the above. So
+   * "what a drag costs" is a question about which document is playing, and the soak drives the
+   * editor, i.e. the cheap one.
+   */
+  test('and one parse a commit in the section document, which is what an editing session hears', () => {
+    const rt = counting();
+    let song = fixture(6, 6);
+    const id = song.sections[0]!.id;
+    evalDoc(sectionDoc(song, id), rt);
+    const track = song.tracks[0]!.id;
+    const before = rt.parses();
+    for (let i = 1; i <= 16; i++) {
+      song = applyEdit(song, { kind: 'track.update', trackId: track, patch: { resonance: 1 + i * 0.5 } });
+      evalDoc(sectionDoc(song, id), rt);
+    }
+    expect(rt.parses() - before).toBe(16);
+  });
 });
 
 describe('the cache cannot leak across vocabularies — open decision 9', () => {
