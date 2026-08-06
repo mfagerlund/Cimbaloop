@@ -1257,3 +1257,57 @@ small change and is **not in scope** unless somebody decides it is. Notes for wh
   results. That is the honest version; hoping a session happened to touch everything is not.
 - A service worker in dev is a well-known way to serve stale code. If it lands it must be off
   outside a production build.
+
+## Measured — corrections to the sound census, after review, 2026-08-06
+
+Two independent reviewers were pointed at the day's work and told to re-count rather than read. The
+entry above stands except where corrected here; the corrections are what the counting found.
+
+**The drum counts were each one tune low.** `bd` is **12**, `hh` **11**, `sn` **3** (`sd` 8 and `cp`
+4 were right). `sampleDrums` plays its whole kit through `stack("<bd!3 …>", "hh*4", "~ <sn!3 …>")
+.s()` — a `.s()` with **no argument at all**, the pattern-first idiom — and the counter required a
+string literal after the paren, so it saw nothing. Two docs pages miss the same way
+(`fastcat("bd hh hh", …).sound()`) and one puts an expression where the literal goes
+(`s(seq("bd", "hh", …))`), which is why the docs figures moved to `bd` 153, `hh` 100, `cp` 32. All
+three forms are read now and `census.test.ts` pins the five counts, because **the shortcut survived
+the bug**: every affected name was still over the threshold, so the list was right and three numbers
+printed beside it were not — which is exactly what a list-only assertion cannot see.
+
+**❗And `sn` was in the shortcut by accident, which is the more instructive one.** The rule
+subtracted tunes that had declared a name from *foreign* audio, and "foreign" was tested by looking
+for `https?://` in the declaration's value. Both `sn` tunes put their URL in `samples()`' **second
+argument**, where that test never looked — so `sn` scored zero foreign and was admitted. Had the base
+argument been read the same way, both would have been foreign and `sn` would have dropped out. The
+human judgement was right and the code reached it by not looking.
+
+The rule is now about the **filename**: `outside` means *this declaration names no file the vendored
+pack has*. `blippyRhodes` and `undergroundPlumber` fetch `sn/ST0T0S3.wav` from a personal Vercel
+mirror rather than from dirt-samples, and `ST0T0S3` is exactly the file this editor's `sn` plays, so
+they are votes however they are served. `dinofunk` and `randomBells` name freesound uploads that are
+in no pack, so `bass` is not. **Popularity is about the audio, and the filename is the evidence** —
+the same shape as `cr` being a ride, arriving from the other end.
+
+**Three more counter bugs, all silent:** the last key of a `samples({…}, 'base')` sliced its value to
+the end of the whole call and swallowed the base URL, so a name's foreign-ness depended on whether it
+happened to be written last; `.bank()` is used by three *tunes* and not only by the docs, as the
+docblock claimed (discounting all three leaves the same five drums in the same order, so the shortcut
+stands); and the oscillator union is confirmed at 12.
+
+**Four wrong sentences in the filter ⓘ**, all found by recount and all now fixed. `caverave` **does**
+reuse one cutoff across two layers — by naming a whole voice and playing two parts through it, which
+is sharing an instrument rather than copying a number, but "the settings are always different" was
+false and `census.test.ts`'s own docblock said so. One of the ten sweeps (`arpoon`'s perlin) sets no
+rate at all. One of the 21 filtered layers is a **csound** instrument, not an oscillator or a sample.
+And "six workshop snippets" is six *files*, four after the manifest's deduplication — the one number
+in the repo that had not been taken from the de-duplicated population.
+
+**Two guards that could not see the failure they were written for.** The class-exists-in-the-
+stylesheet scan used `` `[^`]*` `` for a template, and a backtick class cannot cross a backtick — so
+any `className` containing a **nested** template silently did not match *at all*. That is `.row`'s,
+the biggest in the editor, so the guard shipped without ever reading `row--muted`, `row--pitched`,
+`row--panel`, `row--silent`, `row--shadowed` or the three classes the commit before it had just
+added. And the storage scan matched `persisted` followed by an operator — every operator it listed
+comes *after* the identifier, so `if (!state.persisted)`, the exact tri-state collapse that file is
+written about, passed silently. Generalisation: **a guard that skips its input and says nothing is
+worse than one that reports a false positive**, because the pass is indistinguishable from coverage;
+and a canary should be a *name it must find*, not a count.

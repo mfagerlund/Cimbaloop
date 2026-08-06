@@ -300,6 +300,30 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
   that appear on hover over something editable are the pattern to avoid; a popover that stays open
   is the fix.
 
+- **🛑 REORDERING A KEYED LIST BLURS THE CONTROL THAT DID IT — and only in one direction, which is
+  the hardest possible shape to report.** React reconciles by key, so a reorder *moves* the existing
+  DOM node with `insertBefore`, whose spec'd remove-then-insert steps reset the focused area to the
+  body (this is the whole reason `Node.moveBefore()` exists). Which node moves is decided by React's
+  `lastPlacedIndex` and it is **asymmetric**: moving a track *down* re-inserts the dragged row and
+  blurs its grip, moving it *up* re-inserts the row it passed and focus survives. So the grid's ↑/↓
+  reorder route worked upwards, and downwards it worked exactly once and then scrolled the page,
+  because the second press went to the body and no `preventDefault` ran. The fix is to hold the
+  element across the commit and re-focus it in an effect with **no dependency list** — the thing
+  being waited for is *the commit*, not any value. Generalisation: **any keyboard route that
+  reorders the list it lives in has to put its own focus back**, and testing it upwards proves
+  nothing about downwards. `Sections.tsx`'s ←/→ on the arrangement strip is the same family.
+
+- **🛑 A drag holds INDICES, and undo is a window listener — so the document can change under a
+  gesture that pointer capture makes look exclusive.** `setPointerCapture` routes pointer events;
+  it does nothing about `keydown` on `window`, so ctrl+Z is live for the whole drag. Press a track's
+  grip, drag to the top, undo an earlier edit that removed a track: the measured spans still
+  describe the old stack, `from` still points at the old position, the insertion line is still
+  drawn — and the release computes a delta the model declines, so the line promised a move and
+  nothing happened. `reorder.ts`'s `stillTheSame` ends a drag whose stack has changed, so it draws
+  nothing and commits nothing. **A length check is not enough**: the case undo actually produces is
+  the *same* tracks in a different order, where every stale index still points at a row and at the
+  wrong one.
+
 - **🛑 A cold sample's first hit is DISCARDED, not delayed — and how visible that is depends only
   on how often the sound plays.** The scheduler hands `superdough` an absolute time `latency` ahead
   (`cyclist.mjs`, default **0.1 s**, settable via `repl({latency})`); `onTriggerSample` then awaits
