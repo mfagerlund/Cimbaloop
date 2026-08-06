@@ -297,8 +297,8 @@ describe('the track head fits its column', () => {
       expect(found, `${selector} has no fixed width — the head column cannot be budgeted`).not.toBeNull();
       return Number(found![1]) * 16;
     };
-    // A pitched row's head: mute, voice, roll toggle, octave, and the three gaps between them.
-    const controls = ['.row__mute', '.pick--voice', '.row__roll', '.pick--oct'].map(width);
+    // A pitched row's head: grip, mute, voice, roll toggle, octave, and the gaps between them.
+    const controls = ['.row__grip', '.row__mute', '.pick--voice', '.row__roll', '.pick--oct'].map(width);
     const gap = Number(/gap: ([\d.]+)rem/.exec(ruleBody('.row__id'))![1]) * 16;
     const needed = controls.reduce((a, b) => a + b, 0) + gap * (controls.length - 1);
     const have = resolvePx('--head-w');
@@ -410,7 +410,7 @@ describe('zen hides chrome without moving the music', () => {
    * ❗**A door, not just the way out — and this is the second attempt at saying so.**
    *
    * Zen hides `.row__stats`, which is the three readouts *and* the `⋯` that opens the track panel:
-   * span, nudge, speed, filter, reverse, order, clear, delete. On a **pitched** track that costs
+   * span, nudge, speed, filter, reverse, clear, delete. On a **pitched** track that costs
    * nothing, because its octave chip is a second door in a different container — so the one kind of
    * track a melody mode gets tried on looked fine, and a drum track had no way in at all.
    *

@@ -1162,6 +1162,42 @@ kbd {
 }
 
 /**
+ * The track being dragged into place, and the gap it would land in.
+ *
+ * ❗**No `opacity`, and that is not a style choice.** The obvious way to mark the row in hand is to
+ * fade it, and `opacity` makes an element a stacking context — which would trap `.row__head` (sticky,
+ * `z-index: 2`) inside the row and let `.grid__rules` paint over the one thing that says which track
+ * this is. So the row in hand is marked by its ground and its border instead, both of which cost the
+ * layout nothing. `.row--muted` does fade, and inherits that flaw; a second one is not an argument
+ * for a third.
+ *
+ * ❗**`inset`, so the line is inside the row's padding and *above* the head.** An outer shadow would
+ * be drawn in the gap between two rows and read as belonging to neither, and a `background-image`
+ * would be painted behind every child — including the head's opaque background, which is 328px of the
+ * row. The line lands in the 0.5rem of padding above line 1, where no child is laid out.
+ *
+ * These come after `.row--panel` deliberately: both are `box-shadow`, and a row that is both the drop
+ * target and the one with a panel open should show where the release goes. The ring comes back on
+ * release, one render later.
+ */
+.row--dragging {
+  background: var(--panel-lift);
+  border-color: var(--lit-soft);
+}
+
+.row--dragging .row__head {
+  background: var(--panel-lift);
+}
+
+.row--drop-above {
+  box-shadow: inset 0 3px 0 var(--lit);
+}
+
+.row--drop-below {
+  box-shadow: inset 0 -3px 0 var(--lit);
+}
+
+/**
  * The track head — two lines in the space one line used to centre itself in.
  *
  * ❗**Sticky, and that is what makes a 32-step row readable.** The grid is one horizontal scroller
@@ -1341,6 +1377,51 @@ kbd {
 
 .chip--on.chip--more {
   color: var(--lit);
+}
+
+/**
+ * The reorder grip — first in the head, so the thing that moves a track is at the edge the track
+ * begins at.
+ *
+ * ❗**The same `⠿` as `.strip__grip`, deliberately.** The song strip has had drag-to-reorder since the
+ * arrangement shipped, and the two surfaces are now doing one gesture: an affordance drawn one way in
+ * the arrangement and another way in the grid is two things to learn for one idea. What differs is
+ * only what a press does *around* it — see `reorder.ts` for why a track previews as an insertion line
+ * where a section previews by moving.
+ *
+ * ❗**`touch-action: none`, or there is no drag on a touchscreen at all** — the browser claims a
+ * vertical drag as a scroll before the first `pointermove` is dispatched, and `preventDefault` on a
+ * passive listener cannot take it back. It is the one line that makes the gesture exist off a mouse.
+ *
+ * `--ink-dim` where the strip's is `--ink-faint`, and the difference is earned: a strip block is
+ * draggable *anywhere*, so its grip only has to hint, while this is a 17px target that is the whole
+ * route. This editor has already shipped a control drawn faintly enough to be reported as missing.
+ */
+.row__grip {
+  flex: none;
+  width: 1.1rem;
+  height: 1.6rem;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  font: 0.8rem var(--mono);
+  line-height: 1;
+  color: var(--ink-dim);
+  cursor: grab;
+  touch-action: none;
+}
+
+.row__grip:hover,
+.row__grip:focus-visible {
+  color: var(--ink);
+  border-color: var(--lit-soft);
+}
+
+.row__grip:active {
+  cursor: grabbing;
 }
 
 .row__mute {
@@ -2786,7 +2867,7 @@ kbd {
 /**
  * ❗**The readouts go and the door moves — it does not survive in place.** Hiding `.row__stats`
  * whole took the `⋯` with the three numbers, and with it the only route into a **drum** track's
- * panel: span, nudge, speed, filter, reverse, order, clear, delete, none of them reachable without
+ * panel: span, nudge, speed, filter, reverse, clear, delete, none of them reachable without
  * leaving the mode. It was invisible because a *pitched* track has a second door in `.row__id` — its
  * octave chip opens the same panel — so the one kind of track a melody mode gets tried on was fine.
  *

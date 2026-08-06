@@ -71,13 +71,13 @@ import {
   isCustom,
   litCells,
   matchedSpread,
-  moveRow,
   noteAt,
   rowText,
   shiftSteps,
   slotsOf,
   tieCells,
 } from './model.ts';
+import { type DropMark, type RowSpan, dropIndex, dropMark } from './reorder.ts';
 import { type Move, type MoveClick, type Resize, Roll, type RollDrag, resizeSteps } from './Roll.tsx';
 import { SoundMenu } from './SoundMenu.tsx';
 import { melodicHint, melodicVariantCount } from './instruments.ts';
@@ -227,6 +227,31 @@ interface Painting {
   degs: number[];
 }
 
+/** A track on its way to a new place in the stack. Indices into `loop.rows`, not ids: `from` is what
+ *  makes the move relative, and `to` is what the insertion line is drawn from. */
+interface TrackDrag {
+  id: string;
+  from: number;
+  to: number;
+}
+
+/**
+ * Every row's vertical extent, in page coordinates, read from the grip that was just pressed.
+ *
+ * ❗**Page, not client**, and `:scope > .row` rather than a descendant search. The first is because a
+ * drag near the foot of the window can scroll it, and client coordinates would then describe a layout
+ * that has moved; the second because a `.row` is not the only thing in the grid that could ever carry
+ * that class, and a stray match silently shifts every index by one.
+ */
+function measureRows(grip: Element): RowSpan[] {
+  const grid = grip.closest('.grid');
+  if (grid === null) return [];
+  return [...grid.querySelectorAll(':scope > .row')].map((el) => {
+    const box = el.getBoundingClientRect();
+    return { top: box.top + window.scrollY, bottom: box.bottom + window.scrollY };
+  });
+}
+
 export function Grid(props: GridProps): JSX.Element {
   const painting = useRef<Painting | null>(null);
   const hover = useRef<Hover | null>(null);
@@ -256,6 +281,50 @@ export function Grid(props: GridProps): JSX.Element {
   const [resize, setResize] = useState<Resize | null>(null);
   /** The note-transpose drag, state for the same reason `resize` is — it draws before it commits. */
   const [move, setMove] = useState<Move | null>(null);
+
+  /**
+   * The track being dragged into place, and where it would land. State, because the insertion line
+   * is drawn from it; **only the index is in it**, and that is the whole reason this is affordable.
+   *
+   * ❗A drag reports a position sixty times a second and this editor cannot afford sixty renders —
+   * the scheduler shares the main thread, and the last three things that ran per frame all ended as
+   * `skip query: too late` in the console. So `to` is a *row index*, updated only when it actually
+   * changes: at most one render per row crossed, which is the same answer the playhead reached (report
+   * the step, not the float) and the same one `onMoveTo` reached one gesture over.
+   */
+  const [drag, setDrag] = useState<TrackDrag | null>(null);
+  /**
+   * Every row's box, measured once at the press — see `reorder.ts`. A ref rather than state because
+   * nothing draws it, and re-measuring per move would put a forced layout back in the frame budget
+   * this was arranged to keep out of.
+   */
+  const spans = useRef<readonly RowSpan[]>([]);
+
+  const startDrag = (id: string, grip: Element, y: number) => {
+    const boxes = measureRows(grip);
+    const from = props.loop.rows.findIndex((r) => r.id === id);
+    // The DOM and the model disagreeing means the spans name rows that are not these rows, and every
+    // index derived from them would be off. Declining to start is the only honest answer.
+    if (from < 0 || boxes.length !== props.loop.rows.length) return;
+    spans.current = boxes;
+    setDrag({ id, from, to: dropIndex(boxes, y) });
+  };
+
+  const dragTo = (y: number) =>
+    setDrag((d) => {
+      if (d === null) return d;
+      const to = dropIndex(spans.current, y);
+      // Identically when it has not moved, so React bails and the render does not happen.
+      return to === d.to ? d : { ...d, to };
+    });
+
+  const endDrag = () => {
+    if (drag === null) return;
+    // Read from the render, never from inside an updater — `stop` above says why. `by`, because the
+    // model's verb is relative and it is the model that decides whether the move applies.
+    if (drag.to !== drag.from) props.onMove(drag.id, drag.to - drag.from);
+    setDrag(null);
+  };
 
   const stop = () => {
     painting.current = null;
@@ -384,12 +453,21 @@ export function Grid(props: GridProps): JSX.Element {
             see `.grid__rules`. It is `pointer-events: none` and covers every cell there is, so if it
             ever stops being that, the entire grid stops taking clicks. */}
         <div className="grid__rules" aria-hidden="true" />
-        {props.loop.rows.map((row) => (
+        {props.loop.rows.map((row, at) => (
           <RowView
             key={row.id}
             {...props}
             row={row}
             base={props.loop.base}
+            dragging={drag?.id === row.id}
+            // ❗Asked of `dropMark`, not re-derived from the pointer here. Two views computing the
+            // same fact is two views that eventually disagree, and this one has no artefact to
+            // inspect afterwards: the line either promised the gap the release used, or it lied.
+            mark={drag === null ? null : dropMark(drag, at)}
+            onReorderStart={(grip, y) => startDrag(row.id, grip, y)}
+            onReorderTo={dragTo}
+            onReorderEnd={endDrag}
+            onReorderCancel={() => setDrag(null)}
             painting={painting}
             hover={hover}
             rollDrag={rollDrag}
@@ -442,15 +520,10 @@ export function Grid(props: GridProps): JSX.Element {
           base={props.loop.base}
           loopKey={props.loop.key}
           anchor={menu.anchor}
-          // The model's own answer to "does this move apply", rather than an index compared against
-          // a count in the panel — `moveRow` returns the loop identically when it declines.
-          canMoveUp={moveRow(props.loop, menu.id, -1) !== props.loop}
-          canMoveDown={moveRow(props.loop, menu.id, 1) !== props.loop}
           onClose={close}
           onRow={(patch) => props.onRow(menu.id, patch)}
           onTranspose={(by) => props.onRowTranspose(menu.id, by)}
           onChord={(edit) => props.onChordRow(menu.id, edit)}
-          onMove={(by) => props.onMove(menu.id, by)}
           onClear={() => props.onClear(menu.id)}
           onRemove={() => props.onRemove(menu.id)}
         />
@@ -507,6 +580,13 @@ function RowView({
   onMoveTo,
   open,
   panel,
+  dragging,
+  mark,
+  onReorderStart,
+  onReorderTo,
+  onReorderEnd,
+  onReorderCancel,
+  onMove,
   onToggleRoll,
   onOpen,
   onPaint,
@@ -536,6 +616,16 @@ function RowView({
   open: boolean;
   /** A panel is open over this track — see `.row--panel`. */
   panel: boolean;
+  /** This is the track being dragged into place. */
+  dragging: boolean;
+  /** Which of this row's edges carries the insertion line, if either. */
+  mark: DropMark;
+  /** The grip was pressed. The element is what the row boxes are measured from; `y` is a **page**
+   *  coordinate, so a window that scrolls mid-drag does not invalidate them. */
+  onReorderStart: (grip: Element, y: number) => void;
+  onReorderTo: (y: number) => void;
+  onReorderEnd: () => void;
+  onReorderCancel: () => void;
   onToggleRoll: () => void;
   /** Open a panel over this row. Narrower than `GridProps.onMenu`, which can also close one. */
   onOpen: (m: Menu) => void;
@@ -574,7 +664,9 @@ function RowView({
     <div
       className={`row ${row.muted ? 'row--muted' : ''} ${row.pitched ? 'row--pitched' : ''} ${
         panel ? 'row--panel' : ''
-      } ${quiet ? 'row--silent' : ''} ${shadowed ? 'row--shadowed' : ''}`}
+      } ${quiet ? 'row--silent' : ''} ${shadowed ? 'row--shadowed' : ''} ${
+        dragging ? 'row--dragging' : ''
+      } ${mark === null ? '' : `row--drop-${mark}`}`}
     >
       {/* ❗Two lines, in the height one line was being centred in. A cell is 2.6rem and the head's
           controls are 1.6rem, so the row was already committed to a height it was not using — while
@@ -583,6 +675,61 @@ function RowView({
           something, which are the ones that should not sit next to a readout you click to edit. */}
       <div className="row__head">
         <div className="row__id">
+          {/**
+           * ❗**The grip, and it is in the head because the cells are spoken for.** The left button on
+           * a track is drag-to-paint — press-and-move is the whole instrument on this surface — so a
+           * second meaning for it anywhere over the music would be ambiguous at every press. The head
+           * is the one part of a row that has no drag of its own.
+           *
+           * ❗**Always drawn**, never revealed on hover. That has now been the wrong answer three
+           * times in this editor: the subdivision `▲▼`, the roll's 6px resize grip, and the shift-wheel
+           * that needed hardware the reporter did not have. An affordance is only real on the device
+           * and in the view the player is in, so this one is a visible control with its own cursor.
+           *
+           * ❗**And a keyboard route, on the same element.** Tab to it and ↑/↓ move the track — which
+           * is what the panel's two buttons used to be, minus the trip through a panel, and the
+           * capability the drag would otherwise take away from anyone who cannot drag. It is also the
+           * answer for a long move: nothing here auto-scrolls, so dragging across more tracks than
+           * fit on screen is a gesture this does not offer.
+           *
+           * `touch-action: none` in the stylesheet is the other half of working on a trackpad and a
+           * touchscreen — without it the browser claims the gesture as a scroll before the first
+           * `pointermove` arrives.
+           */}
+          <button
+            type="button"
+            className="row__grip"
+            aria-label={`reorder ${row.sound}`}
+            title="Drag to move this track up or down the grid — or tab here and use ↑/↓. Tracks are stacked, not chained, so the order changes nothing about the sound; it is what lets you put the drums together and find the kick without reading."
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              // `preventDefault` stops the press selecting text across the rows it sweeps; the focus
+              // is then ours to give, and giving it is what makes ↑/↓ available from where the hand
+              // already is.
+              e.preventDefault();
+              e.currentTarget.focus();
+              e.currentTarget.setPointerCapture(e.pointerId);
+              onReorderStart(e.currentTarget, e.pageY);
+            }}
+            // Capture means every move lands here whatever it is over, which is what lets the drag
+            // leave the row, the grid and the window without the gesture falling apart. It is also
+            // the test for *whether there is a drag*: without it this handler fires on plain hover
+            // too, and asking the grid for a drop index sixty times a second while nothing is being
+            // dragged is the shape of problem this gesture was arranged to avoid.
+            onPointerMove={(e) => {
+              if (e.currentTarget.hasPointerCapture(e.pointerId)) onReorderTo(e.pageY);
+            }}
+            onPointerUp={onReorderEnd}
+            onPointerCancel={onReorderCancel}
+            onKeyDown={(e) => {
+              if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+              // Or the page scrolls under the track that just moved.
+              e.preventDefault();
+              onMove(row.id, e.key === 'ArrowUp' ? -1 : 1);
+            }}
+          >
+            ⠿
+          </button>
           {/**
            * Mute, and **ctrl-click for solo** — the gesture every sequencer has, on the button every
            * sequencer has it on.
@@ -622,7 +769,7 @@ function RowView({
             className="row__gear"
             onClick={(e) => onOpen({ kind: 'row', id: row.id, anchor: anchorAt(e) })}
             aria-label="track settings"
-            title="gain, span, nudge, speed, filter, reverse — and order, clear, delete"
+            title="gain, span, nudge, speed, filter, reverse — and clear, delete"
           >
             {/* ❗**Two characters, and the second one is invisible.** U+FE0E after the gear asks for
                 text presentation; without it a gear is a colour emoji on every platform that has
@@ -776,13 +923,14 @@ function RowView({
             type="button"
             className={`chip chip--more ${timed ? 'chip--on' : ''}`}
             onClick={(e) => onOpen({ kind: 'row', id: row.id, anchor: anchorAt(e) })}
-            // ❗Names `order`, `clear` and `delete` explicitly. They used to be two buttons parked
-            // past the end of the track and are now only in this panel, so this tooltip is the one
-            // thing standing between "it is one click away" and "it is gone".
+            // ❗Names `clear` and `delete` explicitly. They used to be two buttons parked past the
+            // end of the track and are now only in this panel, so this tooltip is the one thing
+            // standing between "it is one click away" and "it is gone". `order` was here too, and
+            // has moved the other way: it is the grip at the head of the row now.
             title={
               timed
-                ? `Read over ${row.slow} cycle${row.slow === 1 ? '' : 's'}${row.shift === 0 ? '' : `, nudged ${nudge > 0 ? 'late' : 'early'}`} — and gain, speed, filter, reverse, order, clear, delete`
-                : 'span, nudge, speed, filter, reverse — and order, clear, delete'
+                ? `Read over ${row.slow} cycle${row.slow === 1 ? '' : 's'}${row.shift === 0 ? '' : `, nudged ${nudge > 0 ? 'late' : 'early'}`} — and gain, speed, filter, reverse, clear, delete`
+                : 'span, nudge, speed, filter, reverse — and clear, delete'
             }
           >
             {timed

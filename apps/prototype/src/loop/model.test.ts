@@ -782,8 +782,10 @@ describe('re-sorting the tracks', () => {
     expect(ids(moveRow(moveRow(l, id, 1), id, -1))).toEqual(ids(l));
   });
 
-  // Identically, not merely equal: the panel disables its buttons on `moveRow(l, id, by) !== l`,
-  // so a decline that returned a fresh object would light both arrows at both ends of the grid.
+  // Identically, not merely equal — the contract `moveTrack` inherited and the grid's grip relies on:
+  // a caller asks the model whether a move applies rather than re-deriving the rule from an index it
+  // would have to look up itself, and a decline that returned a fresh object would answer yes at both
+  // ends of the stack.
   test('it declines at either end, and at a row that is not there', () => {
     const l = starterLoop();
     expect(moveRow(l, l.rows[0]!.id, -1)).toBe(l);

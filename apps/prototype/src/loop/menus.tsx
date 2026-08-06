@@ -807,13 +807,10 @@ export function RowMenu({
   base,
   loopKey,
   anchor,
-  canMoveUp,
-  canMoveDown,
   onClose,
   onRow,
   onTranspose,
   onChord,
-  onMove,
   onClear,
   onRemove,
 }: {
@@ -821,21 +818,12 @@ export function RowMenu({
   base: number;
   loopKey: Key;
   anchor: Anchor;
-  /**
-   * Whether the reorder applies, **as the model answers it** — the caller asks `moveRow(...) !== l`
-   * rather than passing an index for this panel to compare against a count. Same discipline as the
-   * chord buttons two fields up: a button that declines has to know it from the verb it calls.
-   */
-  canMoveUp: boolean;
-  canMoveDown: boolean;
   onClose: () => void;
   onRow: (patch: Partial<Row>) => void;
   /** Shift every note in the row by whole degrees. */
   onTranspose: (by: number) => void;
   /** Apply one chord edit to every lit step of the row. */
   onChord: (edit: ChordEdit) => void;
-  /** Up or down the stack. `-1` is towards the top of the grid. */
-  onMove: (by: number) => void;
   /** Empty the steps, keeping the voice and everything else. */
   onClear: () => void;
   /** Delete the track. */
@@ -999,36 +987,13 @@ export function RowMenu({
         </button>
       </Field>
 
-      {/* ❗Reordering is here rather than as a handle on the track, and the reason is the gesture the
-          grid already owns: **the left button on a track is drag-to-paint**. A drag handle in the
-          head would be the one place a press-and-move means something else, on the surface where
-          press-and-move is the whole instrument. Two buttons cost one click per position and cannot
-          be confused with painting. */}
-      <Field
-        label="order"
-        hint="Move this track up or down the grid. Tracks are stacked, not chained, so the order changes nothing about the sound — it is what lets you put the drums together and find the kick without reading."
-      >
-        <span className="hits">
-          <button
-            type="button"
-            className="hits__b"
-            disabled={!canMoveUp}
-            onClick={() => onMove(-1)}
-            title={canMoveUp ? 'one place up the grid' : 'already the top track'}
-          >
-            ↑ up
-          </button>
-          <button
-            type="button"
-            className="hits__b"
-            disabled={!canMoveDown}
-            onClick={() => onMove(1)}
-            title={canMoveDown ? 'one place down the grid' : 'already the bottom track'}
-          >
-            ↓ down
-          </button>
-        </span>
-      </Field>
+      {/* ❗**Order used to be two buttons here, and it is now the grip in the row head.** The
+          argument that put it in a panel was that the grid's left button is drag-to-paint, so a
+          handle over the music would be ambiguous — true, and it does not reach the *head*, which
+          has no drag of its own. What the panel version cost was the thing reordering is for:
+          arranging four tracks meant opening four panels and counting clicks, when the whole
+          gesture is "put this one there". The keyboard route came with it — ↑/↓ on the focused
+          grip — so nothing was traded away for the drag. See `Grid.tsx` and `reorder.ts`. */}
       </div>
 
       <div className="pop__col">

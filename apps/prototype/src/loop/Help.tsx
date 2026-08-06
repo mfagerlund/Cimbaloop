@@ -261,9 +261,16 @@ export function EditorHelp(): JSX.Element {
       </p>
 
       <p>
-        A track&rsquo;s <kbd>⋯</kbd> also holds <strong>order</strong> — up and down the grid — and
-        the two things that destroy something, <strong>clear steps</strong> and{' '}
-        <strong>delete track</strong>. Tracks are stacked rather than chained, so re-ordering them
+        A track&rsquo;s <kbd>⋯</kbd> also holds the two things that destroy something,{' '}
+        <strong>clear steps</strong> and <strong>delete track</strong>.
+      </p>
+      <p>
+        <strong>
+          To move a track up or down, drag it by the <kbd>⠿</kbd> at the far left of its name
+        </strong>{' '}
+        — a line shows the gap it will land in, and nothing happens until you let go. The same grip
+        answers <kbd>↑</kbd> and <kbd>↓</kbd> once you have tabbed to it. It is the same grip the
+        song strip uses to reorder passes. Tracks are stacked rather than chained, so moving one
         changes nothing at all about the sound; it is there so you can put the drums together and
         find the kick without reading.
       </p>
