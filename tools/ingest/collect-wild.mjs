@@ -301,18 +301,31 @@ async function main() {
    */
   mkdirSync(join(OUT, 'patterns'), { recursive: true });
   const seen = new Map();
+  let priorWalked = null;
   try {
     const prior = JSON.parse(readFileSync(join(OUT, 'manifest.json'), 'utf8'));
     for (const e of prior.patterns ?? []) seen.set(e.sha256, e);
+    priorWalked = prior.walkedRepos ?? null;
     console.log(`merging into ${seen.size} patterns already collected\n`);
   } catch {
     console.log('starting a fresh collection\n');
   }
 
+  /**
+   * ❗**Discovery finds more repos than a run expands, so the next run must start where this one
+   * stopped.** The first two sweeps discovered 685 and expanded 400; without this the obvious third
+   * sweep re-walks those 400 — 26 000 file fetches — to reach the 285 nobody has looked at. Recorded
+   * rather than derived, because search results shift between runs and "the first 400" is not a
+   * stable set. `--rewalk` forces a full pass when a repo may have gained patterns since.
+   */
+  const walked = new Set(argv.includes('--rewalk') ? [] : (priorWalked ?? []));
+  if (walked.size > 0) console.log(`skipping ${walked.size} repos already walked (--rewalk to redo)\n`);
+
   let files = 0;
   let repoNo = 0;
 
-  for (const repo of found.slice(0, REPO_CAP)) {
+  for (const repo of found.filter((r) => !walked.has(r.name)).slice(0, REPO_CAP)) {
+    walked.add(repo.name);
     repoNo += 1;
     const paths = await treeOf(repo.name);
     if (paths.length === 0) continue;
@@ -362,7 +375,8 @@ async function main() {
         generatedBy: 'tools/ingest/collect-wild.mjs',
         at: new Date().toISOString(),
         note: 'Opportunistic sample from GitHub. NOT the vendored corpus, NOT a census, and never to be merged with corpus/ numbers.',
-        counts: { repos: repoNo, filesRead: files, patterns: entries.length, byKind },
+        counts: { reposThisRun: repoNo, reposWalked: walked.size, filesRead: files, patterns: entries.length, byKind },
+        walkedRepos: [...walked].sort(),
         patterns: entries,
       },
       null,

@@ -87,6 +87,19 @@ export const ALL_MELODIC: readonly string[] = MELODIC_GROUPS.flatMap((g) => g.so
  * fetches itself. Nor are soundfonts an answer — `gm_` appears in 42 docs snippets and **zero**
  * tunes, which is what demoted them to a documentation feature in the first place.
  *
+ * ❗**That last sentence is true of the census and false of the world, measured 2026-08-06.** A
+ * separate opportunistic sample of GitHub (`wild/`, `tools/ingest/collect-wild.mjs` — *not* the
+ * corpus, and never to be quoted beside its numbers) holds **710 `.strudel` performance sets**, of
+ * which **217, or 31 %, use a `gm_` soundfont**, across 123 distinct ones led by `gm_celesta`,
+ * `gm_pad_warm` and `gm_epiano1`. So "a documentation feature" was a fact about `tunes.mjs` — 31
+ * files, all by a handful of authors close to the project — and not about what people play.
+ *
+ * It does not by itself reverse the decision, and the honest reason is the one this comment did not
+ * lead with: a soundfont is **fetched per instrument at first use**, so the argument against it is
+ * loading, and `warm()` exists because a cold sample's first hit is *discarded*. What the number
+ * changes is the claim it rested on. If soundfonts are ever revisited, it is this population that
+ * says they are worth the work, and the loading cost that says what the work is.
+ *
  * ❗**Twelve of the 31 tunes use an oscillator, not seventeen.** The repo said seventeen for a
  * while, and seventeen is 10 + 4 + 3 — the *sum* of the per-name counts, which double-counts every
  * tune with a saw bass and a square lead. `waa2` is the one that makes the difference impossible to
