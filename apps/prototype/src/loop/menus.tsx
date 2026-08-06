@@ -314,12 +314,6 @@ function FilterField({
         </span>
       </Field>
 
-      {noFilter && (resonance !== RESONANCE_DEFAULT || lpenv !== 0) && (
-        <p className="pop__why">
-          Resonance and the envelope are kept, and come back the moment this track has a filter
-          again.
-        </p>
-      )}
     </>
   );
 }
