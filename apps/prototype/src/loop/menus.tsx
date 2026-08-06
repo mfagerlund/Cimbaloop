@@ -9,7 +9,7 @@
  * are optional rather than defaulted.
  */
 import type { JSX } from 'react';
-import { ChordHelp, SpreadHelp } from './Help.tsx';
+import { ChordHelp, FilterHelp, SpreadHelp } from './Help.tsx';
 import { Info } from './Info.tsx';
 import { type Anchor, Field, OfTrack, PanelAction, Popover } from './Popover.tsx';
 import { SoundOptions } from './SoundOptions.tsx';
@@ -185,6 +185,15 @@ function FilterField({
             ))}
           </select>
         )}
+        {/* ❗The tooltips on the controls below carry a census — cutoffs, sweep rates, resonance
+            ranges, the sign of an envelope — one number at a time, on hover, only where each one
+            happens to apply. Every one of them is true and none of them adds up to an answer, which
+            is what "why is my filter not doing what the tunes do" needs. The ⓘ is where the whole
+            picture lives; the titles stay, because a tooltip is the affordance and this is the
+            explanation. */}
+        <Info title="The low-pass filter">
+          <FilterHelp />
+        </Info>
       </Field>
 
       {sweep !== null && (

@@ -120,6 +120,86 @@ export function ChordHelp(): JSX.Element {
   );
 }
 
+/**
+ * The filter, and what the corpus actually does with one.
+ *
+ * ❗**Every number below is counted, not remembered** — 31 vendored tunes, the 13 that low-pass
+ * anything, the 21 layers they filter between them, read one at a time. It is here rather than in a
+ * tooltip because it is the kind of thing that only means something *together*: "cutoff 600" is a
+ * number, and "eleven fixed cutoffs whose median is 600 and not one of them on a drum" is an answer
+ * to what a filter is for. The per-control `title`s stay exactly as they were; they say what a
+ * slider does, and this says what to do with it.
+ *
+ * ❗**And it contradicts the documentation on purpose.** The first filter anyone meets in the Strudel
+ * workshop is a sweeping hi-hat, in six different snippets. No finished tune in the corpus has one.
+ * Writing that down is the whole reason this section exists — a reader who follows the tutorial and
+ * then wonders why their track does not sound like the tunes has met a real gap, not a mistake.
+ */
+export function FilterHelp(): JSX.Element {
+  return (
+    <>
+      <p>
+        A low-pass takes the top off a sound. That is nearly all of what turns a raw sawtooth into a{' '}
+        <strong>bass</strong> — the oscillators here are deliberately bright, and darkening one is
+        how it stops competing with everything above it.
+      </p>
+      <p>
+        <strong>
+          Thirteen of the thirty-one tunes measured for this editor use one. Between them they filter
+          twenty-one layers, and not one of those twenty-one is a drum.
+        </strong>{' '}
+        Every single one is a pitched layer — an oscillator or a melodic sample. The drums sit
+        unfiltered in the same stack, in all eleven tunes where both are present.
+      </p>
+      <p>
+        This is worth saying because <strong>the documentation teaches the opposite</strong>: a
+        sweeping hi-hat is the first filter example a reader meets, in six of the workshop snippets.
+        Nobody&rsquo;s finished tune has one. The filter is offered on drum tracks here too — it is a
+        real sound and this is not a rulebook — but if you are reaching for it there and it is not
+        working, that is why.
+      </p>
+      <p>
+        <strong>Most tunes filter one track.</strong> Seven filter exactly one, four filter two, two
+        filter three, and none filters everything. Where a tune does filter two or three,{' '}
+        <strong>the settings are always different</strong> — a dark bass and a bright swept lead, not
+        one setting applied twice. A filter is a way of separating two things, so putting the same
+        one on both is spending it on nothing.
+      </p>
+      <p>
+        Of the twenty-one, <strong>eleven are fixed and ten are swept</strong>. The fixed ones are
+        180, 200, 400, 500, 500, 600, 800, 1000, 1200, 1200 and 2000 Hz — a{' '}
+        <strong>median of 600</strong>, which is much lower than it sounds like it should be. These
+        are basses and pads being darkened once and left alone, not an effect.
+      </p>
+      <p>
+        The sweeps go from a floor of 200–500 up to a ceiling of 2000–5000, and they are{' '}
+        <strong>slow</strong>: seven to sixteen cycles for one pass, never a single bar. That is
+        movement you notice across a section rather than a wobble you hear on every beat.{' '}
+        <kbd>sine</kbd> is the commonest shape, then <kbd>perlin</kbd>, then <kbd>cosine</kbd> —{' '}
+        <kbd>saw</kbd> appears in no tune at all, only in the workshop&rsquo;s hat.
+      </p>
+      <p>
+        <strong>Resonance</strong> is what makes a sweep audible <em>as</em> a sweep — it emphasises
+        the frequencies right at the cutoff, so the filter&rsquo;s travel starts to whistle. Only six
+        of the twenty-one layers use it, and where they do the values are 8, 10, 10, 10, 12 and 20.
+        It is not a 0–1 control, whatever it looks like.
+      </p>
+      <p>
+        <strong>The envelope moves the cutoff on every note</strong>, and it almost always goes the
+        way you would not guess: six of the seven uses are <em>negative</em> — the note starts bright
+        and falls dark, rather than opening up. All seven have a slow <strong>attack</strong>
+        underneath, 100–200 ms against a 5 ms default, so the corpus&rsquo;s filter envelope is a
+        swell where the naive one is a snap.
+      </p>
+      <p className="modal__aside">
+        Both of those need a cutoff to act on: with the filter <kbd>off</kbd>, the sound engine
+        discards them entirely, which is why they grey out rather than doing something you cannot
+        hear. Their values are kept and come back with the filter.
+      </p>
+    </>
+  );
+}
+
 export function SpreadHelp(): JSX.Element {
   return (
     <p>
@@ -210,8 +290,7 @@ export function EditorHelp(): JSX.Element {
         A track&rsquo;s <kbd>⋯</kbd> holds its <kbd>lpf</kbd> — a low-pass, which muffles everything
         above the pitch you set. It has three settings: <strong>off</strong>, a{' '}
         <strong>fixed</strong> cutoff, and a <strong>sweep</strong>, which moves the cutoff instead
-        of pinning it. That is what most real Strudel tunes do with a filter, and it is the
-        difference between a pad that sits there and one that breathes.
+        of pinning it — the difference between a pad that sits there and one that breathes.
       </p>
       <p>
         A sweep is a <em>shape</em>, two <em>ends</em>, and a <em>rate</em>, drawn under the
@@ -230,19 +309,20 @@ export function EditorHelp(): JSX.Element {
         Under the filter are <kbd>resonance</kbd> and <kbd>envelope</kbd>, and both need a filter to
         work on — with the <kbd>lpf</kbd> off they are greyed out, because with no cutoff there is
         nothing for them to act on. <strong>Resonance</strong> emphasises the frequencies right at
-        the cutoff; past about 8 it whistles, which is where every use of it in the measured tunes
-        sits. <strong>Envelope</strong> moves the cutoff on every note, in octaves: positive opens
-        the filter as the note starts, negative starts it bright and drops it. Negative is the
-        commoner one by a long way. Resonance plus a negative envelope on a saw bass is the sound
-        people mean by acid.
+        the cutoff; past about 8 it whistles, which is the point of it.{' '}
+        <strong>Envelope</strong> moves the cutoff on every note, in octaves: positive opens the
+        filter as the note starts, negative starts it bright and drops it. Resonance plus a negative
+        envelope on a saw bass is the sound people mean by acid.
       </p>
       <p>
         <kbd>attack</kbd> is how long the envelope takes, and it only wakes up once the envelope has
-        some depth — on its own it would have nothing to travel over. The default is <em>snap</em>,
-        5&nbsp;ms; every use of it in the measured tunes is 100–200&nbsp;ms. That is most of the
-        difference between a filter that plucks and one that breathes, so it is worth a drag even
-        though it is the least obvious control here.
+        some depth — on its own it would have nothing to travel over. The default, <em>snap</em>, is
+        5&nbsp;ms.
       </p>
+      {/* ❗The measured half, and the *same component* the panel's own ⓘ renders. Two copies of a
+          census is two things to update when the corpus is re-counted, and the one that would go
+          stale is the one nobody is looking at. */}
+      <FilterHelp />
 
       <h3>Room and delay</h3>
       <p>
