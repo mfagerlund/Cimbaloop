@@ -11,7 +11,7 @@
 import type { JSX } from 'react';
 import { ChordHelp, SpreadHelp } from './Help.tsx';
 import { Info } from './Info.tsx';
-import { type Anchor, Field, OfTrack, Popover } from './Popover.tsx';
+import { type Anchor, Field, OfTrack, PanelAction, Popover } from './Popover.tsx';
 import { SoundOptions } from './SoundOptions.tsx';
 import { euclidOnsets, spreadName } from './euclid.ts';
 import { PRESETS } from './presets.ts';
@@ -802,6 +802,45 @@ function fraction(x: number): string {
   return `${sign}${hit ? hit[1] : Math.abs(x).toFixed(2)}`;
 }
 
+/**
+ * The track panel's two header icons, drawn rather than typed.
+ *
+ * ❗**This is the gear's lesson taken to its conclusion.** `⚙︎` needs an invisible U+FE0E after it or
+ * it renders as a colour emoji, and nothing in the source shows that — a glyph a font lacks still
+ * renders, wrongly. For a button that has *also* given up its label, a wrong glyph leaves no label
+ * and no icon: the failure mode is a mystery square where `delete track` used to be a word. Two
+ * paths in `currentColor` cannot be tofu, cannot lose a variation selector, and inherit the hover and
+ * danger colours for free.
+ *
+ * The clear icon is deliberately a **backspace**: Backspace is what clears one step under the pointer
+ * in the grid, so the button that clears every step of the track is the same idea drawn once.
+ */
+const ClearIcon = (): JSX.Element => (
+  <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+    <path
+      d="M5.9 3.2h7.1a1.2 1.2 0 0 1 1.2 1.2v7.2a1.2 1.2 0 0 1-1.2 1.2H5.9L1.7 8z"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.3"
+      strokeLinejoin="round"
+    />
+    <path d="M7.6 6.1l4 3.8M11.6 6.1l-4 3.8" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+  </svg>
+);
+
+const DeleteIcon = (): JSX.Element => (
+  <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+    <path
+      d="M2.6 4.3h10.8M6.3 4.3V2.9a.7.7 0 0 1 .7-.7h2a.7.7 0 0 1 .7.7v1.4M4.2 4.3l.7 8.4a1 1 0 0 0 1 .9h4.2a1 1 0 0 0 1-.9l.7-8.4"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.3"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
 export function RowMenu({
   row,
   base,
@@ -847,7 +886,49 @@ export function RowMenu({
      * is the bottom of the right column, so the sweep grows into the space below it rather than
      * pushing every other control down the page.
      */
-    <Popover anchor={anchor} title={`track — ${row.sound}`} onClose={onClose} wide>
+    <Popover
+      anchor={anchor}
+      title={`track — ${row.sound}`}
+      onClose={onClose}
+      wide
+      /**
+       * ❗**The two verbs that destroy something, and they moved *towards* the × rather than away
+       * from it.** They sat in a footer, and the docblock there argued that a panel's foot is the one
+       * place they cannot be hit on the way past — which was the right argument when it was written
+       * and is not the argument any more, because **undo now covers them**. Both go through the
+       * history hook, and the undo button's own tooltip says so: painting, a section, a whole track.
+       * A mis-click costs one ctrl+Z, not work.
+       *
+       * What the footer cost was real: this is the tallest panel in the editor, so the two verbs were
+       * below the fold on a short window, and a panel opened low on the page put them off the bottom
+       * of it entirely. A header is the one part of a panel that is always where you can see it.
+       *
+       * They are still the last thing before the ×, with a gap, and they are still one press each —
+       * no confirm, because a confirm dialog for something undoable is a second click charged for
+       * nothing.
+       */
+      actions={
+        <>
+          <PanelAction
+            icon={<ClearIcon />}
+            title="Empty every step, keeping the sound, the length and the levels."
+            onClick={() => {
+              onClear();
+              onClose();
+            }}
+          />
+          <PanelAction
+            icon={<DeleteIcon />}
+            danger
+            title="Delete this track and everything on it."
+            onClick={() => {
+              onRemove();
+              onClose();
+            }}
+          />
+        </>
+      }
+    >
       {/* ❗Gain lives here and not on the row, because on the row it was 4.5rem wide — about nine
           pixels per 0.05 step, which is not a control, it is a guess. A slider is the one widget
           whose usability *is* its width, so it belongs wherever there is width to give it — which is
@@ -1061,35 +1142,6 @@ export function RowMenu({
       </div>
       </div>
 
-      {/* The two verbs that destroy something, in the one place they cannot be hit on the way past.
-          They used to be a `clr` and an `×` parked in a column of their own past the end of every
-          track — which made every row as wide as the widest thing beside the music, put a delete
-          button one slip away from the last step, and gave a 4-step loop a block of chrome hanging
-          off it. Neither is used minute-to-minute; both are irreversible. */}
-      <div className="pop__foot">
-        <button
-          type="button"
-          className="toggle"
-          onClick={() => {
-            onClear();
-            onClose();
-          }}
-          title="Empty every step, keeping the sound, the length and the levels."
-        >
-          clear steps
-        </button>
-        <button
-          type="button"
-          className="toggle toggle--danger"
-          onClick={() => {
-            onRemove();
-            onClose();
-          }}
-          title="Delete this track and everything on it."
-        >
-          delete track
-        </button>
-      </div>
     </Popover>
   );
 }

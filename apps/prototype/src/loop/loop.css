@@ -2012,10 +2012,62 @@ kbd {
   font-weight: 400;
 }
 
+/**
+ * A panel's header buttons, and then the ×.
+ *
+ * ❗**`align-self: center`**, because `.pop__title` aligns on the baseline — which is right for the
+ * title and its `· bd` tail, and meaningless for a box whose content is an SVG. Left on baseline the
+ * icons hang off the bottom of the line by a few pixels, which reads as sloppiness and is actually
+ * the alignment doing what it was asked.
+ *
+ * ❗**The gap before the × is the whole safety argument for putting a delete here.** These moved into
+ * the header because undo covers them (see `RowMenu`), but "recoverable" is not "invite the slip":
+ * the × is the highest-traffic target in any panel, and 0.45rem is the difference between two
+ * neighbours and one strip of buttons.
+ */
+.pop__acts {
+  display: flex;
+  align-items: center;
+  align-self: center;
+  gap: 0.1rem;
+}
+
+.pop__act {
+  display: grid;
+  place-items: center;
+  width: 1.35rem;
+  height: 1.35rem;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink-dim);
+  cursor: pointer;
+}
+
+/* An `em` of the button's own font-size, so the two icons are one size and follow it if it changes. */
+.pop__act svg {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+
+.pop__act:hover {
+  color: var(--ink);
+  border-color: var(--lit-soft);
+}
+
+/* The only irreversible-looking verb up here, and it says so before it is pressed rather than after
+   — the same red `.toggle--danger` wore when these two were words in the footer. */
+.pop__act--danger:hover {
+  color: var(--bad);
+  border-color: var(--bad);
+}
+
 .pop__close {
   font: 1rem/1 var(--mono);
   color: var(--ink-faint);
   padding: 0 0.2rem;
+  margin-left: 0.35rem;
 }
 
 .pop__close:hover {

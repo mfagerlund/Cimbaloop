@@ -104,7 +104,9 @@ export function Library({
 
   return (
     <Modal title="Your songs" onClose={onClose}>
-      <div className="lib">
+      {/* Grouping only — every child sets its own spacing, so there is no `.lib` rule and therefore
+          no `.lib` class. A name the stylesheet has never heard of reads as styled and is not. */}
+      <div>
         <p className="lib__where">
           Saved in <strong>this browser</strong>, on this machine — not to an account, and not
           anywhere you could reach from another computer. Export a song to a file to move it or to
@@ -128,7 +130,7 @@ export function Library({
             <span className="lib__saved">{saved}</span>
           </div>
         ) : (
-          <div className="lib__name-it">
+          <div>
             <label className="lib__ask" htmlFor="lib-name">
               {naming.kind === 'new'
                 ? 'What is this song called?'

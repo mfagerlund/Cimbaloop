@@ -580,6 +580,58 @@ function disabledControls(src: string): string[][] {
   return found;
 }
 
+/**
+ * ❗**A class the stylesheet has never heard of is a control drawn with no styling at all, and
+ * nothing anywhere says so.** It renders — as a bare `<button>`, browser default, wrong size, wrong
+ * colour, usually still clickable — which is the same shape as every other failure this file exists
+ * for: a rule that is missing rather than wrong.
+ *
+ * Three ways to arrive at one, all of them one keystroke: a typo (`pop__acts` vs `pop__act`), a
+ * rename that touched the markup and not the stylesheet, and a new control whose CSS was going to be
+ * written next. The last is the common one, and it is invisible in review because the *diff* looks
+ * complete.
+ *
+ * Deliberately weak on purpose: it asks only whether the name appears in a selector *somewhere*, not
+ * whether the rule is any good. A stronger claim would need a rendering engine; this one needs
+ * nothing and catches the whole class of "I forgot the CSS".
+ */
+describe('every class in the markup exists in the stylesheet', () => {
+  test('no element carries a class nothing styles', () => {
+    const styled = new Set([...BODY.matchAll(/\.([\w-]+)/g)].map((m) => m[1]!));
+    const used = new Set(
+      readdirSync(fileURLToPath(HERE))
+        .filter((f) => f.endsWith('.tsx'))
+        .flatMap((f) => [
+          ...readFileSync(fileURLToPath(new URL(f, HERE)), 'utf8').matchAll(
+            /className=(?:"([^"]*)"|\{`([^`]*)`\})/g,
+          ),
+        ])
+        // Template holes are conditionals (`${on ? 'x--on' : ''}`); their contents are string
+        // literals elsewhere in the same expression and are collected by the next pass.
+        .flatMap((m) => (m[1] ?? m[2] ?? '').replace(/\$\{[^}]*\}/g, ' ').split(/\s+/))
+        .filter(Boolean),
+    );
+    // The conditional halves, which live inside the holes stripped above.
+    //
+    // ❗Only the two **result** arms of a ternary, never every literal in the hole. A hole reads
+    // `${transport === 'song' ? 'seg__b--on' : ''}`, and taking all three strings collects `song` —
+    // the value being *compared*, which is not a class and has no business in a stylesheet. The
+    // first version did exactly that and reported two clean files as broken.
+    for (const f of readdirSync(fileURLToPath(HERE)).filter((x) => x.endsWith('.tsx'))) {
+      const src = readFileSync(fileURLToPath(new URL(f, HERE)), 'utf8');
+      for (const m of src.matchAll(/className=\{`[^`]*`\}/g)) {
+        for (const arm of m[0].matchAll(/\?\s*'([^']*)'\s*:\s*'([^']*)'/g)) {
+          for (const c of `${arm[1]} ${arm[2]}`.split(/\s+/).filter(Boolean)) used.add(c);
+        }
+      }
+    }
+    expect(
+      [...used].filter((c) => !styled.has(c)).sort(),
+      'the markup names a class the stylesheet does not — the control renders unstyled',
+    ).toEqual([]);
+  });
+});
+
 describe('a declined control looks declined', () => {
   test('every class that can be disabled has a disabled style', () => {
     const styled = new Set([...BODY.matchAll(/\.([\w-]+):disabled/g)].map((m) => m[1]!));

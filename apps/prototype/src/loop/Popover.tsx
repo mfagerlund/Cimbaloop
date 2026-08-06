@@ -54,6 +54,7 @@ export function Popover({
   anchor,
   title,
   label,
+  actions,
   onClose,
   children,
   wide = false,
@@ -65,6 +66,15 @@ export function Popover({
    * "of 8" suffix, an ⓘ beside a heading. Without it those announced as "options".
    */
   label?: string;
+  /**
+   * Buttons for this panel, in the header beside the ×.
+   *
+   * ❗**Optional, and passed in rather than switched on inside here**, because this component is
+   * shared by every panel there is — step, sound browser, loop, library, track. A header that knew
+   * about `delete track` would grow one for the library and the step panel too, and a panel offering
+   * a verb that belongs to a different subject is worse than the verb being one scroll further down.
+   */
+  actions?: ReactNode;
   onClose: () => void;
   children: ReactNode;
   /** The sound browser is a two-column list of 52 samples and does not fit the default 21rem. */
@@ -133,9 +143,15 @@ export function Popover({
       >
         <div className="pop__title">
           <span>{title}</span>
-          <button type="button" className="pop__close" onClick={onClose} aria-label="close">
-            ×
-          </button>
+          {/* The × is last, and `.pop__acts` puts a gap in front of it — see the stylesheet. A verb
+              that destroys something sharing an edge with the button you press to leave is the one
+              real cost of moving these up here. */}
+          <span className="pop__acts">
+            {actions}
+            <button type="button" className="pop__close" onClick={onClose} aria-label="close">
+              ×
+            </button>
+          </span>
         </div>
         {children}
       </div>
@@ -161,6 +177,39 @@ export function Popover({
 export const OfTrack = ({ name }: { name: string }): JSX.Element => (
   <span className="pop__of"> · {name}</span>
 );
+
+/**
+ * One of a panel's header buttons — an icon, a tooltip, and nothing else.
+ *
+ * ❗**An icon button has no label, so `title` and `aria-label` are the entire affordance** and they
+ * are required rather than optional. The two verbs this exists for differ in exactly one way — one
+ * keeps the track and one does not — and with the words gone the tooltip is the only place that
+ * difference is still written down.
+ */
+export function PanelAction({
+  icon,
+  title,
+  danger = false,
+  onClick,
+}: {
+  icon: ReactNode;
+  /** Shown on hover **and** used as the accessible name: one sentence, saying what it destroys. */
+  title: string;
+  danger?: boolean;
+  onClick: () => void;
+}): JSX.Element {
+  return (
+    <button
+      type="button"
+      className={`pop__act ${danger ? 'pop__act--danger' : ''}`}
+      onClick={onClick}
+      title={title}
+      aria-label={title}
+    >
+      {icon}
+    </button>
+  );
+}
 
 /** One labelled control line inside a popover. */
 export function Field({

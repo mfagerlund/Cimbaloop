@@ -181,8 +181,8 @@ export function EditorHelp(): JSX.Element {
         panel stays open on it — so setting a kit up is one sitting rather than one trip per track.
         Hush the loop, wander the pack, take what you want, and the switch inside moves between the
         drums and the pitched voices without closing. A new track starts on four evenly spread hits,
-        which is what lets you hear it <em>in the loop</em> rather than only as a one-shot;{' '}
-        <kbd>⋯</kbd> › <kbd>clear steps</kbd> empties it when you know what you want.
+        which is what lets you hear it <em>in the loop</em> rather than only as a one-shot; the
+        backspace icon in <kbd>⋯</kbd>&rsquo;s header empties it when you know what you want.
       </p>
       <p>
         Opened from a <strong>track&rsquo;s own name</strong> the browser is the other way round —
@@ -261,8 +261,11 @@ export function EditorHelp(): JSX.Element {
       </p>
 
       <p>
-        A track&rsquo;s <kbd>⋯</kbd> also holds the two things that destroy something,{' '}
-        <strong>clear steps</strong> and <strong>delete track</strong>.
+        The two things that destroy something are <strong>in the track panel&rsquo;s header</strong>,
+        just left of the <kbd>×</kbd>: a backspace icon <strong>empties every step</strong> and keeps
+        the track, a bin icon <strong>deletes the track</strong>. Hover either one and it says which
+        it is. Both are undoable, like everything else here — that is why they are somewhere you can
+        reach rather than out of harm&rsquo;s way at the foot of the longest panel in the editor.
       </p>
       <p>
         <strong>
