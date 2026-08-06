@@ -71,6 +71,7 @@ export function SoundMenu({
   onClose,
   onHush,
   onPick,
+  onAdd,
 }: {
   row: Row;
   /** Only to audition a pitched row at its own root rather than at superdough's default C3. */
@@ -80,6 +81,21 @@ export function SoundMenu({
   onClose: () => void;
   onHush: (on: boolean) => void;
   onPick: (sound: string, variant: number) => void;
+  /**
+   * Add a track and point this panel at it — the panel does **not** close.
+   *
+   * ❗**Adding a track is a browsing gesture, and the transport's buttons made it a trip.** Their
+   * flow is: click `+ drum`, the browser opens on the new track, audition, close, click `+ drum`
+   * again, the browser opens again. Setting a kit up is half a dozen tracks, so that is half a dozen
+   * round trips through a panel whose entire argument (see the header) is that it *stays open*. The
+   * described session is the opposite shape — hush the loop, wander the pack, and take a sound as a
+   * track whenever one is worth keeping — which is one panel, open the whole time.
+   *
+   * The transport's buttons stay: a song can go to **zero tracks** (`removeTrack` has no floor), and
+   * a `+` that only exists inside a panel you can only open from a track is a door locked from the
+   * inside.
+   */
+  onAdd: (pitched: boolean) => void;
 }): JSX.Element {
   /**
    * ❗**Which catalogue this panel is browsing is decided by the row, not by a tab.**
@@ -255,8 +271,27 @@ export function SoundMenu({
         >
           {audible ? 'audition' : 'silent picking'}
         </button>
+        {/* ❗Past the spacer, away from the two controls that are pressed constantly while browsing.
+            Both of these make a track, and a track made by a stray click is noise in the mix — the
+            cost is one ctrl+Z rather than lost work, but a listening control and a creating control
+            sharing a corner is the drive-by shape this editor has been bitten by before. */}
         <span className="spacer" />
-        <span className="pop__note">← → sample · ↑ ↓ sound</span>
+        <button
+          type="button"
+          className="add__b add__b--drum"
+          onClick={() => onAdd(false)}
+          title="Add a drum track and browse on it — this panel stays open and stays hushed, so you can keep picking. Four evenly spread hits, so it is audible in the loop straight away."
+        >
+          + drum
+        </button>
+        <button
+          type="button"
+          className="add__b add__b--pitched"
+          onClick={() => onAdd(true)}
+          title="Add a pitched track and browse on it — the list switches to oscillators and melodic samples. This panel stays open."
+        >
+          + pitched
+        </button>
       </div>
 
       <div className="browse">
@@ -323,9 +358,13 @@ export function SoundMenu({
           "sound X not found! Is it loaded?", the `rim`/`oh` bug naming itself. */}
       {failed !== null && <p className="pop__note pop__note--bad">{failed}</p>}
 
-      <p className="pop__note">
-        {labels[row.sound] ?? row.sound}
-      </p>
+      {/* The keyboard hint moved down here to make room in the bar. It is a footnote about how to
+          drive the panel, not a control, and the foot line is where the panel already says what you
+          are looking at. */}
+      <div className="pop__foot">
+        <span className="pop__note">{labels[row.sound] ?? row.sound}</span>
+        <span className="pop__note">← → sample · ↑ ↓ sound</span>
+      </div>
     </Popover>
   );
 }

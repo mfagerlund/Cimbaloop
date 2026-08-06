@@ -165,6 +165,12 @@ export interface GridProps {
   onMove: (id: string, by: number) => void;
   onClear: (id: string) => void;
   onRemove: (id: string) => void;
+  /**
+   * A new track, from inside the sound browser — `App` adds it and re-points the open panel at it.
+   * Not a `Menu` change this component can make on its own: adding needs the song, and the panel
+   * has to keep the anchor it was opened at or it jumps out from under the pointer.
+   */
+  onAddTrack: (pitched: boolean) => void;
   /** Which panel is open — see `Menu`. State, so that anything anywhere can open one. */
   menu: Menu | null;
   onMenu: (m: Menu | null) => void;
@@ -452,6 +458,7 @@ export function Grid(props: GridProps): JSX.Element {
           onClose={close}
           onHush={props.onHush}
           onPick={(sound, variant) => props.onVoice(menu.id, sound, variant)}
+          onAdd={props.onAddTrack}
         />
       )}
       {menu !== null && open !== undefined && menu.kind === 'length' && (

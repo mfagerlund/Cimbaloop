@@ -28,7 +28,7 @@ import { Grid, type Menu } from './Grid.tsx';
 import { EditorHelp } from './Help.tsx';
 import { Info, Modal } from './Info.tsx';
 import { LoopMenu } from './menus.tsx';
-import { anchorAt } from './Popover.tsx';
+import { type Anchor, anchorAt } from './Popover.tsx';
 import { PRESETS } from './presets.ts';
 import { Sections } from './Sections.tsx';
 import { DEFAULT_DRUM } from './samples.ts';
@@ -523,6 +523,31 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
     return grow(spread, 'another track') ? trackId : null;
   };
 
+  /**
+   * Add a track and point the sound browser at it. The one route to a new track, from both places
+   * that offer one.
+   *
+   * ❗**`at` is `null` when the call came from inside the browser, and that is the whole difference.**
+   * The transport's buttons anchor the panel at the click, because there is no panel yet. A `+`
+   * pressed *in* the panel must keep the anchor the panel already has — re-anchoring it to the
+   * button that was just pressed re-places it against its own current size, and the panel walks
+   * across the screen one add at a time, out from under the pointer that is mid-sweep. Same
+   * reasoning as `placeAt` computing from the anchor rather than from the last position.
+   *
+   * The panel is **not** re-mounted: `Grid` renders `SoundMenu` without a `key`, so pointing it at a
+   * new id is a re-render, not a remount. That is what keeps `hushed` on across an add — and it has
+   * to, because the whole gesture is auditioning against a hushed loop. Giving it a `key` would
+   * unhush on every add through the unmount effect, silently.
+   */
+  const addAndBrowse = (pitched: boolean, at: Anchor | null): void => {
+    const id = add(pitched);
+    if (id === null) return;
+    setMenu((m) => {
+      const anchor = at ?? m?.anchor;
+      return anchor === undefined ? null : { kind: 'sound', id, anchor };
+    });
+  };
+
   /** The loaded preset's name, or `null` — the chip's readout, and what lights it. */
   const presetName = PRESETS.find((p) => p.id === preset)?.name ?? null;
 
@@ -804,22 +829,16 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
         <button
           type="button"
           className="add__b add__b--drum"
-          onClick={(e) => {
-            const id = add(false);
-            if (id !== null) setMenu({ kind: 'sound', id, anchor: anchorAt(e) });
-          }}
-          title="A new drum track, with the sound browser open on it — every kit, every sample, each one played as you pick it. It starts on four evenly spread hits so you can hear it in the loop; ⋯ › clear steps empties it."
+          onClick={(e) => addAndBrowse(false, anchorAt(e))}
+          title="A new drum track, with the sound browser open on it — every kit, every sample, each one played as you pick it. The browser has its own + so you can add several without leaving it. It starts on four evenly spread hits so you can hear it in the loop; ⋯ › clear steps empties it."
         >
           + drum
         </button>
         <button
           type="button"
           className="add__b add__b--pitched"
-          onClick={(e) => {
-            const id = add(true);
-            if (id !== null) setMenu({ kind: 'sound', id, anchor: anchorAt(e) });
-          }}
-          title="A new pitched track — cells are scale degrees rather than hits. Opens the browser on it: oscillators first, then the melodic samples."
+          onClick={(e) => addAndBrowse(true, anchorAt(e))}
+          title="A new pitched track — cells are scale degrees rather than hits. Opens the browser on it: oscillators first, then the melodic samples, and its own + adds the next one without closing."
         >
           + pitched
         </button>
@@ -942,6 +961,9 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
         onMove={(id, by) => setSong((s) => moveTrack(s, id, by))}
         onClear={(id) => edit(id, (l, r) => clearRow(l, r))}
         onRemove={(id) => setSong((s) => removeTrack(s, id))}
+        // `null`: the browser is already placed, and re-anchoring it on every add would walk it
+        // across the screen. See `addAndBrowse`.
+        onAddTrack={(pitched) => addAndBrowse(pitched, null)}
         menu={menu}
         onMenu={setMenu}
       />

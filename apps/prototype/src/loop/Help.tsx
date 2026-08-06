@@ -182,6 +182,14 @@ export function EditorHelp(): JSX.Element {
         you want.
       </p>
       <p>
+        <strong>The browser has the same two buttons</strong>, so setting a kit up is one sitting
+        rather than one trip per track: hush the loop, wander the pack, and press{' '}
+        <kbd>+ drum</kbd> or <kbd>+ pitched</kbd> whenever a sound is worth keeping. The panel stays
+        where it is, stays hushed, and switches to the new track — mixing drums and instruments
+        freely, since the button decides which of the two catalogues you are looking at. Then close
+        it once and start painting.
+      </p>
+      <p>
         The transport shows what is true of the whole loop — <kbd>bpm</kbd>, <kbd>grid</kbd>,{' '}
         <kbd>key</kbd> and which <kbd>preset</kbd> is loaded — as four readouts, and clicking any of
         them opens the panel that sets all of it, along with the source switch and when an edit

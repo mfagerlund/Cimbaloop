@@ -370,6 +370,34 @@ describe('zen hides chrome without moving the music', () => {
     expect(bad, 'zen would move step 1 — the grid jumps sideways on the toggle').toEqual([]);
   });
 
+  /**
+   * ❗**A panel is not chrome, and an unqualified zen selector cannot tell the difference.**
+   *
+   * `.shell--zen .add__b` was written for the transport's `+ drum`/`+ pitched`. Popovers render
+   * inside the shell like everything else, so it also hid the sound browser's own add buttons and
+   * the library's `create` — a panel opened deliberately, in zen, missing the controls it exists to
+   * offer. Zen is about what stands around the grid; nothing inside a panel you opened on purpose
+   * is that.
+   *
+   * The check is **qualification, not the class name**: a zen rule may hide `.add__b` provided it
+   * says *where* (`.shell--zen .transport .add__b`). Two parts and a class a panel renders is a rule
+   * that cannot have been thinking about the panel.
+   */
+  test('no zen rule hides a control that a panel renders, unless it says where', () => {
+    const panels = ['SoundMenu.tsx', 'Library.tsx', 'menus.tsx', 'Info.tsx']
+      .map((f) => readFileSync(fileURLToPath(new URL(`./${f}`, HERE)), 'utf8'))
+      .join('\n');
+    const bad = ZEN.filter((r) => /display: none/.test(r.body))
+      .flatMap((r) => r.selector.split(',').map((s) => s.trim()))
+      .filter((s) => {
+        const parts = s.split(/\s+/).filter(Boolean);
+        const terminal = parts.at(-1)!;
+        if (!terminal.startsWith('.')) return false;
+        return parts.length < 3 && new RegExp(`\\b${terminal.slice(1)}\\b`).test(panels);
+      });
+    expect(bad, 'zen reaches into a popover and blanks part of it').toEqual([]);
+  });
+
   test('it does not hide the transport, ▶, or the switch that leaves it', () => {
     const hidden = ZEN.filter((r) => /display: none/.test(r.body)).flatMap((r) =>
       r.selector.split(',').map((s) => s.trim()),

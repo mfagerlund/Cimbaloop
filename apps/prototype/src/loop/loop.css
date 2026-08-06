@@ -2110,8 +2110,12 @@ kbd {
  * making 52 chips navigable without looking at them, which is the point — you are listening.
  */
 
+/* Wraps, because the bar now holds four buttons and a spacer and its content is text whose width is
+   a prediction about a mono font. Same rule as `.row__stats`: a layout that can be wrong should fail
+   by growing, not by putting one control on top of another. */
 .pop__bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.4rem;
 }
@@ -2794,9 +2798,15 @@ kbd {
  * The distinction zen is drawing is **readout versus route** — the same one that keeps ▶ and the zen
  * switch on screen. Numbers can go for a stretch; a door cannot, whichever door it is.
  */
+/* ❗`.transport .add__b`, not `.add__b`. The unqualified selector reached **inside popovers**, which
+   are in the shell like everything else: it hid the sound browser's own `+ drum`/`+ pitched` and the
+   library's `create`, so a panel opened deliberately in zen was missing the buttons it exists to
+   offer. Zen is about the chrome standing around the grid, and nothing inside a panel you opened on
+   purpose is that. The collision is silent in the worst way — a shared class name, a rule written
+   for one place, applied everywhere the name occurs. */
 .shell--zen .top__bar,
 .shell--zen .transport__stats,
-.shell--zen .add__b,
+.shell--zen .transport .add__b,
 .shell--zen .row__stats,
 .shell--zen .row__file {
   display: none;

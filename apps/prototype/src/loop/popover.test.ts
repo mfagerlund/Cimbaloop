@@ -12,8 +12,13 @@
  * looking at it. What is *not* covered here is the observer that calls this on every resize; that
  * needs a real layout engine, and `ResizeObserver` under jsdom would be asserting the mock.
  */
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import { placeAt } from './Popover.tsx';
+
+const HERE = import.meta.url;
+const read = (f: string): string => readFileSync(fileURLToPath(new URL(`./${f}`, HERE)), 'utf8');
 
 const VIEW = { width: 1200, height: 800 };
 const PANEL = { width: 336, height: 400 };
@@ -63,5 +68,53 @@ describe('a panel is placed at the anchor, then pushed back inside the window', 
 
   test('an anchor at the very edge never places it off-screen', () => {
     expect(placeAt({ x: 0, y: 0 }, PANEL, VIEW)).toEqual({ x: 8, y: 8 });
+  });
+});
+
+/**
+ * ❗**The sound browser's `+` adds a track and re-points the panel at it — a re-render, not a
+ * remount — and two lines somewhere else are what make that true.**
+ *
+ * `SoundMenu` unhushes on unmount, deliberately: a hush that outlives its panel is indistinguishable
+ * from the music having died, and there is no control left on screen to undo it. So the moment the
+ * browser is *remounted* on every add, the loop comes back at full volume in the middle of a sweep
+ * whose whole point is auditioning against silence. React reconciles by position, so today it is not
+ * remounted; adding a `key={menu.id}` — the natural thing to reach for when a component's subject
+ * changes — would remount it, and nothing else would fail.
+ *
+ * A source scan because reproducing it needs a DOM, a live `AudioContext` and an ear. The claim has
+ * two halves and both are checked, since either alone is satisfiable while the behaviour is wrong.
+ */
+describe('the sound browser is re-pointed, not re-mounted', () => {
+  test('unhushing is tied to the component’s lifetime', () => {
+    const src = read('SoundMenu.tsx');
+    expect(src, 'nothing unhushes when the panel goes away').toMatch(
+      /useEffect\(\(\) => \(\) => onHush\(false\)/,
+    );
+  });
+
+  test('nothing keys the panel to the track it is browsing', () => {
+    const grid = read('Grid.tsx');
+    // Lazy, so the window closes at this element's own `/>` rather than the next component's.
+    const el = /<SoundMenu[\s\S]*?\/>/.exec(grid);
+    expect(el, 'the grid no longer renders a SoundMenu').not.toBeNull();
+    expect(el![0], 'a key here remounts the browser on every add, and unhushes the loop').not.toMatch(
+      /\bkey=/,
+    );
+  });
+
+  /**
+   * The other half of "it stays put": `addAndBrowse` re-uses the anchor the panel already has when
+   * the add came from inside it. Re-anchoring to the button that was just pressed re-places the
+   * panel against its own current size, so it walks out from under the pointer one add at a time.
+   */
+  test('an add from inside the panel keeps the anchor the panel already had', () => {
+    const app = read('App.tsx');
+    expect(app, 'the anchor is not carried over — the panel jumps on every add').toMatch(
+      /const anchor = at \?\? m\?\.anchor/,
+    );
+    expect(app, 'the grid re-anchors the browser instead of leaving it where it is').toMatch(
+      /onAddTrack=\{\(pitched\) => addAndBrowse\(pitched, null\)\}/,
+    );
   });
 });
