@@ -271,6 +271,16 @@ export function EditorHelp(): JSX.Element {
         <kbd>sound</kbd> when it belongs to a track, <kbd>browsing</kbd> when it belongs to nothing.
       </p>
       <p>
+        Either way the list <strong>starts with a group called <kbd>common</kbd></strong> — the
+        sounds that finished tunes actually use, counted over the 31 real Strudel patterns vendored
+        with this editor rather than over the tutorials. For drums that is <kbd>bd</kbd>,{' '}
+        <kbd>hh</kbd>, <kbd>sd</kbd>, <kbd>cp</kbd> and <kbd>sn</kbd>; for pitched voices it is three
+        oscillators, because <strong>no tune in the corpus plays any of the melodic samples</strong>
+        — they reach for a waveform, or for a file they fetch themselves. Those names are still in
+        their own groups below, so nothing has moved; the shortcut is only a place to start when
+        forty names all look equally plausible.
+      </p>
+      <p>
         The transport shows what is true of the whole loop — <kbd>bpm</kbd>, <kbd>grid</kbd>,{' '}
         <kbd>key</kbd> and which <kbd>preset</kbd> is loaded — as four readouts, and clicking any of
         them opens the panel that sets all of it, along with the source switch and when an edit

@@ -34,8 +34,14 @@ instead of hit-count), same digits, plus ties and chords. Voices are superdough'
 and a curated melodic slice of the pack. Degrees rather than note names, so a wrong note is
 unreachable by any gesture (P3 in the model, not the UI) and the key transposes the whole loop at
 once. Measured justification, from the vendored corpus: **24 of 31 real tunes use `note(`, 17 use
-`.scale()`, 17 use a built-in waveform — and 0 use a `gm_` soundfont**, so soundfonts are a docs
+`.scale()`, 12 use a built-in waveform — and 0 use a `gm_` soundfont**, so soundfonts are a docs
 feature; chords/voicings were the next real gap at 8 of 31 and are now in.
+❗**That waveform count read 17 until 2026-08-06 and 17 was a sum, not a union.** `sawtooth` is in 10
+tunes, `square` in 4 and `triangle` in 3, and 10+4+3 double-counts every tune that uses two —
+`waa2` spells both inside one mini string, `.s("sawtooth square".fast(2))`, so it cannot be
+eyeballed either. `tools/ingest/sound-census.mjs` computes the union and
+`apps/prototype/src/loop/census.test.ts` pins it. Generalisation for anything counted per name: **a
+union is not a sum**, and a per-name table invites the addition.
 
 **The editor edits a SONG, not a loop** (2026-08-05). `docs/SONG-MODEL.md` is the brief and all five
 of its stages are built. Fixed **tracks** (what the sound *is*), per-track **parts** (what it
@@ -73,6 +79,7 @@ npm run prototype                    # the vertical prototype — needs a human 
 
 node tools/ingest/extract-corpus.mjs <strudel-checkout>   # regenerate corpus/ (text only)
 node tools/ingest/period-histogram.mjs                    # ~1 min, EXECUTES the corpus
+node tools/ingest/sound-census.mjs                        # → corpus/sound-census.json, text only
 ```
 
 | Path | What |
@@ -87,13 +94,13 @@ node tools/ingest/period-histogram.mjs                    # ~1 min, EXECUTES the
 | `spikes/a-headless/` | Spike A + the period differential tests + `07-eval-differential.test.ts` (D12's evidence) + `08-equiv-vectors.test.ts` (`equiv.md` §10 against the real engine). `FINDINGS.md` is the write-up |
 | `spikes/c-parsing/` | Spike C. `FINDINGS.md` likewise |
 | `spikes/{b-hotswap,d-orbits,s1-kill}/` | Browser spikes — **run 2026-08-03**, all three answered. `spikes/BROWSER-FINDINGS.md` |
-| `corpus/` | The vendored Strudel corpus + `manifest.json`, `filter-report.json`, `period-histogram.json`. **Generated** — read `corpus/README.md`, never hand-edit |
+| `corpus/` | The vendored Strudel corpus + `manifest.json`, `filter-report.json`, `period-histogram.json`, `sound-census.json`. **Generated** — read `corpus/README.md`, never hand-edit |
 | `apps/prototype/` | Phase 0's vertical prototype, **built**. `runtime.ts` is the only file that imports Strudel and doubles as the stand-in for `vocab.ts`; `engine.ts` is the IR hot-swap; `tiles.ts` is the board's model — every edit is a pure `Chain → Chain`, so `tiles.test.ts` tests the board without a browser; `board/` is React (Option A). `level.test.ts` runs P3's winnability gate headlessly |
 | `apps/prototype/src/loop/` | The loop editor — the surface that replaced the board after the playtest. `model.ts` is the whole model (no React, no audio: rows in, `Doc` out); `samples.ts` is the curated drum half of the pack and `instruments.ts` the melodic half (oscillators + melodic samples + the key/mode/octave vocabulary). **A row is `pitched` or not**, and that one flag decides whether a cell is a hit or a scale degree. `Filter`/`Sweep`/`filterKey`/`shapeAt` are R2's moving low-pass (D15) |
 | `apps/prototype/src/loop/song.ts` | The song model — `Track`/`Part`/`Section`/`Occurrence`, `resolve`, `editRow`/`editPart`, `applyEdit`, `sectionDoc`/`songDoc`, `checkSong`, `songFits`. `Sections.tsx` is the two strips, `history.ts` undo, `storage.ts` the load boundary. `rebuild.test.ts` is the parse-count benchmark |
 | `apps/prototype/src/loop/library.ts` | R1's library — the async `ProjectStore` (D14), `memoryStore`, the pure verbs and `migrate`. `idb.ts` is the IndexedDB adapter, `useLibrary.ts` the React side, `Library.tsx` the panel behind **songs N**. `library.test.ts` runs one contract suite over **both** adapters under `fake-indexeddb`, and holds the source scan proving `readSong` is the only door |
 | `apps/prototype/src/soak/` | `ROADMAP.md` R0's browser soak — `npm run soak`. Mounts the **real editor** and drives its real markup for a stated duration, counting `skip query: too late`. `workload.ts` splits the pure schedule from the DOM driving; the cache toggle is the control run, which is **expected to fail** |
-| `tools/ingest/` | `extract-corpus.mjs` (text only), `period-histogram.mjs` (executes patterns, hardened child), `strudel-node-resolver.mjs`, `extract-samples.mjs` (→ `sample-pack.ts`) |
+| `tools/ingest/` | `extract-corpus.mjs` (text only), `period-histogram.mjs` (executes patterns, hardened child), `strudel-node-resolver.mjs`, `extract-samples.mjs` (→ `sample-pack.ts`), `sound-census.mjs` (→ `sound-census.json`, what the corpus actually *plays*; tunes and docs counted apart) |
 
 **Read the three `FINDINGS.md` files before touching the specs.** Spikes A, C and the browser
 spikes each falsified something the specs asserted, and the corrections are recorded there first.

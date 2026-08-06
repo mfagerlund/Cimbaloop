@@ -35,8 +35,18 @@ import { Info } from './Info.tsx';
 import { type Anchor, Popover } from './Popover.tsx';
 import { type PreviewVoice, preview } from '../audio.ts';
 import { coalesce } from '../engine.ts';
-import { SOUND_GROUPS, SOUND_LABELS, sampleFile, soundHint, variantCount } from './samples.ts';
 import {
+  COMMON_HINT,
+  COMMON_SOUNDS,
+  SOUND_GROUPS,
+  SOUND_LABELS,
+  type SoundGroup,
+  sampleFile,
+  soundHint,
+  variantCount,
+} from './samples.ts';
+import {
+  COMMON_MELODIC,
   type Key,
   MELODIC_GROUPS,
   MELODIC_LABELS,
@@ -111,12 +121,36 @@ export function SoundMenu({
    * have to agree about which one is in play — so it is derived once, here, rather than each of
    * them reaching for `SOUND_GROUPS` and one of them being forgotten.
    */
-  const groups = row.pitched ? MELODIC_GROUPS : SOUND_GROUPS;
+  /**
+   * ❗**The catalogue leads with what tunes use**, and that group is a *shortcut into* the list
+   * rather than a slice taken out of it. See `COMMON_SOUNDS` for the counts and for why `bass` is
+   * not in it; the short version is that a shelf of forty names says nothing about which five are
+   * worth trying, and the corpus does.
+   *
+   * A name therefore appears twice, and both chips light when it is selected — which is true, it is
+   * one sound in two places, and the alternative was gutting `kick` of `bd` and `hat` of `hh`.
+   */
+  const base = row.pitched ? MELODIC_GROUPS : SOUND_GROUPS;
+  const groups = useMemo(
+    (): readonly SoundGroup[] => [
+      { label: 'common', hint: COMMON_HINT, sounds: row.pitched ? COMMON_MELODIC : COMMON_SOUNDS },
+      ...base,
+    ],
+    [base, row.pitched],
+  );
   const labels = row.pitched ? MELODIC_LABELS : SOUND_LABELS;
   const hintFor = row.pitched ? melodicHint : soundHint;
   const countOf = row.pitched ? melodicVariantCount : variantCount;
 
-  const sounds = useMemo(() => groups.flatMap((g) => g.sounds), [groups]);
+  /**
+   * The arrow-key ring — **deduplicated**, first occurrence winning.
+   *
+   * ❗Without this the shortcut group breaks the keys outright. `indexOf` finds the *first* copy of a
+   * name, so ↓ from `bd` in the kick group would resolve to `bd` in `common` and jump back to `hh` —
+   * the ring teleporting whenever it passed a promoted name, which is every few presses. A ring is
+   * over sounds, not over chips, and there is exactly one of each sound.
+   */
+  const sounds = useMemo(() => [...new Set(groups.flatMap((g) => g.sounds))], [groups]);
   const variants = countOf(row.sound);
   const selected = useRef<HTMLButtonElement>(null);
 
@@ -354,10 +388,14 @@ export function SoundMenu({
         <div className="browse__sounds">
           {groups.map((g) => (
             <div key={g.label} className="browse__group">
-              <span className="browse__glabel">{g.label}</span>
+              <span className="browse__glabel" title={g.hint}>
+                {g.label}
+              </span>
               {g.sounds.map((s) => (
                 <button
-                  key={s}
+                  // ❗Prefixed, because a promoted sound is rendered twice and React keys have to be
+                  // unique among siblings — `bd` in `common` and `bd` in `kick` are two elements.
+                  key={`${g.label}/${s}`}
                   type="button"
                   className={`browse__sound ${s === row.sound ? 'browse__sound--sel' : ''}`}
                   onClick={() => press(s, 0)}

@@ -1156,3 +1156,57 @@ it until there is an envelope to shape. Generalisation, and it is the same one `
 one commit earlier: **in superdough, "is this feature on" is frequently derived from whether any of
 its parameters was mentioned at all**, so *not emitting* is a meaning, and emitting a neutral value
 is not the same as staying silent.
+
+## Measured — which sounds the corpus plays, 2026-08-06
+
+`tools/ingest/sound-census.mjs` → `corpus/sound-census.json`, and
+`apps/prototype/src/loop/census.test.ts` holds the interface to it. The question was which of the
+sound browser's forty names are worth leading with, and the answer is short enough to be surprising.
+
+**Drums, by tune count: `bd` 11, `hh` 10, `sd` 8, `cp` 4, `sn` 2, and everything else 1 or 0.** The
+498 docs snippets rank the same names in the same order — `bd` 150, `hh` 97, `sd` 69, `cp` 29 — and
+that agreement is worth stating precisely because the two populations usually disagree: docs measure
+what is cheap to type in a one-liner, which is how the 16-cycle period cap survived being wrong.
+Where they agree the claim is stronger than either alone; where they disagree the tunes win.
+
+**Pitched: `sawtooth` 10, `square` 4, `triangle` 3, and not one melodic *sample* in any tune.**
+`moog`, `juno`, `gtr`, `pad`, `sitar` and the rest of the curated melodic slice appear in zero
+tunes. The corpus reaches for an oscillator or for a file it fetches itself. `gm_` soundfonts are 42
+docs snippets and 0 tunes, which is the finding that demoted them to a documentation feature.
+
+**❗A union is not a sum, and the repo had this wrong.** `CLAUDE.md` said 17 of 31 tunes use a
+built-in waveform. 17 is 10 + 4 + 3 — the per-name counts added up, double-counting every tune that
+uses two. The union is **12**. `waa2` is why it cannot be eyeballed: it spells two waveforms inside
+one mini string, `.s("sawtooth square".fast(2))`. Any table of per-name counts invites this
+addition, so the census computes the union itself.
+
+**❗Popularity is about the audio, not the string, and two names go opposite ways on it.** Two tunes
+play `sn` and both *declare* it — from dirt-samples' own `sn/ST0T0S3.wav`, which is exactly the
+sample this editor's `sn` is: two real votes. Two tunes play `bass` and both fetch their own from
+freesound: the name collides with a pack key neither is using, so no votes. The census therefore
+records `local` (this file declared a source) and `foreign` (that source is a URL outside any pack)
+separately, and the shortcut rule subtracts only the second. Subtracting `local` — the obvious
+version — drops `sn` and keeps the wrong distinction.
+
+**Three bugs in the counter, all silent, all found by a number looking wrong rather than by review.**
+Worth recording because each is a shape rather than a typo:
+- The call regex excluded a dot before `s(` to rule out `.hs(`, which also ruled out **`.s(…)`** —
+  the commonest form there is. The census came back with 18 names and no oscillator at all, on a
+  corpus where twelve tunes use one. A word boundary was the thing being tested and `.` is on the
+  right side of it.
+- Foreign-audio detection ran **per `samples()` call** rather than per key, so a tune declaring a
+  whole tidal kit and one freesound sound in the same object condemned the kit for the company it
+  keeps: `bd`, `hh` and `sn` all came back foreign.
+- The per-key scanner then took the `:` inside `https://` for a key separator, dropping every
+  declaration whose URL sat directly against its key. The count that came back was plausible and
+  half the truth. **A scanner over source has to know where the strings are**, and the values this
+  one exists to read are URLs.
+
+**Not done: a larger corpus.** The open question was whether 31 tunes is too thin a base. There is
+no cheap route to more of the same kind. `extract-corpus.mjs` already takes everything
+`codeberg.org/uzu/strudel` ships; strudel.cc's REPL shares patterns as URL hashes, which are not
+enumerable, so there is no index to crawl; TidalCycles has a far larger public body but it is a
+different language and would need its own importer while exercising none of our vocabulary. And
+soliciting patterns from the Strudel community is the one irreversible act during the PoC. So the
+census stands on 31, with the docs' 498 as a second population rather than as more of the first —
+which is what makes the agreement on the drums load-bearing rather than decorative.

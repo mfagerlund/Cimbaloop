@@ -1,0 +1,811 @@
+{
+  "generatedBy": "tools/ingest/sound-census.mjs",
+  "origin": {
+    "repo": "https://codeberg.org/uzu/strudel",
+    "commit": "ebc25467c0f117a7e7b9b11378e21cac94d730fd"
+  },
+  "tunes": {
+    "files": 31,
+    "withBank": 3,
+    "withOscillator": 12,
+    "withSoundfont": 0,
+    "sounds": [
+      {
+        "name": "bd",
+        "files": 11,
+        "local": 3,
+        "foreign": 0,
+        "variants": {
+          "1": 1,
+          "5": 1
+        }
+      },
+      {
+        "name": "hh",
+        "files": 10,
+        "local": 3,
+        "foreign": 0,
+        "variants": {
+          "0": 1,
+          "1": 1
+        }
+      },
+      {
+        "name": "sawtooth",
+        "files": 10,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "sd",
+        "files": 8,
+        "local": 1,
+        "foreign": 0,
+        "variants": {
+          "0": 1,
+          "1": 1,
+          "2": 1
+        }
+      },
+      {
+        "name": "cp",
+        "files": 4,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "square",
+        "files": 4,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "triangle",
+        "files": 3,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "bass",
+        "files": 2,
+        "local": 2,
+        "foreign": 2,
+        "variants": {}
+      },
+      {
+        "name": "bell",
+        "files": 2,
+        "local": 2,
+        "foreign": 2,
+        "variants": {}
+      },
+      {
+        "name": "sn",
+        "files": 2,
+        "local": 2,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "amencutup",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "brakedrum",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {
+          "1": 1
+        }
+      },
+      {
+        "name": "breath",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "clavisynth",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "cowbell",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {
+          "3": 1
+        }
+      },
+      {
+        "name": "dino",
+        "files": 1,
+        "local": 1,
+        "foreign": 1,
+        "variants": {}
+      },
+      {
+        "name": "east",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "flbass",
+        "files": 1,
+        "local": 1,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "gong",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "hh27",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "ht",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "kalimba",
+        "files": 1,
+        "local": 1,
+        "foreign": 1,
+        "variants": {}
+      },
+      {
+        "name": "lt",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "misc",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {
+          "2": 1
+        }
+      },
+      {
+        "name": "mt",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "ocarina_vib",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "p",
+        "files": 1,
+        "local": 1,
+        "foreign": 1,
+        "variants": {}
+      },
+      {
+        "name": "piano",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "psaltery_pluck",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "rhodes",
+        "files": 1,
+        "local": 1,
+        "foreign": 1,
+        "variants": {}
+      },
+      {
+        "name": "snare_rim",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {
+          "0": 1
+        }
+      },
+      {
+        "name": "woodblock",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {
+          "1": 1,
+          "2": 1
+        }
+      }
+    ]
+  },
+  "docs": {
+    "files": 498,
+    "withBank": 40,
+    "withOscillator": 74,
+    "withSoundfont": 42,
+    "sounds": [
+      {
+        "name": "bd",
+        "files": 150,
+        "local": 1,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "hh",
+        "files": 97,
+        "local": 1,
+        "foreign": 0,
+        "variants": {
+          "0": 3,
+          "1": 2,
+          "2": 2,
+          "3": 2,
+          "4": 1,
+          "5": 1,
+          "6": 1,
+          "7": 1
+        }
+      },
+      {
+        "name": "sd",
+        "files": 69,
+        "local": 1,
+        "foreign": 0,
+        "variants": {
+          "1": 4,
+          "3": 7
+        }
+      },
+      {
+        "name": "rim",
+        "files": 47,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "sawtooth",
+        "files": 43,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "cp",
+        "files": 29,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "piano",
+        "files": 23,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "jazz",
+        "files": 21,
+        "local": 0,
+        "foreign": 0,
+        "variants": {
+          "0": 1,
+          "1": 3,
+          "2": 1,
+          "3": 1,
+          "4": 1
+        }
+      },
+      {
+        "name": "saw",
+        "files": 20,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "gm_acoustic_bass",
+        "files": 14,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "oh",
+        "files": 13,
+        "local": 0,
+        "foreign": 0,
+        "variants": {
+          "1": 2
+        }
+      },
+      {
+        "name": "triangle",
+        "files": 11,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "folkharp",
+        "files": 8,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "gm_electric_guitar_muted",
+        "files": 8,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "metal",
+        "files": 7,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "casio",
+        "files": 6,
+        "local": 0,
+        "foreign": 0,
+        "variants": {
+          "1": 1
+        }
+      },
+      {
+        "name": "gm_accordion",
+        "files": 6,
+        "local": 0,
+        "foreign": 0,
+        "variants": {
+          "2": 6
+        }
+      },
+      {
+        "name": "gm_electric_guitar_clean",
+        "files": 5,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "gm_xylophone",
+        "files": 5,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "ht",
+        "files": 5,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "lt",
+        "files": 5,
+        "local": 0,
+        "foreign": 0,
+        "variants": {
+          "1": 5
+        }
+      },
+      {
+        "name": "mt",
+        "files": 5,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "square",
+        "files": 5,
+        "local": 0,
+        "foreign": 0,
+        "variants": {
+          "0": 1
+        }
+      },
+      {
+        "name": "amen",
+        "files": 4,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "gm_synth_bass_1",
+        "files": 4,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "gm_synth_strings_1",
+        "files": 4,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "sine",
+        "files": 4,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "supersaw",
+        "files": 4,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "user",
+        "files": 4,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "ftabla",
+        "files": 3,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "sn",
+        "files": 3,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "white",
+        "files": 3,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "wt_dbass",
+        "files": 3,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "brown",
+        "files": 2,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "feel",
+        "files": 2,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "gm_tremolo_strings",
+        "files": 2,
+        "local": 0,
+        "foreign": 0,
+        "variants": {
+          "0": 2,
+          "1": 2,
+          "2": 2,
+          "3": 2
+        }
+      },
+      {
+        "name": "hihat",
+        "files": 2,
+        "local": 1,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "moog",
+        "files": 2,
+        "local": 2,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "numbers",
+        "files": 2,
+        "local": 0,
+        "foreign": 0,
+        "variants": {
+          "1": 2,
+          "2": 2,
+          "3": 2,
+          "4": 2
+        }
+      },
+      {
+        "name": "perc",
+        "files": 2,
+        "local": 0,
+        "foreign": 0,
+        "variants": {
+          "1": 2
+        }
+      },
+      {
+        "name": "pink",
+        "files": 2,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "wind",
+        "files": 2,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "bass",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "bassdrum",
+        "files": 1,
+        "local": 1,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "crackle",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "crow",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "forever",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "gm_acoustic_guitar_steel",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "gm_electric_guitar_jazz",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "gtr",
+        "files": 1,
+        "local": 1,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "insect",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "kick",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "magnifique",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "misc",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "mysaw",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "rimshot",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "RolandTR808_bd",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "RolandTR808_hh",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "RolandTR808_sd",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "sax",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "smash",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "snaredrum",
+        "files": 1,
+        "local": 1,
+        "foreign": 0,
+        "variants": {
+          "0": 1,
+          "1": 1
+        }
+      },
+      {
+        "name": "space",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {
+          "1": 1,
+          "4": 1
+        }
+      },
+      {
+        "name": "swoop",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "the_drum",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "wt_flute",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "z_noise",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "z_sawtooth",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "z_sine",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "z_square",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      },
+      {
+        "name": "z_tan",
+        "files": 1,
+        "local": 0,
+        "foreign": 0,
+        "variants": {}
+      }
+    ]
+  }
+}

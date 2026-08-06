@@ -7,6 +7,7 @@ manifest.json          provenance for every pattern: origin, author, licence, st
 patterns/*.txt         one pattern per file, the raw source, nothing normalised
 filter-report.json     static triage (tools/ingest → spikes/c-parsing/04)
 period-histogram.json  observed periods (tools/ingest/period-histogram.mjs)
+sound-census.json      which sounds are played, tunes and docs counted apart
 ```
 
 ## Regenerating
@@ -16,6 +17,7 @@ git clone --depth 1 --filter=blob:none https://codeberg.org/uzu/strudel.git /tmp
 node tools/ingest/extract-corpus.mjs /tmp/strudel     # -> manifest.json + patterns/
 npx vitest run spikes/c-parsing                        # -> filter-report.json
 node tools/ingest/period-histogram.mjs                 # -> period-histogram.json
+node tools/ingest/sound-census.mjs                     # -> sound-census.json
 ```
 
 The extractor is pure text analysis; it evaluates nothing. Only `period-histogram.mjs` runs

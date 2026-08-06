@@ -78,6 +78,28 @@ export const MELODIC_GROUPS: readonly SoundGroup[] = [
 export const ALL_MELODIC: readonly string[] = MELODIC_GROUPS.flatMap((g) => g.sounds);
 
 /**
+ * The pitched voices finished tunes actually reach for — the browser's first group.
+ *
+ * `sawtooth` in 10 of the 31 tunes, `square` in 4, `triangle` in 3. That is the whole list, and the
+ * reason it is so short is the finding: **not one of the melodic *samples* below appears in any
+ * tune.** `moog`, `juno`, `gtr`, `pad`, `sitar` and the rest are in this editor because they are
+ * good and because the pack has them; the corpus reaches for an oscillator, or for a file it
+ * fetches itself. Nor are soundfonts an answer — `gm_` appears in 42 docs snippets and **zero**
+ * tunes, which is what demoted them to a documentation feature in the first place.
+ *
+ * ❗**Twelve of the 31 tunes use an oscillator, not seventeen.** The repo said seventeen for a
+ * while, and seventeen is 10 + 4 + 3 — the *sum* of the per-name counts, which double-counts every
+ * tune with a saw bass and a square lead. `waa2` is the one that makes the difference impossible to
+ * eyeball: it spells both inside one mini string, `.s("sawtooth square".fast(2))`. A union is not a
+ * sum, and a census that reports per-name counts invites exactly this mistake.
+ *
+ * ❗**Duplicated into `common`, not moved out of `synth`.** Promoting three of the six oscillators
+ * would split the one group whose members are genuinely interchangeable, and leave `sine` — a
+ * perfectly good sub-bass that no tune happens to use — looking like an afterthought.
+ */
+export const COMMON_MELODIC: readonly string[] = ['sawtooth', 'square', 'triangle'];
+
+/**
  * What a new pitched track starts on. An oscillator, for the three reasons in the header: it holds
  * a pitch exactly, it sustains for as long as the note does, and it cannot lose its first hit to a
  * cold fetch. Whatever the player picks next, this one is never the thing that went wrong.
