@@ -112,6 +112,18 @@ export type Action =
 /** Driver period. 16 ms is one animation frame, i.e. the rate a real drag delivers input events. */
 export const TICK_MS = 16;
 
+/**
+ * How many commits one cycle's drag should be worth — sixty input events over ~960 ms, through
+ * `engine.ts`'s trailing 60 ms coalescer.
+ *
+ * ❗**This is the number that reads a run, and R2's first run had nothing to read.** It came back
+ * `slide 900/900` with 297 parses against R0's 250 — which is consistent both with a drag that
+ * arrives and is absorbed by the caches, and with a drag that never arrives while the harness counts
+ * an element it found. Ceiling rather than floor deliberately: `coalesce` is trailing, so the last
+ * position of a drag always commits, and a burst of `n` events over `t` ms costs `ceil(t / 60)`.
+ */
+export const DRAG_COMMITS = Math.ceil((60 * TICK_MS) / 60);
+
 /** Ticks in one repeating cycle of the script — 8 s. */
 export const CYCLE_TICKS = 500;
 

@@ -192,8 +192,17 @@ export function makeRuntime(lookup: (name: string) => unknown, cached = true): R
   };
 }
 
-/** A `Runtime` that reports how many mini strings it has parsed. */
-export type Counting = Runtime & { parses: () => number };
+/**
+ * A `Runtime` that reports how many mini strings it has parsed, and how many documents it has been
+ * asked to build.
+ *
+ * ❗**Parses are not commits, and R2's first soak run could not be read because of it.** A run
+ * showing few parses is either an editor whose caches are working or a harness whose gestures are
+ * not arriving, and those are opposite conclusions. `commits` counts the top-level `stack` — one per
+ * `evalDoc`, pinned by a test — so the two questions come apart: commits near zero means nothing
+ * reached the app, commits high with parses low means the caches did their job.
+ */
+export type Counting = Runtime & { parses: () => number; commits: () => number };
 
 /**
  * Wrap a runtime so krill parses can be counted.
@@ -210,13 +219,23 @@ export type Counting = Runtime & { parses: () => number };
  */
 export function counting(rt: Runtime): Counting {
   let n = 0;
+  let stacks = 0;
   return {
     ...rt,
     mini: (source: string) => {
       n += 1;
       return rt.mini(source);
     },
+    // ❗`evalDoc` combines a document's layers with exactly one `stack`, whatever the caches did —
+    // it is the one call that cannot be skipped by a cache hit, which is why it is the commit
+    // counter. A `stack` *op* inside a row would inflate it, so the claim is pinned to the fixture
+    // it is used on rather than asserted in general: `soak.test.ts`, "one stack per evalDoc".
+    stack: (patterns: unknown[]) => {
+      stacks += 1;
+      return rt.stack(patterns);
+    },
     parses: () => n,
+    commits: () => stacks,
   };
 }
 

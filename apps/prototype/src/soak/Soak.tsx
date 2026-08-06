@@ -67,6 +67,8 @@ export function Soak(): JSX.Element {
   const [counts, setCounts] = useState<Counts>(EMPTY);
   const [late, setLate] = useState(0);
   const [parses, setParses] = useState(0);
+  /** `evalDoc` calls — i.e. edits the app accepted. See `Run.commits` for why this is separate. */
+  const [commits, setCommits] = useState(0);
   const [elapsed, setElapsed] = useState(0);
   /** Stamped when the run starts, so the two reports carry the time they were taken rather than the time they were read. */
   const [stamp, setStamp] = useState('');
@@ -89,6 +91,7 @@ export function Soak(): JSX.Element {
     tally.current = { attempts: {}, ticks: 0 };
     setLate(0);
     setParses(0);
+    setCommits(0);
     setElapsed(0);
     setStamp(new Date().toISOString());
     setPhase('booting');
@@ -158,6 +161,7 @@ export function Soak(): JSX.Element {
         setCounts({ attempts: { ...tally.current.attempts }, ticks: tally.current.ticks });
         setLate(mon.current?.late ?? 0);
         setParses(rt.current?.parses() ?? 0);
+        setCommits(rt.current?.commits() ?? 0);
         setElapsed(performance.now() - began);
       }
 
@@ -166,6 +170,7 @@ export function Soak(): JSX.Element {
         setCounts({ attempts: { ...tally.current.attempts }, ticks: tally.current.ticks });
         setLate(mon.current?.late ?? 0);
         setParses(rt.current?.parses() ?? 0);
+        setCommits(rt.current?.commits() ?? 0);
         setElapsed(performance.now() - began);
         setPhase('done');
       }
@@ -195,6 +200,7 @@ export function Soak(): JSX.Element {
     cycleTicks: CYCLE_TICKS,
     late,
     parses,
+    commits,
     seen: mon.current?.seen ?? 0,
     stallMs,
     attempts: counts.attempts,
@@ -258,6 +264,9 @@ export function Soak(): JSX.Element {
         {/* ❗Under a stall run a dropped tick is the *desired* result — it is what proves the monitor. */}
         <Num k="late ticks" v={String(late)} bad={late > 0 && cached && stallMs === 0} />
         <Num k="parses" v={String(parses)} />
+        {/* ❗The live discriminator: a cycle's drag is ~16 commits on its own, so this climbing
+            slowly while `slide` reads 900/900 means the events are not arriving. */}
+        <Num k="commits" v={String(commits)} />
         <Num k="console lines" v={String(mon.current?.seen ?? 0)} bad={(mon.current?.seen ?? 0) === 0 && phase === 'done'} />
         <Num k="cycles" v={String(Math.floor(counts.ticks / CYCLE_TICKS))} />
         {Object.entries(counts.attempts).map(([k, a]) => (

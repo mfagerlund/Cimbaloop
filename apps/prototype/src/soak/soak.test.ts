@@ -14,12 +14,21 @@ import { dirname, join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { evalDoc } from '@cimbaloop/loopgraph/eval';
 import { FULL_VOCABULARY, counting, makeRuntime } from '../runtime.ts';
-import { MAX_OCCURRENCES, MAX_SECTIONS, MAX_TRACKS, checkSong, songDoc, songFits } from '../loop/song.ts';
+import {
+  MAX_OCCURRENCES,
+  MAX_SECTIONS,
+  MAX_TRACKS,
+  checkSong,
+  sectionDoc,
+  songDoc,
+  songFits,
+} from '../loop/song.ts';
 import { ALL_SOUNDS, isRealSound } from '../loop/samples.ts';
 import { readSong, serialiseSong } from '../loop/storage.ts';
 import { SOAK_SHAPE, soakSong } from './fixture.ts';
 import {
   CYCLE_TICKS,
+  DRAG_COMMITS,
   FIELDS,
   LOOKAHEAD_MS,
   PHASE_MS,
@@ -74,6 +83,23 @@ describe('the fixture is the document the claim is about', () => {
     // second pass over each section would be re-parsing, which is the defect `SONG-MODEL.md` §7.1
     // names; if it were far below 36 the fixture's sections would not really differ.
     expect(rt.parses()).toBe(SOAK_SHAPE.tracks * SOAK_SHAPE.sections);
+  });
+
+  /**
+   * ❗**What makes `commits` a commit count.** `counting` counts the runtime's `stack`, and
+   * `evalDoc` calls it exactly once to combine a document's layers — the one call no cache can skip,
+   * which is why it is the counter rather than `mini`. A `stack` *op* inside a row would inflate it,
+   * so the claim is pinned to this fixture rather than asserted in general. Both documents, because
+   * the editor evaluates whichever one you are listening to and they must agree about the unit.
+   */
+  test('one stack per evalDoc, so commits are commits', () => {
+    const rt = counting(makeRuntime(FULL_VOCABULARY));
+    const song = soakSong();
+    evalDoc(songDoc(song), rt);
+    expect(rt.commits()).toBe(1);
+    evalDoc(sectionDoc(song, song.sections[0]!.id), rt);
+    evalDoc(songDoc(song), rt);
+    expect(rt.commits()).toBe(3);
   });
 
   /**
@@ -179,6 +205,7 @@ describe('the report', () => {
     cycleTicks: CYCLE_TICKS,
     late: 0,
     parses: 900,
+    commits: 500,
     seen: 42,
     stallMs: 0,
     attempts: { paint: { tried: 100, found: 100 }, slide: { tried: 900, found: 900 } },
@@ -324,6 +351,18 @@ describe('the report', () => {
       expect(format({ ...stall, ticks: 7499 })).toContain('400 ms × 15 blocks, predicting 5 drops each');
       expect(format(run)).toContain('| induced stall | none |');
     });
+  });
+
+  /**
+   * ❗**The number R2's first run needed and did not have.** `slide 900/900` says an element was
+   * found; only this says the app accepted anything. Printed with its expectation beside it, because
+   * a bare count is what the first run gave and it read equally well both ways.
+   */
+  test('the markdown says how many edits landed, not only what the parser did', () => {
+    const md = format({ ...run, ticks: 7500, commits: 525 });
+    expect(md).toContain('| commits (`evalDoc`) | 525 |');
+    expect(md).toContain('35.0');
+    expect(md).toContain(`~${DRAG_COMMITS} of them`);
   });
 
   test('the markdown carries what R0 asks to be recorded', () => {

@@ -14,7 +14,7 @@
  * exactly one thing.
  */
 
-import { LOOKAHEAD_MS, expectedLate, stallCount } from './workload.ts';
+import { DRAG_COMMITS, LOOKAHEAD_MS, expectedLate, stallCount } from './workload.ts';
 
 export interface Attempt {
   tried: number;
@@ -41,6 +41,19 @@ export interface Run {
   late: number;
   /** krill parses over the whole run, from the counting runtime. */
   parses: number;
+  /**
+   * `evalDoc` calls over the whole run — i.e. **edits the app actually accepted**.
+   *
+   * ❗**Added because R2's first run could not be read without it.** It reported 297 parses against
+   * R0's 250 and `slide 900/900`, and those two facts are consistent with two opposite stories: a
+   * drag that arrives and costs almost nothing because the caches absorb it, or a drag that never
+   * arrives at all while the harness counts a target it found. `found` cannot tell them apart — it
+   * is a claim about the *element*, not about the framework agreeing an event happened, which is
+   * exactly the door the react-dom value tracker came through. This is the number that separates
+   * them: a one-second drag through the 60 ms coalescer is ~16 commits, so a cycle's drag is worth
+   * ~16 here or it did not land.
+   */
+  commits: number;
   /**
    * ❗**Proof of life for the instrument itself.** `late` is counted by patching `console.log`, so a
    * patch that never installed reports `late: 0` — a PASS earned by measuring nothing, which is the
@@ -155,6 +168,7 @@ export function format(run: Run): string {
   const v = verdict(run);
   const seconds = run.elapsedMs / 1000;
   const kinds = Object.keys(run.attempts).sort();
+  const cycles = Math.floor(run.ticks / run.cycleTicks);
 
   const title =
     run.stallMs > 0
@@ -173,11 +187,17 @@ export function format(run: Run): string {
     `| dropped ticks (\`skip query: too late\`) | **${run.late}** |`,
     `| duration | ${seconds.toFixed(0)} s |`,
     `| krill parses | ${run.parses} |`,
+    `| commits (\`evalDoc\`) | ${run.commits} |`,
+    // ❗The line that says whether the drag landed. Everything else in a cycle is a handful of
+    // gestures; the drag is a burst of sixty input events through a 60 ms coalescer, so it is worth
+    // roughly as much again on its own. Printed as an expectation beside the number, because a bare
+    // count is exactly what the first run gave and it could be read either way.
+    `| commits per cycle | ${cycles > 0 ? (run.commits / cycles).toFixed(1) : '—'} — the drag should be ~${DRAG_COMMITS} of them |`,
     `| console lines seen | ${run.seen} |`,
     `| parses per second | ${seconds > 0 ? (run.parses / seconds).toFixed(1) : '—'} |`,
     `| document | ${run.sections} sections × ${run.tracks} tracks, ${run.occurrences} occurrences |`,
     `| cps | ${run.cps} |`,
-    `| workload cycles | ${Math.floor(run.ticks / run.cycleTicks)} |`,
+    `| workload cycles | ${cycles} |`,
     `| evaluator cache | ${run.cached ? 'on' : 'OFF (control)'} |`,
     `| induced stall | ${
       run.stallMs === 0
