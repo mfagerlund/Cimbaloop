@@ -1020,3 +1020,70 @@ shape this project has been bitten by (the three-step tie the row and the roll d
 discipline that caught the multi-word `.scale()` bug. `perlin` returns `null` and the panel draws a
 band instead of a line: a plausible squiggle that is not the one you will hear is worth less than
 saying so.
+
+## D16 — An effect is a VALUE ON A TRACK. There is no effect registry, and `SCHEMA_VERSION` stays at 2
+
+`ROADMAP.md` R2's third work item and its first signoff box — *"are effects values on tracks, or
+named objects with ids, typed parameters and ordered assignments? This is the whole reason R2
+precedes R4."* Decided by the owner 2026-08-06: **values on tracks.**
+
+A `Track` carries `lpf`, and will carry `room`, `delay`, `resonance` and `lpenv`, as fields. No
+`song.effects` map, no effect ids, no assignment list, no indirection between a track and the sound
+it makes. The document R4 puts on a wire is the document the editor already has.
+
+**The freeze does not bump the version, and that is the point.** `SCHEMA_VERSION` stays at **2**.
+A version number is a promise that older bytes read differently; nothing about writing this decision
+down changes a byte, and a bump here would spend the one signal migrations depend on to mark a
+meeting. R2's remaining fields are *additions* — `readSong` shapes an absent field to a default,
+which is the door every song already comes through.
+
+**Why, in the order the arguments actually bind:**
+
+- **Sharing is not a sound, it is a convenience.** §4.1: a static filter is linear and
+  time-invariant, so filtering each track and summing is identical to summing and filtering. Three
+  tracks "sharing" an LPF is three filters that agree — audibly the same as three tracks whose
+  panels happen to read `800`. A registry buys *edit once, hear it in three places*, which is a UI
+  affordance, and paying for it in the schema is paying in the wrong currency.
+- **Real routing is refused on engine grounds, not schema grounds.** §4.4: the only genuine shared
+  filter superdough offers is `s("bus")`, a **scheduled voice with an ADSR and a lifetime** —
+  `holdend = begin + value.duration`, then `bus.disconnect(envGain)`. A persistent insert needs a
+  hidden gapless receiver per bus, an orbit each under P9, filter state restarting at every
+  retrigger. Building the registry would not bring that any closer.
+- **The corpus has none of it.** 0 of 31 real tunes share a filter, and Strudel has no construct for
+  it: every `.lpf()` belongs to the pattern it is chained onto. Building an indirection the source
+  language cannot express is the mistake §4.6 caught one item earlier, when the per-step lane — the
+  obvious design, about to be built — turned out to be the least-used filter form there is.
+- **❗The escape hatch is measured, not hoped for.** This freeze is only safe if reversing it is
+  cheap, and R2's own first item is the measurement: `Track.lpf` went from `number` to
+  `number | Sweep | null` — a scalar to a structure, the widening that broke both derived
+  comparisons in `song.ts` — and it cost **one shaper function in `storage.ts` and no version bump
+  at all**, because every field already passes through a load boundary that shapes unknown input to
+  a default. A later `{ref: EffectId}` arm on the same field is the same size of change, done again.
+  **A decision to defer is only as good as the evidence that the deferred thing stays cheap**, and
+  here that evidence is a commit from yesterday rather than a prediction.
+
+**Rejected: named objects with ids, typed parameters and ordered assignments, now.** The real
+argument for it is R3, not R2 — a named effect is a stable address for two people editing one thing
+concurrently, and the collaboration spike is the next phase. It loses because a track field is
+*already* a stable address (`trackId` + field name) with no lifetime question attached: an effect
+object nobody references has to be either garbage-collected or shown, and both are work in service
+of a feature nobody asked for. Ordered assignments additionally imply the effect *chain* order is
+editable, which superdough does not offer — the per-event FX order is fixed in `superdough.mjs`.
+
+**Rejected: freeze values-on-tracks but stub an empty `effects: {}` and bump to 3.** A field that is
+always `{}` is a claim about the future written in the present tense, and it is the kind of claim
+that gets read as a contract by the next thing that serialises a song. The union-arm evidence above
+is what reserves the door; an empty object is decoration on top of it that also costs the version
+number a real migration will want.
+
+**What this does not decide.** Whether the editor ever offers *link these tracks' filters* is a UI
+question and stays open — it can be built as an editing gesture that writes the same value into
+several tracks, with no schema involvement whatsoever. That is worth naming, because "we cannot link
+filters" is the wrong reading of this decision: what is refused is a *stored* link, not the gesture.
+
+**❗One caveat, recorded rather than resolved.** §4.1's linearity argument weakens the moment
+`lpenv` exists (R2's next item): a per-note filter envelope makes each voice's filter time-varying
+relative to the others, so filter-then-sum stops equalling sum-then-filter and a shared filter
+becomes a genuinely *different* sound rather than a convenience. That is an argument for §4.4's
+routing, which is rejected on the engine grounds above and does not become buildable because the
+schema changed shape. An envelope is still a value on a track.

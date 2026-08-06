@@ -414,9 +414,13 @@ back badly, R2's work sits on a library whose shape may move.
   the per-cell overrides; the sweep adds a structure to `Track.lpf`, which `readSong` shapes and
   `filterKey` compares. **Resonance is item 2 and is not built.**
 - Per-track `room` and `delay` sends (§4.2). Free, safe under P9, and already in the vocabulary.
-- ❗**Freeze the effect schema**, whether or not the UI exposes it: are effects *values on tracks*,
-  or *named objects with ids, typed parameters and ordered assignments*? This is the whole reason
-  R2 precedes R4. Decide it, write it into `SCHEMA_VERSION`, and leave the UI narrow.
+- ✅ ❗**Freeze the effect schema**, whether or not the UI exposes it: are effects *values on
+  tracks*, or *named objects with ids, typed parameters and ordered assignments*? This is the whole
+  reason R2 precedes R4. **Decided 2026-08-06 as D16: values on tracks**, no registry and no ids —
+  and `SCHEMA_VERSION` stays at **2**, because nothing about the decision changes a byte and a bump
+  would spend the signal a real migration wants. The escape hatch is measured rather than assumed:
+  item 1 widened `Track.lpf` from a scalar to a structure for one shaper function and no bump, so a
+  later `{ref}` arm is the same size of change.
 - ✅ Define precedence against the **existing per-cell `lpf` override** (`CELL_CONTROLS`, `cellLpf`,
   emitted with the `LPF_OPEN` fallback). A named shared filter and a per-cell override are two
   authorities over one value and the rule has to be written down. **Written down as D15**, for the
@@ -427,7 +431,9 @@ back badly, R2's work sits on a library whose shape may move.
 
 **Signoff**
 
-- [ ] The effect schema decision is recorded in `DECISIONS.md` with its rejected alternatives.
+- [x] The effect schema decision is recorded in `DECISIONS.md` with its rejected alternatives.
+      **D16**, 2026-08-06 — values on tracks; the two rejected shapes are the id registry and the
+      stubbed-empty `effects: {}`.
 - [ ] A filter drag under the R0 soak workload produces no `skip query: too late`, measured against
       R0's baseline.
 - [ ] Per-cell `room`/`delay` is refused by a test that names §4.2 as the reason.
