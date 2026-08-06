@@ -255,9 +255,18 @@ function FilterField({
           default filter model is a biquad whose `Q` is assigned unclamped — and the corpus's six
           uses are 8, 10, 10, 10, 12, 20. A 0..1 slider would have offered the bottom 5% of the
           control and read as broken. */}
+      {/* ❗**The label is a false friend, and it was read as reverb the first time somebody met it.**
+          Reported 2026-08-06 as "there's something called resonance and it makes the sound go
+          squeaky, I expected it to sound like it was played in a large room" — which is `room`, one
+          column to the left. Both readings are ordinary English: a *room* resonates, and so does a
+          filter, and only one of them is what this does. The name stays, because a row's readout is
+          the source you could have typed and this emits `.resonance(12)` — so the fix is to say what
+          it is *not* in the same breath as what it is, and to name the control that does the other
+          thing. A hint that only describes its own control cannot correct a wrong guess about which
+          control you are looking at. */}
       <Field
         label="resonance"
-        hint="How much the filter emphasises the frequencies right at its cutoff. Past about 8 it starts to whistle, which is the point — every use of it in the tunes measured for this editor is between 8 and 20."
+        hint="How hard the filter rings at its cutoff — a whistle, not a space. This is not the sound of a room: for that, use `room` in the left column. Past about 8 it starts to sing, which is the point — every use of it in the tunes measured for this editor is between 8 and 20."
       >
         <input
           className="slider"
@@ -1109,7 +1118,7 @@ export function RowMenu({
           There is deliberately no per-step version, and the step panel does not offer one. */}
       <Field
         label="room"
-        hint="How much of this track goes to its reverb. A send, not an effect — the track is still heard dry as well. Per track only: reverb is a node the whole track plays through."
+        hint="How much of this track goes to its reverb — the size-of-the-space control, and the one people mean by “resonance”. A send, not an effect: the track is still heard dry as well. Per track only, because reverb is a node the whole track plays through."
       >
         <input
           className="slider"

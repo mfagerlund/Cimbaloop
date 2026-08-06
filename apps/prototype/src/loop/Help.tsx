@@ -323,7 +323,9 @@ export function EditorHelp(): JSX.Element {
         Under the filter are <kbd>resonance</kbd> and <kbd>envelope</kbd>, and both need a filter to
         work on — with the <kbd>lpf</kbd> off they are greyed out, because with no cutoff there is
         nothing for them to act on. <strong>Resonance</strong> emphasises the frequencies right at
-        the cutoff; past about 8 it whistles, which is the point of it.{' '}
+        the cutoff; past about 8 it whistles, which is the point of it. It is <em>not</em> the sound
+        of a resonant space — if what you want is the track played in a large room, that is{' '}
+        <kbd>room</kbd> in the left column, which sends it to a reverb.{' '}
         <strong>Envelope</strong> moves the cutoff on every note, in octaves: positive opens the
         filter as the note starts, negative starts it bright and drops it. Resonance plus a negative
         envelope on a saw bass is the sound people mean by acid.
