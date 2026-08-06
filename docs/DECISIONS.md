@@ -1311,3 +1311,62 @@ comes *after* the identifier, so `if (!state.persisted)`, the exact tri-state co
 written about, passed silently. Generalisation: **a guard that skips its input and says nothing is
 worse than one that reports a false positive**, because the pass is indistinguishable from coverage;
 and a canary should be a *name it must find*, not a count.
+
+## Measured — a second corpus, from the wild, 2026-08-06
+
+**A separate collection was gathered on request: an opportunistic GitHub sample, into `wild/`, which
+is deliberately NOT COMMITTED.** `tools/ingest/collect-wild.mjs` collects it and
+`tools/ingest/wild-stats.mjs` reads it. Attribution and licence are out of scope by instruction;
+where a file was found is recorded — repo, path, URL — which is also what makes the sample
+dedupable and re-fetchable. **4 621 patterns from 800 repositories**, of which **737 are `.strudel`
+performance sets**: someone's saved set, under an extension that says so, and the only carrier
+comparable to the corpus's 31 tunes. The other carriers are application source, docs fences and
+`<MiniRepl>` copies.
+
+❗**These numbers must never be quoted beside the corpus's as one figure**, and the tooling enforces
+it rather than asking. `corpus/` is a census of one repository at one commit; this is a differently
+shaped population, and merging two populations is precisely what made the 16-cycle period cap read
+as 88 % survivable when the tunes' real median was 20. The gitignore, the separate stats script and
+the marked provenance are three copies of that one rule.
+
+**Two things it overturns, one it confirms.**
+
+**High-pass is real: 24 % of sets (180 files) against 1 of 31 tunes.** It rose from 13 % to 24 % as
+the sample grew 158 → 737, i.e. it firmed up rather than washing out, and it is now the clearest
+control the editor does not have. **Soundfonts are not a documentation feature: 31 % of sets use a
+`gm_`**, across 123 distinct ones led by `gm_celesta`, `gm_pad_warm` and `gm_epiano1`, against zero
+tunes. `instruments.ts` demoted them on that zero, which was a true statement about `tunes.mjs` — 31
+files by a handful of authors close to the project — and a false one about what people play. Neither
+finding is a decision: soundfonts are fetched per instrument at first use, and a cold sample's first
+hit is *discarded* rather than delayed, so the argument against them was always loading and remains
+untouched. What moved is the claim it rested on. **Confirmed dead**, now on 737 files rather than 31:
+`ftype` 1 %, `vowel` 2 %, band-pass 2 %, `djf` **0 %** — including the `ftype: ladder` this session
+guessed would earn a slot.
+
+**`.lpf(` beats `.cutoff(` 491 to 25, and the corpus tunes are the reverse (12 to 3).** The vendored
+tunes are older code; the editor emits `.lpf(`, which is current practice. Same shape one row down:
+`lpq` 138 against `resonance` 18, where the editor deliberately emits the long name because a row's
+readout is a teaching surface. Also `$:` layer labels in **41 %** of sets.
+
+**Three method findings, and each is a repeat of a lesson already in this file.**
+
+**The sample contained the census.** 230 of the first 1 508 entries were byte-identical to a vendored
+corpus pattern — **43 % of the `<MiniRepl>` carrier**, because people fork Strudel's website and
+paste its tutorial pages into their own repos. Left in, the "wild" numbers would have been the corpus
+counted a second time wearing different provenance. Subtracted by default; exact matches only, so the
+figure is a floor.
+
+**Presence cannot tell a pattern from a program that manipulates patterns.** The first sweep kept an
+LSP server, a SuperCollider renderer and a sample loader, all of which say `s(` and `stack(`. The
+test is the **density** of musical lines, not their presence: real material scored 0.88, 0.58, 0.35,
+0.22 and 0.15 and the next file down was 0.06, so the threshold sits in the measured gap. Density is
+recorded on every entry including ungated ones, because re-collecting costs a rate-limited sweep and
+re-thresholding should not.
+
+**Three counts were wrong in one afternoon, all in the same family.** A regex excluding `.` before
+the name reported **zero** filter use in the tunes, since `.lpf(` is the dominant form — the identical
+mistake `sound-census.mjs` made with `.s(`. Searching for `lpattack` reported zero where the corpus
+writes `.lpa(` **seven** times, which nearly falsified a documented number that was correct.
+And `labels ($:)` read 1 in 1 508 because the table assumed every construct is a call, where `$:` is
+a labelled statement. Generalisation, in three parts: **count the spelling that occurs, not the one
+you would write; a construct is not always a call; and a union is not a sum.**
