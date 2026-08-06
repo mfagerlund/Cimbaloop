@@ -31,16 +31,20 @@ import { LoopMenu } from './menus.tsx';
 import { type Anchor, anchorAt } from './Popover.tsx';
 import { PRESETS } from './presets.ts';
 import { Sections } from './Sections.tsx';
+import { SoundMenu } from './SoundMenu.tsx';
 import { DEFAULT_DRUM } from './samples.ts';
 import { DEFAULT_MELODIC } from './instruments.ts';
 import {
   type Loop,
+  type Row,
   applySpread,
   chordRow,
   chordStep,
   clearCell,
   clearCellControl,
   clearRow,
+  emptyPitchedRow,
+  emptyRow,
   paint,
   setCell,
   setDegrees,
@@ -511,8 +515,8 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
    * ❗It arrives with a part in **every** section (§4.5), not only this one — a track you cannot
    * paint into in section 2 is a track that looks broken.
    */
-  const add = (pitched: boolean): string | null => {
-    const { song: next, trackId } = addTrack(song, pitched ? DEFAULT_MELODIC : DEFAULT_DRUM, pitched);
+  const add = (pitched: boolean, sound: string, variant: number): string | null => {
+    const { song: next, trackId } = addTrack(song, sound, pitched);
     if (trackId === null) {
       setError('no free orbit — every track needs its own bus, and they are all taken');
       return null;
@@ -520,33 +524,36 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
     // Four evenly spread hits, so a new track is audible in the loop from the first click rather
     // than needing to be painted before it can be judged. `applySpread` on the fresh part.
     const spread = editRow(next, live, trackId, (l, id) => applySpread(l, id, Math.min(4, song.base)));
-    return grow(spread, 'another track') ? trackId : null;
+    // `addTrack` takes a sound name and nothing else; the `:n` is a second step. On a fresh track
+    // there are no per-cell variants for it to drop, so this is only ever setting the field.
+    const voiced = setTrackVoice(spread, trackId, sound, variant);
+    return grow(voiced, 'another track') ? trackId : null;
   };
 
   /**
-   * Add a track and point the sound browser at it. The one route to a new track, from both places
-   * that offer one.
+   * The scratch row the detached browser browses with — **never in the song**, and the reason the
+   * panel needs no second code path. See `Menu`'s `browse` arm.
    *
-   * ❗**`at` is `null` when the call came from inside the browser, and that is the whole difference.**
-   * The transport's buttons anchor the panel at the click, because there is no panel yet. A `+`
-   * pressed *in* the panel must keep the anchor the panel already has — re-anchoring it to the
-   * button that was just pressed re-places it against its own current size, and the panel walks
-   * across the screen one add at a time, out from under the pointer that is mid-sweep. Same
-   * reasoning as `placeAt` computing from the anchor rather than from the last position.
-   *
-   * The panel is **not** re-mounted: `Grid` renders `SoundMenu` without a `key`, so pointing it at a
-   * new id is a re-render, not a remount. That is what keeps `hushed` on across an add — and it has
-   * to, because the whole gesture is auditioning against a hushed loop. Giving it a `key` would
-   * unhush on every add through the unmount effect, silently.
+   * Its `cells` are the only part that is arbitrary: nothing in the panel reads them, and the row it
+   * eventually produces is built by `addTrack` rather than from this. `song.base` keeps it the shape
+   * a real row would be if anything ever does look.
    */
-  const addAndBrowse = (pitched: boolean, at: Anchor | null): void => {
-    const id = add(pitched);
-    if (id === null) return;
-    setMenu((m) => {
-      const anchor = at ?? m?.anchor;
-      return anchor === undefined ? null : { kind: 'sound', id, anchor };
-    });
-  };
+  const browseRow = (pitched: boolean): Row =>
+    pitched
+      ? emptyPitchedRow('browsing', DEFAULT_MELODIC, song.base)
+      : emptyRow('browsing', DEFAULT_DRUM, song.base);
+
+  /** Open the browser attached to nothing. The transport's two buttons, and their whole job. */
+  const openBrowser = (pitched: boolean, anchor: Anchor): void =>
+    setMenu({ kind: 'browse', row: browseRow(pitched), anchor, added: 0 });
+
+  /**
+   * ❗**Only the `browse` arm is ever patched, and every one of these checks that.** `setMenu` is a
+   * plain state setter, so a callback that fired after the panel closed — or after something else
+   * opened a different panel over it — would otherwise resurrect a browser from a stale closure.
+   */
+  const patchBrowse = (fn: (m: Extract<Menu, { kind: 'browse' }>) => Menu): void =>
+    setMenu((m) => (m !== null && m.kind === 'browse' ? fn(m) : m));
 
   /** The loaded preset's name, or `null` — the chip's readout, and what lights it. */
   const presetName = PRESETS.find((p) => p.id === preset)?.name ?? null;
@@ -821,26 +828,27 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
           </button>
         </div>
 
-        {/* ❗The add buttons, up here at last. They were a bar of their own under the grid — not
-            because that is where adding a track belongs, but because adding one opens the sound
-            browser *on it*, and the popover state used to live in `Grid`.
-
-            The anchor is taken before the add, not after: it is the click's own position. */}
+        {/* ❗**These open the browser and add nothing**, and the earlier version adding a track first
+            is the correction this shape exists to be. Choosing an instrument is listening, and
+            listening should cost the song nothing: with a track created up front, every audition was
+            an edit to it, so comparing two snares left one behind whichever way you went and backing
+            out meant deleting something you never asked for. Now the track is made by `+ track`,
+            once, when you have decided. */}
         <button
           type="button"
           className="add__b add__b--drum"
-          onClick={(e) => addAndBrowse(false, anchorAt(e))}
-          title="A new drum track, with the sound browser open on it — every kit, every sample, each one played as you pick it. The browser has its own + so you can add several without leaving it. It starts on four evenly spread hits so you can hear it in the loop; ⋯ › clear steps empties it."
+          onClick={(e) => openBrowser(false, anchorAt(e))}
+          title="Browse the drum kit — every sample, played as you click it, nothing added to the song. Press + track in there when you hear one worth keeping; the panel stays open for the next."
         >
-          + drum
+          drums
         </button>
         <button
           type="button"
           className="add__b add__b--pitched"
-          onClick={(e) => addAndBrowse(true, anchorAt(e))}
-          title="A new pitched track — cells are scale degrees rather than hits. Opens the browser on it: oscillators first, then the melodic samples, and its own + adds the next one without closing."
+          onClick={(e) => openBrowser(true, anchorAt(e))}
+          title="Browse the pitched voices — oscillators first, then the melodic samples. Nothing is added until you press + track, and a pitched track’s cells are scale degrees rather than hits."
         >
-          + pitched
+          pitched
         </button>
 
         {/* ❗Stays visible in zen, along with ▶ — a mode you cannot see the way out of is a mode you
@@ -961,12 +969,44 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
         onMove={(id, by) => setSong((s) => moveTrack(s, id, by))}
         onClear={(id) => edit(id, (l, r) => clearRow(l, r))}
         onRemove={(id) => setSong((s) => removeTrack(s, id))}
-        // `null`: the browser is already placed, and re-anchoring it on every add would walk it
-        // across the screen. See `addAndBrowse`.
-        onAddTrack={(pitched) => addAndBrowse(pitched, null)}
         menu={menu}
         onMenu={setMenu}
       />
+
+      {/* The second panel that names no track, so `Grid` falls through it too. Same component as the
+          attached browser and deliberately so — the catalogue, the arrow-key ring, the hush, the
+          audition and the variant strip are the same in both modes, and a second picker would be a
+          second place for the `:n` wrap and the cold-sample lead to be got right. */}
+      {menu !== null && menu.kind === 'browse' && (
+        <SoundMenu
+          row={menu.row}
+          loopKey={loop.key}
+          anchor={menu.anchor}
+          hushed={hushed}
+          onClose={() => setMenu(null)}
+          onHush={setHushed}
+          // Detached: this writes to the scratch row, not to the song. Nothing here is an edit.
+          onPick={(sound, variant) =>
+            patchBrowse((m) => ({ ...m, row: { ...m.row, sound, variant } }))
+          }
+          browse={{
+            // ❗Reads the row off the state rather than off `menu` in this closure. The two agree
+            // today, and the rule that keeps costing this app review rounds is that anything read
+            // after the render it was written in must come from a live source.
+            onAdd: () =>
+              patchBrowse((m) =>
+                add(m.row.pitched, m.row.sound, m.row.variant) === null
+                  ? m
+                  : { ...m, added: m.added + 1 },
+              ),
+            // A fresh scratch row, not a patched one: `pitched` decides the catalogue, the default
+            // sound, the octave and the gain, and carrying `bd` across into the melodic list would
+            // leave the panel showing a selection that is not in the list it is drawing.
+            onPitched: (pitched) => patchBrowse((m) => ({ ...m, row: browseRow(pitched) })),
+            added: menu.added,
+          }}
+        />
+      )}
 
       {/* The one panel that is about the song rather than a track, so `Grid` falls through it and
           this renders it. Everything it holds used to be laid across the top of the page. */}

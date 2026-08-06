@@ -165,12 +165,6 @@ export interface GridProps {
   onMove: (id: string, by: number) => void;
   onClear: (id: string) => void;
   onRemove: (id: string) => void;
-  /**
-   * A new track, from inside the sound browser — `App` adds it and re-points the open panel at it.
-   * Not a `Menu` change this component can make on its own: adding needs the song, and the panel
-   * has to keep the anchor it was opened at or it jumps out from under the pointer.
-   */
-  onAddTrack: (pitched: boolean) => void;
   /** Which panel is open — see `Menu`. State, so that anything anywhere can open one. */
   menu: Menu | null;
   onMenu: (m: Menu | null) => void;
@@ -202,6 +196,19 @@ export type Menu =
   | { kind: 'cell'; id: string; index: number; anchor: Anchor; deg?: number }
   | { kind: 'row'; id: string; anchor: Anchor }
   | { kind: 'sound'; id: string; anchor: Anchor }
+  /**
+   * The sound browser **detached from any track** — the transport's route in.
+   *
+   * ❗**It carries a `Row` that is not in the song, and that is the whole trick.** The panel is built
+   * around a row: which catalogue to show, what speed and filter to audition through, and which root
+   * to preview a sampled melodic voice at (`rootMidi`, and see `PreviewVoice.note` — for a sample the
+   * octave is a *different sound*, not a transposition). Handing it a scratch row means detached mode
+   * needs no second code path through any of that; the two modes differ only in where a click goes.
+   *
+   * Nothing persists it and nothing validates it: it dies with the panel, and the only thing it can
+   * ever become is the argument to `addTrack`.
+   */
+  | { kind: 'browse'; row: Row; anchor: Anchor; added: number }
   | { kind: 'spread'; id: string; anchor: Anchor }
   | { kind: 'length'; id: string; anchor: Anchor }
   /** The loop's own panel — tempo, grid, key, preset, and the two switches. No row. */
@@ -352,12 +359,11 @@ export function Grid(props: GridProps): JSX.Element {
     return () => window.removeEventListener('keydown', onKey);
   }, [props, menu]);
 
-  // The row a panel is open over — `undefined` for the loop's own panel, which `App` renders and
-  // which every guard below therefore falls through.
-  const open =
-    menu === null || menu.kind === 'loop'
-      ? undefined
-      : props.loop.rows.find((r) => r.id === menu.id);
+  // The row a panel is open over — `null` for the two panels that name no track: the loop's own, and
+  // the detached sound browser. `App` renders both, and every guard below therefore falls through.
+  // Derived once because three places ask the question and a fourth is one panel away.
+  const rowId = menu === null || menu.kind === 'loop' || menu.kind === 'browse' ? null : menu.id;
+  const open = rowId === null ? undefined : props.loop.rows.find((r) => r.id === rowId);
   const close = () => setMenu(null);
   // The step column is the same width on every row — the longest row's — so the columns line up
   // vertically whatever else a row happens to be carrying.
@@ -404,7 +410,7 @@ export function Grid(props: GridProps): JSX.Element {
             // panel. A popover opens at the pointer and is then pushed back inside the viewport, so
             // where it lands stops being an answer; and `spread — 16 steps` is true of any track.
             // Naming the sound in the title is the other half, and cannot separate two `bd` tracks.
-            panel={menu !== null && menu.kind !== 'loop' && menu.id === row.id}
+            panel={rowId === row.id}
             onToggleRoll={() => toggleRoll(row.id)}
             onOpen={setMenu}
           />
@@ -457,8 +463,9 @@ export function Grid(props: GridProps): JSX.Element {
           hushed={props.hushed}
           onClose={close}
           onHush={props.onHush}
+          // Attached: a click *is* the edit. There is no add button in this mode — making a track is
+          // what the detached browser is for, and this one already has a track.
           onPick={(sound, variant) => props.onVoice(menu.id, sound, variant)}
-          onAdd={props.onAddTrack}
         />
       )}
       {menu !== null && open !== undefined && menu.kind === 'length' && (

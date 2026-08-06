@@ -104,17 +104,35 @@ describe('the sound browser is re-pointed, not re-mounted', () => {
   });
 
   /**
-   * The other half of "it stays put": `addAndBrowse` re-uses the anchor the panel already has when
-   * the add came from inside it. Re-anchoring to the button that was just pressed re-places the
-   * panel against its own current size, so it walks out from under the pointer one add at a time.
+   * ❗**Browsing must cost the song nothing, and the first version of this got it backwards.**
+   *
+   * The transport's buttons used to create a track and open the browser *on* it, so every audition
+   * was an edit: comparing two snares left a track behind whichever way you went, and backing out
+   * meant deleting something you never asked for. Reported as "clicking the external button
+   * shouldn't add anything, just open the modal; testing sounds should just sound them".
+   *
+   * Both halves are checked because either alone can be true while the behaviour is wrong — a button
+   * that opens the panel is no use if the panel's own `onPick` still writes to the song.
    */
-  test('an add from inside the panel keeps the anchor the panel already had', () => {
+  test('the transport’s two buttons open the browser and add nothing', () => {
     const app = read('App.tsx');
-    expect(app, 'the anchor is not carried over — the panel jumps on every add').toMatch(
-      /const anchor = at \?\? m\?\.anchor/,
+    for (const cls of ['add__b--drum', 'add__b--pitched']) {
+      // Lazy, so the window is this button and not the one after it.
+      const button = new RegExp(`className="add__b ${cls}"[\\s\\S]*?</button>`).exec(app);
+      expect(button, `nothing renders a .${cls}`).not.toBeNull();
+      expect(button![0], 'the transport still creates a track before you have heard anything').toMatch(
+        /onClick=\{\(e\) => openBrowser\(/,
+      );
+    }
+  });
+
+  test('a pick in the detached browser writes to the scratch row, not to the song', () => {
+    const app = read('App.tsx');
+    const panel = /\{menu !== null && menu\.kind === 'browse' && \([\s\S]*?\n      \)\}/.exec(app);
+    expect(panel, 'App no longer renders the detached browser').not.toBeNull();
+    expect(panel![0], 'browsing edits the song — auditioning is not free').not.toMatch(
+      /\b(setSong|command|edit)\(/,
     );
-    expect(app, 'the grid re-anchors the browser instead of leaving it where it is').toMatch(
-      /onAddTrack=\{\(pitched\) => addAndBrowse\(pitched, null\)\}/,
-    );
+    expect(panel![0], 'the scratch row is not what a pick updates').toMatch(/onPick=[\s\S]*?patchBrowse/);
   });
 });

@@ -71,7 +71,7 @@ export function SoundMenu({
   onClose,
   onHush,
   onPick,
-  onAdd,
+  browse,
 }: {
   row: Row;
   /** Only to audition a pitched row at its own root rather than at superdough's default C3. */
@@ -82,20 +82,26 @@ export function SoundMenu({
   onHush: (on: boolean) => void;
   onPick: (sound: string, variant: number) => void;
   /**
-   * Add a track and point this panel at it — the panel does **not** close.
+   * Present when the panel is **detached** — browsing rather than editing a track.
    *
-   * ❗**Adding a track is a browsing gesture, and the transport's buttons made it a trip.** Their
-   * flow is: click `+ drum`, the browser opens on the new track, audition, close, click `+ drum`
-   * again, the browser opens again. Setting a kit up is half a dozen tracks, so that is half a dozen
-   * round trips through a panel whose entire argument (see the header) is that it *stays open*. The
-   * described session is the opposite shape — hush the loop, wander the pack, and take a sound as a
-   * track whenever one is worth keeping — which is one panel, open the whole time.
+   * ❗**Two modes, and the difference is only where a click goes.** Opened from a track's sound chip
+   * the panel is attached: a click is the edit, live, no confirmation — the gesture this browser was
+   * built for. Opened from the transport nothing is attached: a click only *sounds*, and `+ track`
+   * is what commits. That separation is the whole correction over the first version, where the
+   * transport's buttons made a track before you had heard anything and every audition was an edit to
+   * it — so choosing between two snares left a track behind whichever way you went.
    *
-   * The transport's buttons stay: a song can go to **zero tracks** (`removeTrack` has no floor), and
-   * a `+` that only exists inside a panel you can only open from a track is a door locked from the
-   * inside.
+   * The panel stays open and stays on the sound after an add, because the described session is one
+   * sitting: hush the loop, wander the pack, and take a sound whenever one is worth keeping.
    */
-  onAdd: (pitched: boolean) => void;
+  browse?: {
+    /** Make a track from the sound on screen. Does not close, does not change the selection. */
+    onAdd: () => void;
+    /** Switch catalogue without leaving, so one sitting can produce drums *and* instruments. */
+    onPitched: (pitched: boolean) => void;
+    /** Tracks made this sitting. A `+` whose effect is behind the panel needs to say it landed. */
+    added: number;
+  };
 }): JSX.Element {
   /**
    * ❗**Which catalogue this panel is browsing is decided by the row, not by a tab.**
@@ -246,12 +252,17 @@ export function SoundMenu({
     <Popover
       anchor={anchor}
       wide
+      /* ❗The title is the only thing on screen that says which mode this is, and the two do
+         different things with the same click. `sound` is a track's voice — clicking changes it.
+         `browsing` is attached to nothing. Saying so beats letting the player find out by
+         auditioning a snare and discovering their kick has become one. */
       title={
         <>
-          sound — {row.sound}
+          {browse === undefined ? 'sound' : 'browsing'} — {row.sound}
           <span className="pop__of">:{row.variant}</span>
         </>
       }
+      label={browse === undefined ? 'sound' : 'browsing sounds'}
       onClose={close}
     >
       <div className="pop__bar">
@@ -271,27 +282,49 @@ export function SoundMenu({
         >
           {audible ? 'audition' : 'silent picking'}
         </button>
-        {/* ❗Past the spacer, away from the two controls that are pressed constantly while browsing.
-            Both of these make a track, and a track made by a stray click is noise in the mix — the
-            cost is one ctrl+Z rather than lost work, but a listening control and a creating control
-            sharing a corner is the drive-by shape this editor has been bitten by before. */}
         <span className="spacer" />
-        <button
-          type="button"
-          className="add__b add__b--drum"
-          onClick={() => onAdd(false)}
-          title="Add a drum track and browse on it — this panel stays open and stays hushed, so you can keep picking. Four evenly spread hits, so it is audible in the loop straight away."
-        >
-          + drum
-        </button>
-        <button
-          type="button"
-          className="add__b add__b--pitched"
-          onClick={() => onAdd(true)}
-          title="Add a pitched track and browse on it — the list switches to oscillators and melodic samples. This panel stays open."
-        >
-          + pitched
-        </button>
+        {browse !== undefined && (
+          <>
+            {/* The catalogue, as a switch rather than as two entrances. The transport's two buttons
+                decide which list you arrive at; changing your mind should not cost the panel. */}
+            <button
+              type="button"
+              className={`toggle ${row.pitched ? '' : 'toggle--on'}`}
+              onClick={() => browse.onPitched(false)}
+              title="Browse the drum kit — one shot per step, no pitch."
+            >
+              drums
+            </button>
+            <button
+              type="button"
+              className={`toggle ${row.pitched ? 'toggle--on' : ''}`}
+              onClick={() => browse.onPitched(true)}
+              title="Browse the pitched voices — oscillators first, then the melodic samples."
+            >
+              pitched
+            </button>
+            {/* ❗Past the spacer and past the switch, away from the controls that are pressed
+                constantly while browsing. This is the one button here that changes the song, and a
+                listening control sharing a corner with a creating one is the drive-by shape this
+                editor has been bitten by before. It is undoable, which is why it is only a corner
+                and not a confirmation. */}
+            <button
+              type="button"
+              className={`add__b ${row.pitched ? 'add__b--pitched' : 'add__b--drum'}`}
+              onClick={browse.onAdd}
+              title="Make a track that plays this sound. The panel stays open and stays here, so the next one is one click away. It starts on four evenly spread hits, so it is audible in the loop straight away."
+            >
+              + track
+            </button>
+            {/* The track appears in the grid *behind* this panel, which may be covering it. Without
+                a count, a `+` that worked and a `+` that did nothing look identical. */}
+            {browse.added > 0 && (
+              <span className="pop__note">
+                {browse.added} added
+              </span>
+            )}
+          </>
+        )}
       </div>
 
       <div className="browse">

@@ -173,21 +173,22 @@ export function EditorHelp(): JSX.Element {
       </p>
       <p>
         <strong>
-          <kbd>+ drum</kbd> and <kbd>+ pitched</kbd>
+          <kbd>drums</kbd> and <kbd>pitched</kbd>
         </strong>{' '}
-        in the transport add a track and open that same browser on it, so the whole kit is in reach
-        at the moment you are choosing — not eight names now and the rest later. The new track starts
-        on four evenly spread hits, which is what lets you hear the sound <em>in the loop</em> rather
-        than only as a one-shot; <kbd>⋯</kbd> › <kbd>clear steps</kbd> empties it when you know what
-        you want.
+        in the transport open that same browser attached to nothing:{' '}
+        <strong>listening costs the song nothing</strong>, so you can compare four snares without
+        leaving anything behind. Press <kbd>+ track</kbd> when you hear one worth keeping, and the
+        panel stays open on it — so setting a kit up is one sitting rather than one trip per track.
+        Hush the loop, wander the pack, take what you want, and the switch inside moves between the
+        drums and the pitched voices without closing. A new track starts on four evenly spread hits,
+        which is what lets you hear it <em>in the loop</em> rather than only as a one-shot;{' '}
+        <kbd>⋯</kbd> › <kbd>clear steps</kbd> empties it when you know what you want.
       </p>
       <p>
-        <strong>The browser has the same two buttons</strong>, so setting a kit up is one sitting
-        rather than one trip per track: hush the loop, wander the pack, and press{' '}
-        <kbd>+ drum</kbd> or <kbd>+ pitched</kbd> whenever a sound is worth keeping. The panel stays
-        where it is, stays hushed, and switches to the new track — mixing drums and instruments
-        freely, since the button decides which of the two catalogues you are looking at. Then close
-        it once and start painting.
+        Opened from a <strong>track&rsquo;s own name</strong> the browser is the other way round —
+        there it is that track&rsquo;s voice, so clicking a sample changes what it plays,
+        immediately, with no button to press. One panel, two jobs, and the title says which:{' '}
+        <kbd>sound</kbd> when it belongs to a track, <kbd>browsing</kbd> when it belongs to nothing.
       </p>
       <p>
         The transport shows what is true of the whole loop — <kbd>bpm</kbd>, <kbd>grid</kbd>,{' '}
