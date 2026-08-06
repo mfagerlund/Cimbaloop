@@ -921,6 +921,23 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
   stringified key is where a type change goes silent** — `chainKey` still compiled, still ran, and
   still returned a string.
 
+- **🛑 An effect cleanup is NOT a teardown, and Fast Refresh is where that difference bites.**
+  Reported as "I often get *the library is closed*", within a day of the library shipping.
+  `useLibrary` had `useEffect(() => () => store.close(), [store])`, which reads as "release the
+  connection when this component goes away" and is not what it does: **a cleanup runs whenever the
+  effect re-runs**, and React Fast Refresh re-runs every effect on a hot update while `useState`
+  *preserves* what it is holding. So every file saved during a dev session closed the store, and the
+  same preserved instance came back permanently dead — `ProjectStore.close()` is deliberately a
+  one-way latch, because a store that silently reopened after an explicit close would be hiding a
+  lifecycle bug. The autosave's *mirror-first* ordering is what stopped this costing anyone work: the
+  song on screen kept reaching `localStorage`, only the shelf went stale. Deleted rather than
+  repaired, and that is the transferable half — `App` mounts once and never unmounts, so the cleanup
+  could only ever fire spuriously, and `openDb`'s `onversionchange` is what actually releases the
+  connection at the one moment it matters. **A teardown that never runs on a real teardown is not a
+  safety net; it is an extra way to fail.** Guarded by a source scan (`library.test.ts`, "nothing
+  closes the store as a React cleanup"), because reproducing it needs a DOM *plus* a hot update and
+  would then be asserting React's own semantics.
+
 - **A signal is sampled at the BEGINNING of its span, not the middle.** `@strudel/core`'s
   `signal.mjs:19` is `new Hap(undefined, state.span, func(state.span.begin, state.controls))`. So a
   hit reads a swept control at its own **onset**: the first hit of `sine.range(300, 4000)` on an

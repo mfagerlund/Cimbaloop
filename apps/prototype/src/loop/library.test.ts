@@ -18,7 +18,7 @@ import { describe, expect, test } from 'vitest';
 import { IDBFactory } from 'fake-indexeddb';
 import { starterSong, type Song } from './song.ts';
 import { readSong, serialiseSong } from './storage.ts';
-import { idbStore } from './idb.ts';
+import { DB_NAME, DB_VERSION, idbStore } from './idb.ts';
 import { nameOf, nextFree, size, when } from './Library.tsx';
 import {
   type ProjectStore,
@@ -198,6 +198,41 @@ describe('a second store on the same database', () => {
     store.close();
     expect(await store.list()).toMatchObject({ ok: false, fault: 'unavailable' });
   });
+
+  /**
+   * ❗**Another tab running a newer build takes the connection away, and the message has to say so.**
+   *
+   * `onversionchange` closes this connection so the other tab's upgrade can proceed — deliberately,
+   * because the alternative is that tab's `open` blocking indefinitely with no error anywhere. What
+   * that left behind was a cached handle pointing at a dead connection, so the next write surfaced
+   * whatever `InvalidStateError` wording the browser uses: true, and no use at all to somebody whose
+   * song has stopped saving because they left an old tab open.
+   *
+   * It stays dead rather than reconnecting. Reopening would attach this build to a schema a newer
+   * build wrote, which is the exact thing the connection was given up to avoid.
+   */
+  test('a store superseded by another tab says so, in words, and does not reconnect', async () => {
+    const factory = new IDBFactory();
+    const store = idbStore(factory);
+    expect(await store.write(named('x'), AT)).toMatchObject({ ok: true });
+
+    // The second tab, running a build with a later schema. Opening it fires `versionchange` on ours.
+    await new Promise<void>((resolve, reject) => {
+      const req = factory.open(DB_NAME, DB_VERSION + 1);
+      req.onsuccess = () => {
+        req.result.close();
+        resolve();
+      };
+      req.onerror = () => reject(req.error ?? new Error('open failed'));
+      req.onblocked = () => reject(new Error('the first connection did not give way'));
+    });
+
+    const out = await store.list();
+    expect(out).toMatchObject({ ok: false, fault: 'unavailable' });
+    expect((out as { error: string }).error).toContain('reload');
+    // Not the raw DOM wording, which is what this replaced.
+    expect((out as { error: string }).error).not.toContain('InvalidStateError');
+  });
 });
 
 describe('quota', () => {
@@ -307,6 +342,30 @@ describe('there is one door', () => {
       expect(text, `${file} does not import readSong`).toContain('readSong');
       expect(text, `${file} keeps a Song object rather than its bytes`).toContain('serialiseSong');
     }
+  });
+
+  /**
+   * ❗**Nothing in the app closes the store**, and this is a source scan for the same reason
+   * `engine-swap.test.ts`'s is: reproducing it needs a DOM *and* a hot-module update, and what it
+   * would then be asserting is React Fast Refresh's own semantics.
+   *
+   * Reported as "I often get *the library is closed*". The cause was
+   * `useEffect(() => () => store.close(), [store])` in `useLibrary`, which reads as "release the
+   * connection when this component goes away" and does not do that: **an effect cleanup runs whenever
+   * the effect re-runs**, and Fast Refresh re-runs every effect on a hot update while `useState`
+   * preserves what it holds. So each saved file closed the store, and the same preserved store came
+   * back permanently dead — `close()` is a one-way latch on purpose (the test below pins that).
+   *
+   * It was also pure cost: `App` mounts once and never unmounts, so the cleanup could only ever fire
+   * spuriously, and `openDb`'s `onversionchange` is what actually releases the connection at the one
+   * moment it matters. **A teardown that never runs on a real teardown is not a safety net.**
+   */
+  test('nothing closes the store as a React cleanup', () => {
+    const guilty = sources()
+      .map((s) => ({ ...s, text: s.text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '') }))
+      .filter((s) => /\.close\(\)/.test(s.text) && s.file !== 'idb.ts')
+      .map((s) => s.file);
+    expect(guilty, 'an effect cleanup is not a teardown — see the note above').toEqual([]);
   });
 });
 

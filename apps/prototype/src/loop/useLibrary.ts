@@ -150,7 +150,25 @@ export function useLibrary({
     };
   }, [store, tick, report]);
 
-  useEffect(() => () => store.close(), [store]);
+  /**
+   * ❗**Nothing closes the store, and the version that did was reported as a bug within the day:
+   * "I often get *the library is closed*".**
+   *
+   * It was `useEffect(() => () => store.close(), [store])`, which reads as "release the connection
+   * when this component goes away". It is not what that does. **An effect cleanup runs whenever the
+   * effect re-runs**, and React Fast Refresh re-runs every effect on a hot update while `useState`
+   * *preserves* the value it is holding — so each edit to a file closed the store, and the same
+   * preserved store came back permanently dead, because `close()` is deliberately a one-way latch (a
+   * store that silently reopened after an explicit close would be hiding a lifecycle bug, which
+   * `library.test.ts` pins).
+   *
+   * Removing it costs nothing, and that is the part worth keeping in mind rather than the React
+   * detail. The reason to close a connection at all is that a second tab running a newer build
+   * cannot upgrade the database while this one holds it open — and `openDb`'s `onversionchange`
+   * handler already does exactly that, at the moment it is actually needed. `App` mounts once and
+   * never unmounts, so this cleanup could only ever fire spuriously. **A teardown that never runs on
+   * a real teardown is not a safety net; it is an extra way to fail.**
+   */
 
   const save = useCallback(
     async (song: Song, at: string): Promise<Song | null> => {

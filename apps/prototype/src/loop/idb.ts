@@ -55,7 +55,11 @@ function promise<T>(req: IDBRequest<T>): Promise<T> {
   });
 }
 
-export function openDb(factory: IDBFactory | undefined = globalThis.indexedDB): Promise<IDBDatabase> {
+export function openDb(
+  factory: IDBFactory | undefined = globalThis.indexedDB,
+  /** Called when another tab's upgrade takes the connection away — see `onversionchange` below. */
+  onSuperseded: () => void = () => undefined,
+): Promise<IDBDatabase> {
   if (factory === undefined) throw Object.assign(new Error('no indexeddb'), { name: 'NotSupportedError' });
   return new Promise((resolve, reject) => {
     const req = factory.open(DB_NAME, DB_VERSION);
@@ -70,8 +74,16 @@ export function openDb(factory: IDBFactory | undefined = globalThis.indexedDB): 
        * open — its `open` blocks, indefinitely, with no error anywhere. Closing on `versionchange`
        * is what makes that tab's upgrade go through. This tab's later writes then fail and report,
        * which is the correct outcome: it is running old code against a new schema.
+       *
+       * ❗The callback is what makes that report *readable*. Closing the connection here left the
+       * store's cached handle pointing at a dead one, so the next write surfaced whatever
+       * `InvalidStateError` message the browser happened to use — true, and no help at all to
+       * somebody whose song has stopped saving because they left an old tab open.
        */
-      req.result.onversionchange = () => req.result.close();
+      req.result.onversionchange = () => {
+        req.result.close();
+        onSuperseded();
+      };
       resolve(req.result);
     };
     req.onerror = () => reject(req.error ?? new Error('indexeddb refused to open'));
@@ -89,10 +101,18 @@ export function openDb(factory: IDBFactory | undefined = globalThis.indexedDB): 
 export function idbStore(factory: IDBFactory | undefined = globalThis.indexedDB): ProjectStore {
   let handle: Promise<IDBDatabase> | null = null;
   let closed = false;
+  /**
+   * Another tab upgraded the database out from under this one. A latch and **not** a cleared handle:
+   * reopening would connect this build to a schema a newer build wrote, which is precisely the thing
+   * `onversionchange` gave the connection up to avoid.
+   */
+  let superseded = false;
 
   const db = (): Promise<IDBDatabase> => {
     if (handle === null) {
-      handle = openDb(factory).catch((e: unknown) => {
+      handle = openDb(factory, () => {
+        superseded = true;
+      }).catch((e: unknown) => {
         handle = null;
         throw e;
       });
@@ -102,6 +122,13 @@ export function idbStore(factory: IDBFactory | undefined = globalThis.indexedDB)
 
   async function run<T>(mode: IDBTransactionMode, body: (s: IDBObjectStore) => Promise<T>): Promise<Outcome<T>> {
     if (closed) return { ok: false, fault: 'unavailable', error: 'the library is closed' };
+    if (superseded) {
+      return {
+        ok: false,
+        fault: 'unavailable',
+        error: 'another tab updated the library — reload this page to use it again',
+      };
+    }
     let store: IDBObjectStore;
     try {
       store = (await db()).transaction(SONGS, mode).objectStore(SONGS);
