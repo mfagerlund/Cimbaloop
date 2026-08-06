@@ -208,7 +208,7 @@ export function Soak(): JSX.Element {
         <h1>soak</h1>
         <p>
           {SOAK_SHAPE.sections} sections · {SOAK_SHAPE.tracks} tracks · {SOAK_SHAPE.occurrences} occurrences ·
-          cps 0.5 · one 8 s cycle of painting, a gain drag at 60 Hz, a section switch and a mute
+          cps 0.5 · one 8 s cycle of painting, a filter drag at 60 Hz, a section switch and a mute
         </p>
       </header>
 

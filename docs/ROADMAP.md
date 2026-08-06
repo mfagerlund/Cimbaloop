@@ -477,7 +477,21 @@ back badly, R2's work sits on a library whose shape may move.
       **D16**, 2026-08-06 — values on tracks; the two rejected shapes are the id registry and the
       stubbed-empty `effects: {}`.
 - [ ] A filter drag under the R0 soak workload produces no `skip query: too late`, measured against
-      R0's baseline.
+      R0's baseline. ▸ **The workload is now the one this line describes** (2026-08-06): the cycle
+      opens a track's panel, switches its filter to `sweep`, and drags `resonance` for a second at
+      60 Hz — strictly heavier than the `gain` drag it replaces, since a swept track also redraws
+      `SweepDraw`'s path per commit. Only the run itself is outstanding, and it needs a browser.
+      ❗**Building it found that the drag had never reached the app.** R0's step did
+      `slider.value = x` and dispatched an `input` event; react-dom installs its own `value` setter
+      on every tracked input, so the assignment updates the value tracker as a side effect,
+      `updateValueIfChanged` then answers "nothing changed", and `onChange` is never called. Sixty
+      events a cycle, `found: true` every time, and the app heard none of them — the flattering
+      failure `Outcome.found` exists to catch, through the one door it cannot see. `setValue` calls
+      the *prototype's* setter, which the node's own property shadows. **So R0's soak measured a
+      workload with no drag in it**, and its `late: 0` covers painting, panels, section switches and
+      mutes only. That does not reopen R0's signoff — the positive control proved the monitor, and
+      the parse-count control proved the cache, neither of which depends on the drag — but the drag
+      is unmeasured until this line is ticked, and it is the gesture R0 said was the point.
 - [x] Per-cell `room`/`delay` is refused by a test that names §4.2 as the reason. `model.test.ts`,
       2026-08-06.
 - [ ] No routing graph was built. §4.4 stands as the recorded reason.

@@ -9,6 +9,8 @@
  * one-section song, or one that never drags anything, would pass on any machine.
  */
 import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { evalDoc } from '@cimbaloop/loopgraph/eval';
 import { FULL_VOCABULARY, counting, makeRuntime } from '../runtime.ts';
@@ -18,10 +20,12 @@ import { readSong, serialiseSong } from '../loop/storage.ts';
 import { SOAK_SHAPE, soakSong } from './fixture.ts';
 import {
   CYCLE_TICKS,
+  FIELDS,
   LOOKAHEAD_MS,
   PHASE_MS,
   SELECTORS,
   STALL_AT,
+  SWEEP_MODE,
   block,
   expectedLate,
   plan,
@@ -111,6 +115,7 @@ describe('the schedule', () => {
   test('one cycle contains every gesture the report names', () => {
     expect(of('paint')).toBeGreaterThan(10);
     expect(of('menu')).toBe(1);
+    expect(of('filter')).toBe(1);
     expect(of('close')).toBe(1);
     expect(of('section')).toBe(1);
     expect(of('mute')).toBe(1);
@@ -132,6 +137,20 @@ describe('the schedule', () => {
     const firstSlide = cycle.findIndex((a) => a?.kind === 'slide');
     expect(at('menu')).toBeLessThan(firstSlide);
     expect(at('close')).toBeGreaterThan(cycle.map((a) => a?.kind).lastIndexOf('slide'));
+  });
+
+  /**
+   * ❗**The order that makes the drag a drag.** `resonance` is disabled until the track has a
+   * cutoff, and an event dispatched at a disabled input is swallowed — so switching the filter on
+   * has to happen after the panel is open and before the first slide, or R2's signoff is measured
+   * against sixty events nothing received. It is also not the *same* tick as the panel opening: the
+   * popover has to be committed before anything inside it can be found.
+   */
+  test('it switches the filter on between opening the panel and dragging it', () => {
+    const at = (kind: string): number => cycle.findIndex((a) => a?.kind === kind);
+    expect(at('menu')).toBeLessThan(at('filter'));
+    expect(at('filter')).toBeLessThan(cycle.findIndex((a) => a?.kind === 'slide'));
+    expect(at('filter')).toBeGreaterThan(at('menu') + 1);
   });
 
   test('most of the time nobody is touching anything', () => {
@@ -363,5 +382,97 @@ describe('the workload can still find what it drives', () => {
     const grid = await readFile(new URL('../loop/Grid.tsx', import.meta.url), 'utf8');
     expect(grid).toContain('chip chip--more');
     expect(grid.match(/chip--more/g) ?? []).toHaveLength(1);
+  });
+});
+
+/**
+ * ❗**R2's signoff asks for a *filter* drag, so the harness reaches the filter by name** — and a
+ * name is exactly the thing that can move without anything failing. These are the checks that make
+ * `FIELDS` a claim rather than a hope.
+ */
+describe('the drag is the filter’s', () => {
+  const menus = (): Promise<string> => readFile(new URL('../loop/menus.tsx', import.meta.url), 'utf8');
+
+  test.each(Object.entries(FIELDS))('%s — the panel still labels a field "%s"', async (_role, label) => {
+    expect(await menus(), `no field is labelled "${label}"`).toContain(`label="${label}"`);
+  });
+
+  test('the mode dropdown still offers a sweep to switch to', async () => {
+    expect(await menus()).toContain(`value="${SWEEP_MODE}"`);
+  });
+
+  /** The reason the `filter` action exists at all, checked rather than remembered. */
+  test('the slider it drags is disabled until the track has a cutoff', async () => {
+    expect(await menus()).toContain('disabled={noFilter}');
+  });
+});
+
+/**
+ * ❗**Why `setValue` exists — read off the installed react-dom rather than remembered.**
+ *
+ * For the whole of R0 the drag did `slider.value = x` and dispatched an `input` event, and React
+ * discarded every one of them. react-dom installs its own `value` setter on each tracked input, and
+ * that setter updates the tracker's `currentValue` *as well as* the node — so the plugin's
+ * "did this actually change?" check answers no, and `onChange` is never called. The harness
+ * reported `slide 900/900` throughout, because the element was there and the event was sent.
+ *
+ * The workaround is to call the **prototype's** setter, which the node's own property shadows. That
+ * is a claim about someone else's implementation, so it is pinned to their source: if a React
+ * upgrade removes the tracker, these fail and the workaround can go.
+ *
+ * The *development* bundle deliberately — `npm run soak` is a Vite dev server, so this is the file
+ * that actually runs.
+ */
+describe('React drops a value assignment, which is what setValue is for', () => {
+  const reactDom = async (): Promise<string> => {
+    const dir = dirname(createRequire(import.meta.url).resolve('react-dom/package.json'));
+    return readFile(join(dir, 'cjs', 'react-dom-client.development.js'), 'utf8');
+  };
+
+  /**
+   * ❗**The link the whole diagnosis hangs on, and the one it would have been easiest to assume.**
+   * `updateValueIfChanged` *passes* an untracked node — `if (!tracker) return !0` — so if React only
+   * tracked some inputs, the old code would have worked and this workaround would be cargo. It
+   * tracks every one: `initInput` calls `track(element)` on mount, unconditionally.
+   */
+  test('every input React mounts is tracked, so there is no untracked path', async () => {
+    const src = await reactDom();
+    expect(src).toMatch(/function initInput\([\s\S]{0,6000}track\(element\);/);
+    expect(src).toMatch(/var tracker = node\._valueTracker;\s*if \(!tracker\) return !0;/);
+  });
+
+  test('the tracker records the value when the node is assigned to', async () => {
+    const src = await reactDom();
+    expect(src).toContain('function trackValueOnNode');
+    expect(src).toMatch(/currentValue = "" \+ value;\s*set\.call\(this, value\);/);
+  });
+
+  test('and a change it cannot tell apart never becomes an onChange', async () => {
+    const src = await reactDom();
+    expect(src).toMatch(/function getInstIfValueChanged\([\s\S]{0,160}updateValueIfChanged\([\s\S]{0,40}return targetInst;/);
+    expect(src).toMatch(/return \w+ !== lastValue \? \(tracker\.setValue\(\w+\), !0\) : !1;/);
+  });
+
+  /** A range input takes that path; a `<select>` does not, which is why the mode switch is a plain assignment. */
+  test('a range input is on that path and a select is not', async () => {
+    const src = await reactDom();
+    expect(src).toMatch(/supportedInputTypes = \{[\s\S]{0,400}range: !0/);
+    expect(src).toMatch(/"select" === \w+ \|\|[\s\S]{0,200}getTargetInstFunc = getTargetInstForChangeEvent/);
+  });
+
+  /**
+   * ❗**On the code, not on the prose — and this is the second file to need saying so.** The header
+   * above `setValue` quotes the bug it replaces, `slider.value = x`, so the first version of this
+   * scan matched the explanation of the defect and failed a clean file. `css.test.ts` learned the
+   * same thing from the other side, where a comment naming `.hits__b:disabled` let the guard pass
+   * with the real rule deleted. **A scan for a mistake will find the sentence describing it**, and
+   * a comment reads exactly like the code it is about.
+   */
+  test('the workload sets a slider through the prototype, and never by assignment', async () => {
+    const src = await readFile(new URL('./workload.ts', import.meta.url), 'utf8');
+    const body = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    expect(body).toContain("Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')");
+    // The bug itself, in one line. `sel.value =` is fine and says why beside itself.
+    expect(body).not.toMatch(/slider\.value\s*=[^=]/);
   });
 });

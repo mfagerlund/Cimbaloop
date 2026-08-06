@@ -300,6 +300,30 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
   that appear on hover over something editable are the pattern to avoid; a popover that stays open
   is the fix.
 
+- **🛑 `el.value = x` DOES NOT DRIVE A REACT INPUT — the event is dispatched and then discarded, and
+  the harness reports a hit.** The R0 soak's drag, the one gesture the whole soak exists to apply,
+  did `slider.value = v; dispatchEvent(new Event('input'))` sixty times a cycle for two minutes and
+  React heard none of it. `initInput` calls `track(element)` on **every** input it mounts, and
+  `trackValueOnNode` replaces the node's own `value` property with a setter that records
+  `currentValue` *as well as* forwarding to the prototype's — so after an assignment
+  `updateValueIfChanged` finds `node.value === currentValue`, `getInstIfValueChanged` returns
+  `undefined`, and no `onChange` is produced. The fix is to call the **prototype's** setter, which
+  the node's own property shadows: `Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,
+  'value').set.call(el, v)`, leaving the tracker stale so React fires. Three details that decide
+  whether it applies: `range` is in `supportedInputTypes`, so a slider takes the tracked path; a
+  **`<select>` does not** — `change` on a select goes through `getTargetInstForChangeEvent`, which
+  never consults the tracker, so a plain assignment is correct there and looks like an inconsistency
+  unless it says why; and `updateValueIfChanged` *passes* an untracked node (`if (!tracker) return
+  true`), which is exactly the assumption that would have made this workaround cargo, so `initInput`
+  is the link to check rather than assume. All five links are pinned against the installed
+  `react-dom-client.development.js` in `soak.test.ts` — the dev bundle deliberately, since
+  `npm run soak` is a Vite dev server. **Generalisation: a synthetic event is only a gesture if the
+  framework agrees it happened**, so anything driving a real app from outside has to be checked
+  against that framework's dispatch rules — "the element was there and the event was sent" is not
+  evidence, and it is what `found: true` measures. Corollary already recorded from the CSS side and
+  now hit again from this one: the scan added to forbid the bad line matched the **comment
+  explaining it**, so a guard against a mistake must run on a comment-stripped copy.
+
 - **🛑 REORDERING A KEYED LIST BLURS THE CONTROL THAT DID IT — and only in one direction, which is
   the hardest possible shape to report.** React reconciles by key, so a reorder *moves* the existing
   DOM node with `insertBefore`, whose spec'd remove-then-insert steps reset the focused area to the
