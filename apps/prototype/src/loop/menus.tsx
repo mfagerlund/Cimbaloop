@@ -884,10 +884,17 @@ export function RowMenu({
      * taller than the viewport; only being shorter can. Reported twice, the second time with a
      * screenshot, which is what a layout claim takes.
      *
-     * The split is by *what the control is about*, not by length: the left column is *what the track
-     * plays* — its register, its notes, when they land — and the right is *how it sounds*. The filter
-     * is the bottom of the right column, so the sweep grows into the space below it rather than
-     * pushing every other control down the page.
+     * ❗**The right column is the filter and nothing else, and that is the rule** — because the
+     * filter is the only control in this panel whose *height* changes. Everything else is one fixed
+     * row, so a column of them is as tall as its count and no taller; the sweep unfolds four more
+     * fields and a drawing, and it needs somewhere to grow that is not on top of something.
+     *
+     * The first split was by *what the control is about* — what the track plays on the left, how it
+     * sounds on the right — which reads well and balanced badly: it put `speed`, `room` and `delay`
+     * above the filter, so the right column ran to eleven rows under a sweep while a drum track's
+     * left column had three. Reported as *"the right is SUPER tall under a sweep"*. The two columns
+     * exist to halve the height of the tallest panel in the editor, so the thing they have to be
+     * organised by is **which control can grow**, and there is exactly one.
      */
     <Popover
       anchor={anchor}
@@ -1080,62 +1087,60 @@ export function RowMenu({
           arranging four tracks meant opening four panels and counting clicks, when the whole
           gesture is "put this one there". The keyboard route came with it — ↑/↓ on the focused
           grip — so nothing was traded away for the drag. See `Grid.tsx` and `reorder.ts`. */}
+
+      <Field label="speed" hint="Playback rate for every step that does not set its own.">
+        <select
+          className="pick"
+          value={row.speed}
+          onChange={(e) => onRow({ speed: Number(e.target.value) })}
+        >
+          {SPEEDS.map((s) => (
+            <option key={s} value={s}>
+              {s}×
+            </option>
+          ))}
+        </select>
+      </Field>
+
+      {/* ❗**Sends, and only per track** (§4.2, D16). Both feed a node the *orbit* owns — one
+          reverb and one delay each — where everything else in this panel is computed inside the
+          voice. P9 is what makes them safe: one orbit per track means the shared node is shared
+          with nobody, so the send is per-track-global by construction rather than by care.
+          There is deliberately no per-step version, and the step panel does not offer one. */}
+      <Field
+        label="room"
+        hint="How much of this track goes to its reverb. A send, not an effect — the track is still heard dry as well. Per track only: reverb is a node the whole track plays through."
+      >
+        <input
+          className="slider"
+          type="range"
+          min={0}
+          max={1}
+          step={0.05}
+          value={row.room}
+          onChange={(e) => onRow({ room: Number(e.target.value) })}
+        />
+        <span className="readout">{row.room === 0 ? 'dry' : row.room.toFixed(2)}</span>
+      </Field>
+
+      <Field
+        label="delay"
+        hint="How much of this track goes to its echo. The repeat is 3/16 of a cycle, so it follows the tempo, and it feeds back at half."
+      >
+        <input
+          className="slider"
+          type="range"
+          min={0}
+          max={1}
+          step={0.05}
+          value={row.delay}
+          onChange={(e) => onRow({ delay: Number(e.target.value) })}
+        />
+        <span className="readout">{row.delay === 0 ? 'dry' : row.delay.toFixed(2)}</span>
+      </Field>
       </div>
 
       <div className="pop__col">
-        <Field label="speed" hint="Playback rate for every step that does not set its own.">
-          <select
-            className="pick"
-            value={row.speed}
-            onChange={(e) => onRow({ speed: Number(e.target.value) })}
-          >
-            {SPEEDS.map((s) => (
-              <option key={s} value={s}>
-                {s}×
-              </option>
-            ))}
-          </select>
-        </Field>
-
-        {/* ❗**Sends, and only per track** (§4.2, D16). Both feed a node the *orbit* owns — one
-            reverb and one delay each — where everything else in this panel is computed inside the
-            voice. P9 is what makes them safe: one orbit per track means the shared node is shared
-            with nobody, so the send is per-track-global by construction rather than by care.
-            There is deliberately no per-step version, and the step panel does not offer one. */}
-        <Field
-          label="room"
-          hint="How much of this track goes to its reverb. A send, not an effect — the track is still heard dry as well. Per track only: reverb is a node the whole track plays through."
-        >
-          <input
-            className="slider"
-            type="range"
-            min={0}
-            max={1}
-            step={0.05}
-            value={row.room}
-            onChange={(e) => onRow({ room: Number(e.target.value) })}
-          />
-          <span className="readout">{row.room === 0 ? 'dry' : row.room.toFixed(2)}</span>
-        </Field>
-
-        <Field
-          label="delay"
-          hint="How much of this track goes to its echo. The repeat is 3/16 of a cycle, so it follows the tempo, and it feeds back at half."
-        >
-          <input
-            className="slider"
-            type="range"
-            min={0}
-            max={1}
-            step={0.05}
-            value={row.delay}
-            onChange={(e) => onRow({ delay: Number(e.target.value) })}
-          />
-          <span className="readout">{row.delay === 0 ? 'dry' : row.delay.toFixed(2)}</span>
-        </Field>
-
-        {/* Last in its column on purpose: the sweep unfolds four more controls and a drawing, and
-            here they grow into empty space instead of pushing everything below them off the page. */}
         <FilterField
           lpf={row.lpf}
           resonance={row.resonance}
