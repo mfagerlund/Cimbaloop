@@ -32,6 +32,15 @@ const OUT = 'wild';
 const argv = process.argv.slice(2);
 const at = argv.indexOf('--min');
 const MIN_DENSITY = at < 0 ? 0 : Number(argv[at + 1]);
+/**
+ * ❗**`--kind set` is the comparison that is actually like-for-like with the corpus's tunes.** The
+ * sample's biggest carrier is `source` — application code dense enough in pattern language to pass
+ * the gate — and an application is not a piece of music. A `.strudel` file is: somebody's set, saved
+ * under an extension that says so. Quoting the whole sample against 31 tunes compares a mixture to a
+ * genre.
+ */
+const kindAt = argv.indexOf('--kind');
+const KIND = kindAt < 0 ? null : argv[kindAt + 1];
 
 /** Each control, with every spelling superdough or Strudel registers for it. */
 const CONTROLS = [
@@ -98,7 +107,7 @@ function load() {
   const files = new Set(readdirSync(join(OUT, 'patterns')));
   const census = corpusHashes();
   const all = manifest.patterns
-    .filter((e) => files.has(e.file) && (e.density ?? 0) >= MIN_DENSITY)
+    .filter((e) => files.has(e.file) && (e.density ?? 0) >= MIN_DENSITY && (KIND === null || e.kind === KIND))
     .map((e) => {
       const text = readFileSync(join(OUT, 'patterns', e.file), 'utf8');
       const inCorpus = census.has(createHash('sha256').update(text.trim()).digest('hex'));
