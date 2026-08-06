@@ -191,7 +191,7 @@ function FilterField({
             is what "why is my filter not doing what the tunes do" needs. The ⓘ is where the whole
             picture lives; the titles stay, because a tooltip is the affordance and this is the
             explanation. */}
-        <Info title="The low-pass filter">
+        <Info title="The low-pass filter" wide>
           <FilterHelp />
         </Info>
       </Field>

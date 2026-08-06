@@ -18,10 +18,13 @@ import { createPortal } from 'react-dom';
 
 export function Modal({
   title,
+  wide,
   onClose,
   children,
 }: {
   title: string;
+  /** Two columns in a wider box — see `.modal--wide`. For prose only. */
+  wide?: boolean | undefined;
   onClose: () => void;
   children: ReactNode;
 }): JSX.Element {
@@ -58,7 +61,7 @@ export function Modal({
       onContextMenu={(e) => e.preventDefault()}
     >
       <div
-        className="modal"
+        className={`modal ${wide === true ? 'modal--wide' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-label={title}
@@ -70,7 +73,15 @@ export function Modal({
             ×
           </button>
         </div>
-        <div className="modal__body">{children}</div>
+        {/* ❗**The columns go on this wrapper, never on `.modal__body`.** The body is the vertical
+            scroller, and a multi-column box whose height is constrained does not scroll — it makes
+            *more columns* and takes the horizontal scroll with it. With `height: auto` inside the
+            scroller the columns balance to the content and the scroller does its job, which is the
+            same separation `.modal__code` already needs for its own sideways scroll. The wrapper is
+            unconditional so there is one DOM shape rather than two. */}
+        <div className="modal__body">
+          <div className="modal__flow">{children}</div>
+        </div>
       </div>
     </div>,
     document.body,
@@ -84,11 +95,14 @@ export function Modal({
 export function Info({
   title,
   label,
+  wide,
   children,
 }: {
   /** Also the modal's heading and its accessible name. */
   title: string;
   label?: string;
+  /** Two columns in a wider box. Prose only — anything with a control in it stays one column. */
+  wide?: boolean;
   children: ReactNode;
 }): JSX.Element {
   const [open, setOpen] = useState(false);
@@ -107,7 +121,7 @@ export function Info({
         {label}
       </button>
       {open && (
-        <Modal title={title} onClose={() => setOpen(false)}>
+        <Modal title={title} wide={wide} onClose={() => setOpen(false)}>
           {children}
         </Modal>
       )}

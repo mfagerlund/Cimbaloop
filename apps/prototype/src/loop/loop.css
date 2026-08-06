@@ -2616,6 +2616,37 @@ kbd {
   box-shadow: 0 18px 60px rgb(0 0 0 / 0.6);
 }
 
+/**
+ * ❗**Wider is only an improvement together with columns**, and the reason is written two rules
+ * down: a paragraph set to the full width of a 40rem box is one nobody finishes, so `.modal__body p`
+ * caps the measure and spends the rest as margin. Widening the box alone would spend it as *line
+ * length*. Reported as "the lpf info box is very tall and narrow" — which is one problem read as
+ * two, since the height is the width: the same words at half the height need twice the columns, not
+ * twice the measure.
+ *
+ * `columns: 24rem 2` is a maximum rather than a count. Below ~52rem of usable width there is not
+ * room for two columns of readable measure, so it falls back to one and the box is simply the modal
+ * it always was — no breakpoint to keep in step with `.modal`'s own `max-width: 100%`.
+ */
+.modal--wide {
+  width: 64rem;
+}
+
+.modal--wide .modal__flow {
+  columns: 24rem 2;
+  column-gap: 2.2rem;
+}
+
+/* A heading stranded at the foot of a column, or a paragraph split across the fold, costs more than
+   the balance it buys — these are short blocks and there are many of them. */
+.modal--wide .modal__flow > * {
+  break-inside: avoid;
+}
+
+.modal--wide .modal__flow h3 {
+  break-after: avoid;
+}
+
 .modal__title {
   display: flex;
   align-items: baseline;
