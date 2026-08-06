@@ -24,6 +24,7 @@
  *   tunes using a waveform, not 17 — one file spells two inside a single mini string. Anything
  *   counted per name gets a union across its aliases and never an addition.
  */
+import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -46,24 +47,70 @@ const CONTROLS = [
   ['reverb', ['room', 'size', 'roomsize']],
   ['delay', ['delay', 'delaytime', 'delayfeedback']],
   ['distortion', ['distort', 'crush', 'coarse', 'shape']],
-  ['pan', ['pan', 'jux', 'juxBy']],
+  ['pan', ['pan']],
+  ['jux', ['jux', 'juxBy']],
   ['scale', ['scale']],
   ['chords', ['voicing', 'chord', 'anchor']],
   ['arp', ['arp', 'arpWith']],
   ['tempo', ['setcps', 'setcpm', 'cps', 'cpm']],
   ['layers', ['stack']],
-  ['labels', ['\\$']],
+  /**
+   * ❗**Not every construct is a call, and the first version of this table assumed they all were.**
+   * `$:` is a *labelled statement* — the transpiler rewrites it to `.p('$')` — so looking for
+   * `$(` found one file in fifteen hundred and read as "nobody uses layer labels". It is the same
+   * mistake as searching for `lpattack` when the corpus writes `.lpa(`, one level up: there the
+   * spelling was wrong, here the *shape* was. `_$:` is the muted form and counts too.
+   */
+  ['labels ($:)', [], [/^\s*_?\$\w*\s*:/m]],
 ];
 
 /** `.name(` — the dot must be *allowed*, which is where two counts went wrong today. */
 const call = (name) => new RegExp(`(^|[^\\w$])${name}\\s*\\(`, 'm');
 
+/**
+ * ❗**The wild sample contains the corpus, and by default that is subtracted.**
+ *
+ * Measured on the first sweep: **230 of 1 508 entries are byte-identical to a vendored corpus
+ * pattern**, and they are not spread evenly — 43 % of the `minirepl` carrier, because people fork
+ * Strudel's website or paste its tutorial pages into their own docs. So the naive reading of this
+ * sample is the corpus counted a second time, wearing different provenance, which is precisely the
+ * double-count this project already made once with tunes and docs.
+ *
+ * Exact matches only, so this is a **floor** — a copy with a changed indent or an added comment is
+ * still in. `--with-corpus` puts them back for anyone who wants the raw sample.
+ */
+const KEEP_CORPUS = argv.includes('--with-corpus');
+
+function corpusHashes() {
+  const out = new Set();
+  try {
+    for (const f of readdirSync(join('corpus', 'patterns'))) {
+      out.add(createHash('sha256').update(readFileSync(join('corpus', 'patterns', f), 'utf8').trim()).digest('hex'));
+    }
+  } catch {
+    console.warn('! corpus/patterns not found — the overlap with the census is NOT being subtracted');
+  }
+  return out;
+}
+
 function load() {
   const manifest = JSON.parse(readFileSync(join(OUT, 'manifest.json'), 'utf8'));
   const files = new Set(readdirSync(join(OUT, 'patterns')));
-  return manifest.patterns
+  const census = corpusHashes();
+  const all = manifest.patterns
     .filter((e) => files.has(e.file) && (e.density ?? 0) >= MIN_DENSITY)
-    .map((e) => ({ ...e, text: readFileSync(join(OUT, 'patterns', e.file), 'utf8') }));
+    .map((e) => {
+      const text = readFileSync(join(OUT, 'patterns', e.file), 'utf8');
+      const inCorpus = census.has(createHash('sha256').update(text.trim()).digest('hex'));
+      return { ...e, text, inCorpus };
+    });
+  const shared = all.filter((e) => e.inCorpus).length;
+  console.log(
+    KEEP_CORPUS
+      ? `# ❗including ${shared} entries that ARE vendored corpus patterns`
+      : `# ${shared} entries are byte-identical to a corpus pattern and are excluded (--with-corpus to keep)`,
+  );
+  return KEEP_CORPUS ? all : all.filter((e) => !e.inCorpus);
 }
 
 function main() {
@@ -87,7 +134,7 @@ function main() {
   console.log('\n## controls — files using each, and the share of the sample\n');
   console.log('| control | files | % | spellings seen |');
   console.log('|---|---|---|---|');
-  for (const [label, names] of CONTROLS) {
+  for (const [label, names, shapes = []] of CONTROLS) {
     const hit = [];
     const spellings = new Map();
     for (const e of all) {
@@ -98,6 +145,7 @@ function main() {
           spellings.set(n, (spellings.get(n) ?? 0) + 1);
         }
       }
+      for (const re of shapes) if (re.test(e.text)) any = true;
       // ❗The union: a file counts once however many spellings of the control it contains.
       if (any) hit.push(e);
     }
