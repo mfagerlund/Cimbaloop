@@ -179,21 +179,28 @@ export const OfTrack = ({ name }: { name: string }): JSX.Element => (
 );
 
 /**
- * One of a panel's header buttons — an icon, a tooltip, and nothing else.
+ * One of a panel's header buttons — an icon, a name, a sentence, and nothing else.
  *
- * ❗**An icon button has no label, so `title` and `aria-label` are the entire affordance** and they
- * are required rather than optional. The two verbs this exists for differ in exactly one way — one
- * keeps the track and one does not — and with the words gone the tooltip is the only place that
- * difference is still written down.
+ * ❗**An icon button has no label, so these two strings are the entire affordance**, and they are
+ * two rather than one. The first version passed the sentence as both `title` and `aria-label`, which
+ * makes a control whose *name* is a description — screen readers announce the accessible name, so
+ * the button was called "Empty every step, keeping the sound, the length and the levels", and with
+ * both attributes present some announce it twice over. A name says which button this is; the
+ * sentence says what it will do. The two verbs here differ in exactly one way — one keeps the track
+ * and one does not — and with the words off the screen the sentence is the only place that
+ * difference is still written down, which is why it is required and not optional.
  */
 export function PanelAction({
   icon,
+  name,
   title,
   danger = false,
   onClick,
 }: {
   icon: ReactNode;
-  /** Shown on hover **and** used as the accessible name: one sentence, saying what it destroys. */
+  /** The accessible name — two or three words, what the button *is*. */
+  name: string;
+  /** Shown on hover: one sentence, saying what it does and what it keeps. */
   title: string;
   danger?: boolean;
   onClick: () => void;
@@ -204,7 +211,7 @@ export function PanelAction({
       className={`pop__act ${danger ? 'pop__act--danger' : ''}`}
       onClick={onClick}
       title={title}
-      aria-label={title}
+      aria-label={name}
     >
       {icon}
     </button>

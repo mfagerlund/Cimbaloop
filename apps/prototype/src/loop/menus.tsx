@@ -914,6 +914,7 @@ export function RowMenu({
         <>
           <PanelAction
             icon={<ClearIcon />}
+            name="clear steps"
             title="Empty every step, keeping the sound, the length and the levels."
             onClick={() => {
               onClear();
@@ -923,6 +924,7 @@ export function RowMenu({
           <PanelAction
             icon={<DeleteIcon />}
             danger
+            name="delete track"
             title="Delete this track and everything on it."
             onClick={() => {
               onRemove();

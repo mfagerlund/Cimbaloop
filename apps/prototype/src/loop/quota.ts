@@ -51,7 +51,9 @@ export interface StorageState {
   quota: number | null;
 }
 
-export const UNKNOWN: StorageState = { persisted: null, usage: null, quota: null };
+/** ❗Frozen, because it is handed out by reference from two functions and a caller that mutated the
+ *  one it was given would be editing every later "unknown" there is. */
+export const UNKNOWN: StorageState = Object.freeze({ persisted: null, usage: null, quota: null });
 
 /** The `StorageManager`, or `undefined` — every entry point goes through this rather than
  *  optional-chaining at four call sites and getting one of them wrong. */
@@ -59,7 +61,9 @@ const manager = (): StorageManager | undefined =>
   typeof navigator === 'undefined' ? undefined : navigator.storage;
 
 /**
- * Read the current state. Never throws and never prompts.
+ * Read the current state. Never prompts, and does not throw for any browser that implements the
+ * API — a `navigator.storage` whose members are present but not callable is outside what this
+ * guards, and outside what any browser does.
  *
  * ❗Both halves are tried independently. `estimate()` and `persisted()` are separate permissions in
  * separate specs and a browser can perfectly well have one — reading them together and giving up on
@@ -88,7 +92,10 @@ export async function readStorage(): Promise<StorageState> {
  */
 export async function askToPersist(): Promise<StorageState> {
   const store = manager();
-  if (store?.persist === undefined) return UNKNOWN;
+  // ❗**Not `return UNKNOWN`.** A browser with `estimate()` and no `persist()` would have had its
+  // usage figure *replaced* by "this browser will not say" — the panel getting vaguer as a direct
+  // result of the player asking it a question. Whatever can still be read is still read.
+  if (store?.persist === undefined) return readStorage();
   try {
     await store.persist();
   } catch {

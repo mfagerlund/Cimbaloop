@@ -2045,7 +2045,8 @@ kbd {
   cursor: pointer;
 }
 
-/* An `em` of the button's own font-size, so the two icons are one size and follow it if it changes. */
+/* One size for both icons, set here rather than on each `<svg>` so there is one place to change it.
+   Not `em`: `.pop__act` sets no font-size, so there would be nothing of the button's to follow. */
 .pop__act svg {
   width: 0.95rem;
   height: 0.95rem;

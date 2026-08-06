@@ -10,7 +10,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
-import { type RowSpan, dropIndex, dropMark } from './reorder.ts';
+import { type RowSpan, dropIndex, dropMark, stillTheSame } from './reorder.ts';
 
 const HERE = import.meta.url;
 const read = (f: string): string => readFileSync(fileURLToPath(new URL(`./${f}`, HERE)), 'utf8');
@@ -43,8 +43,13 @@ describe('which index a release commits to', () => {
     expect(dropIndex(ROWS, 190)).toBe(3);
   });
 
-  /** The gaps are a third of this layout's height in the roll; they belong to the row above. */
-  test('the gap between two rows belongs to the one above it', () => {
+  /**
+   * ❗The gaps are real — `.grid` has a row gap and the rows have margins — so "which row is this"
+   * has no answer there and the rule has to pick one. It picks the row **below**: the first whose
+   * bottom edge the pointer has not passed. (Both this title and `dropIndex`'s docblock said "above"
+   * until a reviewer read them against the assertion, which had been right all along.)
+   */
+  test('the gap between two rows belongs to the one below it', () => {
     expect(dropIndex(ROWS, 45)).toBe(1);
     expect(dropIndex(ROWS, 95)).toBe(2);
   });
@@ -100,6 +105,61 @@ describe('which edge promises the drop', () => {
    */
   test('a drag that has not left home draws nothing', () => {
     expect(dropMark({ from: 2, to: 2 }, 2)).toBeNull();
+  });
+
+  /**
+   * ❗**Both class names are built by interpolation, so nothing in the markup can be scanned for
+   * them** — `css.test.ts`'s "every class exists in the stylesheet" skips `` `row--drop-${mark}` ``
+   * because there is no name there to read. This is the other half of that guard, and it belongs
+   * here because this file owns the vocabulary: the two strings `dropMark` can return are the two
+   * rules that have to exist. A third arm added to the type without a rule fails on this line.
+   */
+  test('every mark this can return has a rule to draw it', () => {
+    const css = readFileSync(fileURLToPath(new URL('./loop.css', HERE)), 'utf8').replace(
+      /\/\*[\s\S]*?\*\//g,
+      '',
+    );
+    for (const mark of ['above', 'below']) {
+      expect(css, `nothing draws a drop line for "${mark}"`).toMatch(
+        new RegExp(`\\.row--drop-${mark}\\s*\\{[^}]*box-shadow`),
+      );
+    }
+    expect(css, 'the row in hand is not marked at all').toMatch(/\.row--dragging\s*\{/);
+    // ❗No `opacity`, ever: it makes the row a stacking context, which traps the sticky `.row__head`
+    // under `.grid__rules` and takes the track's name off the one row you are looking at.
+    expect(
+      /\.row--dragging\s*\{([^}]*)\}/.exec(css)?.[1],
+      'opacity on the dragged row traps its sticky head in a new stacking context',
+    ).not.toMatch(/opacity/);
+  });
+});
+
+/**
+ * A drag holds indices, and undo is a **window** listener — so the document can change under a
+ * gesture that pointer capture makes look exclusive. See `stillTheSame`.
+ */
+describe('a drag only means anything against the stack it was measured on', () => {
+  const rows = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+
+  test('the same ids in the same order', () => {
+    expect(stillTheSame(['a', 'b', 'c'], rows)).toBe(true);
+  });
+
+  test('a track removed mid-drag ends it', () => {
+    expect(stillTheSame(['a', 'b', 'c'], [{ id: 'a' }, { id: 'b' }])).toBe(false);
+  });
+
+  test('a track added mid-drag ends it', () => {
+    expect(stillTheSame(['a', 'b'], rows)).toBe(false);
+  });
+
+  /**
+   * ❗The one a length check alone would miss, and the one undo actually produces: the *same* tracks
+   * in a different order. Every index the drag is holding still points at a row, and at the wrong
+   * one — which is worse than pointing at nothing, because it commits.
+   */
+  test('the same tracks reordered mid-drag ends it', () => {
+    expect(stillTheSame(['a', 'b', 'c'], [{ id: 'b' }, { id: 'a' }, { id: 'c' }])).toBe(false);
   });
 });
 
@@ -176,6 +236,19 @@ describe('the drag stays off the scheduler’s thread and off the mouse', () => 
     expect(grip![0], 'the grip is drag-only — anyone who cannot drag has lost the feature').toMatch(
       /ArrowUp[\s\S]*?onMove\(row\.id/,
     );
+
+    /**
+     * ❗**And the keyboard route has to survive its own first press.** React reconciles a keyed list
+     * by *moving* DOM nodes, and moving a node blurs it — asymmetrically, because which node moves
+     * depends on React's `lastPlacedIndex`: ↓ re-inserts the dragged row and loses the focus, ↑
+     * re-inserts the row it passed and keeps it. So the route worked upwards and died after one
+     * press downwards, which is the hardest possible shape to report. Nothing headless can see a
+     * focus ring; what can be checked is that the element is handed across the commit at all.
+     */
+    expect(grip![0], 'a keyboard move does not keep the grip focused — ↓ works exactly once').toMatch(
+      /onRefocus\(e\.currentTarget\)[\s\S]*?onMove\(row\.id/,
+    );
+    expect(grid, 'nothing re-focuses after the commit').toMatch(/refocus\.current/);
 
     expect(read('menus.tsx'), 'the track panel still has an order control — two routes, one fact').not.toMatch(
       /onMove/,

@@ -116,11 +116,17 @@ export function useLibrary({
   const refresh = useCallback(() => setTick((n) => n + 1), []);
 
   /**
-   * The origin's own state, read once and re-read after a grant.
+   * The origin's own state, re-read whenever the list is.
    *
-   * ❗**Read-only at boot.** `readStorage` never prompts; `askToPersist` does, on Firefox, and is
-   * behind a button for that reason — see `quota.ts`. A permission dialog on load, about a subject
-   * the player has not thought about yet, is the reliable way to be told no permanently.
+   * ❗**Read-only.** `readStorage` never prompts; `askToPersist` does, on Firefox, and is behind a
+   * button for that reason — see `quota.ts`. A permission dialog on load, about a subject the player
+   * has not thought about yet, is the reliable way to be told no permanently.
+   *
+   * ❗**On `tick`, not on mount alone.** Opening the shelf calls `refresh()`, so the usage figure is
+   * read at the moment somebody is looking at it. Read once at boot it would be whatever it was
+   * before a session of saving — a number about storage that is out of date is worse than no number,
+   * because the whole reason to print it is that a limit nobody can see is one you meet by losing
+   * something.
    */
   const [storage, setStorage] = useState<StorageState>(UNKNOWN);
   useEffect(() => {
@@ -131,7 +137,7 @@ export function useLibrary({
     return () => {
       live = false;
     };
-  }, []);
+  }, [tick]);
 
   const persist = useCallback(() => {
     void askToPersist().then(setStorage);

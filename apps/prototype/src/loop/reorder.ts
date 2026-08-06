@@ -52,13 +52,32 @@ export interface RowSpan {
  * are not once rows have different heights (an open piano roll is three times the height of the
  * compact row beside it).
  *
- * Total by construction: above everything is the top, below everything is the bottom, and the gaps
- * between rows belong to the row above them. A gesture that can land nowhere is a gesture that
- * silently declines.
+ * Total by construction: above everything is the top, below everything is the bottom, and a gap
+ * between two rows belongs to the row **below** it — the first row whose bottom edge the pointer has
+ * not yet passed. A gesture that can land nowhere is a gesture that silently declines.
  */
 export function dropIndex(spans: readonly RowSpan[], y: number): number {
   for (let i = 0; i < spans.length; i++) if (y < spans[i]!.bottom) return i;
   return spans.length - 1;
+}
+
+/**
+ * Is the stack still the one the drag was measured against?
+ *
+ * ❗**A drag holds indices, and an index is only meaningful against the list it was taken from.**
+ * Nothing about pointer capture stops the document changing underneath: ctrl+Z is a *window*
+ * listener, so undo is live for the whole gesture. Four tracks, press the grip on the last, drag to
+ * the top, press ctrl+Z on an earlier edit that removed a track — `spans` still describes four rows,
+ * `from` is still 3, and the insertion line is still drawn above the first row. The release then
+ * computes `by = -3`, `moveTrack` re-finds the track at its *current* index 2, and declines. The line
+ * promised a move and the release did nothing, which is the failure this module's own docblock
+ * invokes: a gesture that silently declines is indistinguishable from a broken one.
+ *
+ * So the drag carries the ids it was measured against and asks this every render. A stale drag draws
+ * nothing and commits nothing — it is simply over.
+ */
+export function stillTheSame(ids: readonly string[], rows: readonly { id: string }[]): boolean {
+  return ids.length === rows.length && ids.every((id, i) => rows[i]!.id === id);
 }
 
 /** Which edge of a row carries the insertion line, or `null` for every row that carries none. */

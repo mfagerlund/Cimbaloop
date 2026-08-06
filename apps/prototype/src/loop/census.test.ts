@@ -182,24 +182,41 @@ describe('the browser leads with what the tunes use', () => {
       files: number;
       withOscillator: number;
       withSoundfont: number;
-      sounds: { name: string; files: number; local: number; foreign: number }[];
+      sounds: { name: string; files: number; local: number; outside: number }[];
     };
     docs: { sounds: { name: string; files: number }[] };
   };
 
   /**
-   * Two or more tunes, **not counting a tune that pointed the name at audio from outside any pack**.
+   * Two or more tunes, **not counting a tune that named a file the vendored pack does not have**.
    *
-   * ❗`foreign`, not `local` — and the difference is two names going opposite ways. Two tunes play
-   * `sn` and both declare it, from dirt-samples' own `sn/ST0T0S3.wav`, which is exactly the sample
-   * this editor's `sn` is: two real votes. Two tunes play `bass` and both fetch their own from
-   * freesound: the *name* collides with a pack key neither is using, so no votes. Subtracting
-   * `local` would have dropped `sn` and kept the wrong distinction; popularity is about the audio.
+   * ❗`outside`, not `local` — and the difference is two names going opposite ways. Three tunes play
+   * `sn` and all three declare it, naming `sn/ST0T0S3.wav`, which is exactly the file this editor's
+   * `sn` plays: three real votes, whoever serves them. Two tunes play `bass` and both name freesound
+   * uploads, so the *name* collides with a pack key neither is using and neither is a vote.
+   * Subtracting `local` would have dropped `sn` for declaring itself.
    */
   const popular = (offered: readonly string[]): string[] =>
     census.tunes.sounds
-      .filter((s) => offered.includes(s.name) && s.files - s.foreign >= 2)
+      .filter((s) => offered.includes(s.name) && s.files - s.outside >= 2)
       .map((s) => s.name);
+
+  /**
+   * ❗**The counts, not only the list — because the counter has been wrong about them and the list
+   * survived it.** `sampleDrums` plays its whole kit through `stack("<bd!3>", "hh*4", "~ <sn!3>")
+   * .s()`, a `.s()` with no argument at all, and the first version of this census saw nothing there:
+   * `bd`, `hh` and `sn` each came back one tune short. Every one of them was still over the
+   * threshold, so the shortcut was right and three numbers printed beside it were not — which is the
+   * failure a list-only assertion cannot see. Two docs pages miss the same way (`fastcat(…).sound()`)
+   * and a third puts an expression where the literal goes (`s(seq("bd", "hh", …))`).
+   */
+  test('the drum counts include the forms with no literal argument', () => {
+    const files = Object.fromEntries(census.tunes.sounds.map((s) => [s.name, s.files]));
+    expect(
+      { bd: files['bd'], hh: files['hh'], sd: files['sd'], cp: files['cp'], sn: files['sn'] },
+      'a call form stopped being counted — check `argumentsOf` before editing the numbers',
+    ).toEqual({ bd: 12, hh: 11, sd: 8, cp: 4, sn: 3 });
+  });
 
   test('the drum shortcut is exactly the offered names two or more tunes play', () => {
     expect(popular(ALL_SOUNDS).sort(), 'COMMON_SOUNDS has drifted from the corpus').toEqual(

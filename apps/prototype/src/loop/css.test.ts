@@ -596,39 +596,125 @@ function disabledControls(src: string): string[][] {
  * nothing and catches the whole class of "I forgot the CSS".
  */
 describe('every class in the markup exists in the stylesheet', () => {
-  test('no element carries a class nothing styles', () => {
-    const styled = new Set([...BODY.matchAll(/\.([\w-]+)/g)].map((m) => m[1]!));
-    const used = new Set(
-      readdirSync(fileURLToPath(HERE))
-        .filter((f) => f.endsWith('.tsx'))
-        .flatMap((f) => [
-          ...readFileSync(fileURLToPath(new URL(f, HERE)), 'utf8').matchAll(
-            /className=(?:"([^"]*)"|\{`([^`]*)`\})/g,
-          ),
-        ])
-        // Template holes are conditionals (`${on ? 'x--on' : ''}`); their contents are string
-        // literals elsewhere in the same expression and are collected by the next pass.
-        .flatMap((m) => (m[1] ?? m[2] ?? '').replace(/\$\{[^}]*\}/g, ' ').split(/\s+/))
-        .filter(Boolean),
-    );
-    // The conditional halves, which live inside the holes stripped above.
-    //
-    // ❗Only the two **result** arms of a ternary, never every literal in the hole. A hole reads
-    // `${transport === 'song' ? 'seg__b--on' : ''}`, and taking all three strings collects `song` —
-    // the value being *compared*, which is not a class and has no business in a stylesheet. The
-    // first version did exactly that and reported two clean files as broken.
-    for (const f of readdirSync(fileURLToPath(HERE)).filter((x) => x.endsWith('.tsx'))) {
-      const src = readFileSync(fileURLToPath(new URL(f, HERE)), 'utf8');
-      for (const m of src.matchAll(/className=\{`[^`]*`\}/g)) {
-        for (const arm of m[0].matchAll(/\?\s*'([^']*)'\s*:\s*'([^']*)'/g)) {
-          for (const c of `${arm[1]} ${arm[2]}`.split(/\s+/).filter(Boolean)) used.add(c);
+  /**
+   * The text of every `className=` value, however it is spelled.
+   *
+   * ❗**Balanced, and the regex version was blind to the biggest className in the editor.** Pass 1
+   * used to be `className=(?:"…"|\{`([^`]*)`\})`, and `[^`]*` cannot cross a backtick — so any
+   * template carrying a **nested** template silently did not match *at all*: not reported, not
+   * counted, just absent. `.row`'s className ends in `` ${mark === null ? '' : `row--drop-${mark}`} ``,
+   * so the guard shipped without ever reading `row--muted`, `row--pitched`, `row--panel`,
+   * `row--silent`, `row--shadowed` — or the three classes the commit before it had just added. The
+   * array form (`className={[…].join(' ')}`) was invisible for the same reason.
+   *
+   * A guard that skips an attribute *and says nothing* is worse than one that reports a false
+   * positive, because the pass is indistinguishable from coverage.
+   */
+  /** Past the string starting at `i`. A template's `${…}` holes are skipped as code, not as text. */
+  function skipString(src: string, i: number): number {
+    const quote = src[i]!;
+    for (i++; i < src.length; i++) {
+      const c = src[i];
+      if (c === '\\') i++;
+      else if (c === quote) return i + 1;
+      else if (quote === '`' && c === '$' && src[i + 1] === '{') i = skipCode(src, i + 2) - 1;
+    }
+    return i;
+  }
+
+  /** Past the `}` that closes the code region starting at `i`. Recurses through strings and braces. */
+  function skipCode(src: string, i: number): number {
+    for (; i < src.length; i++) {
+      const c = src[i]!;
+      if (c === "'" || c === '"' || c === '`') i = skipString(src, i) - 1;
+      else if (c === '{') i = skipCode(src, i + 1) - 1;
+      else if (c === '}') return i + 1;
+    }
+    return i;
+  }
+
+  /** The text of every `className=` value, whatever its spelling. */
+  function classNameValues(src: string): string[] {
+    const out: string[] = [];
+    for (const at of [...src.matchAll(/className=/g)]) {
+      const i = at.index + at[0].length;
+      if (src[i] === '"' || src[i] === "'") out.push(src.slice(i, skipString(src, i)));
+      else if (src[i] === '{') out.push(src.slice(i, skipCode(src, i + 1)));
+    }
+    return out;
+  }
+
+  /**
+   * The class names one value contributes.
+   *
+   * Two idioms, and they need opposite rules. A **template** carries its classes as static text and
+   * its holes are conditionals, so only the text and the two arms of a ternary count — taking every
+   * literal would collect `song` out of `${transport === 'song' ? 'seg__b--on' : ''}`, which is the
+   * value being *compared*. An **array** (`{['strip__b', sel ? 'x' : '', …]}`) carries them as plain
+   * literals, so there every literal counts.
+   *
+   * A name built by interpolation (`` `row--drop-${mark}` ``) is resolvable from nothing here, so it
+   * is skipped with the hole around it. Those are asserted where the *vocabulary* lives — see
+   * `reorder.test.ts`, which owns the `above|below` that completes this one.
+   */
+  function classesIn(value: string): string[] {
+    const out: string[] = [];
+    for (const arm of value.matchAll(/\?\s*'([^']*)'\s*:\s*'([^']*)'/g)) out.push(arm[1]!, arm[2]!);
+    if (value.startsWith('"') || value.startsWith("'")) {
+      out.push(value.slice(1, -1));
+    } else if (/^\{\s*\[/.test(value)) {
+      for (const lit of value.matchAll(/'([^']*)'/g)) out.push(lit[1]!);
+    } else {
+      // Every template's static text, at the top level of the expression only.
+      for (let i = 0; i < value.length; i++) {
+        if (value[i] !== '`') {
+          if (value[i] === "'" || value[i] === '"') i = skipString(value, i) - 1;
+          continue;
         }
+        // ❗Accumulated, not pushed per character — `out` is joined on spaces at the end, so pushing
+        // one character at a time turned `row--muted` into twenty-three single letters and reported
+        // the alphabet as unstyled classes.
+        let text = '';
+        for (i++; i < value.length && value[i] !== '`'; i++) {
+          if (value[i] === '\\') i++;
+          else if (value[i] === '$' && value[i + 1] === '{') {
+            out.push(text);
+            text = '';
+            i = skipCode(value, i + 2) - 1;
+          } else text += value[i];
+        }
+        out.push(text);
       }
     }
+    return out
+      .join(' ')
+      .split(/\s+/)
+      .filter((c) => /^[\w-]+$/.test(c));
+  }
+
+  test('no element carries a class nothing styles', () => {
+    const styled = new Set([...BODY.matchAll(/\.([\w-]+)/g)].map((m) => m[1]!));
+    const used = new Set<string>();
+    for (const f of readdirSync(fileURLToPath(HERE)).filter((x) => x.endsWith('.tsx'))) {
+      const src = readFileSync(fileURLToPath(new URL(f, HERE)), 'utf8');
+      for (const value of classNameValues(src)) for (const c of classesIn(value)) used.add(c);
+    }
+
     expect(
       [...used].filter((c) => !styled.has(c)).sort(),
       'the markup names a class the stylesheet does not — the control renders unstyled',
     ).toEqual([]);
+
+    /**
+     * ❗**The canary for the bug this was rewritten for**, and it is a class rather than a count.
+     * `row--muted` is carried *only* by `.row`'s className — the one whose template contains a
+     * nested template, which the regex version could not match and therefore skipped in silence. If
+     * this name stops being seen, the scan has quietly stopped reading the biggest attribute in the
+     * editor again, and every assertion above it will still pass.
+     */
+    expect(used, 'the scan is not reading .row — nested templates are being skipped again').toContain(
+      'row--muted',
+    );
   });
 });
 

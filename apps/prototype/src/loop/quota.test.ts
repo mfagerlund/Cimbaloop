@@ -10,7 +10,7 @@
  * The rest is a source scan for the two disciplines that are easy to lose: nothing may be *gated* on
  * the grant, and the grant may not be asked for at boot.
  */
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, test } from 'vitest';
 import { UNKNOWN, askToPersist, bytes, readStorage, storageLine } from './quota.ts';
@@ -86,8 +86,19 @@ describe('reading what the browser will say', () => {
     expect(await askToPersist()).toEqual({ persisted: true, usage: 1, quota: 2 });
   });
 
-  test('asking a browser with no persist() is unknown rather than a crash', async () => {
+  /**
+   * ❗**A browser with no `persist()` keeps whatever it *can* say.** Returning `UNKNOWN` here — the
+   * first version — replaced a live usage figure with "this browser will not say", so pressing the
+   * button made the panel vaguer than it was before. A question the player asked must not cost them
+   * the answer they already had.
+   */
+  test('asking a browser with no persist() keeps the numbers it does have', async () => {
     withNavigator({ storage: { estimate: async () => ({ usage: 1, quota: 2 }) } });
+    expect(await askToPersist()).toEqual({ persisted: null, usage: 1, quota: 2 });
+  });
+
+  test('asking a browser with no storage API at all is unknown rather than a crash', async () => {
+    withNavigator({});
     expect(await askToPersist()).toEqual(UNKNOWN);
   });
 
@@ -159,12 +170,24 @@ describe('bytes, for a person', () => {
  * thought about, which is the reliable way to be told no permanently.
  */
 describe('the grant changes what is said, never what is done', () => {
+  /**
+   * ❗**Every file, not a list of five.** The first version named `App.tsx`, `library.ts`, `idb.ts`,
+   * `storage.ts` and `useLibrary.ts` — so a save path in a sixth file was uncovered and nothing
+   * failed. That is the "a list of inputs to keep complete is a thing you can leave one off" shape
+   * `song.test.ts` had to solve by enumerating from the type; here the enumeration is the directory.
+   *
+   * ❗**And the branch it looks for includes `!` and bare truthiness.** The first pattern was
+   * `persisted\s*(===|!==|\?|&&|\|\|)`, every operator of which comes *after* the identifier — so
+   * `if (!state.persisted) return;` passed silently, which is precisely the collapse of the
+   * tri-state this whole file is written about.
+   */
   test('nothing outside the panel consults whether the origin is persistent', () => {
-    const consulting = ['App.tsx', 'library.ts', 'idb.ts', 'storage.ts', 'useLibrary.ts']
-      .filter((f) => /\bpersisted\b/.test(read(f)))
-      // `useLibrary` may name the type and pass the state through; what it may not do is branch on
-      // it. A comparison is the branch.
-      .filter((f) => /persisted\s*(===|!==|\?|&&|\|\|)/.test(read(f)));
+    const consulting = readdirSync(fileURLToPath(new URL('./', HERE)))
+      .filter((f) => (f.endsWith('.ts') || f.endsWith('.tsx')) && !f.startsWith('quota.'))
+      // `Library.tsx` is where the answer is allowed to change a sentence, and `useLibrary` may name
+      // the type and pass the state through. What nothing may do is branch on it.
+      .filter((f) => f !== 'Library.tsx')
+      .filter((f) => /(!\s*[\w.]*\bpersisted\b)|(\bpersisted\s*(===|!==|\?|&&|\|\||\)))/.test(read(f)));
     expect(consulting, 'a save path branches on the storage grant — a refusal now costs a feature').toEqual(
       [],
     );

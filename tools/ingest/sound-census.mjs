@@ -49,74 +49,187 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const CORPUS = join(ROOT, 'corpus');
 
 /**
- * Every `s(…)` / `sound(…)` call's string argument.
+ * Where `s(` / `sound(` starts.
  *
  * ❗The character before must not be an identifier one, or `.hs(` and `dogs(` match — but it **may**
  * be a dot, and the first version of this excluded dots to rule those out. `.s('sawtooth')` is the
  * commonest form there is, so the census came back with eighteen names and no oscillator at all, on
- * a corpus where seventeen tunes use one. A word boundary is the thing being tested, and `.` is on
- * the right side of it. The quote is captured so the close is the *same* quote.
+ * a corpus where twelve tunes use one. A word boundary is the thing being tested, and `.` is on the
+ * right side of it.
  */
-const CALLS = /(?:^|[^\w$])(?:s|sound)\(\s*(['"`])((?:[^\\]|\\.)*?)\1/g;
-
-/** Mini-notation's structure, all of which separates one step name from the next. */
-const SEPARATORS = /[\s[\]<>{}(),*/@!?|.%:]+/;
+const CALLS = /(?:^|[^\w$])(s|sound)\(/g;
 
 /**
- * The names and `:n` variants one `s(…)` argument plays.
+ * The index just past the `)` that closes the `(` at `open`, or `-1`.
  *
- * `~` is a rest and a bare number is a euclid argument or a replication count, so neither is a name.
- * A leading `-` likewise. What is left is a step name, which is exactly what `build.ts`'s narrow
- * step-name charset says it may be.
+ * ❗Balanced and string-aware, where the first version matched a *single string literal* directly
+ * after the paren. That form is the common one and not the only one, and the three it missed are all
+ * in the corpus — see `argumentsOf`. Strings are skipped because a `)` or a `:` inside one is text,
+ * which is the bug `keyed` had from the other direction.
+ */
+function closeOf(src, open) {
+  let depth = 0;
+  for (let i = open; i < src.length; i++) {
+    const c = src[i];
+    if (c === "'" || c === '"' || c === '`') {
+      const quote = c;
+      for (i++; i < src.length && src[i] !== quote; i++) if (src[i] === '\\') i++;
+      continue;
+    }
+    if (c === '(') depth++;
+    else if (c === ')' && --depth === 0) return i;
+  }
+  return -1;
+}
+
+/** Every plain string literal in a slice, skipping any template that carries a hole. */
+function literals(text) {
+  const out = [];
+  for (let i = 0; i < text.length; i++) {
+    const quote = text[i];
+    if (quote !== "'" && quote !== '"' && quote !== '`') continue;
+    const from = ++i;
+    for (; i < text.length && text[i] !== quote; i++) if (text[i] === '\\') i++;
+    const body = text.slice(from, i);
+    // A hole means the text is not the pattern; counting `${x}` as a name is worse than a gap.
+    if (quote === '`' && body.includes('${')) continue;
+    out.push(body);
+  }
+  return out;
+}
+
+/**
+ * The start of the expression a `.s()` is applied to — walked backwards from the dot.
+ *
+ * ❗**This exists because the pattern-first form has no argument at all**, and it is not exotic:
+ * `stack("<bd!3>", "hh*4", "~ <sn!3>").s()` is how `sampleDrums` plays its whole kit, and
+ * `fastcat("bd hh hh", …).sound()` is how two of the stepwise docs pages do. The counter used to see
+ * nothing there, so `bd`, `hh` and `sn` were each one tune short — not enough to change what the
+ * browser recommends, and enough to make three numbers printed in a docblock wrong.
+ */
+function receiverStart(src, dot) {
+  let depth = 0;
+  for (let i = dot - 1; i >= 0; i--) {
+    const c = src[i];
+    if (c === "'" || c === '"' || c === '`') {
+      const quote = c;
+      for (i--; i >= 0 && src[i] !== quote; i--);
+      continue;
+    }
+    if (c === ')' || c === ']' || c === '}') depth++;
+    else if (c === '(' || c === '[' || c === '{') {
+      if (depth === 0) return i + 1;
+      depth--;
+    } else if (depth === 0 && !/[\w$.]/.test(c)) return i + 1;
+  }
+  return 0;
+}
+
+/**
+ * The text every `s(…)` / `sound(…)` in a file is naming its sounds from.
+ *
+ * Three forms, and the first version of this read only the first:
+ *  - `s("bd hh")` — the argument is a literal.
+ *  - `s(seq("bd", "hh"))` — the argument is an expression; its literals are the names.
+ *  - `stack("bd*2", "hh*4").s()` — **no argument**, and the receiver's literals are the names.
+ *
+ * Taking every literal inside the argument rather than only a leading one is safe here for a reason
+ * worth stating: this is a census of `s()`, and every string inside an `s()` argument in this corpus
+ * *is* a sound pattern. It would not be safe applied to `note()`.
+ */
+function argumentsOf(src) {
+  const out = [];
+  for (const m of src.matchAll(CALLS)) {
+    const open = m.index + m[0].length - 1;
+    const close = closeOf(src, open);
+    if (close === -1) continue;
+    const arg = src.slice(open + 1, close);
+    const found = literals(arg);
+    if (found.length > 0) {
+      out.push(...found);
+      continue;
+    }
+    // Empty parentheses only — an argument that is a variable names nothing this can read, and
+    // walking left from it would collect the whole preceding chain's strings on a guess.
+    if (arg.trim() !== '') continue;
+    const name = m.index + m[0].length - 1 - m[1].length;
+    if (src[name - 1] !== '.') continue;
+    out.push(...literals(src.slice(receiverStart(src, name - 1), name - 1)));
+  }
+  return out;
+}
+
+/**
+ * The names and `:n` variants one sound pattern plays.
+ *
+ * A bare number is a euclid argument or a replication count, so it is not a name; `~` is a rest and
+ * cannot match, because a name starts with a letter. What is left is a step name, which is exactly
+ * what `build.ts`'s narrow step-name charset says it may be.
  */
 function voicesIn(arg) {
   const out = [];
   for (const token of arg.split(/[\s[\]<>{}(),|]+/).filter(Boolean)) {
     // `bd:3*2` — the variant binds tighter than any operator after it.
     const m = /^([A-Za-z][\w-]*)(?::(\d+))?/.exec(token);
-    if (m === null || m[1] === '~') continue;
+    if (m === null) continue;
     out.push({ name: m[1], variant: m[2] === undefined ? null : Number(m[2]) });
   }
   return out;
 }
 
 /**
- * The names a file **declares a source for itself** — anything given a URL or a file list in its own
- * `samples({…})` call.
+ * Every filename the vendored pack has, across all its keys.
  *
- * ❗**Not the same question as "can this editor play it", and the numbers make that obvious.** Three
- * tunes come out `local` on `bd`, and they are pinning dirt-samples' own `bd/BT0A0D0.wav` rather
- * than bringing anything new; `chop` declares a sound called `p` from a freesound URL and
- * `wavyKalimba` a `kalimba` from another. Only the second kind is unreachable here, and what decides
- * that is whether the name is in the vendored pack — an app-side question, answered where `PACK`
- * lives, not here. This flag is what *explains* an odd-looking name in the ranking; it does not
- * filter it.
+ * ❗**Read back from `sample-pack.ts`, which `extract-samples.mjs` two files over generates**, so the
+ * coupling stays inside this directory. It is the only way to answer the question `outside` asks.
+ */
+function packFiles() {
+  const src = readFileSync(join(ROOT, 'apps', 'prototype', 'src', 'loop', 'sample-pack.ts'), 'utf8');
+  const out = new Set();
+  // `['bd', ['BT0A0A7', 'BT0AAD0', …]],` — one entry per line, the generator's own format.
+  for (const entry of src.matchAll(/\[\s*'[^']*',\s*\[([^\]]*)\]/g)) {
+    for (const file of entry[1].matchAll(/'([^']*)'/g)) out.add(file[1]);
+  }
+  return out;
+}
+
+/** `'samples/tidal/sn/ST0T0S3.wav'` → `'ST0T0S3'`. */
+const basename = (path) => path.split(/[/\\]/).pop().replace(/\.[a-z0-9]+$/i, '');
+
+/**
+ * The names a file **declares a source for itself**, and which of those point at audio the vendored
+ * pack does not have.
+ *
+ * ❗**`outside` is decided by the FILENAME, not by the host, and the version that asked about the
+ * host was right by accident.** It flagged a value containing `https?://` — under which `sn` came
+ * back clean and was admitted to the browser's shortcut. But `blippyRhodes` and `undergroundPlumber`
+ * both fetch `sn/ST0T0S3.wav` from a personal Vercel mirror, with the URL in `samples()`' *second*
+ * argument where that test never looked. Read the host and `sn` is foreign; read the filename and it
+ * is `ST0T0S3`, which is exactly the file this editor's `sn` plays. The second is the question that
+ * was always meant — **does this tune play audio our pack has** — and it does not care who serves it.
+ *
+ * The contrast is `bass`: `dinofunk` and `randomBells` declare `614637_2434927-hq` and
+ * `608286_13074022-lq` from freesound, which are in no pack, so the *name* collides with a pack key
+ * neither of them is using and neither is a vote.
  *
  * Over-inclusive within a file on purpose: a nested `{ kalimba: { c5: 'url' } }` marks `c5` too.
  * Being wrong that way costs a name that file did not play anyway.
  */
-function localNames(src) {
+function localNames(src, pack) {
   const local = new Set();
-  const foreign = new Set();
+  const outside = new Set();
   for (const at of [...src.matchAll(/\bsamples\(/g)]) {
-    let depth = 0;
-    let i = at.index + at[0].length - 1;
-    for (; i < src.length; i++) {
-      if (src[i] === '(') depth++;
-      else if (src[i] === ')' && --depth === 0) break;
-    }
-    const call = src.slice(at.index, i);
-    // ❗**Per key, and the per-*call* version of this was wrong in a way that looked plausible.**
-    // Marking every key of a call foreign because the call contains a URL somewhere made `bd`, `hh`
-    // and `sn` foreign — `sampleDemo` declares a whole tidal kit and one freesound sound in the same
-    // object, so the coarse read condemned the kit for the company it keeps. The names to drop are
-    // the ones whose *own* value is a URL.
-    for (const key of keyed(call)) {
+    const close = closeOf(src, at.index + at[0].length - 1);
+    if (close === -1) continue;
+    for (const key of keyed(src.slice(at.index, close))) {
       local.add(key.name);
-      if (/https?:\/\//.test(key.value)) foreign.add(key.name);
+      const files = literals(key.value).map(basename);
+      // No file at all is a `samples('github:…')` form with nothing named — not a declaration of
+      // this key, so it says nothing either way.
+      if (files.length > 0 && !files.some((f) => pack.has(f))) outside.add(key.name);
     }
   }
-  return { local, foreign };
+  return { local, outside };
 }
 
 /**
@@ -132,6 +245,11 @@ function localNames(src) {
  * so the scanner took `https` for the next key, closed `bass` early and dropped it. Every foreign
  * declaration whose URL sat directly against its key vanished, which is most of them, and the count
  * that came back was plausible and half the truth.
+ *
+ * ❗**And the last key's value stops at the brace, not at the end of the call.** `samples({…},
+ * 'https://loophole-letters.vercel.app/…')` puts a URL *after* the object, and a final key with no
+ * trailing comma used to slice to the end of the whole call and swallow it — so whether a name
+ * looked like it came from outside depended on whether it happened to be written last.
  */
 function keyed(call) {
   const open = call.indexOf('{');
@@ -149,7 +267,10 @@ function keyed(call) {
     }
     if (c === '{' || c === '[') depth++;
     else if (c === '}' || c === ']') {
-      if (--depth === 0) break;
+      if (--depth === 0) {
+        if (key !== null) out.push({ name: key, value: call.slice(from, i) });
+        return out;
+      }
     } else if (depth === 1 && c === ':') {
       const before = /['"]?([\w-]+)['"]?\s*$/.exec(call.slice(0, i));
       key = before === null ? null : before[1];
@@ -159,29 +280,25 @@ function keyed(call) {
       key = null;
     }
   }
-  if (key !== null) out.push({ name: key, value: call.slice(from) });
   return out;
 }
 
-function census(entries) {
-  /** name → { files: Set<id>, variants: Map<n, Set<id>>, local: Set<id> } */
+function census(entries, pack) {
+  /** name → { files, variants, local, outside }, each a Set of file ids */
   const seen = new Map();
   let withBank = 0;
   for (const { id, src } of entries) {
     if (/\.bank\(/.test(src)) withBank++;
-    const { local, foreign } = localNames(src);
-    for (const call of src.matchAll(CALLS)) {
-      const arg = call[2];
-      // A hole means the text is not the pattern; counting `${x}` as a name is worse than a gap.
-      if (call[1] === '`' && arg.includes('${')) continue;
+    const { local, outside } = localNames(src, pack);
+    for (const arg of argumentsOf(src)) {
       for (const { name, variant } of voicesIn(arg)) {
         let at = seen.get(name);
         if (at === undefined) {
-          seen.set(name, (at = { files: new Set(), variants: new Map(), local: new Set(), foreign: new Set() }));
+          seen.set(name, (at = { files: new Set(), variants: new Map(), local: new Set(), outside: new Set() }));
         }
         at.files.add(id);
         if (local.has(name)) at.local.add(id);
-        if (foreign.has(name)) at.foreign.add(id);
+        if (outside.has(name)) at.outside.add(id);
         if (variant !== null) {
           let v = at.variants.get(variant);
           if (v === undefined) at.variants.set(variant, (v = new Set()));
@@ -206,19 +323,19 @@ function census(entries) {
     .map(([name, at]) => ({
       name,
       files: at.files.size,
-      /** Of those files, how many defined this name themselves rather than using a pack's. */
+      /** Of those files, how many declared a source for this name themselves. */
       local: at.local.size,
       /**
-       * ❗Of those, how many pointed it at **audio from outside any pack** — a `https://` URL.
+       * ❗Of those, how many named a file **the vendored pack does not have** — the number a
+       * shortcut has to subtract.
        *
-       * This is the distinction that decides whether a name belongs in a shortcut, and the reason
-       * `local` alone was not enough. Two tunes play `sn` and both declare it — from dirt-samples'
-       * own `sn/ST0T0S3.wav`, which is exactly what this editor's `sn` is, so those are two real
-       * votes. Two tunes play `bass` and both declare it, one from freesound: the *name* collides
-       * with a pack key neither of them is using, so those are no votes at all. Subtracting `local`
-       * would have dropped `sn`; subtracting `foreign` drops the right one.
+       * Two tunes play `sn` and both declare it, from `sn/ST0T0S3.wav`, which is exactly the file
+       * this editor's `sn` plays: two real votes, however it is served. Two tunes play `bass` and
+       * both name freesound uploads: the *name* collides with a pack key neither of them is using,
+       * so neither is a vote. See `localNames` for why this asks about the filename and not about
+       * the host — the version that asked about the host got `sn` right by not looking.
        */
-      foreign: at.foreign.size,
+      outside: at.outside.size,
       variants: Object.fromEntries(
         [...at.variants].sort((a, b) => a[0] - b[0]).map(([n, f]) => [n, f.size]),
       ),
@@ -226,9 +343,15 @@ function census(entries) {
     .sort((a, b) => b.files - a.files || a.name.localeCompare(b.name));
   return {
     files: entries.length,
-    /** Files whose names resolve in a **different pack** — `s("bd").bank("RolandTR909")`. Their
-     *  names are counted as the dirt-samples ones they are not, which is this census's one known
-     *  mis-attribution and the reason the number is printed rather than assumed to be zero. */
+    /**
+     * Files whose names resolve in a **different pack** — `s("bd").bank("RolandTR909")`.
+     *
+     * ❗This census's one remaining mis-attribution, and it is **not** docs-only: three of the 31
+     * tunes use it (`arpoon`, `flatrave`, `loungeSponge`), so three of the files counted as reaching
+     * for `bd` are reaching for a TR909 kick. Discounting all three leaves the same five drums in
+     * the same order, so the shortcut stands; the number is printed rather than assumed to be zero
+     * because that is the only thing keeping it checkable.
+     */
     withBank,
     withOscillator: union((n) => OSCILLATORS.test(n)),
     withSoundfont: union((n) => n.startsWith('gm_')),
@@ -242,12 +365,13 @@ const load = (kind) =>
     .filter((p) => !p.duplicateOf && p.kind === kind && p.lang === 'js')
     .map((p) => ({ id: p.id, src: readFileSync(join(CORPUS, 'patterns', p.file), 'utf8') }));
 
+const pack = packFiles();
 const out = {
   generatedBy: 'tools/ingest/sound-census.mjs',
   origin: manifest.origin,
   /** ❗Kept apart on purpose. See the header: merging these two is how the period cap was lost. */
-  tunes: census(load('tune')),
-  docs: census(load('docs')),
+  tunes: census(load('tune'), pack),
+  docs: census(load('docs'), pack),
 };
 
 const path = join(CORPUS, 'sound-census.json');

@@ -72,23 +72,26 @@ export const ALL_SOUNDS: readonly string[] = SOUND_GROUPS.flatMap((g) => g.sound
 /**
  * The drums finished tunes actually reach for — the browser's first group.
  *
- * Counted by `tools/ingest/sound-census.mjs` over the 31 vendored tunes, in **files**: `bd` 11,
- * `hh` 10, `sd` 8, `cp` 4, `sn` 2. Everything else this file offers appears in one tune or none.
+ * Counted by `tools/ingest/sound-census.mjs` over the 31 vendored tunes, in **files**: `bd` 12,
+ * `hh` 11, `sd` 8, `cp` 4, `sn` 3. Everything else this file offers appears in one tune or none.
  * `census.test.ts` re-derives the list, so a regenerated corpus fails rather than leaving a
  * recommendation nobody has re-counted.
  *
  * ❗**The two populations agree here, which is worth saying because they usually do not.** The 498
- * docs snippets rank `bd` 150, `hh` 97, `sd` 69, `cp` 29 — the same five, in the same order. That is
- * unusual: docs measure what is cheap to type in a one-liner, and the period cap was falsified by
+ * docs snippets rank `bd` 153, `hh` 100, `sd` 69, `cp` 32 — the same five, in the same order. That
+ * is unusual: docs measure what is cheap to type in a one-liner, and the period cap was falsified by
  * exactly the assumption that the two can be averaged. Where they agree the claim is much stronger
  * than either population alone, and where they disagree the tunes win.
  *
- * ❗**`bass` is not here, and `sn` is, for the same reason.** Two tunes play a sound called `bass`
- * and both fetch their own from freesound — the *name* collides with a pack key neither of them is
- * using, so those are no votes at all. Two tunes play `sn` and both declare it too, from
- * dirt-samples' own `sn/ST0T0S3.wav`, which is exactly what this editor's `sn` is: two real votes.
- * The test excludes on where the *audio* came from, never on whether a name was declared. Same
- * lesson `cr` taught from the other end — a pack key is a folder name, not a description.
+ * ❗**`bass` is not here, and `sn` is, and the rule that separates them is about the FILE.** Two
+ * tunes play a sound called `bass` and both name freesound uploads — the *name* collides with a pack
+ * key neither of them is using, so those are no votes at all. Three tunes play `sn` and all three
+ * declare it too, naming `sn/ST0T0S3.wav`, which is exactly the file this editor's `sn` plays: three
+ * real votes. Two of them fetch it from a personal mirror rather than from dirt-samples, and that
+ * changes nothing, which is why the census asks about the filename and not about the host — the
+ * version that asked about the host reached the same answer here by not looking at the URL. Same
+ * lesson `cr` taught from the other end: a pack key is a folder name, and the filename is the
+ * evidence.
  *
  * ❗**A member here is not removed from its own group.** `bd` is in `common` *and* in `kick`, so the
  * kit still reads as a kit and somebody looking for a kick under "kick" finds the obvious one. Both

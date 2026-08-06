@@ -148,12 +148,13 @@ export function FilterHelp(): JSX.Element {
           Thirteen of the thirty-one tunes measured for this editor use one. Between them they filter
           twenty-one layers, and not one of those twenty-one is a drum.
         </strong>{' '}
-        Every single one is a pitched layer — an oscillator or a melodic sample. The drums sit
-        unfiltered in the same stack, in all eleven tunes where both are present.
+        Every one is a pitched layer — eighteen oscillators, two melodic samples and one csound
+        instrument. The drums sit unfiltered in the same stack, in all eleven of those tunes where
+        both are present.
       </p>
       <p>
         This is worth saying because <strong>the documentation teaches the opposite</strong>: a
-        sweeping hi-hat is the first filter example a reader meets, in six of the workshop snippets.
+        sweeping hi-hat is the first filter example a reader meets, in four workshop snippets.
         Nobody&rsquo;s finished tune has one. The filter is offered on drum tracks here too — it is a
         real sound and this is not a rulebook — but if you are reaching for it there and it is not
         working, that is why.
@@ -161,9 +162,11 @@ export function FilterHelp(): JSX.Element {
       <p>
         <strong>Most tunes filter one track.</strong> Seven filter exactly one, four filter two, two
         filter three, and none filters everything. Where a tune does filter two or three,{' '}
-        <strong>the settings are always different</strong> — a dark bass and a bright swept lead, not
-        one setting applied twice. A filter is a way of separating two things, so putting the same
-        one on both is spending it on nothing.
+        <strong>the settings are nearly always different</strong> — a dark bass and a bright swept
+        lead, because a filter is a way of separating two things and putting the same one on both
+        spends it on nothing. Five of those six do exactly that. The sixth is the exception that
+        makes the point: it names a whole voice once and plays two parts through it, which is sharing
+        an instrument rather than copying a number onto a second track.
       </p>
       <p>
         Of the twenty-one, <strong>eleven are fixed and ten are swept</strong>. The fixed ones are
@@ -173,8 +176,9 @@ export function FilterHelp(): JSX.Element {
       </p>
       <p>
         The sweeps go from a floor of 200–500 up to a ceiling of 2000–5000, and they are{' '}
-        <strong>slow</strong>: seven to sixteen cycles for one pass, never a single bar. That is
-        movement you notice across a section rather than a wobble you hear on every beat.{' '}
+        <strong>slow</strong>: nine of the ten take seven to sixteen cycles for one pass, and none
+        takes a single bar. That is movement you notice across a section rather than a wobble you
+        hear on every beat. The tenth sets no rate at all and lets <kbd>perlin</kbd> wander.{' '}
         <kbd>sine</kbd> is the commonest shape, then <kbd>perlin</kbd>, then <kbd>cosine</kbd> —{' '}
         <kbd>saw</kbd> appears in no tune at all, only in the workshop&rsquo;s hat.
       </p>

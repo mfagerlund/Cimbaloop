@@ -77,7 +77,7 @@ import {
   slotsOf,
   tieCells,
 } from './model.ts';
-import { type DropMark, type RowSpan, dropIndex, dropMark } from './reorder.ts';
+import { type DropMark, type RowSpan, dropIndex, dropMark, stillTheSame } from './reorder.ts';
 import { type Move, type MoveClick, type Resize, Roll, type RollDrag, resizeSteps } from './Roll.tsx';
 import { SoundMenu } from './SoundMenu.tsx';
 import { melodicHint, melodicVariantCount } from './instruments.ts';
@@ -233,6 +233,8 @@ interface TrackDrag {
   id: string;
   from: number;
   to: number;
+  /** The stack as it was at the press. See `stillTheSame` — an index means nothing without it. */
+  ids: readonly string[];
 }
 
 /**
@@ -300,6 +302,28 @@ export function Grid(props: GridProps): JSX.Element {
    */
   const spans = useRef<readonly RowSpan[]>([]);
 
+  /**
+   * ❗**Reordering a keyed list blurs the control that did it, and only in one direction.**
+   *
+   * React reconciles by key, so a reorder *moves* the existing DOM node with `insertBefore` — whose
+   * spec'd remove-then-insert steps reset the focused area to the body. Which node moves is decided
+   * by React's `lastPlacedIndex`, and it is asymmetric: moving a track **down** re-inserts the
+   * dragged row and blurs its grip, while moving it **up** re-inserts the row it passed and focus
+   * survives. So ↓ worked exactly once and then scrolled the page, ↑ repeated fine — the hardest
+   * possible shape to report, on the route that exists so the drag is not the only way.
+   *
+   * The element is the same object either way (the key is stable), so holding it across the commit
+   * and re-focusing is enough. An effect with no dependency list, because the thing being waited for
+   * is *the commit* and not any particular value; it costs one null check per render.
+   */
+  const refocus = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const el = refocus.current;
+    refocus.current = null;
+    // Only if the element is still in the document — a row can be deleted between the two.
+    if (el !== null && el.isConnected) el.focus();
+  });
+
   const startDrag = (id: string, grip: Element, y: number) => {
     const boxes = measureRows(grip);
     const from = props.loop.rows.findIndex((r) => r.id === id);
@@ -307,7 +331,7 @@ export function Grid(props: GridProps): JSX.Element {
     // index derived from them would be off. Declining to start is the only honest answer.
     if (from < 0 || boxes.length !== props.loop.rows.length) return;
     spans.current = boxes;
-    setDrag({ id, from, to: dropIndex(boxes, y) });
+    setDrag({ id, from, to: dropIndex(boxes, y), ids: props.loop.rows.map((r) => r.id) });
   };
 
   const dragTo = (y: number) =>
@@ -318,11 +342,19 @@ export function Grid(props: GridProps): JSX.Element {
       return to === d.to ? d : { ...d, to };
     });
 
+  /**
+   * The drag, but only while it still describes the stack on screen.
+   *
+   * ❗Undo is a **window** listener, so ctrl+Z is live for the whole gesture and pointer capture does
+   * nothing about it. `stillTheSame` says why that matters; the effect here is that a stale drag
+   * draws no line and commits nothing, rather than promising a gap the release cannot use.
+   */
+  const live = drag !== null && stillTheSame(drag.ids, props.loop.rows) ? drag : null;
+
   const endDrag = () => {
-    if (drag === null) return;
     // Read from the render, never from inside an updater — `stop` above says why. `by`, because the
     // model's verb is relative and it is the model that decides whether the move applies.
-    if (drag.to !== drag.from) props.onMove(drag.id, drag.to - drag.from);
+    if (live !== null && live.to !== live.from) props.onMove(live.id, live.to - live.from);
     setDrag(null);
   };
 
@@ -459,11 +491,16 @@ export function Grid(props: GridProps): JSX.Element {
             {...props}
             row={row}
             base={props.loop.base}
-            dragging={drag?.id === row.id}
+            at={at}
+            count={props.loop.rows.length}
+            onRefocus={(el) => {
+              refocus.current = el;
+            }}
+            dragging={live?.id === row.id}
             // ❗Asked of `dropMark`, not re-derived from the pointer here. Two views computing the
             // same fact is two views that eventually disagree, and this one has no artefact to
             // inspect afterwards: the line either promised the gap the release used, or it lied.
-            mark={drag === null ? null : dropMark(drag, at)}
+            mark={live === null ? null : dropMark(live, at)}
             onReorderStart={(grip, y) => startDrag(row.id, grip, y)}
             onReorderTo={dragTo}
             onReorderEnd={endDrag}
@@ -580,8 +617,11 @@ function RowView({
   onMoveTo,
   open,
   panel,
+  at,
+  count,
   dragging,
   mark,
+  onRefocus,
   onReorderStart,
   onReorderTo,
   onReorderEnd,
@@ -616,10 +656,15 @@ function RowView({
   open: boolean;
   /** A panel is open over this track — see `.row--panel`. */
   panel: boolean;
+  /** Where this row sits in the stack, and how tall the stack is — the grip's accessible name. */
+  at: number;
+  count: number;
   /** This is the track being dragged into place. */
   dragging: boolean;
   /** Which of this row's edges carries the insertion line, if either. */
   mark: DropMark;
+  /** Keep this element focused across the reorder it is about to cause. See `refocus`. */
+  onRefocus: (el: HTMLElement) => void;
   /** The grip was pressed. The element is what the row boxes are measured from; `y` is a **page**
    *  coordinate, so a window that scrolls mid-drag does not invalidate them. */
   onReorderStart: (grip: Element, y: number) => void;
@@ -699,7 +744,11 @@ function RowView({
           <button
             type="button"
             className="row__grip"
-            aria-label={`reorder ${row.sound}`}
+            // ❗Says **where in the stack**, not only which track. Two tracks can both be `bd` — the
+            // problem `.row--panel` exists for — and here the position is not incidental colour, it
+            // is the thing the control changes: without it ↑/↓ move something whose only feedback is
+            // visual, which is no feedback at all for the player this route exists for.
+            aria-label={`reorder ${row.sound}, track ${at + 1} of ${count}`}
             title="Drag to move this track up or down the grid — or tab here and use ↑/↓. Tracks are stacked, not chained, so the order changes nothing about the sound; it is what lets you put the drums together and find the kick without reading."
             onPointerDown={(e) => {
               if (e.button !== 0) return;
@@ -721,10 +770,18 @@ function RowView({
             }}
             onPointerUp={onReorderEnd}
             onPointerCancel={onReorderCancel}
+            // ❗The backstop for a capture that goes away without a `pointerup` — the row removed
+            // mid-drag, or a context menu opening over it. It also fires *after* a normal release,
+            // where `endDrag` has already committed and cleared, so it is a second `null` and not a
+            // second decision. Without it a drag can end with the insertion line still drawn.
+            onLostPointerCapture={onReorderCancel}
             onKeyDown={(e) => {
               if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
               // Or the page scrolls under the track that just moved.
               e.preventDefault();
+              // Held across the commit and re-focused after it — see `refocus`. React moves this
+              // very node to reorder the list, and moving a node blurs it.
+              onRefocus(e.currentTarget);
               onMove(row.id, e.key === 'ArrowUp' ? -1 : 1);
             }}
           >
