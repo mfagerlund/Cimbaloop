@@ -176,14 +176,37 @@ export function SoundMenu({
     });
   };
 
+  /**
+   * What a **key** means. A no-op must stay a no-op here.
+   *
+   * ❗Holding → at the end of the list, or ↑↓ onto the current sound, used to call `onPick` at the
+   * key-repeat rate: a new `Loop`, a rebuilt `Doc` and a full re-render, ~30 times a second, on the
+   * thread the scheduler wakes on — which is `engine.ts`'s documented way of stopping the music,
+   * arrived at by pressing a key that changes nothing. It must not re-*audition* either, or the same
+   * held key machine-guns the last sample in the list.
+   */
   const pick = (sound: string, variant: number): void => {
-    // ❗A no-op must stay a no-op. Holding → at the end of the list, or ↑↓ onto the current sound,
-    // used to call `onPick` at the key-repeat rate: a new `Loop`, a rebuilt `Doc` and a full
-    // re-render, ~30 times a second, on the thread the scheduler wakes on — which is `engine.ts`'s
-    // documented way of stopping the music, arrived at by pressing a key that changes nothing.
     if (sound === row.sound && variant === row.variant) return;
     onPick(sound, variant);
     hear(sound, variant);
+  };
+
+  /**
+   * What a **click** means, and it is not the same thing.
+   *
+   * ❗**A second click on the chip you are already on is a deliberate "again", and swallowing it left
+   * a failed audition with no way back.** The lateness report says *press again*; pressing again did
+   * nothing, because `pick`'s no-op guard — written for key repeat, correctly — was also eating the
+   * audition. The only routes that worked were <kbd>Space</kbd>, which bypasses `pick` for exactly
+   * this reason, and clicking away and back, which is what it was reported as: *"I have to click off
+   * them then back on them."*
+   *
+   * A click cannot repeat at 30 Hz, and `hear` is coalesced at 140 ms regardless, so there is
+   * nothing here for the key-repeat guard to protect. The two gestures needed two functions.
+   */
+  const press = (sound: string, variant: number): void => {
+    if (sound === row.sound && variant === row.variant) hear(sound, variant);
+    else pick(sound, variant);
   };
 
   // Keeping the current sample on screen is the whole reason the arrow keys are usable: 52 chips do
@@ -337,7 +360,7 @@ export function SoundMenu({
                   key={s}
                   type="button"
                   className={`browse__sound ${s === row.sound ? 'browse__sound--sel' : ''}`}
-                  onClick={() => pick(s, 0)}
+                  onClick={() => press(s, 0)}
                   title={hintFor(s)}
                 >
                   {s}
@@ -370,7 +393,7 @@ export function SoundMenu({
                   type="button"
                   ref={on ? selected : null}
                   className={`browse__v ${on ? 'browse__v--sel' : ''}`}
-                  onClick={() => pick(row.sound, i)}
+                  onClick={() => press(row.sound, i)}
                   // No `.wav` — the pack is not consistent about it (`bd/BT0A0A7.wav` but
                   // `808bd/BD0000.WAV`) and `sample-pack.ts` strips the extension, so appending one
                   // would be inventing a filename that does not exist half the time.

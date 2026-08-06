@@ -126,6 +126,28 @@ describe('the sound browser is re-pointed, not re-mounted', () => {
     }
   });
 
+  /**
+   * ❗**A click and a key repeat are not the same gesture, and one guard was serving both.**
+   *
+   * `pick` refuses a no-op because holding → at the end of the list called `onPick` ~30 times a
+   * second — a rebuilt `Doc` on the thread the scheduler wakes on. Correct, and it was also eating
+   * the *audition*, so the lateness report's "press again" was advice that did not work: reported as
+   * *"clicking on the same sound multiple times doesn't play it again, I have to click away and
+   * click back."* A click cannot repeat at 30 Hz and `hear` is coalesced anyway, so the two needed
+   * two functions. Checked by scan because the failure is a sound not happening.
+   */
+  test('clicking the sound you are already on re-auditions it', () => {
+    const src = read('SoundMenu.tsx');
+    const press = /const press = \([\s\S]*?\n  \};/.exec(src);
+    expect(press, 'the click path is gone — clicks are back on the key-repeat guard').not.toBeNull();
+    expect(press![0], 'a second click on the same chip still does nothing').toMatch(
+      /variant === row\.variant\) hear\(/,
+    );
+    expect(src, 'a chip is still wired to the key path, which swallows the retry').not.toMatch(
+      /onClick=\{\(\) => pick\(/,
+    );
+  });
+
   test('a pick in the detached browser writes to the scratch row, not to the song', () => {
     const app = read('App.tsx');
     const panel = /\{menu !== null && menu\.kind === 'browse' && \([\s\S]*?\n      \)\}/.exec(app);

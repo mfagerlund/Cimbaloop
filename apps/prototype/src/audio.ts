@@ -252,7 +252,11 @@ const PREVIEW_LEAD = 0.02;
  * sample per session** — the alternative is auditioning a list where the first press of each entry
  * lies to you.
  *
- * It is a heuristic, not a guarantee, which is why `warmed` records a *completed* trigger (below).
+ * ❗**It is now a fallback, not the plan.** `fire` awaits the buffer before it schedules anything, so
+ * a sample that loads at all is warm by the time this is read and gets `PREVIEW_LEAD`. This is what
+ * is left for the case where that load *failed* — the trigger still gets its attempt, and its
+ * failure carries superdough's own message, which names the sound. A heuristic is the right shape
+ * for a path that is already going wrong; it was the wrong shape for the ordinary one.
  */
 const COLD_LEAD = 0.35;
 
@@ -381,22 +385,42 @@ export async function warm(voices: readonly { sound: string; variant: number }[]
   if (voices.length === 0) return;
   try {
     const webaudio = await ensureAudio();
-    await Promise.all(
-      voices.map(async ({ sound, variant }) => {
-        try {
-          const entry = webaudio.getSound(sound);
-          // Synths have no bank and need no warming; an unknown name is the `rim`/`oh` bug and is
-          // already reported, by name, the first time it fails to trigger.
-          if (entry?.data?.type !== 'sample' || entry.data.samples === undefined) return;
-          await webaudio.getSampleBuffer({ s: sound, n: variant }, entry.data.samples);
-          warmed.add(`${sound}:${variant}`);
-        } catch {
-          /* see above */
-        }
-      }),
-    );
+    await Promise.all(voices.map(({ sound, variant }) => loadVoice(webaudio, sound, variant)));
   } catch {
     /* no audio yet; the caller is not in a position to care */
+  }
+}
+
+/**
+ * Get one voice to the point where triggering it cannot be late, and record that.
+ *
+ * ❗**The question is "is there anything to wait for", not "does this name exist"** — and keeping
+ * those apart is what makes the early return correct for two quite different things. An oscillator
+ * has no buffer (`registerSynthSounds` builds nodes on the spot) and an unknown name never will
+ * have one; in both cases waiting buys nothing, and treating them as cold would cost `COLD_LEAD` of
+ * dead air every time — including on `sawtooth`, the default pitched voice and the first thing a
+ * pitched browse session hears. Whether the name is *real* is superdough's question, and it answers
+ * it by name (`sound X not found! Is it loaded?`, the `rim`/`oh` bug naming itself) the first time
+ * the trigger runs. Answering it a second time here, earlier and worse, is the mistake this avoids.
+ *
+ * Extracted so the preview and the boot-time warm cannot drift: `fire` needs exactly this, and a
+ * second copy of "which sounds need loading" is a second chance to get the no-buffer case wrong.
+ */
+async function loadVoice(
+  webaudio: Awaited<ReturnType<typeof ensureAudio>>,
+  sound: string,
+  variant: number,
+): Promise<void> {
+  try {
+    const entry = webaudio.getSound(sound);
+    if (entry?.data?.type !== 'sample' || entry.data.samples === undefined) {
+      warmed.add(`${sound}:${variant}`);
+      return;
+    }
+    await webaudio.getSampleBuffer({ s: sound, n: variant }, entry.data.samples);
+    warmed.add(`${sound}:${variant}`);
+  } catch {
+    /* see `warm` — a load that fails will fail again when it plays, with a better message */
   }
 }
 
@@ -425,6 +449,29 @@ async function fire(voice: PreviewVoice, onError?: (message: string) => void): P
     // A number, not a name. `valueToMidi` accepts either, and a number cannot be one of the three
     // spellings of a pitch that `equiv`'s normaliser exists to reconcile.
     if (voice.note !== undefined) value['note'] = voice.note;
+
+    /**
+     * ❗**Load, and only then schedule.** `COLD_LEAD` was a *guess* at how long a fetch takes, and
+     * every audition that outran it was discarded — the "arrived too late" report below, which is
+     * what a player browsing a pack meets on exactly the samples they have not heard yet. Waiting
+     * for the buffer turns "probably ready in 350 ms" into "ready", and the cost is the fetch, which
+     * is the trade a picker should always take: when you are testing sounds you do not mind a delay,
+     * you mind silence.
+     *
+     * Raced against the same timeout as the trigger, because moving the wait earlier moves the
+     * hazard with it: `loadBuffer` is a bare `fetch().then()` with no timeout of its own, and
+     * previews are serialised, so one dead URL awaited here would wedge every later audition.
+     *
+     * A failure is *not* fatal — `loadVoice` swallows it and leaves the key cold, so the lead below
+     * falls back to `COLD_LEAD` and the trigger gets its chance to fail with superdough's own
+     * message, which names the sound.
+     */
+    if (
+      !warmed.has(key) &&
+      (await withTimeout(loadVoice(webaudio, voice.sound, voice.variant))) === 'timeout'
+    ) {
+      return report('sample failed to load — other samples still work, this one needs a reload');
+    }
 
     const ctx = webaudio.getAudioContext();
     const lead = warmed.has(key) ? PREVIEW_LEAD : COLD_LEAD;

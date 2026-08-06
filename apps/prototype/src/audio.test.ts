@@ -100,30 +100,53 @@ describe('preview builds the value the picker means', () => {
   });
 });
 
-describe('❗the cold-sample lead, which is a correctness number and not a nicety', () => {
-  test('a sample never heard gets the long lead; the same one again gets the short one', async () => {
+/**
+ * ❗**This block used to assert the heuristic, and the heuristic is gone.**
+ *
+ * `COLD_LEAD` was a *guess* at how long a fetch takes — 350 ms — and every audition that outran it
+ * was discarded by superdough's own lateness check, silently, on exactly the samples a player is
+ * browsing to evaluate. `fire` now awaits the buffer and then schedules, so a sample that loads at
+ * all is warm by the time the lead is read. What is left of the long lead is the fallback for a load
+ * that *failed*, which is what these cases now pin.
+ */
+describe('❗a preview loads before it schedules, so a cold sample is not a silent one', () => {
+  test('a sample never heard is loaded first, and therefore gets the short lead', async () => {
+    knownSounds.add('sn');
     const { preview } = await load();
     await preview({ sound: 'sn', variant: 12 });
-    await preview({ sound: 'sn', variant: 12 });
-    expect(calls[0]?.t).toBeCloseTo(START + 0.35, 6);
-    expect(calls[1]?.t).toBeCloseTo(START + 0.02, 6);
+    expect(warmCalls.map((w) => w.key), 'nothing was loaded before the trigger').toEqual(['sn:12']);
+    expect(calls[0]?.t).toBeCloseTo(START + 0.02, 6);
   });
 
-  test('warmth is per sample, not per sound — `sn:13` is a different fetch from `sn:12`', async () => {
+  test('the load is per sample, not per sound — `sn:13` is a second fetch', async () => {
+    knownSounds.add('sn');
     const { preview } = await load();
     await preview({ sound: 'sn', variant: 12 });
     await preview({ sound: 'sn', variant: 13 });
-    expect(calls[1]?.t).toBeCloseTo(START + 0.35, 6);
+    expect(warmCalls.map((w) => w.key)).toEqual(['sn:12', 'sn:13']);
   });
 
-  test('a trigger that throws does not count as warm', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  test('a sound with no buffer to wait for is not made to wait — synth or unknown name alike', async () => {
+    // `getSound` returns nothing for either, which is the only signal available here. Whether the
+    // name is *real* is superdough's question and it answers it, by name, at the trigger.
     const { preview } = await load();
-    superdoughImpl = () => Promise.reject(new Error('boom'));
-    expect(await preview({ sound: 'ho', variant: 0 })).toBe(false);
-    superdoughImpl = () => Promise.resolve();
-    await preview({ sound: 'ho', variant: 0 });
-    expect(calls[1]?.t).toBeCloseTo(START + 0.35, 6);
+    await preview({ sound: 'sawtooth', variant: 0 });
+    expect(warmCalls, 'something tried to fetch a buffer for an oscillator').toEqual([]);
+    expect(calls[0]?.t).toBeCloseTo(START + 0.02, 6);
+  });
+
+  /**
+   * A load that fails leaves the key **cold**, so the fallback lead comes back and the trigger still
+   * gets its attempt — its failure carries superdough's own message, which names the sound. Marking
+   * a failed load warm would be the same class of bug as reporting a resolved `superdough` as a
+   * sample that played.
+   */
+  test('a load that fails falls back to the long lead rather than pretending to be ready', async () => {
+    knownSounds.add('sn');
+    warmImpl = () => Promise.reject(new Error('404'));
+    const { preview } = await load();
+    await preview({ sound: 'sn', variant: 12 });
+    expect(calls[0]?.t).toBeCloseTo(START + 0.35, 6);
   });
 
   /**
