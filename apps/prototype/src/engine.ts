@@ -35,6 +35,7 @@
 import type { Doc } from '@cimbaloop/loopgraph/ir';
 import { type Runtime, evalDoc } from '@cimbaloop/loopgraph/eval';
 import { ensureAudio } from './audio.ts';
+import { coalesce } from './coalesce.ts';
 import { core } from './runtime.ts';
 
 export type SwapMode = 'immediate' | 'cycle';
@@ -45,54 +46,9 @@ export type SwapMode = 'immediate' | 'cycle';
  */
 export const IMMEDIATE_MIN_MS = 60;
 
-export interface Coalescer<T> {
-  /** Take a value. Runs now if enough time has passed, otherwise schedules the newest one. */
-  push(value: T): void;
-  /** Run any pending value immediately. */
-  flush(): void;
-  cancel(): void;
-}
-
-/**
- * Rate-limit with a **trailing** edge: the newest value always runs, at most one per `minMs`.
- *
- * Extracted and exported because it is the fix for a bug that only shows up under audio, where it
- * cannot be tested — a leading-edge-only throttle would drop the final position of a slider drag
- * and leave the loop sounding like something the UI is not showing.
- */
-export function coalesce<T>(minMs: number, run: (value: T) => void, clock = () => performance.now()): Coalescer<T> {
-  let pending: { value: T } | null = null;
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  let lastRun = -Infinity;
-
-  const fire = () => {
-    timer = null;
-    const held = pending;
-    pending = null;
-    if (held === null) return;
-    lastRun = clock();
-    run(held.value);
-  };
-
-  return {
-    push(value) {
-      pending = { value };
-      if (timer !== null) return;
-      const since = clock() - lastRun;
-      if (since >= minMs) fire();
-      else timer = setTimeout(fire, minMs - since);
-    },
-    flush() {
-      if (timer !== null) clearTimeout(timer);
-      fire();
-    },
-    cancel() {
-      if (timer !== null) clearTimeout(timer);
-      timer = null;
-      pending = null;
-    },
-  };
-}
+// ❗Moved to `coalesce.ts` and re-exported, not copied: `session.ts` needs the same trailing-edge
+// curve for the wire and must not import this file, which pulls in `@strudel/*`.
+export { type Coalescer, coalesce } from './coalesce.ts';
 
 export interface EngineEvents {
   /** Milliseconds from the edit to the moment the new pattern is actually live. */

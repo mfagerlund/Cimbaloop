@@ -27,10 +27,11 @@
  */
 import type { CommandEnvelope, EventEnvelope, Rejection } from './authority.ts';
 import { envelope } from './authority.ts';
-import type { SongCommand, UndoCommand } from './commands.ts';
+import { coalesce } from '../coalesce.ts';
+import { type SongCommand, type UndoCommand, dragKey } from './commands.ts';
 import { type SongEvent, invert } from './events.ts';
 import { type Touches, NO_TOUCHES, touch } from './presence.ts';
-import { type Replica, accept, newReplica, recover, reject, submit } from './replica.ts';
+import { type Replica, accept, newReplica, recover, reject, submit, supersede } from './replica.ts';
 import { type Song, newId, newSeed } from './song.ts';
 import { type ClockSync, type TimeSample, clockSync } from './sync.ts';
 import { type CollaborationTransport, type InitialSync, TransportError } from './transport.ts';
@@ -86,6 +87,24 @@ interface Undoable {
  */
 export const MAX_UNDO = 40;
 
+/**
+ * How often a **held-down** control may put a command on the wire.
+ *
+ * ❗**A throttle, not a debounce, and that choice is the whole design.** A debounce — one command
+ * when the pointer comes up — would be the cheapest possible and would make a peer watch a filter
+ * sweep as a single jump at the end, which is the opposite of R4.5 item 2. At 100 ms the room sees
+ * a drag move about ten times a second, which reads as continuous, and the wire carries ~20 commands
+ * for a two-second drag instead of ~180. Measured, from `menus.tsx`'s sliders: every mixer control
+ * is `onChange` on a `range` input, i.e. one command per pointer event, and each of those rewrites
+ * the whole document into `project_head` and appends a row to `project_event`.
+ *
+ * ❗Deliberately larger than `engine.ts`'s `IMMEDIATE_MIN_MS` (60), and the two are not the same
+ * knob: that one bounds how often *this* machine rebuilds its pattern, where the cost is the
+ * scheduler's thread and the budget is a frame. This one bounds how often everybody else's machine
+ * does, plus a disk write, and its budget is what a room can afford.
+ */
+export const DRAG_MS = 100;
+
 export interface SessionOptions {
   transport: CollaborationTransport;
   projectId: string;
@@ -130,6 +149,18 @@ export class CollabSession {
    */
   private waiting: EventEnvelope[] = [];
   private joining = false;
+  /**
+   * The drag whose command is written but not yet sent — see `DRAG_MS`.
+   *
+   * ❗**Null the instant it is transmitted**, which is what makes supersession safe: `replica.ts`'s
+   * `supersede` may only rewrite a command the authority cannot already hold, and this is the only
+   * thing that knows.
+   */
+  private held: { key: string; env: CommandEnvelope } | null = null;
+  private readonly wire = coalesce<CommandEnvelope>(DRAG_MS, (env) => {
+    this.held = null;
+    this.transmit(env);
+  });
 
   constructor(opts: SessionOptions) {
     this.transport = opts.transport;
@@ -166,6 +197,11 @@ export class CollabSession {
   }
 
   close(): void {
+    // ❗Flush before the listeners go, or the last position of a drag that was still inside its
+    // window is dropped — the exact failure `engine.ts` records for a leading-edge-only throttle,
+    // one layer out: the room would keep the filter where the pointer passed rather than where it
+    // was released. It also clears the timer, so nothing fires at a transport that is closing.
+    this.wire.flush();
     for (const off of this.off) off();
     // ❗Set here as well as in `onClose`, because the listeners have just been removed: closing the
     // socket no longer tells this object anything, so a session that did not record its own shutdown
@@ -217,6 +253,25 @@ export class CollabSession {
    */
   send(command: SongCommand, seed = newSeed()): boolean {
     if (this.replica === null || this.status !== 'live') return false;
+    const key = dragKey(command);
+
+    // ❗**The same handle, still being moved, and its command has not left the machine** — so rewrite
+    // the request instead of making a second one. The envelope keeps its `commandId` and its `seed`:
+    // it is one gesture that has not finished, not two.
+    if (key !== null && this.held !== null && this.held.key === key) {
+      const env: CommandEnvelope = { ...this.held.env, command };
+      this.held = { key, env };
+      this.replica = supersede(this.replica, env);
+      this.announce();
+      this.wire.push(env);
+      return true;
+    }
+
+    // ❗**Anything else ends the held drag first, so the wire order is the order the gestures were
+    // made in.** Without it a cell paint would overtake a held slider, and the authority would decide
+    // them in an order this replica never previewed. An empty flush is a no-op.
+    this.wire.flush();
+
     const env = envelope(command, {
       commandId: this.mintId(),
       actorId: this.actorId,
@@ -228,6 +283,19 @@ export class CollabSession {
     });
     this.replica = submit(this.replica, env);
     this.announce();
+    if (key === null) {
+      this.transmit(env);
+      return true;
+    }
+    // ❗Set *before* the push, because `coalesce`'s leading edge runs synchronously: when the window
+    // has already passed this goes straight out and the callback clears `held` again, which is
+    // exactly right — a command that has been sent may not be superseded.
+    this.held = { key, env };
+    this.wire.push(env);
+    return true;
+  }
+
+  private transmit(env: CommandEnvelope): void {
     void this.transport.submit(env).catch((e: Error) => {
       // ❗The command stays pending. A delivery failure is not an answer, and the reconnection that
       // follows re-joins and rebases — at which point either the authority has it, or it never
@@ -235,7 +303,6 @@ export class CollabSession {
       this.error = e.message;
       this.announce();
     });
-    return true;
   }
 
   /**

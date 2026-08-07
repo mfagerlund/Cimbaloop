@@ -74,6 +74,30 @@ export function submit(r: Replica, env: CommandEnvelope): Replica {
 }
 
 /**
+ * Replace a pending command with a newer spelling of the same gesture.
+ *
+ * ❗**Only ever the still-un-sent one, and `session.ts` is what guarantees that.** A command the
+ * authority may already hold cannot be rewritten under it: the batch would come back matching a
+ * `commandId` whose request this replica no longer has, and `accept` would clear a command whose
+ * effect it never previewed. The rule that makes it safe is not in this file — it is that the
+ * envelope being superseded has not left the machine, which is why this takes a whole envelope and
+ * matches on `commandId` rather than taking a value and a position.
+ *
+ * ❗**`visible` is re-projected, so the drag renders per pointer event.** The point of coalescing is
+ * to spend fewer *commands*, not to make the slider feel late: locally every event still moves the
+ * document, and only the transmission is rate-limited.
+ */
+export function supersede(r: Replica, env: CommandEnvelope): Replica {
+  const at = r.pending.findIndex((p) => p.commandId === env.commandId);
+  // Not pending any more — accepted or rejected while the pointer was down. Appending here would
+  // apply the gesture twice; the caller starts a fresh command instead.
+  if (at === -1) return submit(r, env);
+  const pending = [...r.pending];
+  pending[at] = env;
+  return { ...r, pending, visible: project(r.confirmed, pending) };
+}
+
+/**
  * An accepted batch arrives (§6.2).
  *
  * Returns the replica unchanged if the batch is one it has already applied, and signals a gap

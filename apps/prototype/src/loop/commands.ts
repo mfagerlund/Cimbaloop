@@ -179,6 +179,59 @@ const isPart = (c: SongCommand): c is PartCommand =>
   c.kind.startsWith('cell.') || c.kind.startsWith('row.');
 
 /**
+ * The fields that a **drag** writes — a continuous control whose intermediate values are a gesture
+ * in progress rather than edits somebody meant one at a time.
+ *
+ * ❗**Continuous only, and the exclusions are the content.** `muted` and `rev` are toggles: two of
+ * them inside one window are two decisions, and folding them together would make one ctrl+Z undo
+ * both. `sound`/`variant`/`pitched` name a voice. What is left is the mixer's sliders, where the
+ * value you released on is the only one that was ever meant.
+ *
+ * ❗`lpf`/`hpf` are here even though a `Filter` may be a `Sweep` object rather than a number — the
+ * key is the *control*, not the type of its value, and dragging a sweep's `from` handle emits a
+ * fresh `Sweep` per pointer event exactly like a scalar does.
+ */
+const DRAGGED = new Set(['gain', 'speed', 'lpf', 'resonance', 'lpenv', 'lpattack', 'hpf', 'room', 'delay', 'octave', 'slow', 'shift', 'nudge']);
+
+/**
+ * Name the control a command is dragging, or `null` if it is not that kind of command.
+ *
+ * Two commands sharing a key are **the same handle being moved**, so only the newest is worth
+ * sending: `session.ts` supersedes the older one in place while it is still un-sent, which is what
+ * turns a two-second slider drag from ~180 commands on the wire into ~20.
+ *
+ * ❗**One field, or nothing.** A patch carrying two keys is not a drag — it is a call site doing
+ * something else — and coalescing it would need a merge rather than a replacement, at which point
+ * the newest command is no longer the whole truth. `menus.tsx` sends one field per event, so this
+ * costs nothing real and keeps supersession an assignment.
+ *
+ * ❗**Nothing that mints an id may ever be keyed here.** Supersession reuses the held envelope's
+ * `seed`, and two different documents built from one seed is the divergence invariant 11 exists to
+ * prevent. Every field above writes a scalar onto something that already exists.
+ */
+export function dragKey(c: SongCommand): string | null {
+  // ❗One branch per kind rather than one expression, because narrowing a union by `c.kind` inside a
+  // ternary does not carry to a later ternary on the same value — `c.sectionId` is not a property of
+  // every `SongCommand` and the compiler is right about that.
+  //
+  // `track.update` is here for completeness and `row.update` is the one that matters: it is the door
+  // `menus.tsx` actually sends through, and putting a rule only on `track.update` — which has no
+  // non-test call site — is the exact mistake `MIX_FIELDS` already made once.
+  if (c.kind === 'row.update') return handle(c.patch, `row.update:${c.sectionId}/${c.trackId}`);
+  if (c.kind === 'cell.set') return handle(c.patch, `cell.set:${c.sectionId}/${c.trackId}/${c.step}`);
+  if (c.kind === 'track.update') return handle(c.patch, `track.update:${c.trackId}`);
+  return null;
+}
+
+/** The target plus the single continuous field being written, or `null` if it is not one. */
+function handle(patch: object, target: string): string | null {
+  const keys = Object.keys(patch);
+  if (keys.length !== 1) return null;
+  const only = keys[0]!;
+  return DRAGGED.has(only) ? `${target}:${only}` : null;
+}
+
+/**
  * What a creating command minted, **found by diff rather than by predicting the mint order**.
  *
  * The caller needs it — adding a track opens the sound browser on it, adding a section switches to
