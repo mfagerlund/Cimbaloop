@@ -77,6 +77,7 @@ import {
   slotsOf,
   tieCells,
 } from './model.ts';
+import { type Touches, actorHue } from './presence.ts';
 import { type DropMark, type RowSpan, dropIndex, dropMark, stillTheSame } from './reorder.ts';
 import { type Move, type MoveClick, type Resize, Roll, type RollDrag, resizeSteps } from './Roll.tsx';
 import { SoundMenu } from './SoundMenu.tsx';
@@ -168,6 +169,13 @@ export interface GridProps {
   /** Which panel is open — see `Menu`. State, so that anything anywhere can open one. */
   menu: Menu | null;
   onMenu: (m: Menu | null) => void;
+  /**
+   * What somebody **else** last changed — `presence.ts`. `NO_TOUCHES` when working alone.
+   *
+   * ❗Required rather than optional, deliberately. An optional prop nobody passes is a feature that
+   * silently does not exist, and this one's entire job is to stop a change going unnoticed.
+   */
+  remote: Touches;
 }
 
 /** Which cell the pointer is over, so a number key knows what it is talking about. */
@@ -641,6 +649,7 @@ function RowView({
   section,
   soloed,
   onSolo,
+  remote,
 }: GridProps & {
   row: Row;
   base: number;
@@ -704,6 +713,7 @@ function RowView({
   /* Silent because something *else* is soloed. Drawn, because a row that has stopped sounding and
      shows no reason why is the same bug report as a control that silently declines. */
   const shadowed = soloed.size > 0 && !solo;
+  const flash = remote.tracks[row.id];
 
   return (
     <div
@@ -713,6 +723,26 @@ function RowView({
         dragging ? 'row--dragging' : ''
       } ${mark === null ? '' : `row--drop-${mark}`}`}
     >
+      {/**
+       * ❗**Somebody else changed this track, and the remount is the whole mechanism.** `key` carries
+       * the actor and the nonce, so a second remote edit to the same row unmounts this span and
+       * mounts a fresh one — which starts the CSS animation again from nothing. The alternatives are
+       * both worse on this thread: a timer means React state per flash, and
+       * `classList.remove/offsetWidth/add` means a forced synchronous reflow. Neither is per-frame,
+       * but the scheduler shares this thread and a remount of an empty span costs less than either.
+       *
+       * ❗Out of flow (`position: absolute`), because decoration spanning laid-out boxes must not be
+       * laid out — the same rule the tie's `::before` bridge follows, and for the same reason: any
+       * property that changes a row's footprint is an alignment bug in this grid.
+       */}
+      {flash !== undefined && (
+        <span
+          key={`${flash.actorId}:${flash.nonce}`}
+          className="row__flash"
+          style={{ '--actor-hue': actorHue(flash.actorId) } as CSSProperties}
+          aria-hidden="true"
+        />
+      )}
       {/* ❗Two lines, in the height one line was being centred in. A cell is 2.6rem and the head's
           controls are 1.6rem, so the row was already committed to a height it was not using — while
           the same row's length, density and level lived in a 22rem tools column out past the music.

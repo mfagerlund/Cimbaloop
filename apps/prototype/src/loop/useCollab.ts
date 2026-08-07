@@ -19,6 +19,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SongCommand } from './commands.ts';
+import { NO_TOUCHES } from './presence.ts';
 import { CollabSession, type SessionState } from './session.ts';
 import { socketTransport } from './transport.ts';
 
@@ -32,6 +33,10 @@ export const LOCAL_ONLY: SessionState = {
   fault: null,
   canEdit: false,
   canUndo: false,
+  // Nobody else is here, so nobody else has touched anything. The shared constant matters: a fresh
+  // `{tracks:{},sections:{}}` per render would be a new identity every time for a permanently empty
+  // value, invalidating every memo keyed on it.
+  remote: NO_TOUCHES,
 };
 
 export interface CollabOptions {

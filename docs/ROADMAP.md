@@ -574,7 +574,14 @@ four other documents.
    ❗**Storing a command must not create a second way to run one.** What is stored has already passed
    `decide`, so it is validated input; reading it back for display is a *rendering* question. Nothing
    may re-apply a stored command. That is D12 one layer out and it is the R3 lesson verbatim.
-2. **A remote edit has to be visible.** Measured 2026-08-07: `loop.css` has **five** `transition`
+2. ▸ **BUILT 2026-08-07, and not yet seen in a browser** — which is the gap that matters here, since
+   the last two defects in this area were both browser-only against a green suite. `presence.ts` is
+   the pure half (`targetsOf`, `touch`, `actorHue`), `session.ts` accumulates on
+   `batch.actorId !== this.actorId`, and `Grid.tsx` renders a keyed `.row__flash`. Track granularity:
+   `part.set` carries its `trackId`, so every painted cell reduces to a row. An **ordering event names
+   nothing** on purpose — it lists every id, so flashing it would light the whole grid for a gesture
+   that moved one row.
+   **A remote edit has to be visible.** Measured 2026-08-07: `loop.css` has **five** `transition`
    declarations (70 ms cell fill, 110 ms playhead sweep, two 120 ms focus rings, one 120 ms chip) and
    **one** `@keyframes` — `pulse`, the boot spinner — all under a `prefers-reduced-motion` kill
    switch. Nothing distinguishes a peer's edit from your own; it arrives as a plain re-render.

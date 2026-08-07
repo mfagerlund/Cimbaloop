@@ -29,6 +29,7 @@ import type { CommandEnvelope, EventEnvelope, Rejection } from './authority.ts';
 import { envelope } from './authority.ts';
 import type { SongCommand, UndoCommand } from './commands.ts';
 import { type SongEvent, invert } from './events.ts';
+import { type Touches, NO_TOUCHES, touch } from './presence.ts';
 import { type Replica, accept, newReplica, recover, reject, submit } from './replica.ts';
 import { type Song, newId, newSeed } from './song.ts';
 import { type CollaborationTransport, type InitialSync, TransportError } from './transport.ts';
@@ -58,6 +59,14 @@ export interface SessionState {
   fault: 'missing' | 'unreadable' | null;
   canEdit: boolean;
   canUndo: boolean;
+  /**
+   * What **somebody else** last changed, per target — `presence.ts`.
+   *
+   * ❗Not cleared and not timed. A `Touch`'s `nonce` is what restarts the view's one-shot animation,
+   * so a finished flash is inert until the next remote edit names the same target. Nothing here
+   * schedules anything, which is the point: the scheduler shares this thread.
+   */
+  remote: Touches;
 }
 
 /** One accepted batch of ours, kept so it can be undone. */
@@ -106,6 +115,10 @@ export class CollabSession {
    */
   private connected = false;
   private peers = 0;
+  /** See `presence.ts`. Accumulated in `absorb`, never cleared, never timed. */
+  private remote: Touches = NO_TOUCHES;
+  /** Strictly increasing across the session's whole life, so a remount always happens. */
+  private nonce = 0;
   private error: string | null = null;
   private fault: 'missing' | 'unreadable' | null = null;
   /**
@@ -180,6 +193,7 @@ export class CollabSession {
       fault: this.fault,
       canEdit: live,
       canUndo: live && this.undos.length > 0,
+      remote: this.remote,
     };
   }
 
@@ -322,6 +336,15 @@ export class CollabSession {
       return;
     }
     this.replica = replica;
+    // ❗**`actorId`, not `wasPending`, and the difference is deliberate.** The undo test below asks
+    // "did *this session* compose it", because only that session holds the document it was composed
+    // against. This asks "did somebody else do it", which is a question about a *person* — so a
+    // second tab of your own is correctly not flashed, and a peer's batch is flashed whether or not
+    // this session ever had it pending.
+    if (batch.actorId !== this.actorId) {
+      this.nonce += 1;
+      this.remote = touch(this.remote, batch.actorId, batch.events, this.nonce);
+    }
     // ❗Only *our own* accepted commands become undo entries, and `wasPending` is how that is known —
     // `actorId` alone would also match a second tab signed in as the same person, whose edits this
     // session cannot invert because it never held the document they were composed against.

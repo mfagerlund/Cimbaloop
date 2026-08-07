@@ -89,6 +89,24 @@ button {
        indicator that is *only* motion would have to stay. */
     animation: none !important;
   }
+
+  /**
+   * ❗**And `.row__flash` is that indicator, so it stays.** It is the only thing on screen saying a
+   * peer changed this track; switched off entirely, a change you did not make becomes one you cannot
+   * see, which is the whole defect the flash exists to fix. Turning it off is not a neutral
+   * accessibility default here, it is removing the information.
+   *
+   * What reduced motion actually asks for is no *movement*, so this is `steps(1, end)`: full
+   * strength, then gone. No fade, no travel, and it still clears itself — which the global
+   * `animation: none` would not, since that leaves the border at full opacity for ever and stacks up
+   * one per track anybody touches.
+   *
+   * `!important` against `!important` is decided by specificity, and `.row__flash` (0,1,0) beats
+   * `*` (0,0,0).
+   */
+  .row__flash {
+    animation: row-flash 1800ms steps(1, end) forwards !important;
+  }
 }
 
 /* No fixed measure. A step sequencer is as wide as its steps, and the row that reads comfortably
@@ -1081,6 +1099,47 @@ kbd {
   border: 1px solid var(--line);
   border-radius: 8px;
   min-width: max-content;
+  /* Containing block for `.row__flash`, which is out of flow so that decoration cannot change a
+     row's footprint. In this grid a footprint change is an alignment bug, not a style. */
+  position: relative;
+}
+
+/**
+ * Somebody **else** just changed this track — `presence.ts`, `ROADMAP.md` R4.5 item 2.
+ *
+ * ❗**One shot, and nothing schedules it.** The span is mounted with a `key` carrying the actor and
+ * a nonce, so a second remote edit remounts it and the animation runs again from nothing; when it
+ * finishes it is inert. No timer, no `requestAnimationFrame`, no React state per frame — the
+ * scheduler shares this thread and P1 is what a highlight would spend.
+ *
+ * ❗**Hue comes from the actor id by hash** (`actorHue`), so three people are three colours and
+ * nobody's colour changes when one of them leaves. Saturation and lightness are here rather than in
+ * the hash, so the flash can answer the theme without the model knowing there is a screen.
+ *
+ * ❗`pointer-events: none` — the row underneath is the instrument, and a decoration that eats a
+ * press is worse than no decoration.
+ */
+.row__flash {
+  /* Declared, not only read. `css.test.ts` fails a `var()` with no declaration anywhere, and it is
+     right to: React sets this per element, so a typo on either side would leave every rule reading
+     it dropped whole — the same silent-deletion failure `--head-w` shadowing `--head` produced. */
+  --actor-hue: 200;
+  position: absolute;
+  inset: -1px;
+  border-radius: 8px;
+  pointer-events: none;
+  border: 2px solid hsl(var(--actor-hue) 80% 60%);
+  background: hsl(var(--actor-hue) 80% 60% / 0.16);
+  animation: row-flash 900ms ease-out forwards;
+}
+
+@keyframes row-flash {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
 }
 
 .row--muted {

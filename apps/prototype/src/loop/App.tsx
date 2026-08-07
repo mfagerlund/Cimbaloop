@@ -1070,6 +1070,7 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
         showText={showText}
         hushed={hushed}
         onHush={setHushed}
+        remote={collab.remote}
         silent={silent}
         section={{ name: current.name, hue: current.hue }}
         soloed={soloed}
