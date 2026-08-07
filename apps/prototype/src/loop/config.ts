@@ -10,11 +10,21 @@
  *
  * Three sources, most specific first:
  *
- *  1. **`?server=` in the query**, which is also the *only* thing needed to run a two-browser
- *     session: open the same URL in Firefox and Chrome and they are in the same room. It is
- *     remembered, so a reload does not drop back to offline halfway through a session.
+ *  1. **`?server=` in the query.** Remembered, so a reload does not drop back to offline halfway
+ *     through a session.
  *  2. **`VITE_CIMBALOOP_SERVER`** at build time, for a deployment.
  *  3. Nothing.
+ *
+ * ❗**`?server=` alone does NOT put two browsers in the same room, and this file claimed it did.**
+ * The room is the open song's `projectId`, and a browser with no song of its own mints a starter beat
+ * with a fresh one — so two browsers pointed at one server sat in two rooms, each correctly reporting
+ * `just you`, showing different music. Reported within minutes of the first real two-browser attempt.
+ * It survived a two-tab test because tabs of one browser share `localStorage` and therefore boot the
+ * same `projectId`: **the cheap version of the test could not fail**, which is the whole lesson —
+ * two windows is not two browsers, and the thing being tested was the thing they shared.
+ *
+ * So the address carries the song as well: `?song=<projectId>`, kept current by `App` as the open
+ * song changes, which is what makes "send them this page's address" true rather than aspirational.
  *
  * ❗`?server=` is deliberately *not* a way to smuggle a token: a token in a URL is a token in a
  * history file, in a referrer header and in whatever the browser syncs. The token comes from the
@@ -77,6 +87,41 @@ export function serverConfig(location?: { search: string }, storage?: Storage): 
     url: acceptableServer(remembered) ?? acceptableServer(env('VITE_CIMBALOOP_SERVER')),
     token: env('VITE_CIMBALOOP_TOKEN'),
   };
+}
+
+/**
+ * The same charset the server validates with (`wire.ts`'s `isProjectId`). Checked here too, because
+ * this value is about to become a room name and the query string is the least trusted input there is.
+ */
+const PROJECT_ID = /^[A-Za-z][A-Za-z0-9]{1,63}$/;
+
+/** Which song the address is asking for, if it is asking for one. */
+export function requestedSong(location?: { search: string }): string | null {
+  const search = location?.search ?? globalThis.location?.search ?? '';
+  const asked = new URLSearchParams(search).get('song');
+  return asked !== null && PROJECT_ID.test(asked) ? asked : null;
+}
+
+/**
+ * Put the open song in the address bar without touching history.
+ *
+ * ❗**`replaceState`, never `pushState`.** Switching songs is not navigation — a back button that
+ * walked you through every song you had opened this session, rejoining each room on the way, would be
+ * a worse answer to "go back" than doing nothing. And the point of writing it at all is that the
+ * address is the thing you send somebody, so it has to describe what is on screen *now*.
+ */
+export function rememberSong(projectId: string, history?: History, location?: Location): void {
+  const h = history ?? globalThis.history;
+  const l = location ?? globalThis.location;
+  if (h === undefined || l === undefined) return;
+  const url = new URL(l.href);
+  if (url.searchParams.get('song') === projectId) return;
+  url.searchParams.set('song', projectId);
+  try {
+    h.replaceState(h.state, '', url.toString());
+  } catch {
+    /* a sandboxed frame may refuse; the room still works, the link just does not carry */
+  }
 }
 
 /** Leave the room and stop reconnecting — the "work offline" button's whole implementation. */

@@ -12,7 +12,7 @@
  * who is in the room is a bigger question than R4 needs to answer — one with a privacy shape to it
  * and no obvious place to get a name from. Two people can see there are two of them.
  */
-import type { JSX } from 'react';
+import { type JSX, useState } from 'react';
 import { forgetServer } from './config.ts';
 import type { Collab } from './useCollab.ts';
 
@@ -29,7 +29,7 @@ export function roomState(collab: Collab): { text: string; tone: string; title: 
         tone: 'chip--on',
         title:
           collab.peers <= 1
-            ? 'Connected. Nobody else has this song open — send them this page’s address and they will.'
+            ? 'Connected. Nobody else has this song open — press copy link and send it to them.'
             : `Connected, with ${collab.peers - 1} other${collab.peers === 2 ? '' : 's'} editing the same song.`,
       };
     case 'connecting':
@@ -49,6 +49,7 @@ export function roomState(collab: Collab): { text: string; tone: string; title: 
 }
 
 export function Room({ collab }: RoomProps): JSX.Element | null {
+  const [copied, setCopied] = useState(false);
   if (!collab.enabled) return null;
   const { text, tone, title } = roomState(collab);
   return (
@@ -60,6 +61,27 @@ export function Room({ collab }: RoomProps): JSX.Element | null {
             teaches people to stop reading it, and this one matters exactly when it is not 0. */}
         {collab.pending > 0 && <span className="room__pending">{collab.pending}</span>}
       </span>
+      {collab.status === 'live' && (
+        // ❗**The one affordance that makes a room joinable**, and it is here because the alternative
+        // was a sentence in a tooltip telling people to copy the address bar — which was also *false*
+        // until `?song=` existed, since the address named the server and not the song. Reported as
+        // two browsers showing different songs and both saying `just you`.
+        <button
+          type="button"
+          className="room__copy"
+          title="Copy this song's address. Anyone who opens it joins this room and edits this song with you."
+          onClick={() => {
+            void navigator.clipboard
+              ?.writeText(globalThis.location?.href ?? '')
+              .then(() => setCopied(true))
+              // A refused clipboard is not worth a banner — the address bar still has it, and the
+              // label not changing is the honest report that the button did nothing.
+              .catch(() => setCopied(false));
+          }}
+        >
+          {copied ? 'link copied' : 'copy link'}
+        </button>
+      )}
       {collab.status === 'failed' && (
         // ❗The escape hatch, and it is not a nicety: with a server configured and unreachable the
         // editor accepts no edits at all, so without this the only way back to a working app is to

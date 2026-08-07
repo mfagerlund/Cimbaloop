@@ -3050,7 +3050,8 @@ kbd {
   text-align: center;
 }
 
-.room__leave {
+.room__leave,
+.room__copy {
   height: 1.25rem;
   padding: 0 0.35rem;
   border: 1px solid var(--line-strong);
@@ -3061,7 +3062,8 @@ kbd {
   cursor: pointer;
 }
 
-.room__leave:hover {
+.room__leave:hover,
+.room__copy:hover {
   border-color: var(--lit);
   color: var(--ink);
 }

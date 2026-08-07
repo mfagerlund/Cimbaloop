@@ -625,6 +625,35 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
   does not miss. `gain` stays in the tile catalogue and out of every palette, because offering it
   would be offering a route to a 100% that sounds wrong.
 
+- **🛑 TWO TABS IS NOT TWO BROWSERS — THEY SHARE `localStorage`, WHICH WAS THE THING UNDER TEST.**
+  R4's relay was verified in "two browsers" that were two tabs of one Chrome profile: the peer count
+  went to 2, an edit crossed each way, and it proved nothing. The room is the open song's
+  `projectId`; a browser with no song of its own mints a starter beat with a fresh one; two tabs of
+  one profile read the *same* mirror and therefore boot the *same* id. In two genuinely separate
+  browsers each joined its own room, each correctly reported **just you**, and they showed different
+  music — reported within minutes of the first real attempt, and the cheap test could not have failed.
+  **When a test uses one instance to stand in for two, list what that instance is holding in common
+  before believing the result** — here it was the entire input to the thing being tested.
+  Two consequences worth keeping apart:
+  - **The fix is that the address carries the song**, `?song=<projectId>`, kept current by
+    `rememberSong` (`replaceState`, never `pushState` — switching songs is not navigation, and a back
+    button that rejoined every room you had visited is a worse answer to "go back" than none). The
+    shelf is the second route and already worked: with a server configured the library lists the
+    *server's* songs, so opening one is joining its room.
+  - ❗**`config.ts` had documented the false claim in prose** — *"open the same URL in Firefox and
+    Chrome and they are in the same room"* — and `Room.tsx`'s tooltip told people to *"send them this
+    page's address"*. Both were written before the feature existed and both read as descriptions of
+    it. **A docblock is not evidence**, and a tooltip that promises a capability is a spec somebody
+    will hold you to; the tooltip is now a `copy link` button, because an affordance is the only form
+    of that promise that cannot be wrong.
+  Guard: `config.test.ts`, which tests `requestedSong`/`rememberSong` and then scans `App.tsx` for the
+  two lines that connect them — the room seeded from the address, and the refusal to adopt a room that
+  is not this browser's own song (`save` writes under `mine.projectId`, so adopting into a room
+  somebody sent you writes a *different* project and rejoins the same empty one: a retry loop that
+  publishes your song as a side effect and never reports that the link points at nothing). Both
+  negative controls run, and the first one's regex was tightened after its control showed it matching
+  across lines.
+
 - **🛑 A FAILURE THE APP ANSWERS BY ITSELF MUST NOT ALSO BE REPORTED, AND `setError` ONLY EVER SETS.**
   R4's first boot against a server: the browser holds a song the server has never seen, joins, is told
   `missing`, writes the project, rejoins, and is live — two round trips, no user involvement, and

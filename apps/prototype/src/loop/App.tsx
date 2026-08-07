@@ -52,7 +52,7 @@ import { fileNameFor, loadSong, readSong, saveSong, serialiseSong } from './stor
 import { importedProject, renameProject } from './library.ts';
 import { useLibrary } from './useLibrary.ts';
 import { Library } from './Library.tsx';
-import { serverConfig } from './config.ts';
+import { rememberSong, requestedSong, serverConfig } from './config.ts';
 import { httpStore } from './httpStore.ts';
 import { useCollab } from './useCollab.ts';
 import { useSong } from './useSong.ts';
@@ -143,7 +143,18 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
    * joining another**, and the new room's document does not exist locally until the join lands — so
    * reading the id off a document that is about to be replaced is reading it off the wrong one.
    */
-  const [roomId, setRoomId] = useState<string>(booted.projectId);
+  /**
+   * ❗**The address wins over the mirror**, and that is what makes a room shareable at all. Without
+   * it every browser joined the project *it* was already holding, so two people at one server sat in
+   * two rooms, each correctly reporting `just you` and showing different music. Two tabs of one
+   * browser could not reveal it — they share `localStorage`, so they share the id.
+   *
+   * The requested id is not adopted into `booted`: the join returns the room's real document, so the
+   * screen shows this browser's own song for the length of one round trip and then the shared one.
+   * Writing it into the local document first would mean guessing, and guessing wrong is a song
+   * replaced by a stranger's.
+   */
+  const [roomId, setRoomId] = useState<string>(() => requestedSong() ?? booted.projectId);
 
   const collab = useCollab({
     url: server.url,
@@ -258,6 +269,13 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
    * specifically: an `'unreadable'` document on the server must **not** be overwritten by whatever
    * this browser happens to be holding, which is how a stale tab silently reverts somebody's work.
    *
+   * ❗**Only a room that IS this browser's own song may be created**, and once the address can name a
+   * room that condition stops being automatic. `save` writes `mine` under `mine.projectId`, so
+   * adopting into a room somebody sent us would write a *different* project and rejoin the same empty
+   * one — a retry loop that publishes your song as a side effect and never reports the real problem,
+   * which is that the link points at nothing. A link to a song that is not there is a dead end, and
+   * saying so is the whole of the correct behaviour.
+   *
    * ❗The song and the store are read from a **ref**, so this effect depends only on the fault and
    * the room. Depending on `song` would re-run it on every keystroke; closing over the first `song`
    * would write whatever the session booted with — the staleness this codebase has paid for four
@@ -269,6 +287,10 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
     if (collab.fault !== 'missing') return;
     let live = true;
     const { song: mine, save, retry } = adopting.current;
+    if (mine.projectId !== roomId) {
+      setError(`this link points at a song this server does not have (${roomId})`);
+      return;
+    }
     void save(mine, new Date().toISOString()).then((written) => {
       if (live && written !== null) retry();
     });
@@ -276,6 +298,16 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
       live = false;
     };
   }, [collab.fault, roomId]);
+
+  /**
+   * Keep the address describing what is on screen, so it is a thing you can send somebody.
+   *
+   * ❗Only while there is a server. Offline, a `?song=` would be a link to a project id that exists
+   * in exactly one browser — an invitation to a room nobody can enter, which is worse than no link.
+   */
+  useEffect(() => {
+    if (collab.enabled) rememberSong(roomId);
+  }, [collab.enabled, roomId]);
   /**
    * Which panel is open — see `Menu`.
    *
