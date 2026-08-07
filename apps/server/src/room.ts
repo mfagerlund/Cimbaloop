@@ -7,6 +7,11 @@
  * because the client's sequence *n* holds facts the server will hand somebody else's sequence *n*.
  * The reverse — stored and not broadcast — is recovered by the next `join`, which reads the tail.
  *
+ * ❗**Persisting is the event append, and only that.** The head row is a checkpoint written by
+ * `checkpoint`, on a one-second interval and at the lifecycle transitions — see `checkpointed` for
+ * what that buys and `Rooms.open` for how the gap is closed. Invariant 3 is untouched by the change:
+ * what a client applies is a batch, and the batch is on disk before it leaves.
+ *
  * So `execute` returns the batch and does **not** send it. `io.ts` sends what this returns, and the
  * ordering is a property of the call, not of a convention two files share.
  *
@@ -24,6 +29,8 @@ import {
   type SongEvent,
   PROTOCOL_VERSION,
   ProjectAuthority,
+  checkSong,
+  evolve,
   readSong,
   serialiseSong,
 } from './core.ts';
@@ -60,8 +67,25 @@ export class Room {
   readonly projectId: ProjectId;
   private readonly db: Db;
   private readonly authority: ProjectAuthority;
-  /** The highest sequence known to be on disk. Anything at or below it must not be written twice. */
+  /** The highest sequence known to be in the event tail. Anything at or below must not be written twice. */
   private persisted: number;
+  /**
+   * The sequence the **head row** is materialised at. Never above `persisted`, usually below it.
+   *
+   * ❗**The gap is the whole point and it is not a risk.** The durable record is the tail, written per
+   * command before anything is broadcast; the head is a checkpoint that saves a reopening process
+   * from replaying from the beginning. Measured (`bench.mts`): a head write is ~60% of a command's
+   * cost and, worse, a whole document of write bandwidth — 115 kB for a large song, per painted step.
+   * Deferring it to once a second collapses that by however many commands arrive in a second, which
+   * after the client's drag coalescing is about ten.
+   */
+  private checkpointed: number;
+  /**
+   * When the newest committed batch landed — what the head row's `updated_at` becomes when it is
+   * next written. ❗Not `now` at checkpoint time: the row answers "when was this song last touched",
+   * and a checkpoint is not a touch.
+   */
+  private touched: string;
   /**
    * ❗A room that failed to commit is **not** reusable, and the in-memory authority is why: it has
    * already advanced past the batch the database refused, so it would go on numbering from a
@@ -69,10 +93,23 @@ export class Room {
    */
   private broken = false;
 
-  constructor(projectId: ProjectId, db: Db, song: Song, sequence: number, tail: readonly EventRow[]) {
+  constructor(
+    projectId: ProjectId,
+    db: Db,
+    song: Song,
+    sequence: number,
+    tail: readonly EventRow[],
+    /**
+     * Where the head row actually sits, when it is behind `sequence` because `Rooms.open` replayed
+     * the tail over it. Defaulted to "already current", which is the only other possibility.
+     */
+    checkpoint: { sequence: number; touched: string } = { sequence, touched: new Date().toISOString() },
+  ) {
     this.projectId = projectId;
     this.db = db;
     this.persisted = sequence;
+    this.checkpointed = checkpoint.sequence;
+    this.touched = checkpoint.touched;
     this.authority = new ProjectAuthority(song, {
       sequence,
       answered: tail.map((row) => [row.commandId, toEnvelope(row)] as const),
@@ -91,44 +128,73 @@ export class Room {
     // be marked broken by a retry that behaved exactly as designed.
     if (result.sequence <= this.persisted) return result;
 
-    const snapshot = this.authority.snapshot();
     const at = new Date().toISOString();
-    const document = serialiseSong(snapshot.song, at);
     try {
-      this.db.commit(
-        this.projectId,
-        {
-          sequence: result.sequence,
-          schemaVersion: snapshot.song.schemaVersion,
-          name: snapshot.song.name,
-          createdAt: snapshot.song.createdAt,
-          // ❗The **row's** `updated_at`, not the document's. `updatedAt` is one of `Song`'s frozen
-          // fields, so no accepted event may move it and a room that stamped it would be handing
-          // every replica a document differing from its own by one field for ever. The shelf wants
-          // "when was this last touched" and the row is where that lives; the document keeps the
-          // answer the library's `write` last gave it.
-          updatedAt: at,
-          bytes: document.length,
-          document,
-        },
-        {
-          sequence: result.sequence,
-          commandId: result.commandId,
-          actorId: result.actorId,
-          events: JSON.stringify(result.events),
-          // ❗The command as it arrived, and this is the only moment it can be captured. `result` is
-          // the *resolved* batch — apply-then-diff, whole entities — so by the time anything
-          // downstream sees a row, the intent is gone unless it was written here.
-          command: JSON.stringify(env.command),
-          committedAt: at,
-        },
-      );
+      // ❗**The batch alone.** The head row is written by `checkpoint`, on a timer and at the
+      // transitions — see `checkpointed`. What invariant 3 requires is that the *events* are durable
+      // before they are broadcast, and they are: this line is what the caller's broadcast waits on.
+      this.db.appendEvent(this.projectId, {
+        sequence: result.sequence,
+        commandId: result.commandId,
+        actorId: result.actorId,
+        events: JSON.stringify(result.events),
+        // ❗The command as it arrived, and this is the only moment it can be captured. `result` is
+        // the *resolved* batch — apply-then-diff, whole entities — so by the time anything
+        // downstream sees a row, the intent is gone unless it was written here.
+        command: JSON.stringify(env.command),
+        committedAt: at,
+      });
     } catch (e) {
       this.broken = true;
       throw new RoomFailed(this.projectId, (e as Error).message);
     }
     this.persisted = result.sequence;
+    this.touched = at;
     return result;
+  }
+
+  /** Is the head row behind the tail? */
+  get dirty(): boolean {
+    return !this.broken && this.checkpointed < this.persisted;
+  }
+
+  /**
+   * Materialise the head row at the tail's current end. Returns whether it wrote.
+   *
+   * ❗**Idempotent and cheap when clean**, because it is called on a one-second interval across every
+   * live room. A room nobody has edited since the last tick costs one integer comparison.
+   *
+   * ❗**A failure here breaks the room, exactly as a failed commit does.** The head would otherwise
+   * stay at a sequence while the authority went on numbering past it, and the next process to open
+   * the project would replay a tail whose beginning it could not reach. Same reasoning as `execute`:
+   * the in-memory authority has already moved.
+   */
+  checkpoint(): boolean {
+    if (!this.dirty) return false;
+    const snapshot = this.authority.snapshot();
+    const document = serialiseSong(snapshot.song, this.touched);
+    try {
+      this.db.putHead({
+        projectId: this.projectId,
+        sequence: this.persisted,
+        schemaVersion: snapshot.song.schemaVersion,
+        name: snapshot.song.name,
+        createdAt: snapshot.song.createdAt,
+        // ❗The **row's** `updated_at`, not the document's. `updatedAt` is one of `Song`'s frozen
+        // fields, so no accepted event may move it and a room that stamped it would be handing
+        // every replica a document differing from its own by one field for ever. The shelf wants
+        // "when was this last touched" and the row is where that lives; the document keeps the
+        // answer the library's `write` last gave it.
+        updatedAt: this.touched,
+        bytes: document.length,
+        document,
+      });
+    } catch (e) {
+      this.broken = true;
+      throw new RoomFailed(this.projectId, (e as Error).message);
+    }
+    this.checkpointed = this.persisted;
+    return true;
   }
 
   /**
@@ -187,12 +253,37 @@ export class Rooms {
     const found = readSong(head.document);
     if (!found.ok) return { ok: false, reason: 'unreadable', detail: found.error };
 
+    // ❗**The head is a checkpoint, not the present.** Everything committed after it is in the tail,
+    // and replaying it here is what lets `Room.execute` skip the head write. Normally this is a
+    // second or two of edits; after a crash it is whatever the last checkpoint missed.
+    const ahead = this.db.eventsAfter(projectId, head.sequence);
+    let song = found.song;
+    // ❗**Guarded, because `JSON.parse` throws and so does `evolve`.** An unguarded replay turns one
+    // unparseable row into an exception out of `open` — which reaches a socket handler, where the
+    // room is refused for a reason nobody can read and the project is unopenable rather than
+    // reported. `unreadable` is already the answer for a head that will not parse; a tail that will
+    // not parse is the same answer.
+    try {
+      for (const row of ahead) song = evolve(song, JSON.parse(row.events) as SongEvent[]);
+    } catch (e) {
+      return { ok: false, reason: 'unreadable', detail: `replaying the tail: ${(e as Error).message}` };
+    }
+    const last = ahead.length === 0 ? null : ahead[ahead.length - 1]!;
+
+    // ❗**Checked, not trusted** — the same rule `readSong` is here for, and stronger. R3's finding
+    // was that applying events wholesale bypasses every verb and clamp at once, so a replay is
+    // exactly the shape that must not be taken on faith; these rows have been sitting on disk where
+    // an older build or a `sqlite3` shell could reach them.
+    const wrong = checkSong(song);
+    if (wrong.length > 0) return { ok: false, reason: 'unreadable', detail: `replaying the tail: ${wrong.join('; ')}` };
+
     const room = new Room(
       projectId,
       this.db,
-      found.song,
-      head.sequence,
+      song,
+      last === null ? head.sequence : last.sequence,
       this.db.recentEvents(projectId, RETAIN),
+      { sequence: head.sequence, touched: last === null ? head.updatedAt : last.committedAt },
     );
     this.live.set(projectId, room);
     this.idleSince.delete(projectId);
@@ -231,6 +322,44 @@ export class Rooms {
     }
     this.members.delete(projectId);
     this.idleSince.set(projectId, now);
+    // ❗The moment the last person leaves, not at eviction. A room sits idle for `idleMs` — a minute
+    // by default, and configurable upward — and for all of it `heads()` would be showing the shelf a
+    // name and a timestamp from before the session's last edits.
+    this.flush(projectId);
+  }
+
+  /**
+   * Checkpoint one room, dropping it if the write fails. **Never throws**, because every caller is a
+   * lifecycle path — a disconnect handler, an interval, shutdown — where an exception would take
+   * something unrelated with it.
+   *
+   * ❗Discarding on failure is safe rather than resigned: the tail is intact and the head is behind,
+   * which is the exact state `open` reconstructs from. Nothing is lost, and the next join pays for it.
+   */
+  private flush(projectId: string): boolean {
+    const room = this.live.get(projectId);
+    if (room === undefined) return false;
+    try {
+      return room.checkpoint();
+    } catch {
+      this.discard(projectId);
+      return false;
+    }
+  }
+
+  /**
+   * Write the head row for every room whose tail has moved — the periodic half of the deferral, run
+   * from a one-second interval in `io.ts`. Returns how many rooms were written.
+   *
+   * ❗**A time bound rather than a count, and the difference is convergence.** "Checkpoint every N
+   * commands" leaves a room that stops at N−1 stale for ever; a room that is dirty at a tick is
+   * always written at that tick. What the window buys is bounded by how many commands arrive inside
+   * it, which the client's drag coalescing already caps at about ten a second per editor.
+   */
+  checkpointAll(): number {
+    let wrote = 0;
+    for (const projectId of [...this.live.keys()]) if (this.flush(projectId)) wrote += 1;
+    return wrote;
   }
 
   /** Evict every room that has been empty for `idleMs`. Returns how many went. */
@@ -238,6 +367,9 @@ export class Rooms {
     let gone = 0;
     for (const [projectId, since] of [...this.idleSince]) {
       if (now - since < idleMs) continue;
+      // Belt and braces: `left` already flushed this room, and a room can only have become dirty
+      // since then if somebody edited it, which would have cleared `idleSince`.
+      this.flush(projectId);
       this.live.delete(projectId);
       this.idleSince.delete(projectId);
       gone += 1;

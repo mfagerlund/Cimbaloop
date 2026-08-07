@@ -99,6 +99,13 @@ export function sqliteStore(db: Db, rooms: Rooms): ServerStore {
         // ❗Off the **columns**, not by parsing 60 documents to read four fields from each. That is
         // what the denormalised head row is for, and it is also why `list` can answer while a room is
         // mid-commit: under WAL a reader does not wait for the writer.
+        //
+        // ❗**Deliberately not overlaid with live rooms, unlike `read`.** A listing may be up to one
+        // checkpoint stale in `name`, `updatedAt` and `bytes` for a song somebody has open right now.
+        // Taking those from the authority instead would mean serialising every live document to learn
+        // `bytes` — the exact cost the deferral exists to avoid — to freshen a shelf entry by a
+        // second. `left` checkpoints the moment the last person leaves, so a song nobody is editing is
+        // never stale, which is every song in the list that anyone is reading it to find.
         const value: SongSummary[] = db.heads().map((h) => ({
           projectId: h.projectId as ProjectId,
           name: h.name,
@@ -114,10 +121,11 @@ export function sqliteStore(db: Db, rooms: Rooms): ServerStore {
 
     async read(projectId): Promise<Outcome<Song | null>> {
       try {
-        // ❗A **live** room's document wins over the row when one is open. They agree after every
-        // commit, so this is not a correctness fix — it is the one case where the row could be a
-        // commit behind, if a `read` interleaves a broadcast that has not returned. Reading the
-        // authority makes "what is on the shelf" and "what is in the room" the same answer.
+        // ❗A **live** room's document wins over the row when one is open, and since the head row
+        // became a deferred checkpoint this is load-bearing rather than belt-and-braces. The row can
+        // now be up to a second of edits behind by design (`db.ts`), so reading it for an open project
+        // would hand the shelf a document the room has already moved past. Asking the authority makes
+        // "what is on the shelf" and "what is in the room" the same answer, always.
         const open = rooms.peek(projectId);
         if (open !== null) return { ok: true, value: open.snapshot().song };
         const head = db.head(projectId);

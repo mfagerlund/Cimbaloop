@@ -19,7 +19,8 @@
     "spike:c": "vitest run spikes/c-parsing",
     "spike:browser": "vite --config spikes/vite.config.ts",
     "prototype": "vite --config apps/prototype/vite.config.ts",
-    "soak": "vite --config apps/prototype/vite.config.ts --open /soak.html"
+    "soak": "vite --config apps/prototype/vite.config.ts --open /soak.html",
+    "bench": "node --disable-warning=ExperimentalWarning apps/server/bench.mts"
   },
   "devDependencies": {
     "@types/node": "^26.1.2",

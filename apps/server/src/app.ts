@@ -84,6 +84,12 @@ export function createCimbaloop(opts: ServerOptions): Cimbaloop {
     },
     async close() {
       await io.close();
+      // ❗**Between the sockets closing and the database, and in that order.** A shutdown is the one
+      // moment the head row can be brought exactly level with its tail, and it is worth doing: without
+      // it every restart begins by replaying up to a second of edits into every project somebody had
+      // open. Nothing would be *lost* either way — the tail is the durable record — but a clean stop
+      // should leave a clean checkpoint. After `io.close()` so no command can land mid-write.
+      rooms.checkpointAll();
       db.close();
     },
   };

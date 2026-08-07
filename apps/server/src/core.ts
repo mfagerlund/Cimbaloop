@@ -30,7 +30,7 @@ export {
 export { envelope } from '../../prototype/src/loop/authority.ts';
 export { type SongCommand } from '../../prototype/src/loop/commands.ts';
 export { newSeed } from '../../prototype/src/loop/song.ts';
-export { type SongEvent } from '../../prototype/src/loop/events.ts';
+export { type SongEvent, evolve } from '../../prototype/src/loop/events.ts';
 export { type ProjectId, type Song, checkSong, newId, starterSong } from '../../prototype/src/loop/song.ts';
 export { type ReadResult, readSong, serialiseSong } from '../../prototype/src/loop/storage.ts';
 export {

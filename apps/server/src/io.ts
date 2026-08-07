@@ -47,6 +47,8 @@ export interface IoOptions {
   /** How long a room with nobody in it stays in memory. */
   idleMs?: number;
   sweepMs?: number;
+  /** How far the head row may lag its event tail. See the interval below; a knob for tests. */
+  checkpointMs?: number;
   /** Overrides `TAIL_LIMIT`. A knob because the right value depends on batch size, not on taste. */
   tailLimit?: number;
 }
@@ -186,7 +188,25 @@ export function attachIo(http: HttpServer, opts: IoOptions): Server {
   // ❗`unref`, or the interval alone keeps the process alive and every test that starts a server
   // hangs on exit rather than failing.
   sweep.unref();
-  io.on('close', () => clearInterval(sweep));
+
+  /**
+   * ❗**A second interval, an order of magnitude faster, and it is not the sweep's job.** The sweep
+   * bounds *memory* by evicting empty rooms; this bounds how far the head row may lag its tail. They
+   * run at different rates for different reasons, and folding the checkpoint into a 60-second sweep
+   * would mean a minute of stale names on the shelf and a minute of replay after a crash.
+   *
+   * One second: see `Room.checkpointed`. The window's value is the number of commands that arrive
+   * inside it, and the client caps a drag at about ten a second — so this is where the return stops
+   * growing. It also matches the trade `db.ts` already accepts under `synchronous = NORMAL`, which
+   * prices an OS-level crash at "the last second of edits".
+   */
+  const checkpoint = setInterval(() => rooms.checkpointAll(), opts.checkpointMs ?? 1_000);
+  checkpoint.unref();
+
+  io.on('close', () => {
+    clearInterval(sweep);
+    clearInterval(checkpoint);
+  });
 
   return io;
 }

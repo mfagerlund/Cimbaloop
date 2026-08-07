@@ -1,9 +1,17 @@
 /**
  * The durable half of the authority — `specs/collaboration-protocol.md` §10.
  *
- * A **materialised current document plus an event tail**, not replay-from-origin event sourcing. The
- * head row is the song; the event table is what lets a browser that missed three batches catch up
- * without re-downloading the whole thing.
+ * A **materialised document plus an event tail**, not replay-from-origin event sourcing. The head row
+ * is the song as of its own `sequence`; the event table is what lets a browser that missed three
+ * batches catch up without re-downloading the whole thing.
+ *
+ * ❗**The head row is a checkpoint, and it is normally behind.** `Room.execute` appends the batch and
+ * nothing else; `Room.checkpoint` materialises the document about once a second and at the lifecycle
+ * transitions. So the tail is the durable record and the head is an optimisation on reopening — which
+ * is why `project_head.sequence` is not decoration, and why anything reading the row must either
+ * replay what follows it (`Rooms.open`) or ask a live room instead (`store.read` via `Rooms.peek`).
+ * Measured in `bench.mts`: the head write was ~60% of a command and, more to the point, a whole
+ * document of write bandwidth per painted step — 115 kB on a large song.
  *
  * ## Why `node:sqlite` and not a client/server database
  *
@@ -25,11 +33,15 @@
  *
  * ## What is not here
  *
- * §10 lists a third table, `ProjectSnapshot`. It is deliberately not created: `project_head` **is** a
- * current snapshot, always, so the snapshot recovery path reads it directly. A historical snapshot
- * table only earns its keep once the event log is trimmed and old sequences must still be reachable,
- * and nothing trims the log yet. Creating an empty table now would be a promise the code does not
- * keep.
+ * §10 lists a third table, `ProjectSnapshot`. It is deliberately not created: `project_head` is a
+ * snapshot at a known sequence, and the tail after it is short, so the recovery path reads the row and
+ * replays the remainder. A historical snapshot table only earns its keep once the event log is trimmed
+ * and old sequences must still be reachable, and nothing trims the log yet. Creating an empty table
+ * now would be a promise the code does not keep.
+ *
+ * §10's single `commit` transaction is also gone, and its absence is the deferral. It existed so a head
+ * could never claim a sequence whose batch was missing; a head that is *behind* claims nothing it
+ * cannot back up, so the property it protected is preserved by the ordering rather than by atomicity.
  */
 import { DatabaseSync } from 'node:sqlite';
 
@@ -136,20 +148,33 @@ export interface Db {
   head(projectId: string): HeadRow | null;
   heads(): HeadRow[];
   /**
-   * Write the document with no event — how a project is created and how a whole-document replace
-   * (import, duplicate, the library's `write`) lands. `sequence` is unchanged.
+   * Write the document. Two callers, and they mean different things by it.
+   *
+   * A whole-document replace — how a project is created, and how an import or the library's `write`
+   * lands — omits `sequence`, leaving it where it is. `Room.checkpoint` passes one, because that is
+   * precisely what it is recording: how far the materialised document has caught up.
+   *
+   * ❗The two must not overlap, and `store.writeUnlessLive` is what keeps them apart: a replace that
+   * landed while a room was live would leave a foreign document sitting under a sequence whose tail
+   * would then be replayed on top of it.
    */
   putHead(row: Omit<HeadRow, 'sequence'> & { sequence?: number }): void;
   removeHead(projectId: string): void;
   /**
-   * The one transaction §10 asks for: the head row and its batch, or neither.
+   * The batch alone, leaving the head where it is.
    *
-   * ❗The caller must not have broadcast yet. Invariant 3 is "persisted before broadcast", and the
-   * reason is that a batch a client applied and the server then failed to store is a divergence no
-   * later message can repair — the client's sequence *n* holds facts the server will hand somebody
-   * else's sequence *n*.
+   * ❗**The head row is a materialised view and this is what makes that literal.** It carries its own
+   * `sequence`, so a head behind the tail is not damage — it is a checkpoint, and the document is
+   * recovered by `evolve`ing the events after it. Nothing is at risk from the lag: the *event* is the
+   * durable record and it is still written per command, before any broadcast, so invariant 3 holds
+   * unchanged.
+   *
+   * ❗Not atomic with a head write, and it does not need to be. `commit`'s transaction exists so that
+   * a head cannot claim a sequence whose batch is missing; a head that is *behind* claims nothing it
+   * cannot back up. The foreign key is satisfied because a room only ever opens on a project that
+   * already has a head row.
    */
-  commit(projectId: string, head: Omit<HeadRow, 'projectId'>, event: EventRow): void;
+  appendEvent(projectId: string, event: EventRow): void;
   eventsAfter(projectId: string, sequence: number): EventRow[];
   /**
    * The most recent `limit` batches, oldest first — what a restarted process re-learns.
@@ -270,37 +295,16 @@ export function openDb(path: string): Db {
     removeHead(projectId) {
       deleteHead.run(projectId);
     },
-    commit(projectId, head, event) {
-      db.exec('BEGIN IMMEDIATE');
-      try {
-        // ❗Head first. `project_event.project_id` is a foreign key and SQLite checks it at statement
-        // time, not at commit time, so inserting the batch first fails for the one case that has to
-        // work on a cold database — the very first command against a project this process has not
-        // seen. Atomicity is the transaction's job either way; this is about the check's timing.
-        upsertHead.run(
-          projectId,
-          head.sequence,
-          head.schemaVersion,
-          head.name,
-          head.createdAt,
-          head.updatedAt,
-          head.bytes,
-          head.document,
-        );
-        insertEvent.run(
-          projectId,
-          event.sequence,
-          event.commandId,
-          event.actorId,
-          event.events,
-          event.command,
-          event.committedAt,
-        );
-        db.exec('COMMIT');
-      } catch (e) {
-        db.exec('ROLLBACK');
-        throw e;
-      }
+    appendEvent(projectId, event) {
+      insertEvent.run(
+        projectId,
+        event.sequence,
+        event.commandId,
+        event.actorId,
+        event.events,
+        event.command,
+        event.committedAt,
+      );
     },
     eventsAfter(projectId, sequence) {
       return (selectEvents.all(projectId, sequence) as Record<string, unknown>[]).map(toEvent);
