@@ -219,6 +219,155 @@ export function evolve(song: Song, events: readonly SongEvent[]): Song {
   return out;
 }
 
+/**
+ * Deep structural equality, for the one thing that needs it: deciding whether the song still holds
+ * what an undo expects to find.
+ *
+ * ❗Not `JSON.stringify` on both sides. Key order is insertion order, so two structurally identical
+ * parts serialise differently depending on which verb last rebuilt them — the exact defect R1's
+ * acceptance test had, where a song that had merely been read back no longer matched itself.
+ */
+function same(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((x, i) => same(x, b[i]));
+  }
+  const ka = Object.keys(a as object);
+  const kb = Object.keys(b as object);
+  if (ka.length !== kb.length) return false;
+  return ka.every(
+    (k) =>
+      Object.hasOwn(b as object, k) &&
+      same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]),
+  );
+}
+
+/**
+ * Does the song still hold exactly what these events asserted?
+ *
+ * The precondition for undo. `COLLABORATIVE-SEQUENCER.md` §6.1 says undo reverses "the current
+ * user's most recent **applicable** edit", and this is what applicable means: nobody else has
+ * touched what I am about to put back. Without it, undoing my edit to a part somebody else has
+ * since changed would silently delete their work — under a gesture whose entire promise is that it
+ * only affects what *I* did.
+ */
+export function matches(song: Song, events: readonly SongEvent[]): boolean {
+  for (const e of events) {
+    switch (e.kind) {
+      case 'fields.set':
+        for (const [k, v] of Object.entries(e.patch)) {
+          if (!same((song as unknown as Record<string, unknown>)[k], v)) return false;
+        }
+        break;
+      case 'track.set':
+        if (!same(song.tracks.find((t) => t.id === e.track.id), e.track)) return false;
+        break;
+      case 'track.removed':
+        if (song.tracks.some((t) => t.id === e.trackId)) return false;
+        break;
+      case 'track.order':
+        if (!same(song.tracks.map((t) => t.id), [...e.ids])) return false;
+        break;
+      case 'part.set':
+        if (!same(song.parts[e.part.id], e.part)) return false;
+        break;
+      case 'part.removed':
+        if (song.parts[e.partId] !== undefined) return false;
+        break;
+      case 'section.set':
+        if (!same(song.sections.find((s) => s.id === e.section.id), e.section)) return false;
+        break;
+      case 'section.removed':
+        if (song.sections.some((s) => s.id === e.sectionId)) return false;
+        break;
+      case 'section.order':
+        if (!same(song.sections.map((s) => s.id), [...e.ids])) return false;
+        break;
+      case 'arrangement.set':
+        if (!same(song.song, [...e.occurrences])) return false;
+        break;
+    }
+  }
+  return true;
+}
+
+/**
+ * The events that put `before` back, given the events that moved it.
+ *
+ * ❗**This is why an event carries a whole entity.** `COLLABORATIVE-SEQUENCER.md` §4: "a command is
+ * not its own inverse, so each one is stored with the prior state of what it touched. Several edits
+ * are resolvers rather than stored facts — a tie is a request that the model truncates, dragging a
+ * note's end deletes what it drags over, and any cell edit drops the row's Euclidean spelling — so
+ * undoing them has to restore state the command never mentions." With whole-entity events the
+ * inverse is not derived from the command at all; it is read off `before`, so the euclid spelling
+ * and the notes a tie deleted come back without anything having had to record that they existed.
+ */
+export function invert(before: Song, events: readonly SongEvent[]): SongEvent[] {
+  const out: SongEvent[] = [];
+  for (const e of events) {
+    switch (e.kind) {
+      case 'fields.set': {
+        const patch: SongFields = {};
+        for (const k of Object.keys(e.patch) as (keyof SongFields)[]) {
+          // A narrow assignment per key keeps `SongFields`'s types; a loop over `unknown` would not.
+          if (k === 'name') patch.name = before.name;
+          if (k === 'cps') patch.cps = before.cps;
+          if (k === 'base') patch.base = before.base;
+          if (k === 'key') patch.key = before.key;
+        }
+        out.push({ kind: 'fields.set', patch });
+        break;
+      }
+      case 'track.set': {
+        const was = before.tracks.find((t) => t.id === e.track.id);
+        out.push(was === undefined ? { kind: 'track.removed', trackId: e.track.id } : { kind: 'track.set', track: was });
+        break;
+      }
+      case 'track.removed': {
+        const was = before.tracks.find((t) => t.id === e.trackId);
+        if (was !== undefined) out.push({ kind: 'track.set', track: was });
+        break;
+      }
+      case 'track.order':
+        out.push({ kind: 'track.order', ids: before.tracks.map((t) => t.id) });
+        break;
+      case 'part.set': {
+        const was = before.parts[e.part.id];
+        out.push(was === undefined ? { kind: 'part.removed', partId: e.part.id } : { kind: 'part.set', part: was });
+        break;
+      }
+      case 'part.removed': {
+        const was = before.parts[e.partId];
+        if (was !== undefined) out.push({ kind: 'part.set', part: was });
+        break;
+      }
+      case 'section.set': {
+        const was = before.sections.find((s) => s.id === e.section.id);
+        out.push(
+          was === undefined ? { kind: 'section.removed', sectionId: e.section.id } : { kind: 'section.set', section: was },
+        );
+        break;
+      }
+      case 'section.removed': {
+        const was = before.sections.find((s) => s.id === e.sectionId);
+        if (was !== undefined) out.push({ kind: 'section.set', section: was });
+        break;
+      }
+      case 'section.order':
+        out.push({ kind: 'section.order', ids: before.sections.map((s) => s.id) });
+        break;
+      case 'arrangement.set':
+        out.push({ kind: 'arrangement.set', occurrences: before.song });
+        break;
+    }
+  }
+  // ❗Removals last on the way back, because a restored entity may be named by an order event in the
+  // same batch. `diff` emits sets before removals for the same reason, in the other direction.
+  return [...out.filter((e) => !e.kind.endsWith('.removed')), ...out.filter((e) => e.kind.endsWith('.removed'))];
+}
+
 /** Every id an event names, so a test can assert a batch only touches what its command addressed. */
 export function touched(e: SongEvent): readonly string[] {
   switch (e.kind) {

@@ -11,7 +11,7 @@
  * running on every keystroke.
  */
 import { type SongCommand, applyCommand } from './commands.ts';
-import { type SongEvent, diff, evolve } from './events.ts';
+import { type SongEvent, diff, evolve, matches } from './events.ts';
 import { type Ids, type SectionId, type Song, type TrackId, seededIds } from './song.ts';
 
 export const PROTOCOL_VERSION = 1;
@@ -46,7 +46,13 @@ export interface EventEnvelope {
  * — which the UI normally prevents with a disabled control, so seeing it means two peers disagreed
  * about what was reachable.
  */
-export type RejectionReason = 'target_missing' | 'no_effect' | 'protocol_version' | 'frozen_field';
+export type RejectionReason =
+  | 'target_missing'
+  | 'no_effect'
+  | 'protocol_version'
+  | 'frozen_field'
+  /** An undo whose target has been changed by somebody else since — see `UndoCommand.expect`. */
+  | 'stale_target';
 
 export interface Rejection {
   commandId: string;
@@ -104,6 +110,10 @@ export function decide(song: Song, env: CommandEnvelope): Decision {
   }
   const gone = missing(song, env.command);
   if (gone !== null) return no('target_missing', `${gone} is no longer in the song`);
+
+  if (env.command.kind === 'undo' && !matches(song, env.command.expect)) {
+    return no('stale_target', 'somebody else has changed what this undo would put back');
+  }
 
   const next = applyCommand(song, env.command, seededIds(env.seed));
   if (next === song) return no('no_effect', `${env.command.kind} changed nothing`);

@@ -24,6 +24,7 @@ import {
   envelope,
 } from './authority.ts';
 import { type SongCommand, applyCommand } from './commands.ts';
+import { type SongEvent, invert } from './events.ts';
 import { type Replica, accept, newReplica, recover, reject, submit } from './replica.ts';
 import { type SectionId, type Song, type TrackId, seededIds, songDoc, starterSong } from './song.ts';
 
@@ -463,6 +464,102 @@ describe('the properties behind the script', () => {
     w.a = submit(w.a, env);
     expect(w.a.visible, 'the edit was not visible before the round trip').not.toBe(before);
     expect(w.a.confirmed, 'the edit reached confirmed without the authority').toBe(before);
+  });
+});
+
+/**
+ * §6.2 assertion 6, and `COLLABORATIVE-SEQUENCER.md` §6.1.
+ *
+ * ❗**The app's own undo is untouched and that is deliberate.** `history.ts` is a bounded stack of
+ * whole `Song` snapshots, which is correct for one editor and is what the brief sanctions —
+ * "before live collaboration, a conventional bounded command history is sufficient". What follows
+ * proves the *protocol* can carry undo when there is a second person; wiring the editor to it is
+ * R5's job, because a snapshot undo is only wrong once somebody else's edits are in the stack.
+ */
+describe('undo is a new forward edit, not a rewind', () => {
+  /** Run a command and hand back everything an undo of it needs. */
+  function undoable(
+    w: World,
+    actor: 'a' | 'b',
+    cmd: SongCommand,
+  ): { expect: readonly SongEvent[]; inverse: readonly SongEvent[] } {
+    const before = w.authority.snapshot().song;
+    const batch = w.send(actor, cmd) as EventEnvelope;
+    return { expect: batch.events, inverse: invert(before, batch.events) };
+  }
+
+  test('it restores state the forward command never mentioned', () => {
+    // A spread is the sharpest case the brief names: it repaints every cell *and* records a euclid
+    // spelling, so the inverse cannot be derived from the request — only from what was there.
+    const c = ctx();
+    const w = new World(c.song);
+    const was = Object.values(c.song.parts).find((p) => p.trackId === c.drum)!;
+    const u = undoable(w, 'a', { kind: 'row.spread', sectionId: c.section, trackId: c.drum, hits: 5 });
+    w.both();
+    const spread = Object.values(w.authority.snapshot().song.parts).find((p) => p.trackId === c.drum)!;
+    expect(spread.euclid, 'the spread did not record its spelling').not.toBeNull();
+
+    w.send('a', { kind: 'undo', undoing: 'x', expect: u.expect, inverse: u.inverse });
+    w.both();
+    settledAndIdentical(w);
+    const back = Object.values(w.authority.snapshot().song.parts).find((p) => p.trackId === c.drum)!;
+    expect(back.euclid, 'the euclid spelling did not come back').toEqual(was.euclid);
+    expect(back.cells).toEqual(was.cells);
+  });
+
+  test("it leaves somebody else's intervening edit standing", () => {
+    const c = ctx();
+    const w = new World(c.song);
+    const u = undoable(w, 'a', paintAt(c, 1));
+    w.send('b', { kind: 'row.transpose', sectionId: c.section, trackId: c.melody, by: 3 });
+    w.both();
+
+    w.send('a', { kind: 'undo', undoing: 'x', expect: u.expect, inverse: u.inverse });
+    w.both();
+    settledAndIdentical(w);
+
+    const drum = Object.values(w.authority.snapshot().song.parts).find((p) => p.trackId === c.drum)!;
+    expect(drum.cells[1]!.on, "a's paint was not undone").toBe(false);
+    const melody = Object.values(w.authority.snapshot().song.parts).find((p) => p.trackId === c.melody)!;
+    // ❗The whole point. A snapshot rewind would have taken this back too.
+    expect(melody.cells.some((x) => (x.degs ?? []).includes(3)), "b's edit was undone by a's undo").toBe(true);
+  });
+
+  test('it is refused when somebody else has changed what it would put back', () => {
+    const c = ctx();
+    const w = new World(c.song);
+    const u = undoable(w, 'a', paintAt(c, 1));
+    // b edits the *same* part. a's undo would restore a part that no longer reflects b's work.
+    w.send('b', paintAt(c, 6));
+    w.both();
+
+    const refused = w.send('a', { kind: 'undo', undoing: 'x', expect: u.expect, inverse: u.inverse });
+    expect('reason' in refused && refused.reason).toBe('stale_target');
+    w.both();
+    settledAndIdentical(w);
+
+    const drum = Object.values(w.authority.snapshot().song.parts).find((p) => p.trackId === c.drum)!;
+    expect(drum.cells[1]!.on, 'the refused undo applied anyway').toBe(true);
+    expect(drum.cells[6]!.on, "b's edit was clobbered by a refused undo").toBe(true);
+  });
+
+  test('the precondition is what refuses it — without it the undo would delete the other edit', () => {
+    // ❗A negative control for `expect`. Sending the same undo with an empty precondition is
+    // accepted, and it silently reverts b's paint along with a's — which is exactly the failure
+    // `matches` exists to prevent, and the reason the brief says "most recent *applicable* edit".
+    const c = ctx();
+    const w = new World(c.song);
+    const u = undoable(w, 'a', paintAt(c, 1));
+    w.send('b', paintAt(c, 6));
+    w.both();
+
+    w.send('a', { kind: 'undo', undoing: 'x', expect: [], inverse: u.inverse });
+    w.both();
+    const drum = Object.values(w.authority.snapshot().song.parts).find((p) => p.trackId === c.drum)!;
+    expect(drum.cells[1]!.on).toBe(false);
+    expect(drum.cells[6]!.on, 'without the precondition this survives, and the guard is pointless').toBe(
+      false,
+    );
   });
 });
 

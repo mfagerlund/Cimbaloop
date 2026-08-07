@@ -34,6 +34,7 @@
  *    against. Both objects are needed and they are different objects.
  */
 import type { CellControl, ChordEdit, Filter } from './model.ts';
+import { type SongEvent, evolve } from './events.ts';
 import {
   type Ids,
   type PartId,
@@ -138,13 +139,35 @@ export type PartEdit =
 export type PartCommand = PartEdit & { sectionId: SectionId; trackId: TrackId };
 
 /**
+ * Undo, as a **new forward edit** — `COLLABORATIVE-SEQUENCER.md` §6.1, and the one command that
+ * carries facts rather than a request.
+ *
+ * It does not rewind history and it does not restore a snapshot. Both of those reverse other
+ * people's work: a snapshot undo in a shared room takes back every edit made since, and history
+ * rewinding is what invariant 2 forbids. This carries the inverse of one earlier command and is
+ * decided against current state like anything else.
+ *
+ * ❗`expect` is the precondition, and it is what "the current user's most recent **applicable**
+ * edit" means. It holds the events that command produced; if the song no longer matches them,
+ * somebody else has touched what this undo would put back and it is refused rather than allowed to
+ * delete their work under a gesture that promises to affect only mine.
+ */
+export interface UndoCommand {
+  kind: 'undo';
+  /** Which command this reverses. Carried for history and attribution, not used to decide. */
+  undoing: string;
+  expect: readonly SongEvent[];
+  inverse: readonly SongEvent[];
+}
+
+/**
  * Everything a user can do to a song.
  *
  * `SongEdit` is the structural half and already existed (§6.1's "the command exists; the call site
  * skips it"); `PartCommand` is the cell and part vocabulary, which had no serialisable
  * representation at all.
  */
-export type SongCommand = SongEdit | PartCommand;
+export type SongCommand = SongEdit | PartCommand | UndoCommand;
 
 /** Where a command's new ids come from. `seed` is minted by the client — see `newSeed`. */
 export interface CommandMeta {
@@ -177,6 +200,10 @@ export const addedSection = (before: Song, after: Song): SectionId | null =>
  * from "accepted, no change" without a second channel.
  */
 export function applyCommand(song: Song, cmd: SongCommand, ids: Ids = newId): Song {
+  // ❗The `expect` precondition is **not** checked here. `applyCommand` is the semantics; whether a
+  // request is allowed is `decide`'s job, and putting the check in both would be two answers to one
+  // question. A replica reaches this only through `decide` — see `replica.ts`'s `project`.
+  if (cmd.kind === 'undo') return evolve(song, cmd.inverse);
   if (!isPart(cmd)) return applyEdit(song, cmd, ids);
   const { sectionId, trackId } = cmd;
   const at = (f: (l: Parameters<typeof paint>[0], id: string) => ReturnType<typeof paint>): Song =>

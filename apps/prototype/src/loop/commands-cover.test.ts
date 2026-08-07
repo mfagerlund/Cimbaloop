@@ -19,7 +19,7 @@
  */
 import { describe, expect, test } from 'vitest';
 import { type SongCommand, applyCommand } from './commands.ts';
-import { FROZEN, diff, evolve } from './events.ts';
+import { FROZEN, type SongEvent, diff, evolve, invert } from './events.ts';
 import { decide, envelope } from './authority.ts';
 import {
   type PartId,
@@ -39,6 +39,9 @@ interface Ctx {
   sectionB: SectionId;
   partA: PartId;
   occurrence: string;
+  /** What `SETUP` did, for the one command that reverses an earlier one. */
+  priorBefore?: Song;
+  priorEvents?: readonly SongEvent[];
 }
 
 function fixture(): Ctx {
@@ -107,6 +110,15 @@ const CASES: Record<SongCommand['kind'], (c: Ctx) => SongCommand> = {
   'row.repeat': (c) => ({ kind: 'row.repeat', sectionId: c.sectionA, trackId: c.drum, times: 2 }),
   'row.spread': (c) => ({ kind: 'row.spread', sectionId: c.sectionA, trackId: c.drum, hits: 3 }),
   'row.clear': (c) => ({ kind: 'row.clear', sectionId: c.sectionA, trackId: c.drum }),
+
+  // ── undo ──
+  // The only command that carries facts rather than a request. `SETUP` runs the edit it reverses.
+  undo: (c) => ({
+    kind: 'undo',
+    undoing: 'pre',
+    expect: c.priorEvents ?? [],
+    inverse: invert(c.priorBefore ?? c.song, c.priorEvents ?? []),
+  }),
 };
 
 /**
@@ -117,6 +129,9 @@ const CASES: Record<SongCommand['kind'], (c: Ctx) => SongCommand> = {
 const SETUP: Partial<Record<SongCommand['kind'], (c: Ctx) => SongCommand>> = {
   'cell.clearControl': (c) => ({ kind: 'cell.set', sectionId: c.sectionA, trackId: c.drum, step: 0, patch: { gain: 0.5 } }),
   'cell.reset': (c) => ({ kind: 'cell.set', sectionId: c.sectionA, trackId: c.drum, step: 0, patch: { gain: 0.5 } }),
+  // A resolver, deliberately: a spread repaints the row *and* records a euclid spelling, so undoing
+  // it has to restore state the forward command never mentioned.
+  undo: (c) => ({ kind: 'row.spread', sectionId: c.sectionA, trackId: c.drum, hits: 3 }),
 };
 
 const KINDS = Object.keys(CASES) as SongCommand['kind'][];
@@ -137,7 +152,7 @@ describe('§6.2 — every command, end to end', () => {
     // The `Record` type already enforces this at compile time; the run-time count is here so that a
     // reader can see the number, and so the suite fails loudly rather than shrinking silently if the
     // union is ever widened to `string`.
-    expect(KINDS).toHaveLength(35);
+    expect(KINDS).toHaveLength(36);
     expect(new Set(KINDS).size).toBe(KINDS.length);
   });
 
@@ -146,7 +161,12 @@ describe('§6.2 — every command, end to end', () => {
       const prepared = (): { ctx: Ctx; cmd: SongCommand } => {
         const ctx = fixture();
         const setup = SETUP[kind];
-        if (setup !== undefined) ctx.song = applyCommand(ctx.song, setup(ctx), seededIds('pre'));
+        if (setup !== undefined) {
+          const before = ctx.song;
+          ctx.song = applyCommand(before, setup(ctx), seededIds('pre'));
+          ctx.priorBefore = before;
+          ctx.priorEvents = diff(before, ctx.song);
+        }
         return { ctx, cmd: CASES[kind](ctx) };
       };
 
