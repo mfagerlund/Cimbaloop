@@ -18,10 +18,10 @@
  * edits anything; the loop plays behind it, which is the point.
  */
 import { type CSSProperties, type JSX, useCallback, useEffect, useState } from 'react';
-import { type HistoryEntry, type Names, type Told, actorTag, describeCommand, logTime } from './chronicle.ts';
+import { type HistoryEntry, type Names, type Told, describeCommand, logTime } from './chronicle.ts';
 import { type HttpStoreOptions, serverHistory } from './httpStore.ts';
 import { Modal } from './Info.tsx';
-import { actorHue } from './presence.ts';
+import { actorHue, assignedName } from './presence.ts';
 
 /** How many entries to ask for. The server clamps at `MAX_HISTORY` (500) whatever this says. */
 export const HISTORY_LIMIT = 200;
@@ -115,12 +115,14 @@ export function History({ entries, ready, error, actorId, names, onRefresh, onCl
           Every edit anyone has made to this song, as recorded by the server. It is a record, not a
           route back — undo is the way to take something out, and it is a new edit like any other.
         </p>
-        {/* ❗Said before anyone reads a name off a line and concludes something about a person. R4
-            has no accounts: an actor is one browser tab's session, so the same human across two
-            visits is two of them, and two people who never met can look equally anonymous. */}
+        {/* ❗Said before anyone reads a name off a line and concludes something about a person. The
+            name is real in the sense that matters — the server derived it from a secret only that
+            tab holds, so nobody can write an edit under somebody else's — and it is *not* an
+            account: the same human across two visits is two of them. Both halves have to be said,
+            because the first one on its own reads as "we know who did this". */}
         <p className="lib__where">
-          Nobody is signed in yet, so each colour is one <em>session</em> — one browser, from opening
-          the song to closing it — and not a person.
+          Nobody is signed in yet. Each name is one <em>tab’s session</em> — assigned, not chosen,
+          and gone when the tab closes — so it says which browser made an edit and not which person.
         </p>
 
         <div className="lib__tools">
@@ -149,11 +151,14 @@ export function History({ entries, ready, error, actorId, names, onRefresh, onCl
                 style={{ '--actor-hue': actorHue(entry.actorId) } as CSSProperties}
                 title={
                   entry.actorId === actorId
-                    ? 'This browser, this session.'
-                    : `Another session — the same colour that flashes on the grid when they edit. Its id is ${entry.actorId}.`
+                    ? `This browser, this session — ${assignedName(entry.actorId)}.`
+                    : `${assignedName(entry.actorId)} — another session, and the same colour that flashes on the grid when they edit. Its id is ${entry.actorId}.`
                 }
               >
-                {entry.actorId === actorId ? 'you' : actorTag(entry.actorId)}
+                {/* ❗The name is *assigned*, not chosen, and is a pure function of the id
+                    (`presence.ts`) — so it is the same words on everybody's screen with nothing
+                    stored, nothing sent and nothing to moderate. */}
+                {entry.actorId === actorId ? 'you' : assignedName(entry.actorId)}
               </span>
               <Line told={describeCommand(entry.command, names)} />
               <span className="hist__seq">#{entry.sequence}</span>

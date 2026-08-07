@@ -26,10 +26,19 @@ import { io, type Socket } from 'socket.io-client';
 import type { CommandEnvelope, EventEnvelope, Rejection, Snapshot } from './authority.ts';
 import type { TimeSample } from './sync.ts';
 
-/** What a join hands back: the batches this replica has missed, or a whole document to restart from. */
-export type InitialSync =
+/**
+ * What a join hands back: the batches this replica has missed, or a whole document to restart from —
+ * and, either way, **who the server says this connection is**.
+ *
+ * ❗`actorId` rides the join rather than arriving on its own event, because a client needs it before
+ * it can build a single envelope and an event would race the `connect` handler that does the
+ * joining. It is optional in the type only so a session pointed at a server from before R4's
+ * identity work degrades to "I do not know who I am" rather than to a crash; see `session.ts`.
+ */
+export type InitialSync = { actorId?: string } & (
   | { kind: 'tail'; sequence: number; events: readonly EventEnvelope[] }
-  | { kind: 'snapshot'; snapshot: Snapshot };
+  | { kind: 'snapshot'; snapshot: Snapshot }
+);
 
 export type Unsubscribe = () => void;
 
@@ -59,6 +68,16 @@ export interface CollaborationTransport {
 export interface TransportOptions {
   url: string;
   token?: string | undefined;
+  /**
+   * This browser's actor secret — `identity.ts`. The server derives an actor id from it and pins
+   * that id to the connection for its whole life.
+   *
+   * ❗**Not the same kind of thing as `token`, and they are separate fields for that reason.** The
+   * token is one shared secret for the whole server and says *may you talk to it*; this one is per
+   * browser session and says *who you are*. A server may require the second without the first, and
+   * in development it does exactly that.
+   */
+  actor?: string | undefined;
   /** Injected by the tests so a failure is a failing test rather than a hanging one. */
   timeoutMs?: number;
   /**
@@ -98,7 +117,14 @@ export class TransportError extends Error {
 export function socketTransport(opts: TransportOptions): CollaborationTransport {
   const timeout = opts.timeoutMs ?? 10_000;
   const socket: Socket = io(opts.url, {
-    auth: opts.token === undefined ? {} : { token: opts.token },
+    // ❗**In `auth`, so it is replayed on every reconnection.** Socket.IO re-sends the handshake auth
+    // each time it reconnects, which is what makes a derived identity stable across a dropped
+    // connection with nothing stored on either side. Sending the secret as a first message instead
+    // would leave a window in which the server had a connection it could not attribute.
+    auth: {
+      ...(opts.token === undefined ? {} : { token: opts.token }),
+      ...(opts.actor === undefined ? {} : { actor: opts.actor }),
+    },
     // ❗Websocket first. The default begins with HTTP long-polling and upgrades, which works and adds
     // a round trip plus a window in which the first messages take the slower path — on a transport
     // whose whole job is to make somebody else's edit appear promptly.
@@ -148,13 +174,15 @@ export function socketTransport(opts: TransportOptions): CollaborationTransport 
     },
     async join(projectId, afterSequence) {
       const reply = await emit('join', { projectId, afterSequence });
+      const who = typeof reply['actorId'] === 'string' ? { actorId: reply['actorId'] } : {};
       return reply['kind'] === 'tail'
         ? {
+            ...who,
             kind: 'tail',
             sequence: reply['sequence'] as number,
             events: reply['events'] as EventEnvelope[],
           }
-        : { kind: 'snapshot', snapshot: reply['snapshot'] as Snapshot };
+        : { ...who, kind: 'snapshot', snapshot: reply['snapshot'] as Snapshot };
     },
     async submit(env) {
       await emit('command', env);

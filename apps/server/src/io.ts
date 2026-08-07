@@ -18,6 +18,13 @@
  *  - `time()` → two server stamps. The fourth, added by R4.5, and the only one that is not about a
  *    project at all: it needs no room, carries no body and reads nothing. See the handler.
  *
+ * ## Two middlewares, and they answer different questions
+ *
+ * The token answers *may you talk to this server*; the identity answers *who are you*. Both run on
+ * the handshake, the second one whether or not the first is configured — see below, and `actor.ts`
+ * for why a secret is derived rather than registered. The consequence for every handler here is one
+ * line: `whoIs(socket)` is a fact, not a claim, and a command that disagrees with it is refused.
+ *
  * ❗**The sender gets its own batch back over the broadcast, not privately**, and `accept` is what
  * makes that safe: a batch at or below `confirmedSequence` moves the document nothing but still
  * clears the command from `pending`. One path, and the replica already had the idempotence.
@@ -33,6 +40,7 @@
  */
 import type { Server as HttpServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
+import { deriveActor, sameActor } from './actor.ts';
 import type { ProjectId } from './core.ts';
 import { REMEMBER_MS, RoomFailed, type Rooms } from './room.ts';
 import { checkEnvelope, isProjectId } from './wire.ts';
@@ -59,6 +67,17 @@ interface Joined {
   projectId: ProjectId;
 }
 
+/**
+ * What the handshake decided this connection is, for the connection's whole life.
+ *
+ * ❗**On the socket, not in a map keyed by socket id.** A reconnection is a new socket that presents
+ * the same secret and derives the same actor, so there is nothing to carry across and nothing to
+ * expire — and a map would be a third lifetime to keep in step with `where` and Socket.IO's own.
+ */
+interface Who {
+  actorId: string;
+}
+
 export function attachIo(http: HttpServer, opts: IoOptions): Server {
   const { rooms, token, origins } = opts;
   const idleMs = opts.idleMs ?? 5 * 60_000;
@@ -77,6 +96,37 @@ export function attachIo(http: HttpServer, opts: IoOptions): Server {
     const offered = (socket.handshake.auth as { token?: unknown } | undefined)?.token;
     next(typeof offered === 'string' && offered === token ? undefined : new Error('unauthorised'));
   });
+
+  /**
+   * ❗**A second middleware, and the two answer different questions.** The token above answers *may
+   * you talk to this server*; this answers *who are you*, and it runs even when there is no token at
+   * all. Folding them into one would tie identity to authorisation, so a development server with the
+   * token unset would go back to accepting whatever `actorId` a client claimed — which is the exact
+   * configuration everything gets written and demonstrated in.
+   *
+   * ❗**Refused rather than assigned a fresh actor.** Minting one here for a connection that offered
+   * nothing would work and would put the id in a place the client cannot reach without another
+   * round trip — and, worse, would make "I sent no identity" indistinguishable from "I sent a good
+   * one" at every call site downstream. A missing identity is a client that has not been updated,
+   * and saying so is more useful than papering over it.
+   */
+  io.use((socket, next) => {
+    const offered = (socket.handshake.auth as { actor?: unknown } | undefined)?.actor;
+    const actorId = deriveActor(offered);
+    if (actorId === null) {
+      next(new Error(offered === undefined ? 'this server needs an identity' : 'that is not an actor secret'));
+      return;
+    }
+    (socket.data as Who).actorId = actorId;
+    next();
+  });
+
+  /** The pinned identity. Never `undefined` past the middleware above, which is what the throw says. */
+  const whoIs = (socket: Socket): string => {
+    const actorId = (socket.data as Partial<Who>).actorId;
+    if (actorId === undefined) throw new Error('a socket reached a handler without an identity');
+    return actorId;
+  };
 
   const where = new WeakMap<Socket, Joined>();
 
@@ -122,12 +172,18 @@ export function attachIo(http: HttpServer, opts: IoOptions): Server {
       where.set(socket, { projectId: body.projectId as ProjectId });
       rooms.joined(body.projectId);
 
+      // ❗**The join ack is where a client learns who it is, and it is the only place.** The browser
+      // holds a secret and never derives an id from it (`identity.ts`): a client asserting even its
+      // own id is the thing this phase removes, so leaving it able to compute one is a door left
+      // open for tidiness. It rides the join rather than a `connection` emit because an emit races
+      // the client's own `connect` handler, and the join is the first thing that handler does.
+      const actorId = whoIs(socket);
       const tail = after === 0 ? [] : opened.room.eventsAfter(after);
       const contiguous = after > 0 && (tail.length === 0 || tail[0]!.sequence === after + 1);
       if (contiguous && tail.length <= tailLimit) {
-        reply({ ok: true, kind: 'tail', sequence: opened.room.snapshot().sequence, events: tail });
+        reply({ ok: true, actorId, kind: 'tail', sequence: opened.room.snapshot().sequence, events: tail });
       } else {
-        reply({ ok: true, kind: 'snapshot', snapshot: opened.room.snapshot() });
+        reply({ ok: true, actorId, kind: 'snapshot', snapshot: opened.room.snapshot() });
       }
       announce(body.projectId);
     });
@@ -142,6 +198,23 @@ export function attachIo(http: HttpServer, opts: IoOptions): Server {
       const checked = checkEnvelope(raw);
       if (!checked.ok) {
         reply({ ok: false, error: checked.error });
+        return;
+      }
+      /**
+       * ❗**Signed by the connection that sent it, or it does not happen.** `checkEnvelope` is a
+       * *shape* judgement by design and says so; this is the semantic one, and it is the whole of
+       * what identity buys — without it `actor_id` is a field a client fills in, and the history
+       * panel R4.5 shipped is a log of self-reported authorship.
+       *
+       * ❗**Refused, never rewritten.** Stamping the pinned id over the claim would be more
+       * forgiving and would break the client silently in the one place it matters: `session.ts`
+       * decides "was this batch mine" by comparing `batch.actorId` with its own, so an edit
+       * committed under a different actor than the sender believes would drop out of its undo stack
+       * and flash as somebody else's on its own screen. A rejection is legible; a rewrite is a
+       * divergence between two things that must agree.
+       */
+      if (!sameActor(checked.value.actorId, whoIs(socket))) {
+        reply({ ok: false, error: 'a command must be signed by the connection that sends it' });
         return;
       }
       const opened = rooms.open(at.projectId);

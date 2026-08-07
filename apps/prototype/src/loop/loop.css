@@ -3056,13 +3056,21 @@ kbd {
 /* ❗The same hue the grid flashes when that session edits (`presence.ts`, `--actor-hue`). One person,
    one colour, on both surfaces — a log whose colours disagreed with the flash would be worse than a
    log with no colour, because the flash is what teaches the mapping. */
+/* ❗Sized for the widest assigned name there is, and it grew from `3rem` when R4 replaced the
+   four-character tag with two words (`presence.ts`). A fixed column rather than one that sizes to
+   its content, for the same reason the row head is: a column whose width depends on which name it
+   drew puts the description in a different place on every line. Ellipsised rather than wrapped,
+   because a two-line name would make the rows disagree about their own height. */
 .hist__who {
   flex: none;
-  width: 3rem;
+  width: 9.5rem;
   color: hsl(var(--actor-hue) 65% 68%);
   text-align: center;
   border-radius: 4px;
   background: hsl(var(--actor-hue) 60% 50% / 0.14);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Yours reads as a word rather than a tag: it is the one row you never have to identify. */
@@ -3244,6 +3252,20 @@ kbd {
 .room__pending--busy {
   visibility: visible;
   transition: visibility 0s 400ms;
+}
+
+/* Who you are in this room — assigned, and the same hue the grid flashes when somebody else edits.
+   Not a button: there is nothing to press, because the name is not chosen. */
+.room__me {
+  height: 1.25rem;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 0.4rem;
+  border-radius: 5px;
+  background: hsl(var(--actor-hue) 60% 50% / 0.16);
+  color: hsl(var(--actor-hue) 65% 68%);
+  font: 11px/1 var(--sans);
+  white-space: nowrap;
 }
 
 .room__leave,

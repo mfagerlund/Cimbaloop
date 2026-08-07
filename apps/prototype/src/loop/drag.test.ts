@@ -68,7 +68,14 @@ function rig(song = base()): Rig {
     },
     onClose: none,
     join(): Promise<InitialSync> {
-      return Promise.resolve({ kind: 'snapshot', snapshot: { song, sequence: 0, applied: [] } });
+      // ❗`actorId` is not decoration here: the session refuses to send without one, because the
+      // server is the only thing that says who a client is (`identity.ts`). A rig that omitted it
+      // would make every count in this file pass at zero.
+      return Promise.resolve({
+        actorId: 'a0000000000000rig',
+        kind: 'snapshot',
+        snapshot: { song, sequence: 0, applied: [] },
+      });
     },
     submit(env: CommandEnvelope): Promise<void> {
       sent.push(env);

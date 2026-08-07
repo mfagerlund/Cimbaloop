@@ -12,7 +12,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import type { SongEvent } from './events.ts';
-import { NO_TOUCHES, actorHue, targetsOf, touch } from './presence.ts';
+import { NO_TOUCHES, actorHue, assignedName, targetsOf, touch } from './presence.ts';
 import type { Occurrence, Part, Section, Track } from './song.ts';
 
 const SRC = dirname(fileURLToPath(import.meta.url));
@@ -118,6 +118,49 @@ describe('the colour', () => {
     const ids = Array.from({ length: 8 }, (_, i) => `a-${i}${'x'.repeat(i)}`);
     const hues = new Set(ids.map(actorHue));
     expect(hues.size, 'two people in one room sharing a colour is the whole failure').toBe(ids.length);
+  });
+});
+
+describe('the assigned name', () => {
+  const room = Array.from({ length: 8 }, (_, i) => `a${i}${'0'.repeat(15)}`);
+
+  test('is two words from the closed lists, and stable for an actor', () => {
+    expect(assignedName('a-nina')).toBe(assignedName('a-nina'));
+    expect(assignedName('a-nina')).toMatch(/^[a-z]+ [a-z]+$/);
+  });
+
+  test('is assigned rather than typed, which is the entire moderation surface', () => {
+    // ❗There is no route by which a person's text reaches this. The name is a pure function of an
+    // id the server derived, so a school deployment has nothing to review and nothing to delete —
+    // and no schema anywhere has a column for a display name.
+    const names = new Set(Array.from({ length: 2_000 }, (_, i) => assignedName(`a${i}`)));
+    const words = new Set([...names].flatMap((n) => n.split(' ')));
+    expect(words.size).toBeLessThanOrEqual(128);
+    for (const w of words) expect(w, w).toMatch(/^[a-z]+$/);
+  });
+
+  test('spreads a realistic room across distinct names', () => {
+    expect(new Set(room.map(assignedName)).size).toBe(room.length);
+  });
+
+  test('🛑 the name and the colour are independent, which is what breaks a tie', () => {
+    // ❗Names collide — about 0.4% for six people, and there is no discriminator suffix because
+    // `zesty otter 2` reads as a bug to anyone who has not been told the rule. The colour is what
+    // disambiguates, so it must not be derived from the same hash: one hash sliced twice would make
+    // two actors who share a name share a colour as well, precisely when the tie-break is needed.
+    //
+    // Measured as a correlation rather than asserted: over many ids, a shared name must not imply a
+    // shared hue.
+    const ids = Array.from({ length: 20_000 }, (_, i) => `a${i.toString(16).padStart(16, '0')}`);
+    const byName = new Map<string, number[]>();
+    for (const id of ids) {
+      const n = assignedName(id);
+      byName.set(n, [...(byName.get(n) ?? []), actorHue(id)]);
+    }
+    const sharing = [...byName.values()].filter((hues) => hues.length > 1);
+    expect(sharing.length, 'the fixture must actually produce collisions to test them').toBeGreaterThan(0);
+    const identical = sharing.filter((hues) => new Set(hues).size === 1).length;
+    expect(identical / sharing.length).toBeLessThan(0.05);
   });
 });
 

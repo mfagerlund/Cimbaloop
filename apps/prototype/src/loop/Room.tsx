@@ -12,8 +12,9 @@
  * who is in the room is a bigger question than R4 needs to answer — one with a privacy shape to it
  * and no obvious place to get a name from. Two people can see there are two of them.
  */
-import { type JSX, useState } from 'react';
+import { type CSSProperties, type JSX, useState } from 'react';
 import { forgetServer } from './config.ts';
+import { actorHue, assignedName } from './presence.ts';
 import type { Collab } from './useCollab.ts';
 
 export interface RoomProps {
@@ -88,6 +89,23 @@ export function Room({ collab, onSync, canSync, syncedMs, onLog }: RoomProps): J
           {collab.pending > 0 ? collab.pending : ''}
         </span>
       </span>
+      {collab.status === 'live' && collab.actorId !== null && (
+        // ❗**What everybody else sees you called, on your own screen.** The name is assigned and
+        // derived from the id (`presence.ts`), so it costs nothing to show and is the same words in
+        // the log, in the flash and here. Without it the log's colours name people who have no way
+        // of knowing which one they are — "the amber otter did it" is only useful to a room where
+        // the amber otter also knows.
+        //
+        // ❗Not a text field. A name nobody types is a name nobody has to moderate, which is the
+        // whole reason anonymous mode can be the default in a school.
+        <span
+          className="room__me"
+          style={{ '--actor-hue': actorHue(collab.actorId) } as CSSProperties}
+          title={`Everyone in this room sees your edits under this name and this colour. It is assigned, it lasts as long as this tab, and it is not stored anywhere. Your id is ${collab.actorId}.`}
+        >
+          {assignedName(collab.actorId)}
+        </span>
+      )}
       {collab.status === 'live' && (
         // ❗**The one affordance that makes a room joinable**, and it is here because the alternative
         // was a sentence in a tooltip telling people to copy the address bar — which was also *false*

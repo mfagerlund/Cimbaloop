@@ -17,8 +17,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { io } from 'socket.io-client';
+import { newSecret } from '../../prototype/src/loop/identity.ts';
 import { CollabSession, type SessionState } from '../../prototype/src/loop/session.ts';
 import { socketTransport } from '../../prototype/src/loop/transport.ts';
+import { deriveActor } from './actor.ts';
 import { type Cimbaloop, createCimbaloop } from './app.ts';
 import { type Song, serialiseSong, starterSong } from './core.ts';
 
@@ -70,9 +72,15 @@ async function seed(rig: Rig, name: string, token?: string): Promise<Song> {
   return song;
 }
 
-function open(rig: Rig, projectId: string, token?: string): CollabSession {
+/**
+ * ❗**A distinct secret per session, because these tests are the "two browsers" the identity work is
+ * for.** Two sessions sharing one secret derive one actor, and every test below that asks whether a
+ * peer's edit is distinguishable from your own would be comparing a thing to itself — the same
+ * failure `config.ts` records from two tabs sharing `localStorage`, one layer down.
+ */
+function open(rig: Rig, projectId: string, token?: string, actor = newSecret()): CollabSession {
   const session = new CollabSession({
-    transport: socketTransport({ url: rig.url, token, timeoutMs: 4_000 }),
+    transport: socketTransport({ url: rig.url, token, actor, timeoutMs: 4_000 }),
     projectId,
   });
   sessions.push(session);
@@ -272,7 +280,7 @@ describe('what the transport can lose', () => {
       const reply = (await raw.call('command', {
         protocolVersion: bad.note.startsWith('a protocol') ? 99 : 1,
         commandId: `cprobe${i}`,
-        actorId: 'aprobe',
+        actorId: raw.actorId,
         seed: bad.seed ?? 'abc123',
         baseSequence: bad.baseSequence ?? 0,
         command: bad.command,
@@ -302,7 +310,7 @@ describe('catching up', () => {
     for (const step of [0, 1, 2, 3]) a.send({ kind: 'cell.paint', sectionId, trackId, step, on: true });
     await settled(a);
 
-    const probe = socketTransport({ url: rig.url, timeoutMs: 4_000 });
+    const probe = socketTransport({ url: rig.url, actor: newSecret(), timeoutMs: 4_000 });
     await new Promise<void>((resolve) => probe.onOpen(() => resolve()));
 
     // ❗A client with **no base** always gets a snapshot, whatever the log holds: `afterSequence: 0`
@@ -327,7 +335,12 @@ describe('catching up', () => {
     // than races against. At the 300 ms default the other client's edit and the reconnection are
     // both a few milliseconds of work and the ordering is whatever the machine decides that run.
     const a = new CollabSession({
-      transport: socketTransport({ url: rig.url, timeoutMs: 4_000, reconnectionDelayMs: 1_200 }),
+      transport: socketTransport({
+        url: rig.url,
+        actor: newSecret(),
+        timeoutMs: 4_000,
+        reconnectionDelayMs: 1_200,
+      }),
       projectId: song.projectId,
     });
     sessions.push(a);
@@ -515,9 +528,13 @@ describe('the clock', () => {
  * exactly why the malformed-input tests must not go through it. A client that can only send valid
  * commands proves nothing about a server's handling of invalid ones.
  */
-function socketRaw(url: string) {
-  const socket = io(url, { transports: ['websocket'], forceNew: true });
+function socketRaw(url: string, actor = newSecret()) {
+  const socket = io(url, { transports: ['websocket'], forceNew: true, auth: { actor } });
   return {
+    // ❗Exposed so a probe can sign its envelopes with the id this connection actually has. A
+    // malformed-input test whose commands are refused for the *wrong* reason — an unsigned envelope
+    // rather than a broken one — passes for any server at all.
+    actorId: deriveActor(actor)!,
     connected: new Promise<void>((resolve) => socket.on('connect', () => resolve())),
     call: (event: string, payload: unknown): Promise<unknown> =>
       new Promise((resolve) => socket.emit(event, payload, resolve)),

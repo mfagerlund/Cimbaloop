@@ -19,6 +19,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SongCommand } from './commands.ts';
+import { actorSecret } from './identity.ts';
 import { NO_TOUCHES } from './presence.ts';
 import { CollabSession, type SessionState } from './session.ts';
 import type { ClockSync } from './sync.ts';
@@ -74,7 +75,12 @@ export function useCollab({ url, token, projectId }: CollabOptions): Collab {
       return;
     }
     const live = new CollabSession({
-      transport: socketTransport({ url, token }),
+      // ❗**Read here rather than passed in, and it is a synchronous read on purpose.** `actorSecret`
+      // mints or recalls 128 bits from `sessionStorage`; it makes no request, so there is no promise
+      // to resume from and none of the "anything read after an `await` must be read from a live
+      // source" hazard this codebase has paid for four times. The id it stands for arrives from the
+      // server on the join ack.
+      transport: socketTransport({ url, token, actor: actorSecret(url) }),
       projectId,
     });
     session.current = live;

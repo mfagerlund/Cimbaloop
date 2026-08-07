@@ -496,12 +496,24 @@ everything built here sits on it.
     data-protection question; a mode that collects nothing avoids it rather than answering it. Built
     second, anonymous ends up defined as "named with the name blanked out", which leaks — session
     ids, log rows, `updatedAt`.
+    ✅ **BUILT 2026-08-08.** A browser holds a 128-bit secret in `sessionStorage`, scoped to the
+    server's origin; the server derives `actor_id` from it in the handshake and pins it to the
+    connection, and **every envelope must carry the pinned id or it is refused**. There is no actor
+    table, no mint endpoint and no stored name: derivation gives the same guarantee with no state,
+    and the display name is a pure function of the id over two closed word lists, so every peer
+    computes the same words without asking. `identity.ts`, `actor.ts`, `identity.test.ts` on both
+    sides. Deviation from the line above, stated rather than smoothed: the name is per **actor**,
+    not per room. An actor is already per tab-session, so it does not outlive one; per-room names
+    would additionally make the log ambiguous, which costs more than the linkability they buy at
+    this scale.
   - **Named** — Google sign-in; `actor_id` becomes the account id and the log gets real names.
   - ❗**A display name is untrusted input, exactly like a project id** — charset, length, and checked
     at the authority rather than at the renderer, because the renderer is not the only reader.
-  - ❗**Today a client may assert any `actor_id`.** That is honest under a shared-token perimeter and
-    dishonest the moment the log is evidence about who broke the chorus. This is the point at which
-    the permission matrix below stops being optional.
+    ▸ Not yet reached: anonymous names are assigned rather than typed, so there is no untrusted name
+    on the wire at all. This becomes live with the named half, and the check has to exist before the
+    first typed name does.
+  - ~~❗**Today a client may assert any `actor_id`.**~~ ✅ Closed 2026-08-08 by the above. The
+    permission matrix is no longer waiting on a way to know who anybody is.
 
 - ❗**Decide where the package boundary falls, first.** R3 deferred `packages/sequencer-model` with
   its enabler proved (the edit core links no AGPL code and boots in plain Node) and one question

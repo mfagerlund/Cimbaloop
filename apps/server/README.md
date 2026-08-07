@@ -38,17 +38,53 @@ shares, and the one thing it guards is everybody's songs.
 
 ## What the authorisation model actually is
 
-Two mechanisms, and neither is an account system:
+Three mechanisms, and none of them is an account system:
 
 - **A token at the perimeter.** One shared secret for the whole server, compared timing-safely, on
   both doors — the HTTP API and the socket handshake. It answers *may you talk to this server*.
 - **A project id is a capability.** `newId('g')` is 64 bits from `getRandomValues`, so a project is
   reachable by anyone holding its id and by nobody else. The same posture as an unlisted link.
+- **An actor id is derived, not asserted.** See below. It answers *who are you*, which is a different
+  question from either of the first two and is checked whether or not a token is set.
 
 There is no owner, no permission matrix and no way to make a project private *from* someone who is
 already past the token. `ROADMAP.md` R4's signoff asks for that matrix and this does not provide it —
 see the scope note there. For a handful of people who already share a secret, it is the right amount;
 for anything else it is not, and the fix is accounts rather than a tighter token.
+
+## Identity — anonymous, and it is the default on purpose
+
+A browser holds one thing: a **128-bit secret**, minted by `identity.ts` into `sessionStorage` and
+scoped to the server's origin. It presents that in the socket handshake auth, `actor.ts` derives
+`a` + 16 hex of `SHA-256("cimbaloop/actor/1:" + secret)`, and that id is pinned to the connection for
+its whole life. **Every command envelope must carry the pinned id or it is refused** — the one claim
+the whole mechanism exists to make, and `identity.test.ts` drives a bare socket to prove it, because
+the shipping client structurally cannot forge one.
+
+What that buys, and what it does not:
+
+- The history panel became a record of who actually made an edit rather than of who *said* they did.
+  Before it, anybody past the token could sign an edit as anybody.
+- It is **not** an account. The secret lives in `sessionStorage`, so it survives a reload and dies
+  with the tab: two visits by one person are two actors and nothing links them.
+- ❗**No PII, no consent flow, and nothing stored.** There is no actor table, no mint endpoint and no
+  display-name column. The name shown in the log and in the room chip is *assigned* — a pure function
+  of the id over two closed 64-word lists (`presence.ts`), so every peer computes the same words
+  without asking and there is nothing to moderate or delete. Under-13s plus a Google sign-in is a
+  school data-protection question; this mode avoids it rather than answering it, which is why
+  `ROADMAP.md` says build it first.
+
+Derivation rather than registration was chosen against a `POST /api/identity` on three counts: a mint
+is a request that can fail and, unlike the socket, has no reconnect policy; a row per tab is a table
+of exactly what anonymous mode exists not to keep; and every endpoint that hands out a credential is
+another place to get authorisation wrong.
+
+❗**Identity is required even with `CIMBALOOP_TOKEN` unset**, and the two checks are separate
+middlewares for that reason. Folding them together would leave development — the configuration
+everything gets written and demonstrated in — accepting whatever `actorId` a client claimed.
+
+❗The HTTP library API does **not** take an identity yet. It is still token-only, because nothing
+there is owned by anybody; that changes with the permission matrix.
 
 ## Storage
 

@@ -116,10 +116,71 @@ export function touch(current: Touches, actorId: string, events: readonly SongEv
  * function knowing there is a screen.
  */
 export function actorHue(actorId: string): number {
+  return Math.abs(fnv(`hue:${actorId}`)) % 360;
+}
+
+function fnv(text: string): number {
   let h = 0x811c9dc5;
-  for (let i = 0; i < actorId.length; i += 1) {
-    h ^= actorId.charCodeAt(i);
+  for (let i = 0; i < text.length; i += 1) {
+    h ^= text.charCodeAt(i);
     h = Math.imul(h, 0x01000193);
   }
-  return Math.abs(h) % 360;
+  return h;
+}
+
+/**
+ * Two word lists, 64 each, so a name is one of 4 096.
+ *
+ * ❗**Curated and closed, because "assigned rather than typed" is the whole moderation surface.**
+ * R4's identity note asks for a display name nobody chooses; a name nobody chooses is a name nobody
+ * has to review. The moment a text field appears, a school deployment acquires a moderation problem
+ * and this project acquires the job of solving it.
+ *
+ * Nouns are animals and instruments; adjectives are colours and temperaments. Nothing here is a
+ * body, a nationality or a judgement, and the lists are deliberately dull.
+ */
+const ADJECTIVES = [
+  'amber', 'azure', 'brave', 'bright', 'calm', 'cedar', 'clever', 'copper',
+  'coral', 'crimson', 'curious', 'dusty', 'eager', 'early', 'emerald', 'fleet',
+  'frosty', 'gentle', 'ginger', 'golden', 'grassy', 'hazel', 'honest', 'indigo',
+  'ivory', 'jade', 'jolly', 'keen', 'lilac', 'lively', 'lucky', 'mellow',
+  'merry', 'minty', 'misty', 'noble', 'olive', 'opal', 'patient', 'pearl',
+  'plum', 'quick', 'quiet', 'rapid', 'ruby', 'rustic', 'saffron', 'sandy',
+  'scarlet', 'silver', 'slate', 'snowy', 'sonic', 'spry', 'steady', 'sunny',
+  'swift', 'teal', 'tidy', 'topaz', 'velvet', 'violet', 'warm', 'zesty',
+] as const;
+
+const NOUNS = [
+  'otter', 'heron', 'badger', 'marten', 'lynx', 'wren', 'finch', 'raven',
+  'magpie', 'kestrel', 'osprey', 'puffin', 'curlew', 'hare', 'fox', 'stoat',
+  'ibex', 'tapir', 'gecko', 'newt', 'moth', 'beetle', 'cricket', 'dragonfly',
+  'salmon', 'perch', 'eel', 'seal', 'dolphin', 'narwhal', 'walrus', 'vole',
+  'cello', 'viola', 'banjo', 'ukulele', 'marimba', 'kalimba', 'sitar', 'koto',
+  'harp', 'oboe', 'flute', 'piccolo', 'clarinet', 'bassoon', 'trumpet', 'tuba',
+  'timpani', 'snare', 'cymbal', 'gong', 'shaker', 'tabla', 'djembe', 'bodhran',
+  'theremin', 'moog', 'rhodes', 'mellotron', 'organ', 'lute', 'mandolin', 'zither',
+] as const;
+
+/**
+ * What to call an actor — assigned, never typed, and computed rather than stored.
+ *
+ * ❗**A pure function of the id, so no name is kept anywhere.** The server holds no names, the
+ * database has no column for one, and every peer arrives at the same words for the same actor
+ * without asking. That is not a saving; it is the privacy posture. A stored display name is a field
+ * that has to be transmitted, validated as untrusted input, moderated and eventually deleted, and
+ * anonymous mode exists so that none of that has to be true.
+ *
+ * ❗**Names collide, and the colour is what disambiguates.** Six people in a room have about a 0.4%
+ * chance of sharing one, and there is no discriminator suffix on purpose — a `zesty otter 2` reads
+ * as a bug to everyone who has not been told the rule. `actorHue` is hashed separately, so two
+ * actors sharing a name almost certainly do not share a colour.
+ *
+ * ❗**Different seeds for the name and the hue, so they are independent.** One hash sliced twice
+ * would make colour a function of name; two actors named alike would then also *look* alike, which
+ * is the one case where the tie-break has to hold.
+ */
+export function assignedName(actorId: string): string {
+  const a = ADJECTIVES[Math.abs(fnv(`adj:${actorId}`)) % ADJECTIVES.length];
+  const n = NOUNS[Math.abs(fnv(`noun:${actorId}`)) % NOUNS.length];
+  return `${a} ${n}`;
 }

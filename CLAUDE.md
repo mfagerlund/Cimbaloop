@@ -122,7 +122,7 @@ node tools/ingest/sound-census.mjs                        # → corpus/sound-cen
 | `docs/R3-FINDINGS.md` | **R3's write-up** — the gap recounted, the three findings, what was measured, what was tried and rejected, and the five things R3 did not settle |
 | `docs/R4-FINDINGS.md` | **R4's write-up** — what the relay cost, where it left the spec (§11's `connect()` was a guess and wrong), what was rejected, the one defect only a browser could find, and the six things R4 did not settle |
 | `docs/LOAD.md` | **What the relay costs, measured** — per-command cost, capacity, the bounds that are not CPU, and the three ways the benchmark measured itself before it measured the server. Reproduce with `npm run bench` (`apps/server/bench.mts`) |
-| `apps/server/` | The relay. `db.ts` is the schema (`project_head` = the materialised document **as of its own `sequence`**, a checkpoint written about once a second; `project_event` = the tail, and the durable record), `room.ts` one authority per open project plus `checkpoint` and `prune` (`RELEARN` rows on reopen, `REMEMBER_MS` of residency while live), `wire.ts` the envelope check, `io.ts` the socket, `http.ts` the library API, `core.ts` the **only** file naming `../../prototype/`. `README.md` covers running, configuring and deploying it |
+| `apps/server/` | The relay. `db.ts` is the schema (`project_head` = the materialised document **as of its own `sequence`**, a checkpoint written about once a second; `project_event` = the tail, and the durable record), `room.ts` one authority per open project plus `checkpoint` and `prune` (`RELEARN` rows on reopen, `REMEMBER_MS` of residency while live), `wire.ts` the envelope check, `io.ts` the socket, `http.ts` the library API, `core.ts` the **only** file naming `../../prototype/`, `actor.ts` R4's identity (a secret in, an actor id out, no table). `README.md` covers running, configuring and deploying it |
 | `docs/DECISIONS.md` | Settled (D1–D13), Verified (Strudel facts), Measured, Open |
 | `docs/specs/{equiv,period,security}.md` | The three pinned specs |
 | `docs/GLOSSARY.md` | Terms used precisely |
@@ -135,7 +135,7 @@ node tools/ingest/sound-census.mjs                        # → corpus/sound-cen
 | `apps/prototype/src/loop/` | The loop editor — the surface that replaced the board after the playtest. `model.ts` is the whole model (no React, no audio: rows in, `Doc` out); `samples.ts` is the curated drum half of the pack and `instruments.ts` the melodic half (oscillators + melodic samples + the key/mode/octave vocabulary). **A row is `pitched` or not**, and that one flag decides whether a cell is a hit or a scale degree. `Filter`/`Sweep`/`filterKey`/`shapeAt` are R2's moving low-pass (D15) |
 | `apps/prototype/src/loop/song.ts` | The song model — `Track`/`Part`/`Section`/`Occurrence`, `resolve`, `editRow`/`editPart`, `applyEdit`, `sectionDoc`/`songDoc`, `checkSong`, `songFits`. `Sections.tsx` is the two strips, `history.ts` undo, `storage.ts` the load boundary. `rebuild.test.ts` is the parse-count benchmark |
 | `apps/prototype/src/loop/commands.ts` | R3's protocol. `commands.ts` is the 36-variant `SongCommand` and `applyCommand`; `events.ts` the event union with `diff`/`evolve`/`invert`/`matches`; `authority.ts` `decide` and `ProjectAuthority`; `replica.ts` the optimistic replica. `commands.test.ts` and `commands-cover.test.ts` are §6.3's two gates, `collab.test.ts` the collision script, `node-probe.mts` the plain-Node proof |
-| `apps/prototype/src/loop/session.ts` | R4's client. `transport.ts` is Socket.IO (`onOpen` + `join`, because **joining recurs** on every reconnection), `session.ts` the replica driver, `useCollab.ts`/`useSong.ts` the React seam, `Room.tsx` the readout, `config.ts` whether there is a server at all, `httpStore.ts` a fourth `ProjectStore`. `store-contract.ts` is R1's contract run over all four. R4.5 adds `presence.ts` (whose edit just landed, and in what colour), `sync.ts` (shared phase) and `chronicle.ts` (a stored command → a sentence, or a stated absence; `History.tsx` is the panel behind **log**) |
+| `apps/prototype/src/loop/session.ts` | R4's client. `transport.ts` is Socket.IO (`onOpen` + `join`, because **joining recurs** on every reconnection), `session.ts` the replica driver, `useCollab.ts`/`useSong.ts` the React seam, `Room.tsx` the readout, `config.ts` whether there is a server at all, `httpStore.ts` a fourth `ProjectStore`. `store-contract.ts` is R1's contract run over all four. R4.5 adds `presence.ts` (whose edit just landed, and in what colour), `sync.ts` (shared phase) and `chronicle.ts` (a stored command → a sentence, or a stated absence; `History.tsx` is the panel behind **log**). `identity.ts` is R4's anonymous identity — a 128-bit secret per tab per origin, and **nothing else**: the id is derived on the server (`apps/server/src/actor.ts`) and arrives on the join ack, and the display name is `presence.ts`'s `assignedName`, a pure function of the id |
 | `apps/prototype/src/loop/library.ts` | R1's library — the async `ProjectStore` (D14), `memoryStore`, the pure verbs and `migrate`. `idb.ts` is the IndexedDB adapter, `useLibrary.ts` the React side, `Library.tsx` the panel behind **songs N**. `library.test.ts` runs one contract suite over **both** adapters under `fake-indexeddb`, and holds the source scan proving `readSong` is the only door |
 | `apps/prototype/src/soak/` | `ROADMAP.md` R0's browser soak — `npm run soak`. Mounts the **real editor** and drives its real markup for a stated duration, counting `skip query: too late`. `workload.ts` splits the pure schedule from the DOM driving; the cache toggle is the control run, which is **expected to fail** |
 | `tools/ingest/` | `extract-corpus.mjs` (text only), `period-histogram.mjs` (executes patterns, hardened child), `strudel-node-resolver.mjs`, `extract-samples.mjs` (→ `sample-pack.ts`), `sound-census.mjs` (→ `sound-census.json`, what the corpus actually *plays*; tunes and docs counted apart) |
@@ -1432,6 +1432,39 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
   Generalisation: **when one action has a local implementation and a remote one, check that they
   agree about the null case**, not only about success — and a transient failure pushed into a
   persistent surface has to be *worth* being permanent.
+
+- **🛑 A CLIENT-ASSERTED IDENTITY IS A LOG OF SELF-REPORTED AUTHORSHIP, AND IT LOOKS EXACTLY LIKE A
+  REAL ONE.** Until R4's identity half, `CollabSession` minted `newId('a')` per page load and the
+  server wrote down whatever `actorId` arrived — so anybody past the shared token could sign an edit
+  as anybody, and the history panel R4.5 shipped was evidence about nothing. The fix is that a browser
+  holds a **128-bit secret** and never derives an id from it: the server derives `a` + 16 hex of
+  `SHA-256("cimbaloop/actor/1:" + secret)` in the handshake, pins it to the connection, tells the
+  client on the **join ack**, and refuses any envelope that disagrees. Four things worth carrying:
+  - **Derivation beats registration, and the reasons are not aesthetic.** A `POST /api/identity` is a
+    request that can fail with **no reconnect policy**, where the socket retries for ever — so a
+    server briefly down at page load would leave a browser with no identity and no route to one but a
+    reload. It is also a row per tab, which is a table of exactly what anonymous mode exists not to
+    keep, and one more door that hands out a credential. Derivation is the same guarantee with no
+    state: same secret, same actor, on any process, after any restart.
+  - **Refused, never re-signed.** Stamping the pinned id over a mismatched claim is the forgiving
+    option and breaks the sender silently: `session.ts` decides "was this batch mine" by comparing
+    `batch.actorId` with its own, so an edit committed under a different actor drops out of its undo
+    stack and flashes as somebody else's on its own screen. Also **the client no longer computes its
+    own id at all** — the join ack is the single source, so what it signs with cannot disagree with
+    what will be checked.
+  - **Identity and authorisation are two middlewares.** The token answers *may you talk to this
+    server*; the identity answers *who are you*, and it runs **whether or not a token is set** —
+    otherwise development, the configuration everything is written and demonstrated in, keeps
+    accepting whatever a client claims.
+  - **An assigned name is the whole moderation surface, and it is a pure function of the id.** Two
+    closed 64-word lists, so every peer computes the same words with nothing stored, nothing sent and
+    no column to review or delete — which is what lets anonymous be the default in a school. Names
+    collide (~0.4% for six people) and there is deliberately **no discriminator suffix**, because
+    `zesty otter 2` reads as a bug; `actorHue` is seeded **separately** so a shared name is not also a
+    shared colour. One hash sliced twice would have failed exactly when the tie-break is needed.
+  ❗`sessionStorage`, not `localStorage`, and it makes the *test* honest as well as the privacy: two
+  tabs of one browser share `localStorage`, so "two people are in the room" would have been provable
+  with one person — the `config.ts` lesson, one layer down.
 
 ## Working on the docs
 

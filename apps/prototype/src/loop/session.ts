@@ -64,10 +64,14 @@ export interface SessionState {
   /**
    * Who this session is, on the wire — so a reader can tell its own edits from everybody else's.
    *
-   * ❗**A session, not a person.** `CollabSession` mints it per page load and R4 has no accounts, so
-   * two visits by one human are two actors. Exposed because the alternative is a history panel that
-   * cannot say "you", which is the first thing anybody looks for in a log; anything built on top of
-   * it has to carry that caveat rather than quietly treating this as an identity.
+   * ❗**A session, not a person, and that is by design rather than by omission.** It is derived by
+   * the server from a secret this tab keeps in `sessionStorage`, so it survives a reload and dies
+   * with the tab: two visits by one human are two actors and nothing links them. Anonymous mode
+   * collects nothing on purpose (`identity.ts`); named accounts are what will make this a person.
+   *
+   * ❗**Null before the first join has answered**, because until then nobody has said. Exposed
+   * because the alternative is a history panel that cannot say "you", which is the first thing
+   * anybody looks for in a log.
    */
   actorId: string | null;
   /**
@@ -117,7 +121,6 @@ export const DRAG_MS = 100;
 export interface SessionOptions {
   transport: CollaborationTransport;
   projectId: string;
-  actorId?: string;
   /** Injected by the tests. */
   ids?: () => string;
 }
@@ -125,7 +128,20 @@ export interface SessionOptions {
 export class CollabSession {
   private readonly transport: CollaborationTransport;
   private readonly projectId: string;
-  private readonly actorId: string;
+  /**
+   * Who the **server** says this session is — `identity.ts`, and R4's identity half in one field.
+   *
+   * ❗**Null until a join has answered, and it used to be `newId('a')` in the constructor.** A client
+   * that mints its own id is a client that can sign an edit as anybody, which is fine while the log
+   * is a curiosity and not fine now that R4.5 shipped the panel that makes it evidence. What this
+   * browser holds is a *secret*; the id is derived from it on the server and comes back on the join
+   * ack, so the value here is a fact rather than a claim.
+   *
+   * ❗Nothing may be sent while it is null. `send` gates on it as well as on `status`, which is not
+   * belt-and-braces: a server that predates identity answers the join without one, and an envelope
+   * with no author must not be the way that is discovered.
+   */
+  private actorId: string | null = null;
   private readonly mintId: () => string;
   private readonly listeners = new Set<(s: SessionState) => void>();
   private readonly undos: Undoable[] = [];
@@ -175,7 +191,6 @@ export class CollabSession {
     this.transport = opts.transport;
     this.projectId = opts.projectId;
     this.mintId = opts.ids ?? (() => newId('c'));
-    this.actorId = opts.actorId ?? newId('a');
 
     this.off.push(
       this.transport.onOpen(() => {
@@ -262,7 +277,8 @@ export class CollabSession {
    *   that ships, differing in every id the command created. Ordinary gestures pass nothing.
    */
   send(command: SongCommand, seed = newSeed()): boolean {
-    if (this.replica === null || this.status !== 'live') return false;
+    if (this.replica === null || this.status !== 'live' || this.actorId === null) return false;
+    const actorId = this.actorId;
     const key = dragKey(command);
 
     // ❗**The same handle, still being moved, and its command has not left the machine** — so rewrite
@@ -284,7 +300,7 @@ export class CollabSession {
 
     const env = envelope(command, {
       commandId: this.mintId(),
-      actorId: this.actorId,
+      actorId,
       // ❗One seed per command, carried on the wire — invariant 11. Every id the command creates is a
       // function of it, so the authority's copy of the edit produces the same document as the
       // optimistic one, down to the ids a new part was given.
@@ -447,11 +463,25 @@ export class CollabSession {
     }
   }
 
+  /**
+   * ❗**Thrown from `apply`, so `rejoin`'s `catch` reports it exactly like a refused join** — which is
+   * what it is. A server that does not say who you are is one this client cannot edit against, and
+   * the honest failure is the one that leaves the room unusable rather than the one that invents an
+   * author for every edit.
+   */
+  private static readonly ANONYMOUS = 'this server does not say who you are — it predates identity';
+
   private apply(sync: InitialSync): void {
+    // ❗**Before the replica, because `newReplica` takes the actor.** Assigned on every join rather
+    // than only the first: a reconnection re-derives from the same secret and lands on the same id,
+    // so this is normally a no-op — but writing it once at the start would mean a session that
+    // reconnected to a *different* server kept the first one's answer about who it is.
+    if (sync.actorId === undefined) throw new Error(CollabSession.ANONYMOUS);
+    this.actorId = sync.actorId;
     if (sync.kind === 'snapshot') {
       this.replica =
         this.replica === null
-          ? newReplica(this.actorId, sync.snapshot)
+          ? newReplica(sync.actorId, sync.snapshot)
           : recover(this.replica, sync.snapshot);
       // ❗Undo entries whose facts predate the snapshot are not necessarily stale — `expect` is what
       // decides that, per entry, at the moment it is used. Nothing is dropped here.

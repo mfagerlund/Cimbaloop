@@ -385,15 +385,12 @@ export function shapeEntries(body: unknown): HistoryEntry[] {
   });
 }
 
-/**
- * A short, stable tag for an actor.
- *
- * ❗**An actor is a session, not a person** — R4 has no accounts, and `CollabSession` mints its own
- * id per page load. So two visits by the same human are two actors and the panel says so; inventing
- * a persistent identity out of an ephemeral id is the one thing this readout must not do.
+/*
+ * `actorTag` lived here — four uppercase characters of the id — and was deleted when R4's identity
+ * work gave every actor an *assigned name* (`presence.ts`'s `assignedName`). Both answer "what do I
+ * call this id"; keeping the loser as well would be two answers to one question, which is the shape
+ * that put a tie in two different places in the grid and made them disagree.
  */
-export const actorTag = (actorId: string): string =>
-  (actorId.replace(/^[a-z]-/i, '') || actorId).slice(0, 4).toUpperCase();
 
 /**
  * A clock time for a log line.

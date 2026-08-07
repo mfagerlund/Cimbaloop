@@ -18,7 +18,6 @@ import type { SongCommand } from './commands.ts';
 import {
   DESCRIBED_KINDS,
   type Names,
-  actorTag,
   describeCommand,
   logTime,
   namesOf,
@@ -299,14 +298,5 @@ describe('the two readouts beside each line', () => {
     const later = new Date(2026, 7, 9, 9, 0, 0).getTime();
     expect(logTime(at.toISOString(), later)).toMatch(/^\d{2}-\d{2} \d{2}:\d{2}$/);
     expect(logTime('not a time')).toBe('—');
-  });
-
-  test('an actor tag is short, stable and never empty', () => {
-    expect(actorTag('a-nina')).toBe('NINA');
-    expect(actorTag('a-3f9a2b1c')).toBe('3F9A');
-    // An id with no prefix at all still has to produce something — the `||` arm, which a `replace`
-    // that ate the whole string would otherwise turn into a blank column.
-    expect(actorTag('x-')).not.toBe('');
-    expect(actorTag('a-nina')).toBe(actorTag('a-nina'));
   });
 });
