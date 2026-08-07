@@ -352,6 +352,61 @@ describe('pressing play does not move the transport', () => {
  * And a mode is a trap if its switch is part of what it hides. Nothing catches that but looking,
  * once, in the mode — which is exactly the check nobody repeats after the next rule is added here.
  */
+/**
+ * ❗**The pending counter's 400 ms delay is a scheduling device, and the reduced-motion block eats
+ * scheduling devices.** A command round-trips in about a millisecond, so without the delay the box
+ * flashes on every click — reported, and fixed with `transition: visibility 0s 400ms`. But
+ * `@media (prefers-reduced-motion: reduce)` sets `transition: none !important` on `*`, because "no
+ * transitions" is written in terms of the mechanism rather than the effect. Nothing here moves or
+ * fades; deleting the override brings the flicker back **only for people who asked for less motion**,
+ * which is a regression nobody testing on this machine would ever see.
+ */
+describe('the delay that stops the pending counter flashing', () => {
+  /** Rules inside the reduced-motion block, which is the only `@media` in the file. */
+  const BLOCK = /@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*?\n\}/.exec(BODY)?.[0] ?? '';
+  const REDUCED = BLOCK;
+  /**
+   * ❗**The rest of the file, with that block cut out — and the first version of this test did not
+   * do it.** The `@media` block is near the top of `loop.css` and the real rules are ~3 000 lines
+   * below, so an `exec` over the whole body finds the *override* first: `delayOf(BODY, …)` was
+   * reading the reduced-motion rule, and the test comparing the two was comparing it with itself. It
+   * passed for every possible implementation. Found by running the control, which is the argument
+   * for running them.
+   */
+  const MAIN = BODY.replace(BLOCK, '');
+
+  const delayOf = (css: string, selector: string): string | null => {
+    const rule = new RegExp(`\\${selector}\\s*\\{([^}]*)\\}`).exec(css);
+    return rule === null ? null : (/transition:\s*visibility\s+0s\s+([\d.]+m?s)/.exec(rule[1]!)?.[1] ?? null);
+  };
+
+  test('the block was found at all', () => {
+    // Its own control: every assertion below is vacuous if this regex stops matching.
+    expect(REDUCED, 'the reduced-motion block is no longer recognisable').toContain('animation: none');
+  });
+
+  test('the busy state waits before it draws', () => {
+    expect(delayOf(MAIN, '.room__pending--busy'), 'no delay — the counter draws on every click').not.toBeNull();
+  });
+
+  test('and it still waits under reduced motion', () => {
+    // Equal, not merely present: an override that restored the transition without its delay would
+    // pass a "is there a transition" check and reintroduce exactly the reported behaviour.
+    expect(delayOf(REDUCED, '.room__pending--busy')).toBe(delayOf(MAIN, '.room__pending--busy'));
+  });
+
+  test('leaving the busy state is not delayed, in either cascade', () => {
+    // The way out has to be immediate or the count outlives the commands it is counting. A
+    // transition's timing comes from the state being *entered*, so this is a different declaration
+    // from the one above and can be got wrong on its own.
+    for (const [where, css] of [['normally', MAIN], ['under reduced motion', REDUCED]] as const) {
+      const rule = /\.room__pending\s*\{([^}]*)\}/.exec(css);
+      expect(rule, `no base .room__pending rule ${where}`).not.toBeNull();
+      expect(rule![1], `the counter lingers ${where}`).toMatch(/transition:\s*visibility\s+0s\s*(!important)?\s*;/);
+    }
+  });
+});
+
 describe('zen hides chrome without moving the music', () => {
   const ZEN = [...BODY.matchAll(/(\.shell--zen[^{]*)\{([^}]*)\}/g)].map((m) => ({
     selector: m[1]!.replace(/\s+/g, ' ').trim(),

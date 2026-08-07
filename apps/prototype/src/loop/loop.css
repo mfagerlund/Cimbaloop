@@ -107,6 +107,25 @@ button {
   .row__flash {
     animation: row-flash 1800ms steps(1, end) forwards !important;
   }
+
+  /**
+   * ❗**And this one is not motion at all, so switching it off is a straight regression.** The
+   * transition here has a zero duration: nothing moves, nothing fades, and the only thing it does is
+   * *wait* 400 ms before showing a counter — which is what stops it flashing on every click. The
+   * global rule above cannot tell those apart, because "no transitions" is written in terms of the
+   * mechanism rather than the effect, and a delay borrowed from that mechanism is caught by it.
+   *
+   * Same shape as `.row__flash` immediately above and the opposite conclusion, which is why both are
+   * spelled out: there, reduced motion must keep the *information* and drop the movement; here there
+   * is no movement to drop, and dropping the timing brings back the thing a person complained about.
+   */
+  .room__pending {
+    transition: visibility 0s !important;
+  }
+
+  .room__pending--busy {
+    transition: visibility 0s 400ms !important;
+  }
 }
 
 /* No fixed measure. A step sequencer is as wide as its steps, and the row that reads comfortably
@@ -3196,13 +3215,35 @@ kbd {
   color: var(--ink);
   font: 11px/1.1 var(--mono);
   text-align: center;
+  /* ❗`visibility`, not `display: none` — the whole point is that the box keeps its space and its
+     share of the chip's flex `gap`. It also takes it out of the accessibility tree, which is
+     correct: with nothing outstanding there is nothing to announce. */
+  visibility: hidden;
+  /* Leaving the busy state is immediate. A transition's timing comes from the state being entered,
+     so this one governs the way *out*: the moment the server answers, the box is empty again. */
+  transition: visibility 0s;
 }
 
-/* ❗`visibility`, not `display: none` — the whole point is that the box keeps its space and its
-   share of the chip's flex `gap`. It also takes it out of the accessibility tree, which is correct:
-   with nothing outstanding there is nothing to announce. */
-.room__pending--idle {
-  visibility: hidden;
+/**
+ * ❗**A grace period, and it is the whole reason this is not simply a conditional render.** A
+ * command round-trips in about a millisecond on loopback and a few tens over a network, so a
+ * counter that draws whenever something is outstanding flashes on **every click** — reported as
+ * distracting, and correctly. The class goes on the instant there is a command in flight; the box
+ * becomes visible only if it is still on 400 ms later. So a healthy edit never draws it at all, and
+ * seeing a number means the server genuinely has not answered.
+ *
+ * ❗**No timer anywhere.** `transition` with a zero duration and a delay is a *scheduling* device,
+ * not decoration — the browser does the waiting on the compositor's own clock. A `setTimeout` per
+ * gesture would be React state churn on the thread the cyclist wakes on, which is the one budget
+ * this editor has already had to defend four times (`CLAUDE.md`, the scheduler entry).
+ *
+ * 400 ms is ~5–20× a healthy round trip to a real VPS (`docs/LOAD.md`: a command is ~0.5 ms of
+ * server work, so the number is the network) and short enough that a stall is still explained
+ * before anybody starts clicking again to see if it is broken.
+ */
+.room__pending--busy {
+  visibility: visible;
+  transition: visibility 0s 400ms;
 }
 
 .room__leave,

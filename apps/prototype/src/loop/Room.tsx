@@ -71,15 +71,20 @@ export function Room({ collab, onSync, canSync, syncedMs, onLog }: RoomProps): J
       <span className={`chip ${tone}`} title={title}>
         <span className="chip__k">room</span>
         <span className="chip__v">{text}</span>
-        {/* ❗**Always present, only sometimes drawn.** Two separate rules, and they pull opposite
-            ways. A counter that reads `0` most of the time teaches people to stop reading it, and
-            this one matters exactly when it is not 0 — so it goes blank rather than showing a zero.
-            But a chip that *grows* when a command is outstanding moves everything to its right on
-            every click, and the thing to its right is the copy-link and sync buttons: the readout
-            would be reporting by jitter, which is the one channel nobody can read and everybody
-            notices. So the box keeps its width (`visibility`, not a conditional render) and is sized
-            for two digits, which is past anything the coalescer can produce at ~10 commands/s. */}
-        <span className={`room__pending ${collab.pending > 0 ? '' : 'room__pending--idle'}`}>
+        {/* ❗**Always present, only sometimes drawn, and never for an edit that lands promptly.**
+            Three rules, and they pull against each other. A counter that reads `0` most of the time
+            teaches people to stop reading it, so it blanks rather than showing a zero. A chip that
+            *grows* when a command is outstanding shoves the copy-link and sync buttons sideways on
+            every click — a readout reporting by jitter, which is the one channel nobody can read and
+            everybody notices — so the box keeps its width and is sized for two digits. And a healthy
+            round trip is about a millisecond, so a counter that is honest about it flashes on every
+            single click, which is what the first two fixes still left behind.
+            The last one is a **delay, in CSS** (`.room__pending--busy`): the class goes on the
+            instant a command is outstanding and the box only becomes visible if it is still on 400 ms
+            later. Nothing here is on a timer — a `setTimeout` per gesture would be React state churn
+            on the thread the cyclist wakes on, and P1 is what pays for that. This is the playhead
+            lesson: report the fact, let CSS decide when it is worth drawing. */}
+        <span className={`room__pending ${collab.pending > 0 ? 'room__pending--busy' : ''}`}>
           {collab.pending > 0 ? collab.pending : ''}
         </span>
       </span>
