@@ -8,6 +8,14 @@ coverage/
 *.log
 spikes/**/out/
 
+# The server's database, and WAL's two companions. `apps/server` defaults to `cimbaloop.sqlite` in
+# whatever directory it was started from, so a dev run leaves one wherever it happened to be — and
+# it holds somebody's actual songs, which is the one kind of file that must never be committed by
+# accident.
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
 # The opportunistic sample from GitHub — `tools/ingest/collect-wild.mjs`.
 # ❗Deliberately uncommitted, and not only for size. `corpus/` is a census with per-entry provenance
 # whose numbers are quoted in DECISIONS.md and pinned by tests; this is a differently-shaped

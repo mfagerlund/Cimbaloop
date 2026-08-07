@@ -1,0 +1,319 @@
+/**
+ * A live project — the optimistic replica with a socket on one side and a listener on the other.
+ *
+ * ❗**Framework-free, like `model.ts` and `history.ts` before it, and for the same reason.** Every
+ * rule here is about ordering, gaps and rebasing, and none of it is about rendering; a session that
+ * could only be tested through a component would be tested through the one part of this repo that
+ * needs a browser. `useCollab.ts` is the six lines that make it a hook.
+ *
+ * ## What it owns
+ *
+ * 1. **The join, on every connection.** `transport.onOpen` fires on the first one and on every
+ *    reconnection alike, and the join carries `confirmedSequence` — so recovery is not a special
+ *    path, it is the ordinary one with a larger gap. A tail is applied batch by batch through
+ *    `accept`; a snapshot goes through `recover`, which drops the pending commands the snapshot
+ *    already contains (§7.2, and the reason `Snapshot.applied` exists).
+ * 2. **Gap detection.** `accept` reports a gap rather than guessing (invariant 5). The answer is to
+ *    re-join, which is the same call the reconnection makes.
+ * 3. **Undo, as a forward edit.** See below.
+ *
+ * ## What it deliberately does not own
+ *
+ * ❗**Editing while disconnected.** §7.3: "commands created after a known disconnection should be
+ * **disabled rather than accumulated**", and R3 had no connection to know it had lost. This one
+ * does, so `canEdit` is false the moment the socket drops and the editor greys out. The alternative
+ * — queue and hope — is offline multi-master collaboration, which §1 rules out and which a rebase
+ * against an hour of other people's edits cannot honestly do.
+ */
+import type { CommandEnvelope, EventEnvelope, Rejection } from './authority.ts';
+import { envelope } from './authority.ts';
+import type { SongCommand, UndoCommand } from './commands.ts';
+import { type SongEvent, invert } from './events.ts';
+import { type Replica, accept, newReplica, recover, reject, submit } from './replica.ts';
+import { type Song, newId, newSeed } from './song.ts';
+import type { CollaborationTransport, InitialSync } from './transport.ts';
+
+export type SessionStatus = 'connecting' | 'live' | 'offline' | 'failed';
+
+export interface SessionState {
+  status: SessionStatus;
+  /** What the editor renders. `null` until the first join lands. */
+  song: Song | null;
+  /** How many are in the room, including this one. */
+  peers: number;
+  /** Outstanding commands. A number rather than a list — the UI wants "saving…", not a queue. */
+  pending: number;
+  /** The last thing that went wrong, or `null`. Cleared by the next successful join. */
+  error: string | null;
+  canEdit: boolean;
+  canUndo: boolean;
+}
+
+/** One accepted batch of ours, kept so it can be undone. */
+interface Undoable {
+  commandId: string;
+  /** The facts it produced — `UndoCommand.expect`, the precondition. */
+  events: readonly SongEvent[];
+  /** The facts that put it back, read off the document as it was before. */
+  inverse: readonly SongEvent[];
+}
+
+/**
+ * ❗**Bounded, and smaller than the local editor's 80.** A collaborative undo entry holds two event
+ * lists rather than a structure-shared document, and an entry whose `expect` no longer matches is
+ * refused anyway — so a deep stack is mostly entries that cannot be applied.
+ */
+export const MAX_UNDO = 40;
+
+export interface SessionOptions {
+  transport: CollaborationTransport;
+  projectId: string;
+  actorId?: string;
+  /** Injected by the tests. */
+  ids?: () => string;
+}
+
+export class CollabSession {
+  private readonly transport: CollaborationTransport;
+  private readonly projectId: string;
+  private readonly actorId: string;
+  private readonly mintId: () => string;
+  private readonly listeners = new Set<(s: SessionState) => void>();
+  private readonly undos: Undoable[] = [];
+  private readonly off: (() => void)[] = [];
+
+  private replica: Replica | null = null;
+  private status: SessionStatus = 'connecting';
+  /**
+   * Whether the pipe is up, as distinct from whether this session has a document.
+   *
+   * ❗Two facts, and collapsing them into `status` is what made the failure branch below unreadable:
+   * a join can fail *because the socket died mid-request*, in which case there is nothing wrong and
+   * a reconnection is already on its way, or *because the server refused* — a project that has been
+   * deleted, a schema this build cannot read — in which case waiting achieves nothing and the editor
+   * should say so.
+   */
+  private connected = false;
+  private peers = 0;
+  private error: string | null = null;
+  /**
+   * ❗**Events that arrive before the join has been processed are held, not dropped.** The server
+   * subscribes the socket before it reads the catch-up, so a batch committed by somebody else in
+   * that instant is delivered — correctly — to a client that does not yet have a replica to apply
+   * it to. Dropping it leaves a permanent one-batch gap that only the next reconnection repairs.
+   */
+  private waiting: EventEnvelope[] = [];
+  private joining = false;
+
+  constructor(opts: SessionOptions) {
+    this.transport = opts.transport;
+    this.projectId = opts.projectId;
+    this.mintId = opts.ids ?? (() => newId('c'));
+    this.actorId = opts.actorId ?? newId('a');
+
+    this.off.push(
+      this.transport.onOpen(() => {
+        this.connected = true;
+        void this.rejoin();
+      }),
+      this.transport.onClose(() => {
+        this.connected = false;
+        this.status = 'offline';
+        this.peers = 0;
+        this.announce();
+      }),
+      this.transport.onEvent((batch) => this.incoming(batch)),
+      this.transport.onRejection((r) => this.refused(r)),
+      this.transport.onPeers((n) => {
+        this.peers = n;
+        this.announce();
+      }),
+    );
+  }
+
+  subscribe(fn: (s: SessionState) => void): () => void {
+    this.listeners.add(fn);
+    fn(this.snapshot());
+    return () => {
+      this.listeners.delete(fn);
+    };
+  }
+
+  close(): void {
+    for (const off of this.off) off();
+    this.transport.close();
+  }
+
+  /** The state a renderer reads. A fresh object per notification, so identity means "something moved". */
+  snapshot(): SessionState {
+    const live = this.status === 'live' && this.replica !== null;
+    return {
+      status: this.status,
+      song: this.replica?.visible ?? null,
+      peers: this.peers,
+      pending: this.replica?.pending.length ?? 0,
+      error: this.error,
+      canEdit: live,
+      canUndo: live && this.undos.length > 0,
+    };
+  }
+
+  /**
+   * Send a gesture. Returns false when the room is not accepting them, which is a real answer the
+   * caller should show rather than an error to swallow.
+   */
+  send(command: SongCommand): boolean {
+    if (this.replica === null || this.status !== 'live') return false;
+    const env = envelope(command, {
+      commandId: this.mintId(),
+      actorId: this.actorId,
+      // ❗One seed per command, minted here and carried on the wire — invariant 11. Every id the
+      // command creates is a function of it, so the authority's copy of the edit produces the same
+      // document as the optimistic one, down to the ids a new part was given.
+      seed: newSeed(),
+      baseSequence: this.replica.confirmedSequence,
+    });
+    this.replica = submit(this.replica, env);
+    this.announce();
+    void this.transport.submit(env).catch((e: Error) => {
+      // ❗The command stays pending. A delivery failure is not an answer, and the reconnection that
+      // follows re-joins and rebases — at which point either the authority has it, or it never
+      // arrived and the pending queue still holds the request to re-send.
+      this.error = e.message;
+      this.announce();
+    });
+    return true;
+  }
+
+  /**
+   * Undo the most recent of **this actor's** edits that is still applicable.
+   *
+   * ❗A forward edit carrying an inverse, never a rewind — §9. `expect` is the precondition, and it
+   * is what "most recent *applicable* edit" means: if the song no longer matches the facts that
+   * command produced, somebody else has touched what this would put back, the authority refuses it
+   * with `stale_target`, and the entry is dropped rather than retried.
+   */
+  undo(): boolean {
+    const top = this.undos.pop();
+    if (top === undefined) return false;
+    const command: UndoCommand = {
+      kind: 'undo',
+      undoing: top.commandId,
+      expect: top.events,
+      inverse: top.inverse,
+    };
+    if (!this.send(command)) {
+      this.undos.push(top);
+      return false;
+    }
+    return true;
+  }
+
+  // ── the wire ──────────────────────────────────────────────────────────────────────────────
+
+  private announce(): void {
+    const state = this.snapshot();
+    for (const fn of this.listeners) fn(state);
+  }
+
+  private async rejoin(): Promise<void> {
+    if (this.joining) return;
+    this.joining = true;
+    this.status = 'connecting';
+    this.announce();
+    try {
+      const after = this.replica?.confirmedSequence ?? 0;
+      const sync = await this.transport.join(this.projectId, after);
+      this.apply(sync);
+      this.status = 'live';
+      this.error = null;
+    } catch (e) {
+      // ❗A join that fails because the project is gone is terminal; one that fails because the pipe
+      // broke under it is not, and socket.io will call `onOpen` again of its own accord. `connected`
+      // is the one that answers which happened — `status` cannot, because this method sets it.
+      this.error = (e as Error).message;
+      this.status = this.connected ? 'failed' : 'offline';
+    } finally {
+      this.joining = false;
+      this.drain();
+      this.announce();
+    }
+  }
+
+  private apply(sync: InitialSync): void {
+    if (sync.kind === 'snapshot') {
+      this.replica =
+        this.replica === null
+          ? newReplica(this.actorId, sync.snapshot)
+          : recover(this.replica, sync.snapshot);
+      // ❗Undo entries whose facts predate the snapshot are not necessarily stale — `expect` is what
+      // decides that, per entry, at the moment it is used. Nothing is dropped here.
+      return;
+    }
+    if (this.replica === null) {
+      // A tail with no replica cannot be applied: there is no base. Only reachable if a caller
+      // joined with a non-zero sequence it did not get from a snapshot.
+      this.error = 'the server sent a catch-up for a document this session never had';
+      return;
+    }
+    for (const batch of sync.events) this.absorb(batch);
+  }
+
+  private incoming(batch: EventEnvelope): void {
+    if (this.replica === null || this.joining) {
+      this.waiting.push(batch);
+      return;
+    }
+    this.absorb(batch);
+    this.announce();
+  }
+
+  private drain(): void {
+    const held = this.waiting;
+    this.waiting = [];
+    for (const batch of held) if (this.replica !== null) this.absorb(batch);
+  }
+
+  private absorb(batch: EventEnvelope): void {
+    if (this.replica === null) return;
+    const before = this.replica.confirmed;
+    const wasPending = this.replica.pending.some((p) => p.commandId === batch.commandId);
+    const { replica, gap } = accept(this.replica, batch);
+    if (gap) {
+      // Invariant 5: a gap triggers recovery, never guesswork. Re-joining with the confirmed
+      // sequence is exactly that, and it is the same call a reconnection makes.
+      this.waiting.push(batch);
+      void this.rejoin();
+      return;
+    }
+    this.replica = replica;
+    // ❗Only *our own* accepted commands become undo entries, and `wasPending` is how that is known —
+    // `actorId` alone would also match a second tab signed in as the same person, whose edits this
+    // session cannot invert because it never held the document they were composed against.
+    if (wasPending && batch.actorId === this.actorId && batch.events.length > 0) {
+      this.undos.push({
+        commandId: batch.commandId,
+        events: batch.events,
+        // ❗Read off the document as it was **before** this batch — the whole reason an event carries
+        // a whole entity. The euclid spelling a cell edit dropped and the notes a tie deleted come
+        // back without anything having had to record that they existed.
+        inverse: invert(before, batch.events),
+      });
+      if (this.undos.length > MAX_UNDO) this.undos.shift();
+    }
+  }
+
+  private refused(rejection: Rejection): void {
+    if (this.replica === null) return;
+    this.replica = reject(this.replica, rejection);
+    // `target_missing` is a race, not a fault — editing a track somebody else has just deleted. The
+    // others mean the two peers disagreed about what was reachable, which is worth a line.
+    this.error = rejection.reason === 'target_missing' ? null : `${rejection.reason}: ${rejection.detail}`;
+    this.announce();
+  }
+
+  /** Test seam: the envelopes this session is still waiting on. */
+  get outstanding(): readonly CommandEnvelope[] {
+    return this.replica?.pending ?? [];
+  }
+}

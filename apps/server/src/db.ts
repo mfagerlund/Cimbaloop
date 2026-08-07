@@ -1,0 +1,272 @@
+/**
+ * The durable half of the authority — `specs/collaboration-protocol.md` §10.
+ *
+ * A **materialised current document plus an event tail**, not replay-from-origin event sourcing. The
+ * head row is the song; the event table is what lets a browser that missed three batches catch up
+ * without re-downloading the whole thing.
+ *
+ * ## Why `node:sqlite` and not a client/server database
+ *
+ * ❗**Because it is synchronous, and the synchronicity is load-bearing rather than convenient.**
+ * §5 says commands for one project are serialised, and R3 got that for free by being
+ * single-threaded — `ProjectAuthority.execute` reads its state, decides, mutates and returns with no
+ * `await` in the middle, so no second command can interleave. The moment persistence is `await`ed,
+ * that stops being true: two sockets can both reach `decide` against the same state while the first
+ * one's write is in flight, and both get sequence *n*. Recovering the property then costs a lock or
+ * a compare-and-swap on the head row, which the spec already warns R4 owes.
+ *
+ * `DatabaseSync` is a function call, not a promise, so `decide → persist → broadcast` stays one
+ * uninterruptible block and the serialisation survives unchanged. That is worth more here than the
+ * concurrency a pooled driver would buy, because the load is a handful of people editing one song.
+ *
+ * The bound it accepts, stated rather than discovered: **one process.** Two server processes on one
+ * database would both accept the same next sequence, and nothing here would notice. The unique index
+ * on `(project_id, sequence)` is what turns that from silent divergence into a crash — see `commit`.
+ *
+ * ## What is not here
+ *
+ * §10 lists a third table, `ProjectSnapshot`. It is deliberately not created: `project_head` **is** a
+ * current snapshot, always, so the snapshot recovery path reads it directly. A historical snapshot
+ * table only earns its keep once the event log is trimmed and old sequences must still be reachable,
+ * and nothing trims the log yet. Creating an empty table now would be a promise the code does not
+ * keep.
+ */
+import { DatabaseSync } from 'node:sqlite';
+
+export interface HeadRow {
+  projectId: string;
+  sequence: number;
+  schemaVersion: number;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+  bytes: number;
+  document: string;
+}
+
+export interface EventRow {
+  sequence: number;
+  commandId: string;
+  actorId: string;
+  /** The serialised `SongEvent[]`. Parsed by the caller, which owns the type. */
+  events: string;
+  committedAt: string;
+}
+
+/**
+ * ❗**`PRAGMA journal_mode = WAL` and `synchronous = NORMAL` together, and the pair is the decision.**
+ * WAL lets a reader (the library's `list`) run while a writer (a room committing a batch) holds the
+ * database, which without it would serialise every catalogue read behind every keystroke. `NORMAL`
+ * then says a commit need not wait for an fsync — under WAL that risks losing *the last few
+ * transactions* on an OS crash or power cut, never a corrupt database. That is the right trade for a
+ * sequencer: the cost of losing the last second of edits is one gesture, and the cost of an fsync per
+ * gesture is an fsync per gesture.
+ *
+ * `foreign_keys` is on so that deleting a project takes its events with it rather than leaving a tail
+ * addressed to a head that no longer exists.
+ */
+const PRAGMAS = `
+  PRAGMA journal_mode = WAL;
+  PRAGMA synchronous = NORMAL;
+  PRAGMA foreign_keys = ON;
+  PRAGMA busy_timeout = 5000;
+`;
+
+/**
+ * ❗**Uniqueness on `(project_id, sequence)` is the one constraint that is a safety device rather
+ * than bookkeeping.** It is the only thing standing between "two server processes are running" and
+ * "two clients hold different songs and neither can tell". A duplicate sequence throws out of
+ * `commit`, before the batch is broadcast, so the failure is loud and local instead of silent and
+ * everywhere.
+ *
+ * ❗**`(project_id, command_id)` rather than §10's global uniqueness on `command_id`.** A command id
+ * is minted per project and only ever answered inside its own room, so scoping it there is the
+ * honest key — and a global index would let one project's id collision (however improbable at 64
+ * bits) fail a write in an unrelated project. The property the spec wants, "one command is answered
+ * once", is preserved exactly.
+ */
+const SCHEMA = `
+  CREATE TABLE IF NOT EXISTS project_head (
+    project_id      TEXT PRIMARY KEY,
+    sequence        INTEGER NOT NULL,
+    schema_version  INTEGER NOT NULL,
+    name            TEXT NOT NULL,
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL,
+    bytes           INTEGER NOT NULL,
+    document        TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS project_event (
+    project_id   TEXT NOT NULL REFERENCES project_head(project_id) ON DELETE CASCADE,
+    sequence     INTEGER NOT NULL,
+    command_id   TEXT NOT NULL,
+    actor_id     TEXT NOT NULL,
+    events       TEXT NOT NULL,
+    committed_at TEXT NOT NULL,
+    PRIMARY KEY (project_id, sequence)
+  );
+
+  CREATE UNIQUE INDEX IF NOT EXISTS project_event_command
+    ON project_event (project_id, command_id);
+
+  CREATE INDEX IF NOT EXISTS project_head_recency
+    ON project_head (updated_at DESC);
+`;
+
+export interface Db {
+  head(projectId: string): HeadRow | null;
+  heads(): HeadRow[];
+  /**
+   * Write the document with no event — how a project is created and how a whole-document replace
+   * (import, duplicate, the library's `write`) lands. `sequence` is unchanged.
+   */
+  putHead(row: Omit<HeadRow, 'sequence'> & { sequence?: number }): void;
+  removeHead(projectId: string): void;
+  /**
+   * The one transaction §10 asks for: the head row and its batch, or neither.
+   *
+   * ❗The caller must not have broadcast yet. Invariant 3 is "persisted before broadcast", and the
+   * reason is that a batch a client applied and the server then failed to store is a divergence no
+   * later message can repair — the client's sequence *n* holds facts the server will hand somebody
+   * else's sequence *n*.
+   */
+  commit(projectId: string, head: Omit<HeadRow, 'projectId'>, event: EventRow): void;
+  eventsAfter(projectId: string, sequence: number): EventRow[];
+  /**
+   * The most recent `limit` batches, oldest first — what a restarted process re-learns.
+   *
+   * ❗Whole batches rather than command ids, because idempotence is a **replay of the recorded
+   * result**, not a re-run: a duplicate has to be answered with the batch it originally got, at its
+   * original sequence. Ids alone would only let the authority know it had seen the command, with
+   * nothing to hand back.
+   */
+  recentEvents(projectId: string, limit: number): EventRow[];
+  close(): void;
+}
+
+const HEAD_COLUMNS = 'project_id, sequence, schema_version, name, created_at, updated_at, bytes, document';
+
+const toHead = (r: Record<string, unknown>): HeadRow => ({
+  projectId: String(r['project_id']),
+  sequence: Number(r['sequence']),
+  schemaVersion: Number(r['schema_version']),
+  name: String(r['name']),
+  createdAt: String(r['created_at']),
+  updatedAt: String(r['updated_at']),
+  bytes: Number(r['bytes']),
+  document: String(r['document']),
+});
+
+const toEvent = (r: Record<string, unknown>): EventRow => ({
+  sequence: Number(r['sequence']),
+  commandId: String(r['command_id']),
+  actorId: String(r['actor_id']),
+  events: String(r['events']),
+  committedAt: String(r['committed_at']),
+});
+
+export function openDb(path: string): Db {
+  const db = new DatabaseSync(path);
+  db.exec(PRAGMAS);
+  db.exec(SCHEMA);
+
+  const selectHead = db.prepare(`SELECT ${HEAD_COLUMNS} FROM project_head WHERE project_id = ?`);
+  const selectHeads = db.prepare(`SELECT ${HEAD_COLUMNS} FROM project_head ORDER BY updated_at DESC`);
+  const upsertHead = db.prepare(`
+    INSERT INTO project_head (${HEAD_COLUMNS})
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(project_id) DO UPDATE SET
+      sequence = excluded.sequence,
+      schema_version = excluded.schema_version,
+      name = excluded.name,
+      updated_at = excluded.updated_at,
+      bytes = excluded.bytes,
+      document = excluded.document
+  `);
+  const deleteHead = db.prepare('DELETE FROM project_head WHERE project_id = ?');
+  const insertEvent = db.prepare(`
+    INSERT INTO project_event (project_id, sequence, command_id, actor_id, events, committed_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `);
+  const selectEvents = db.prepare(`
+    SELECT sequence, command_id, actor_id, events, committed_at
+    FROM project_event WHERE project_id = ? AND sequence > ? ORDER BY sequence ASC
+  `);
+  const selectRecent = db.prepare(`
+    SELECT sequence, command_id, actor_id, events, committed_at
+    FROM project_event WHERE project_id = ? ORDER BY sequence DESC LIMIT ?
+  `);
+
+  /**
+   * ❗**`created_at` is deliberately absent from the upsert's `DO UPDATE` list.** It is one of
+   * `Song`'s four frozen fields (`events.ts`'s `FROZEN`), and the wire cannot move it — but the
+   * library's `write` path hands over a whole document, so without this a re-imported older export
+   * could quietly rewrite when the music was made. The column keeps the first answer.
+   */
+  return {
+    head(projectId) {
+      const row = selectHead.get(projectId) as Record<string, unknown> | undefined;
+      return row === undefined ? null : toHead(row);
+    },
+    heads() {
+      return (selectHeads.all() as Record<string, unknown>[]).map(toHead);
+    },
+    putHead(row) {
+      const existing = selectHead.get(row.projectId) as Record<string, unknown> | undefined;
+      upsertHead.run(
+        row.projectId,
+        row.sequence ?? (existing === undefined ? 0 : Number(existing['sequence'])),
+        row.schemaVersion,
+        row.name,
+        existing === undefined ? row.createdAt : String(existing['created_at']),
+        row.updatedAt,
+        row.bytes,
+        row.document,
+      );
+    },
+    removeHead(projectId) {
+      deleteHead.run(projectId);
+    },
+    commit(projectId, head, event) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        // ❗Head first. `project_event.project_id` is a foreign key and SQLite checks it at statement
+        // time, not at commit time, so inserting the batch first fails for the one case that has to
+        // work on a cold database — the very first command against a project this process has not
+        // seen. Atomicity is the transaction's job either way; this is about the check's timing.
+        upsertHead.run(
+          projectId,
+          head.sequence,
+          head.schemaVersion,
+          head.name,
+          head.createdAt,
+          head.updatedAt,
+          head.bytes,
+          head.document,
+        );
+        insertEvent.run(
+          projectId,
+          event.sequence,
+          event.commandId,
+          event.actorId,
+          event.events,
+          event.committedAt,
+        );
+        db.exec('COMMIT');
+      } catch (e) {
+        db.exec('ROLLBACK');
+        throw e;
+      }
+    },
+    eventsAfter(projectId, sequence) {
+      return (selectEvents.all(projectId, sequence) as Record<string, unknown>[]).map(toEvent);
+    },
+    recentEvents(projectId, limit) {
+      return (selectRecent.all(projectId, limit) as Record<string, unknown>[]).map(toEvent).reverse();
+    },
+    close() {
+      db.close();
+    },
+  };
+}

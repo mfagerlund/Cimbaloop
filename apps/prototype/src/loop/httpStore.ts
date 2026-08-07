@@ -1,0 +1,181 @@
+/**
+ * `ProjectStore` over the network — the third implementation R1 said would come, on the browser side.
+ *
+ * ❗**This is the answer to "it is all local, which is terribly unsafe", and it is worth separating
+ * from collaboration.** A song that exists only in one browser's IndexedDB is one cleared cache, one
+ * profile reset or one dead laptop from being gone, and no protocol fixes that. Rooms are why a
+ * second person can join; this is why the work survives the machine. They ship together and they are
+ * different features.
+ *
+ * ## What happens to the local store
+ *
+ * ❗**With a server configured, the server *is* the library, and IndexedDB is not consulted.** The
+ * alternative — read both and merge — needs a rule for which side wins when they disagree, and the
+ * only honest rules are "the server, always" (in which case the local copy is decoration) or a
+ * per-song conflict the player has to resolve (which is a feature, not a fallback). What survives
+ * unchanged is the **`localStorage` mirror**, and it is the part that was load-bearing: it holds
+ * *which song is open*, it is read synchronously in `useState(loadSong)`, and it is why a boot does
+ * not flash the starter beat over your work. So an unreachable server costs the *shelf*, never the
+ * song on screen — the same failure ordering `useLibrary` already chose, one layer further out.
+ *
+ * Turning the local database into a genuine offline cache — write through, read back when the
+ * network is gone, reconcile on reconnect — is a real feature with a real design and it is not this.
+ *
+ * ## Nothing throws
+ *
+ * The same rule as every other adapter, and `fetch` makes it easy to break: a network failure
+ * *rejects*, and a rejection escaping an autosave tears down the render that fired it. Every method
+ * here catches, and a caller that ignores an `Outcome` is visibly ignoring something.
+ */
+import { type Outcome, type ProjectStore, type SongSummary } from './library.ts';
+import { type ProjectId, type Song } from './song.ts';
+import { readSong, serialiseSong } from './storage.ts';
+
+export interface HttpStoreOptions {
+  url: string;
+  token?: string | undefined;
+  /** Injected by the tests. */
+  fetch?: typeof globalThis.fetch;
+  /** A request that has not answered in this long is a request that has failed. */
+  timeoutMs?: number;
+}
+
+const OFFLINE = 'the server is not answering — this song is still saved in this browser';
+
+export function httpStore(opts: HttpStoreOptions): ProjectStore {
+  const doFetch = opts.fetch ?? globalThis.fetch.bind(globalThis);
+  const timeoutMs = opts.timeoutMs ?? 8_000;
+  let closed = false;
+
+  const headers = (extra: Record<string, string> = {}): Record<string, string> => ({
+    ...extra,
+    ...(opts.token === undefined ? {} : { authorization: `Bearer ${opts.token}` }),
+  });
+
+  /**
+   * ❗**Every request is bounded.** `fetch` against a machine that accepted the connection and then
+   * stopped answering hangs for the OS's idea of a timeout, which on some platforms is minutes — and
+   * the autosave fires every second, so the pending requests accumulate faster than they resolve.
+   */
+  async function call(path: string, init: RequestInit = {}): Promise<Response> {
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), timeoutMs);
+    try {
+      return await doFetch(`${opts.url}${path}`, { ...init, signal: abort.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  const failed = async (res: Response): Promise<Outcome<never>> => {
+    const said = await res
+      .json()
+      .then((b: { error?: unknown }) => (typeof b.error === 'string' ? b.error : null))
+      .catch(() => null);
+    if (res.status === 401) {
+      return { ok: false, fault: 'failed', error: 'this server did not accept our token' };
+    }
+    if (res.status === 413) {
+      // Classified as `quota` because it is the same sentence to the player and the same remedy:
+      // this song is too big for where it is going.
+      return { ok: false, fault: 'quota', error: said ?? 'that song is too large to store' };
+    }
+    return { ok: false, fault: 'failed', error: said ?? `the server said ${res.status}` };
+  };
+
+  const unreachable = (e: unknown): Outcome<never> => ({
+    ok: false,
+    fault: 'unavailable',
+    error: e instanceof Error && e.name === 'AbortError' ? OFFLINE : `${OFFLINE} (${String(e)})`,
+  });
+
+  const shut = <T>(): Outcome<T> => ({ ok: false, fault: 'unavailable', error: 'the library is closed' });
+
+  return {
+    async list(): Promise<Outcome<SongSummary[]>> {
+      if (closed) return shut();
+      try {
+        const res = await call('/api/projects', { headers: headers() });
+        if (!res.ok) return failed(res);
+        const body = (await res.json()) as { songs?: unknown };
+        // ❗Shaped, not trusted. The server is ours, and `storage.ts`'s opening paragraph is about
+        // bytes written by an older build of exactly that kind of thing.
+        const songs = Array.isArray(body.songs) ? body.songs : [];
+        const value = songs.flatMap((row: unknown): SongSummary[] => {
+          const r = row as Record<string, unknown>;
+          if (typeof r['projectId'] !== 'string' || typeof r['name'] !== 'string') return [];
+          return [{
+            projectId: r['projectId'] as ProjectId,
+            name: r['name'],
+            createdAt: String(r['createdAt'] ?? ''),
+            updatedAt: String(r['updatedAt'] ?? ''),
+            bytes: Number(r['bytes'] ?? 0),
+          }];
+        });
+        return { ok: true, value };
+      } catch (e) {
+        return unreachable(e);
+      }
+    },
+
+    async read(projectId): Promise<Outcome<Song | null>> {
+      if (closed) return shut();
+      try {
+        const res = await call(`/api/projects/${encodeURIComponent(projectId)}`, { headers: headers() });
+        if (res.status === 404) return { ok: true, value: null };
+        if (!res.ok) return failed(res);
+        const body = (await res.json()) as { song?: unknown };
+        // ❗**Through `readSong`, exactly as a file goes.** §10: the trust boundary does not weaken
+        // because the bytes came from us. This is the only door.
+        const found = readSong(JSON.stringify(body.song));
+        return found.ok
+          ? { ok: true, value: found.song }
+          : { ok: false, fault: 'failed', error: found.error };
+      } catch (e) {
+        return unreachable(e);
+      }
+    },
+
+    async write(song, at): Promise<Outcome<Song>> {
+      if (closed) return shut();
+      try {
+        const res = await call(`/api/projects/${encodeURIComponent(song.projectId)}`, {
+          method: 'PUT',
+          headers: headers({ 'content-type': 'application/json' }),
+          // ❗`at` reaches the wire as the wrapper's `savedAt` and **not** as `updatedAt`, because
+          // the server stamps that itself. It is what orders every other person's shelf, so a
+          // client's clock — wrong, or merely ambitious — must not decide it. `write` still returns
+          // the song *as stored*, which is the only copy whose timestamp means anything.
+          body: serialiseSong(song, at),
+        });
+        if (!res.ok) return failed(res);
+        const body = (await res.json()) as { song?: unknown };
+        const found = readSong(JSON.stringify(body.song));
+        return found.ok
+          ? { ok: true, value: found.song }
+          : { ok: false, fault: 'failed', error: found.error };
+      } catch (e) {
+        return unreachable(e);
+      }
+    },
+
+    async remove(projectId): Promise<Outcome<void>> {
+      if (closed) return shut();
+      try {
+        const res = await call(`/api/projects/${encodeURIComponent(projectId)}`, {
+          method: 'DELETE',
+          headers: headers(),
+        });
+        return res.ok ? { ok: true, value: undefined } : failed(res);
+      } catch (e) {
+        return unreachable(e);
+      }
+    },
+
+    close(): void {
+      // A one-way latch, like `idbStore`'s: a store that quietly reopened after an explicit close
+      // would be hiding a lifecycle bug rather than surviving one.
+      closed = true;
+    },
+  };
+}

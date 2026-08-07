@@ -11,7 +11,7 @@
  * running on every keystroke.
  */
 import { type SongCommand, applyCommand } from './commands.ts';
-import { type SongEvent, diff, evolve, matches } from './events.ts';
+import { type SongEvent, FrozenFieldError, diff, evolve, matches } from './events.ts';
 import { type Ids, type SectionId, type Song, type TrackId, checkSong, seededIds } from './song.ts';
 
 export const PROTOCOL_VERSION = 1;
@@ -72,7 +72,19 @@ export type RejectionReason =
    * This is D12's discipline one layer out — the authority is a trust boundary, and a boundary
    * that validates the request but not the result is not one.
    */
-  | 'invalid_result';
+  | 'invalid_result'
+  /**
+   * The command is not a command — R4's addition, when the input started arriving from a socket
+   * rather than from a typed call site.
+   *
+   * ❗`applyCommand`'s switch is exhaustive over the union and therefore has **no `default`**, which
+   * is the right thing for a compiler and the wrong thing for a wire: an unknown `kind` falls
+   * through `applyEdit` and returns `undefined`, and `checkSong(undefined)` then throws a
+   * `TypeError` that the `frozen_field` catch below labelled as a bug in this repo. The server's
+   * `wire.ts` rejects an unknown kind before it ever gets here; this is the second line, for
+   * everything a shape check cannot see.
+   */
+  | 'malformed';
 
 export interface Rejection {
   commandId: string;
@@ -135,7 +147,21 @@ export function decide(song: Song, env: CommandEnvelope): Decision {
     return no('stale_target', 'somebody else has changed what this undo would put back');
   }
 
-  const next = applyCommand(song, env.command, seededIds(env.seed));
+  // ❗**Applying is inside the `try`, and it was not before R4.** Every caller in R3 was a typed one,
+  // so `applyCommand` could only be handed a real `SongCommand`; a socket can hand it anything that
+  // survived a shape check, and the model's verbs index and destructure freely. An exception escaping
+  // `decide` reaches the socket handler, and one malformed message would take down the room.
+  let next: Song;
+  try {
+    next = applyCommand(song, env.command, seededIds(env.seed));
+  } catch (err) {
+    return no('malformed', (err as Error).message);
+  }
+  // `applyCommand` is typed to return a `Song` and returns `undefined` for a kind outside the union,
+  // because an exhaustive switch has no `default`. Types are erased before the wire.
+  if (typeof next !== 'object' || next === null) {
+    return no('malformed', `${String(env.command.kind)} is not a command`);
+  }
   if (next === song) return no('no_effect', `${env.command.kind} changed nothing`);
 
   // ❗**Only problems this command *introduced*.** The first version rejected on
@@ -157,11 +183,11 @@ export function decide(song: Song, env: CommandEnvelope): Decision {
   //
   // `checkSong` is a linear structural walk — no evaluation, no engine — so running it twice is
   // still affordable at gesture rate.
-  const before = new Set(checkSong(song));
-  const introduced = checkSong(next).filter((p) => !before.has(p));
-  if (introduced.length > 0) return no('invalid_result', introduced.join('; '));
-
   try {
+    const before = new Set(checkSong(song));
+    const introduced = checkSong(next).filter((p) => !before.has(p));
+    if (introduced.length > 0) return no('invalid_result', introduced.join('; '));
+
     const events = diff(song, next);
     // ❗**Identity is not enough to mean "nothing happened".** Two paths produce a *new* `Song`
     // object that says the same thing: `applyEdit`'s `song.update` is an unconditional
@@ -174,7 +200,14 @@ export function decide(song: Song, env: CommandEnvelope): Decision {
   } catch (err) {
     // A verb moved a `FROZEN` key. That is a bug in this repo, not a user's doing, so it becomes a
     // rejection rather than an exception escaping into the transport.
-    return no('frozen_field', (err as Error).message);
+    //
+    // ❗Anything else caught here is the *result* being unwalkable rather than a field being frozen —
+    // `checkSong` reads `song.tracks.map`, `song.parts` and so on, and a command that produced
+    // something shaped wrongly enough throws there rather than returning a complaint. Labelling that
+    // `frozen_field` is how the unknown-`kind` case used to be reported, which named the one thing it
+    // was not.
+    if (err instanceof FrozenFieldError) return no('frozen_field', err.message);
+    return no('malformed', (err as Error).message);
   }
 }
 
@@ -207,15 +240,37 @@ export interface Snapshot {
  * serialisation is free — but it is the property the whole conflict policy rests on, and R4's
  * durable version has to buy it back with a lock or a compare-and-swap on the project head.
  */
+/**
+ * What a restarted process knows about a project that predates it — R4's addition.
+ *
+ * ❗**A cold authority that started at sequence 0 would hand every reconnecting browser a snapshot
+ * numbered *behind* the one it already holds**, and `accept`'s `batch.sequence <= confirmedSequence`
+ * would then discard real facts as replays. The sequence is a durable fact about the project, not a
+ * counter belonging to a process.
+ *
+ * ❗`answered` is a **window**, and that is a deliberate weakening of invariant 4. In memory, `seen`
+ * holds every command the process has answered, accepted *or rejected*; across a restart only the
+ * accepted ones are recoverable, because a rejection is not written down. The consequence is bounded
+ * and benign: a retry of a rejected command after a restart is re-decided rather than replayed, and
+ * a client only retries what it never got an answer to. The dangerous direction — replaying an
+ * *accepted* command as if it were new — is the one the log covers.
+ */
+export interface RestoredState {
+  sequence?: number;
+  answered?: Iterable<readonly [string, EventEnvelope | Rejection]>;
+}
+
 export class ProjectAuthority {
-  private seq = 0;
+  private seq: number;
   private state: Song;
   private readonly log: EventEnvelope[] = [];
   /** `commandId → the result it already got`, so a retry is answered, not re-decided (§8). */
-  private readonly seen = new Map<string, EventEnvelope | Rejection>();
+  private readonly seen: Map<string, EventEnvelope | Rejection>;
 
-  constructor(initial: Song) {
+  constructor(initial: Song, restored: RestoredState = {}) {
     this.state = initial;
+    this.seq = restored.sequence ?? 0;
+    this.seen = new Map(restored.answered ?? []);
   }
 
   execute(env: CommandEnvelope): EventEnvelope | Rejection {

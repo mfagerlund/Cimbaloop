@@ -131,7 +131,13 @@ describe('the fixture is the document the claim is about', () => {
     expect(huge.tracks.length).toBeLessThanOrEqual(MAX_TRACKS);
     expect(huge.sections.length).toBeLessThanOrEqual(MAX_SECTIONS);
     expect(huge.song.length).toBeLessThanOrEqual(MAX_OCCURRENCES);
-  });
+    // ❗**An explicit timeout, for the same reason `euclid.test.ts`'s differential has one.** This
+    // builds a maximal song — 32 tracks across 64 occurrences — and walks all of it through
+    // `checkSong`. It is ~600 ms alone and it went over the 5 s default the day `apps/server` added
+    // four test files that each start a real HTTP server: vitest runs files in parallel, so a
+    // CPU-bound assertion's wall clock is a fact about what else is running. Shrinking the fixture
+    // would have made the number smaller and the test weaker — the caps are the thing being checked.
+  }, 30_000);
 });
 
 describe('the schedule', () => {

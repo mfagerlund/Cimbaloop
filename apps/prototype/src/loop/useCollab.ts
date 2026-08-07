@@ -1,0 +1,84 @@
+/**
+ * `CollabSession`, wired to React — and deliberately thin, because everything with a rule in it is
+ * in `session.ts` where a test can reach it without a DOM.
+ *
+ * ❗**The session is created inside the effect that closes it, and that is the difference between
+ * this and the bug `useLibrary` shipped.** That one was `useEffect(() => () => store.close(), …)`
+ * over a store held in `useState`: an effect cleanup runs whenever the effect *re-runs*, and Fast
+ * Refresh re-runs every effect on a hot update while `useState` preserves what it is holding — so
+ * every saved file closed the store and the same preserved instance came back permanently dead.
+ *
+ * A session is not that shape. It is per-room, it *must* be torn down when the room changes, and it
+ * is constructed in the same effect — so a re-run replaces it rather than orphaning it, and the
+ * cleanup is a real teardown rather than an extra way to fail. `library.test.ts` pins the shape.
+ *
+ * ❗**The session lives in a ref and the *state* lives in `useState`**, which is not the trap
+ * `engine-swap.test.ts` guards. That rule is about a value whose **arrival** must cause a render —
+ * and this one's arrival does, because `subscribe` calls back synchronously with the first state.
+ * The ref is read only from event handlers, where "current" is the value at the moment of the click.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { SongCommand } from './commands.ts';
+import { CollabSession, type SessionState } from './session.ts';
+import { socketTransport } from './transport.ts';
+
+/** What the editor sees when there is no server configured at all. */
+export const LOCAL_ONLY: SessionState = {
+  status: 'offline',
+  song: null,
+  peers: 0,
+  pending: 0,
+  error: null,
+  canEdit: false,
+  canUndo: false,
+};
+
+export interface CollabOptions {
+  /** `null` disables collaboration entirely — no socket, no request. See `config.ts`. */
+  url: string | null;
+  token?: string | undefined;
+  /** Which project this session is in. `null` while the app has not decided. */
+  projectId: string | null;
+}
+
+export interface Collab extends SessionState {
+  /** True when a server is configured, whatever the connection is currently doing. */
+  enabled: boolean;
+  send: (command: SongCommand) => boolean;
+  undo: () => boolean;
+}
+
+export function useCollab({ url, token, projectId }: CollabOptions): Collab {
+  const [state, setState] = useState<SessionState>(LOCAL_ONLY);
+  const session = useRef<CollabSession | null>(null);
+
+  useEffect(() => {
+    if (url === null || projectId === null) {
+      session.current = null;
+      setState(LOCAL_ONLY);
+      return;
+    }
+    const live = new CollabSession({
+      transport: socketTransport({ url, token }),
+      projectId,
+    });
+    session.current = live;
+    const off = live.subscribe(setState);
+    return () => {
+      off();
+      live.close();
+      // ❗Cleared, so a handler firing between the teardown and the next effect cannot send into a
+      // closed socket. `send` returning false is the honest answer there, and it is the same answer
+      // it gives while disconnected.
+      if (session.current === live) session.current = null;
+    };
+  }, [url, token, projectId]);
+
+  const send = useCallback((command: SongCommand): boolean => session.current?.send(command) ?? false, []);
+  const undo = useCallback((): boolean => session.current?.undo() ?? false, []);
+
+  return useMemo(
+    () => ({ ...state, enabled: url !== null, send, undo }),
+    [state, url, send, undo],
+  );
+}

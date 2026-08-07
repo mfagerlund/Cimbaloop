@@ -1,0 +1,126 @@
+/**
+ * `ProjectStore`, implemented a third time — R1's promise coming due.
+ *
+ * `library.ts` says it in as many words: "`ProjectStore` is implemented here by IndexedDB and by a
+ * map, and at R4 it is implemented again by a server. That is the whole reason this is not just a
+ * list component with `localStorage` calls in it — the shape of these five methods is a commitment
+ * the server has to keep." This is the server keeping it, and the same contract suite runs against
+ * it.
+ *
+ * ❗**Every method is `async` over a synchronous database, and the pointlessness is the point.** R1's
+ * first load-bearing property was that a local implementation must not be quietly synchronous, or
+ * its callers accumulate assumptions that break exactly once, at R4, in every component at the same
+ * time. Making the server's own implementation async where it need not be keeps the interface one
+ * shape everywhere.
+ *
+ * ❗**A whole-document write and a live room are mutually exclusive**, and this refuses rather than
+ * reconciles. A room holds the document in memory and numbers batches from it; a `write` landing
+ * underneath it would leave the head row saying one thing and every connected browser another, with
+ * the next commit overwriting whichever the row held. The two are different ways to change a song
+ * and only one may be in use at a time — so a client in a room sends commands, and a client that is
+ * not writes documents. `409` is the answer to the third case.
+ */
+import {
+  type Outcome,
+  type ProjectId,
+  type ProjectStore,
+  type Song,
+  type SongSummary,
+  readSong,
+  serialiseSong,
+  stamp,
+} from './core.ts';
+import type { Db } from './db.ts';
+import type { Rooms } from './room.ts';
+
+export type ServerStore = ProjectStore & {
+  /** Distinguishes "no such project" from "somebody is editing it" for the HTTP layer. */
+  writeUnlessLive(song: Song, at: string): Promise<Outcome<Song> | { ok: false; live: true }>;
+};
+
+export function sqliteStore(db: Db, rooms: Rooms): ServerStore {
+  const fail = (e: unknown): Outcome<never> => ({
+    ok: false,
+    fault: 'failed',
+    error: e instanceof Error ? e.message : String(e),
+  });
+
+  const put = (song: Song, at: string): Outcome<Song> => {
+    try {
+      const stored = stamp(song, at);
+      const document = serialiseSong(stored, at);
+      db.putHead({
+        projectId: stored.projectId,
+        schemaVersion: stored.schemaVersion,
+        name: stored.name,
+        createdAt: stored.createdAt,
+        updatedAt: stored.updatedAt,
+        bytes: document.length,
+        document,
+      });
+      return { ok: true, value: stored };
+    } catch (e) {
+      return fail(e);
+    }
+  };
+
+  return {
+    async list(): Promise<Outcome<SongSummary[]>> {
+      try {
+        // ❗Off the **columns**, not by parsing 60 documents to read four fields from each. That is
+        // what the denormalised head row is for, and it is also why `list` can answer while a room is
+        // mid-commit: under WAL a reader does not wait for the writer.
+        const value: SongSummary[] = db.heads().map((h) => ({
+          projectId: h.projectId as ProjectId,
+          name: h.name,
+          createdAt: h.createdAt,
+          updatedAt: h.updatedAt,
+          bytes: h.bytes,
+        }));
+        return { ok: true, value };
+      } catch (e) {
+        return fail(e);
+      }
+    },
+
+    async read(projectId): Promise<Outcome<Song | null>> {
+      try {
+        // ❗A **live** room's document wins over the row when one is open. They agree after every
+        // commit, so this is not a correctness fix — it is the one case where the row could be a
+        // commit behind, if a `read` interleaves a broadcast that has not returned. Reading the
+        // authority makes "what is on the shelf" and "what is in the room" the same answer.
+        const open = rooms.peek(projectId);
+        if (open !== null) return { ok: true, value: open.snapshot().song };
+        const head = db.head(projectId);
+        if (head === null) return { ok: true, value: null };
+        const found = readSong(head.document);
+        return found.ok ? { ok: true, value: found.song } : { ok: false, fault: 'failed', error: found.error };
+      } catch (e) {
+        return fail(e);
+      }
+    },
+
+    async write(song, at): Promise<Outcome<Song>> {
+      return put(song, at);
+    },
+
+    async writeUnlessLive(song, at) {
+      if (rooms.peek(song.projectId) !== null) return { ok: false, live: true };
+      return put(song, at);
+    },
+
+    async remove(projectId): Promise<Outcome<void>> {
+      try {
+        rooms.discard(projectId);
+        db.removeHead(projectId);
+        return { ok: true, value: undefined };
+      } catch (e) {
+        return fail(e);
+      }
+    },
+
+    close(): void {
+      /* the database outlives any one store; `main.ts` owns it */
+    },
+  };
+}

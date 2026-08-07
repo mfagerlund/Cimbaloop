@@ -16,10 +16,11 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import { IDBFactory } from 'fake-indexeddb';
-import { starterSong, type Song } from './song.ts';
+import { type Song } from './song.ts';
 import { readSong, serialiseSong } from './storage.ts';
 import { DB_NAME, DB_VERSION, idbStore } from './idb.ts';
 import { nameOf, nextFree, size, when } from './Library.tsx';
+import { AT, LATER, named, runStoreContract } from './store-contract.ts';
 import {
   type ProjectStore,
   duplicateProject,
@@ -27,142 +28,17 @@ import {
   importedProject,
   isQuota,
   memoryStore,
-  migrate,
-  renameProject,
 } from './library.ts';
-
-const AT = '2026-08-05T12:00:00.000Z';
-const LATER = '2026-08-05T13:00:00.000Z';
-
-const named = (name: string): Song => ({ ...starterSong(), name, createdAt: AT, updatedAt: AT });
 
 const adapters: [string, () => ProjectStore][] = [
   ['memory', () => memoryStore()],
   ['indexeddb', () => idbStore(new IDBFactory())],
 ];
 
-describe.each(adapters)('the ProjectStore contract — %s', (_name, make) => {
-  test('a written song reads back byte-identical', async () => {
-    const store = make();
-    const song = named('first');
-    const written = await store.write(song, AT);
-    expect(written.ok).toBe(true);
-    const back = await store.read(song.projectId);
-    expect(back.ok && back.value).not.toBeNull();
-    // ❗The signoff's own words: *byte-identical `serialiseSong` output*. Deep equality would pass
-    // for a song carrying an extra key, a number that became a string, or a `Map` that survived as
-    // `{}` — all of which are how a store quietly changes what was saved.
-    expect(serialiseSong((back as { value: Song }).value, AT)).toBe(
-      serialiseSong((written as { value: Song }).value, AT),
-    );
-  });
-
-  test('a missing project is not an error', async () => {
-    const store = make();
-    const back = await store.read('gnothing');
-    expect(back).toEqual({ ok: true, value: null });
-  });
-
-  test('the list is newest first, and knows what each song costs', async () => {
-    const store = make();
-    const a = named('alpha');
-    const b = named('beta');
-    await store.write(a, AT);
-    await store.write(b, LATER);
-    const list = await store.list();
-    expect(list.ok).toBe(true);
-    const rows = (list as { value: { name: string; bytes: number }[] }).value;
-    expect(rows.map((r) => r.name)).toEqual(['beta', 'alpha']);
-    expect(rows.every((r) => r.bytes > 0)).toBe(true);
-  });
-
-  test('a second write to the same project replaces it — a library, not a log', async () => {
-    const store = make();
-    const song = named('one');
-    await store.write(song, AT);
-    await store.write(renameProject(song, 'one, renamed'), LATER);
-    const list = await store.list();
-    expect((list as { value: unknown[] }).value).toHaveLength(1);
-    const back = await store.read(song.projectId);
-    expect((back as { value: Song }).value.name).toBe('one, renamed');
-  });
-
-  test('write stamps updatedAt and leaves createdAt alone', async () => {
-    const store = make();
-    const written = await store.write(named('x'), LATER);
-    const song = (written as { value: Song }).value;
-    expect(song.updatedAt).toBe(LATER);
-    expect(song.createdAt).toBe(AT);
-  });
-
-  test('remove is idempotent, and removing one leaves the other', async () => {
-    const store = make();
-    const a = named('a');
-    const b = named('b');
-    await store.write(a, AT);
-    await store.write(b, AT);
-    expect((await store.remove(a.projectId)).ok).toBe(true);
-    expect((await store.remove(a.projectId)).ok).toBe(true);
-    expect((await store.read(a.projectId)).ok).toBe(true);
-    expect(((await store.read(a.projectId)) as { value: Song | null }).value).toBeNull();
-    expect(((await store.read(b.projectId)) as { value: Song | null }).value).not.toBeNull();
-  });
-
-  test('a duplicate is a second project, not the same one twice', async () => {
-    const store = make();
-    const song = named('tune');
-    await store.write(song, AT);
-    const copy = duplicateProject(song, LATER);
-    await store.write(copy, LATER);
-    const list = await store.list();
-    const rows = (list as { value: { projectId: string; name: string }[] }).value;
-    expect(rows).toHaveLength(2);
-    expect(new Set(rows.map((r) => r.projectId)).size).toBe(2);
-    expect(rows.map((r) => r.name).sort()).toEqual(['tune', 'tune copy']);
-  });
-
-  test('the migration is idempotent — running the boot twice does not clone the song', async () => {
-    const store = make();
-    // A pre-R1 mirror: no projectId, no timestamps, wrapped exactly as v1 wrote it.
-    const v1 = JSON.stringify({
-      format: 'cimbaloop.song',
-      schemaVersion: 1,
-      savedAt: AT,
-      song: { ...named('legacy'), projectId: undefined, createdAt: undefined, updatedAt: undefined },
-    });
-    const first = await migrate(store, readSong(v1), LATER);
-    expect(first.song).not.toBeNull();
-    expect(first.mirrored).not.toBeNull();
-    // ❗The second boot reads the *rewritten* mirror, which is the whole reason `mirrored` exists.
-    // Read the un-rewritten one instead and this passes while the library grows a copy per session.
-    const mirror = serialiseSong(first.mirrored as Song, LATER);
-    const second = await migrate(store, readSong(mirror), LATER);
-    expect(second.mirrored).toBeNull();
-    expect(((await store.list()) as { value: unknown[] }).value).toHaveLength(1);
-  });
-
-  test('migrating a song the store already holds returns the STORED one, not the mirror', async () => {
-    const store = make();
-    const song = named('shared');
-    await store.write(renameProject(song, 'newer, from another tab'), LATER);
-    const found = await migrate(store, { ok: true, song }, LATER);
-    expect(found.song?.name).toBe('newer, from another tab');
-    expect(found.mirrored).toBeNull();
-  });
-
-  test('a stored song still goes through checkSong on the way back', async () => {
-    const store = make();
-    const song = named('bent');
-    await store.write(song, AT);
-    // Two tracks on one orbit is O8 arriving through the load path — `storage.ts`'s opening
-    // paragraph. Written by an older build or by hand in devtools, it must not reach the editor.
-    const bent = {
-      ...song,
-      tracks: song.tracks.map((t) => ({ ...t, orbit: 1 })),
-    };
-    expect(readSong(serialiseSong(bent, AT)).ok).toBe(song.tracks.length === 1);
-  });
-});
+// ❗The suite itself lives in `store-contract.ts` so that the **server** can be held to the same one
+// rather than to a copy of it — `apps/server/src/store.test.ts`. A copied contract diverges the first
+// time either side is edited, silently, in the direction of whoever edited last.
+for (const [name, make] of adapters) runStoreContract(name, make);
 
 /**
  * ❗**As close to "a browser restart" as a headless test gets, and the gap is stated.**
@@ -363,9 +239,40 @@ describe('there is one door', () => {
   test('nothing closes the store as a React cleanup', () => {
     const guilty = sources()
       .map((s) => ({ ...s, text: s.text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '') }))
-      .filter((s) => /\.close\(\)/.test(s.text) && s.file !== 'idb.ts')
+      // ❗**The receiver is named, and it did not used to be.** The first version of this scan
+      // forbade `.close()` *anywhere* in the directory but `idb.ts`, which caught the real bug and
+      // then flagged `session.ts` and `transport.ts` the day a socket arrived — neither of which is
+      // a store, and both of which are *supposed* to be closed. A guard that fires on the next
+      // unrelated feature gets loosened by whoever is in a hurry, and the loosening is where the
+      // rule dies. What is actually forbidden is releasing the thing `useState` is holding, and for
+      // the library that thing is called `store`.
+      //
+      // The narrower rule still catches the original exactly: `useEffect(() => () => store.close())`.
+      .filter((s) => /\bstore\.close\(\)/.test(s.text) && s.file !== 'idb.ts')
       .map((s) => s.file);
     expect(guilty, 'an effect cleanup is not a teardown — see the note above').toEqual([]);
+  });
+
+  /**
+   * ❗**The same hazard, one file over, and the fix is a different shape.**
+   *
+   * A `CollabSession` *must* be closed when the room changes — leaving a socket open on a project
+   * nobody is looking at is a leak with a peer count attached. So the rule cannot be "never close in
+   * a cleanup". What made the store's version a bug was that the store came from `useState` and
+   * therefore **survived** the effect re-run that killed it; a session created *inside* the effect
+   * that closes it is replaced, not orphaned, and Fast Refresh does the right thing by construction.
+   *
+   * This asserts the shape rather than the outcome, because the outcome needs a DOM and a hot update.
+   */
+  test('the collaboration session is created inside the effect that closes it', () => {
+    const text = readFileSync(join(SRC, 'useCollab.ts'), 'utf8');
+    const effect = /useEffect\(\(\) => \{([\s\S]*?)\n  \}, \[/.exec(text);
+    expect(effect, 'useCollab has no single useEffect to check').not.toBeNull();
+    const body = effect![1]!;
+    expect(body, 'the session must be constructed in the effect').toContain('new CollabSession');
+    expect(body, 'and closed by its own cleanup').toContain('.close()');
+    expect(text, 'a session held in state would outlive the cleanup that kills it')
+      .not.toMatch(/useState[^\n]*CollabSession/);
   });
 });
 
