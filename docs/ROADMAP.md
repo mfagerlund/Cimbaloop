@@ -609,7 +609,9 @@ four other documents.
      `offset = ((t1−t0) + (t2−t3))/2`. Milliseconds, orders of magnitude below audible.
    - Applying it is either a restart at a computed shared boundary (simple, costs a gap in the audio)
      or a shift of the pattern by `.late(δ)` (gapless) — the same operation seen from either end.
-     ❗`late` is **not** in `FULL_VOCABULARY`; check before assuming the gapless route is free.
+     ▸ **Checked 2026-08-07: `late` IS in the vocabulary** (`runtime.ts:67`, `core.late`), so the
+     gapless route is open and needs no whitelist change. This line previously said the opposite as
+     a thing to verify; it was verified and it was wrong.
    - ❗**A button, not a service, and the reason is drift.** Two audio clocks are two crystals.
      Continuous sync means something trimming playback rate against a reference, which is a
      materially larger machine and a new way for the music to stop. A press when it feels off costs
