@@ -83,8 +83,54 @@ another place to get authorisation wrong.
 middlewares for that reason. Folding them together would leave development — the configuration
 everything gets written and demonstrated in — accepting whatever `actorId` a client claimed.
 
-❗The HTTP library API does **not** take an identity yet. It is still token-only, because nothing
-there is owned by anybody; that changes with the permission matrix.
+The HTTP API takes the same secret in an **`x-cimbaloop-actor`** header. It is **optional** there: the
+token is the perimeter and reading an unlisted link needs nothing more, so an unidentified caller is a
+`visitor`. What identity buys on that door is *ownership* — only an identified writer can own what it
+creates, and only an owner can make anything private.
+
+## Who may do what
+
+`access.ts` is the permission matrix, as a literal table with no database, no request and no socket in
+it. Both doors call it, and `access.test.ts` walks every role against every action — the table is
+written out a second time in the test by hand, so changing a permission means changing it twice.
+
+| | read | edit | write | delete | grant | list |
+|---|---|---|---|---|---|---|
+| **owner** — created it | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| **custodian** — nobody owns it | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ |
+| **editor** — granted | ✓ | ✓ | ✓ | ✗ | ✗ | ✓ |
+| **viewer** — granted | ✓ | ✗ | ✗ | ✗ | ✗ | ✓ |
+| **visitor** — holds a link | ✓ | ✓ | ✓ | ✗ | ✗ | ✓ |
+| **stranger** — it is private | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
+| **unauthenticated** — no token | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
+
+A project is `link` (the default, and what R4 already shipped — anyone holding the 64-bit id may open
+and edit it) or `private` (owner and grantees only). Four things worth knowing before reading a row:
+
+- ❗**`custodian` is the row that stops the matrix breaking a running deployment.** Every song written
+  before ownership existed is unowned, as is every song written by a caller that presented no
+  identity. Giving those the `visitor` row would make them permanently undeletable; giving `visitor`
+  the delete instead would let anybody you sent a link to destroy a song you own. It withholds
+  `grant` only — which is also what stops an unowned project being made private, since private with
+  no owner is a one-way door with a song behind it.
+- ❗**Ownership is claimed at creation and never afterwards.** A later writer taking it would let
+  anybody holding a link lock out everybody else holding the same link.
+- ❗**A refusal on a private project is `404`, with the same body a missing project gets**, at both
+  doors. A `403` is an oracle: ask about ids until one answers differently and the different ones are
+  real. This is the only refusal here that is deliberately a lie by omission.
+- ❗**Permissions are re-read per request, never pinned at join.** A grant revoked while somebody is
+  in the room takes effect on their next command. A permission that only applies to people who have
+  not connected yet is not a permission.
+
+`GET /api/projects/:id/access` needs `read` and answers `{role, visibility, owned}` — plus `grants`
+only for an owner, because a grant list is a roster of actor ids. `PUT` the same URL needs `grant` and
+takes `{visibility?, grants?}`, where a grant is `'editor'`, `'viewer'` or `null` to revoke, at most
+`MAX_GRANTS` (64) in one request.
+
+❗**There is no UI for any of this yet, and that is deliberate rather than unfinished.** R4's signoff
+asks for the matrix "tested as rules, not as hidden buttons", so the rules are the deliverable and the
+tests are at the routes. The panel that lets somebody make a song private belongs with named accounts,
+which is what makes "share it with *that* person" a thing anybody can say.
 
 ## Storage
 

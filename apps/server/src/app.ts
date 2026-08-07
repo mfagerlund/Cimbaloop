@@ -42,6 +42,7 @@ export function createCimbaloop(opts: ServerOptions): Cimbaloop {
   const store = sqliteStore(db, rooms);
   const api = httpApi({
     store,
+    db,
     token: opts.token,
     origins: opts.origins,
     ...(opts.now === undefined ? {} : { now: opts.now }),
@@ -61,6 +62,7 @@ export function createCimbaloop(opts: ServerOptions): Cimbaloop {
 
   const io = attachIo(http, {
     rooms,
+    db,
     token: opts.token,
     origins: opts.origins,
     ...(opts.idleMs === undefined ? {} : { idleMs: opts.idleMs }),

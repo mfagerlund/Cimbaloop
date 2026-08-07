@@ -324,7 +324,11 @@ describe('history is read-only', () => {
 
   test('no route accepts a command back', () => {
     const http = read('http.ts');
-    const historyBlock = /match\[2\] !== undefined[\s\S]*?\n    \}/.exec(http);
+    // ❗Anchored on the branch condition rather than on `match[2] !== undefined`, which stopped
+    // existing when R4's permission matrix added a second sub-route (`/access`) beside `/history`.
+    // A source scan is only a guard while it still matches; this one failed loudly, which is the
+    // behaviour the assertion below it exists to keep.
+    const historyBlock = /match\[2\] === '\/history'[\s\S]*?\n    \}/.exec(http);
     expect(historyBlock, 'the history branch is no longer recognisable').not.toBeNull();
     expect(historyBlock![0], 'history must refuse everything but GET').toContain("req.method !== 'GET'");
     expect(http, 'nothing may POST a command into the authority').not.toMatch(/'POST'/);

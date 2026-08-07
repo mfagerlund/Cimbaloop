@@ -56,6 +56,7 @@ import { useLibrary } from './useLibrary.ts';
 import { Library } from './Library.tsx';
 import { rememberSong, requestedSong, serverConfig } from './config.ts';
 import { httpStore } from './httpStore.ts';
+import { actorSecret } from './identity.ts';
 import { useCollab } from './useCollab.ts';
 import { useSong } from './useSong.ts';
 import { Room } from './Room.tsx';
@@ -239,7 +240,14 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
    * player resolves (a feature, not a fallback).
    */
   const store = useMemo(
-    () => (server.url === null ? undefined : httpStore({ url: server.url, token: server.token })),
+    () =>
+      server.url === null
+        ? undefined
+        : // ❗The same secret the socket carries — `actorSecret` is a synchronous read of
+          // `sessionStorage`, so this stays a plain `useMemo` with nothing to resume from. Ownership
+          // is the only thing it buys on this door: a song this browser creates gets an owner, which
+          // is the prerequisite for it ever being private. See `httpStore.ts`.
+          httpStore({ url: server.url, token: server.token, actor: actorSecret(server.url) }),
     [server],
   );
   const library = useLibrary({ mirror: () => restored, ...(store === undefined ? {} : { store }) });

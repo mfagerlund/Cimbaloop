@@ -44,6 +44,7 @@
  * cannot back up, so the property it protected is preserved by the ordering rather than by atomicity.
  */
 import { DatabaseSync } from 'node:sqlite';
+import type { Grant, ProjectAccess } from './access.ts';
 
 export interface HeadRow {
   projectId: string;
@@ -123,7 +124,30 @@ const SCHEMA = `
     created_at      TEXT NOT NULL,
     updated_at      TEXT NOT NULL,
     bytes           INTEGER NOT NULL,
-    document        TEXT NOT NULL
+    document        TEXT NOT NULL,
+    owner_id        TEXT,
+    visibility      TEXT NOT NULL DEFAULT 'link'
+  );
+
+  /**
+   * Who may do what, for the handful of projects where anybody has said — \`access.ts\`.
+   *
+   * ❗A row per grant rather than a JSON column on the head, because the head row is rewritten in
+   * full by every checkpoint (\`putHead\`) and by every whole-document \`write\`. Access would then be
+   * a field those paths had to remember to carry, which is the "a list of inputs to keep complete is
+   * a thing you can leave one off" shape that has cost this repo four review rounds already. A
+   * separate table cannot be clobbered by a document write, because a document write does not
+   * mention it.
+   *
+   * ❗\`ON DELETE CASCADE\`, so removing a project takes its grants with it rather than leaving rows
+   * that would silently apply to a project id somebody minted again later.
+   */
+  CREATE TABLE IF NOT EXISTS project_grant (
+    project_id  TEXT NOT NULL REFERENCES project_head(project_id) ON DELETE CASCADE,
+    actor_id    TEXT NOT NULL,
+    role        TEXT NOT NULL,
+    granted_at  TEXT NOT NULL,
+    PRIMARY KEY (project_id, actor_id)
   );
 
   CREATE TABLE IF NOT EXISTS project_event (
@@ -185,6 +209,28 @@ export interface Db {
    * nothing to hand back.
    */
   recentEvents(projectId: string, limit: number): EventRow[];
+  /**
+   * Who may do what — `access.ts`. `null` when there is no such project, which is a different answer
+   * from `OPEN_ACCESS` and the caller has to keep them apart.
+   *
+   * ❗Read from its own columns and its own table, never from the document. A song is a *file* a
+   * client can `PUT`; if access lived inside it, granting yourself ownership would be an edit.
+   */
+  access(projectId: string): ProjectAccess | null;
+  /** Every project's access at once, for the one caller that filters a whole list. */
+  allAccess(): Map<string, ProjectAccess>;
+  /**
+   * Claim an unowned project.
+   *
+   * ❗**Refuses when there is already an owner, and returns whether it did anything.** The check is
+   * in the `WHERE` clause rather than in a read-then-write, because two writes racing a read is
+   * precisely the shape that hands one project two owners — and `DatabaseSync` makes the single
+   * statement genuinely atomic where the pair would only look it.
+   */
+  claim(projectId: string, ownerId: string): boolean;
+  setVisibility(projectId: string, visibility: 'link' | 'private'): void;
+  /** `role: null` revokes. */
+  setGrant(projectId: string, actorId: string, role: Grant | null, at: string): void;
   close(): void;
 }
 
@@ -226,10 +272,23 @@ const toEvent = (r: Record<string, unknown>): EventRow => ({
  * swallows "duplicate column name", because that shape swallows the next error too.
  */
 function migrate(db: DatabaseSync): void {
-  const columns = new Set(
-    (db.prepare('PRAGMA table_info(project_event)').all() as Record<string, unknown>[]).map((c) => String(c['name'])),
-  );
-  if (!columns.has('command')) db.exec('ALTER TABLE project_event ADD COLUMN command TEXT');
+  const columnsOf = (table: string): Set<string> =>
+    new Set(
+      (db.prepare(`PRAGMA table_info(${table})`).all() as Record<string, unknown>[]).map((c) => String(c['name'])),
+    );
+  const events = columnsOf('project_event');
+  if (!events.has('command')) db.exec('ALTER TABLE project_event ADD COLUMN command TEXT');
+
+  const heads = columnsOf('project_head');
+  // ❗**Both columns are added with the value that preserves today's behaviour**, and that is the
+  // migration's only interesting decision. Every project written before ownership existed becomes an
+  // unowned link project — which is not a compromise but a true description: nobody claimed it, and
+  // the id has been the whole capability since R4. Defaulting to `private` would make a running
+  // deployment's songs unreachable by everyone including the people editing them.
+  if (!heads.has('owner_id')) db.exec('ALTER TABLE project_head ADD COLUMN owner_id TEXT');
+  if (!heads.has('visibility')) {
+    db.exec("ALTER TABLE project_head ADD COLUMN visibility TEXT NOT NULL DEFAULT 'link'");
+  }
 }
 
 export function openDb(path: string): Db {
@@ -264,6 +323,31 @@ export function openDb(path: string): Db {
     SELECT ${EVENT_COLUMNS}
     FROM project_event WHERE project_id = ? ORDER BY sequence DESC LIMIT ?
   `);
+  const selectAccess = db.prepare('SELECT owner_id, visibility FROM project_head WHERE project_id = ?');
+  const selectAllAccess = db.prepare('SELECT project_id, owner_id, visibility FROM project_head');
+  const selectGrants = db.prepare('SELECT actor_id, role FROM project_grant WHERE project_id = ?');
+  const selectAllGrants = db.prepare('SELECT project_id, actor_id, role FROM project_grant');
+  // ❗`owner_id IS NULL` in the `WHERE`, so the refusal is the statement rather than a branch above
+  // it. `changes` then answers "did I claim it" with no window in which somebody else could have.
+  const claimHead = db.prepare('UPDATE project_head SET owner_id = ? WHERE project_id = ? AND owner_id IS NULL');
+  const setVisible = db.prepare('UPDATE project_head SET visibility = ? WHERE project_id = ?');
+  const upsertGrant = db.prepare(`
+    INSERT INTO project_grant (project_id, actor_id, role, granted_at) VALUES (?, ?, ?, ?)
+    ON CONFLICT(project_id, actor_id) DO UPDATE SET role = excluded.role, granted_at = excluded.granted_at
+  `);
+  const dropGrant = db.prepare('DELETE FROM project_grant WHERE project_id = ? AND actor_id = ?');
+
+  const toAccess = (row: Record<string, unknown>, grants: Record<string, Grant>): ProjectAccess => ({
+    ownerId: (row['owner_id'] as string | null) ?? null,
+    // ❗Anything that is not the one word is read as `link`. The column is `NOT NULL DEFAULT 'link'`
+    // and the only writer is `setVisibility`, so this can only fire for a hand-edited row — where
+    // the safe reading is the one that matches what the id already gets you, not the one that locks
+    // an owner out of their own project because somebody typed `Private`.
+    visibility: row['visibility'] === 'private' ? 'private' : 'link',
+    grants,
+  });
+
+  const asGrant = (v: unknown): Grant | null => (v === 'editor' || v === 'viewer' ? v : null);
 
   /**
    * ❗**`created_at` is deliberately absent from the upsert's `DO UPDATE` list.** It is one of
@@ -311,6 +395,43 @@ export function openDb(path: string): Db {
     },
     recentEvents(projectId, limit) {
       return (selectRecent.all(projectId, limit) as Record<string, unknown>[]).map(toEvent).reverse();
+    },
+    access(projectId) {
+      const row = selectAccess.get(projectId) as Record<string, unknown> | undefined;
+      if (row === undefined) return null;
+      const grants: Record<string, Grant> = {};
+      for (const g of selectGrants.all(projectId) as Record<string, unknown>[]) {
+        const role = asGrant(g['role']);
+        if (role !== null) grants[String(g['actor_id'])] = role;
+      }
+      return toAccess(row, grants);
+    },
+    allAccess() {
+      const grants = new Map<string, Record<string, Grant>>();
+      for (const g of selectAllGrants.all() as Record<string, unknown>[]) {
+        const role = asGrant(g['role']);
+        if (role === null) continue;
+        const id = String(g['project_id']);
+        const into = grants.get(id) ?? {};
+        into[String(g['actor_id'])] = role;
+        grants.set(id, into);
+      }
+      const out = new Map<string, ProjectAccess>();
+      for (const row of selectAllAccess.all() as Record<string, unknown>[]) {
+        const id = String(row['project_id']);
+        out.set(id, toAccess(row, grants.get(id) ?? {}));
+      }
+      return out;
+    },
+    claim(projectId, ownerId) {
+      return Number(claimHead.run(ownerId, projectId).changes) > 0;
+    },
+    setVisibility(projectId, visibility) {
+      setVisible.run(visibility, projectId);
+    },
+    setGrant(projectId, actorId, role, at) {
+      if (role === null) dropGrant.run(projectId, actorId);
+      else upsertGrant.run(projectId, actorId, role, at);
     },
     close() {
       db.close();

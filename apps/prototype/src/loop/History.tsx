@@ -21,6 +21,7 @@ import { type CSSProperties, type JSX, useCallback, useEffect, useState } from '
 import { type HistoryEntry, type Names, type Told, describeCommand, logTime } from './chronicle.ts';
 import { type HttpStoreOptions, serverHistory } from './httpStore.ts';
 import { Modal } from './Info.tsx';
+import { actorSecret } from './identity.ts';
 import { actorHue, assignedName } from './presence.ts';
 
 /** How many entries to ask for. The server clamps at `MAX_HISTORY` (500) whatever this says. */
@@ -63,7 +64,13 @@ export function useChronicle(
 
   useEffect(() => {
     if (!enabled || url === null || projectId === null) return;
-    const server: HttpStoreOptions = { url, ...(token === undefined ? {} : { token }) };
+    // ❗Carries the actor, because the log is `read` — a private project's history is refused to
+    // anybody who may not open the song, and an unidentified request is not its owner.
+    const server: HttpStoreOptions = {
+      url,
+      actor: actorSecret(url),
+      ...(token === undefined ? {} : { token }),
+    };
     // ❗Guards the resumption, not the request: a panel closed or a song switched while the fetch was
     // in flight must not have the answer land in it. The `await` rule — anything read after one is
     // read from a live source, and here the live source is "is this effect still the current one".

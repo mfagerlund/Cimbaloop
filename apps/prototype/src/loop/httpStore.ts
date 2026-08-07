@@ -35,11 +35,25 @@ import { readSong, serialiseSong } from './storage.ts';
 export interface HttpStoreOptions {
   url: string;
   token?: string | undefined;
+  /**
+   * This browser's actor secret — `identity.ts`, the same one the socket handshake carries.
+   *
+   * ❗**What it buys here is ownership, not access.** The token is the perimeter and reading a link
+   * project needs nothing beyond it, so an unidentified caller is still a `visitor` and everything
+   * that worked before this existed still works. What changes is that a song created by an
+   * identified writer gets an **owner** — which is the only way anything can later be made private.
+   * Optional for exactly that reason: absent, a project is created unowned and is the commons, which
+   * is what every song on the running deployment already is.
+   */
+  actor?: string | undefined;
   /** Injected by the tests. */
   fetch?: typeof globalThis.fetch;
   /** A request that has not answered in this long is a request that has failed. */
   timeoutMs?: number;
 }
+
+/** Must agree with the server's `ACTOR_HEADER`. A header, never a query parameter — see `http.ts`. */
+export const ACTOR_HEADER = 'x-cimbaloop-actor';
 
 const OFFLINE = 'the server is not answering — this song is still saved in this browser';
 
@@ -58,6 +72,10 @@ function requester(opts: HttpStoreOptions) {
   const headers = (extra: Record<string, string> = {}): Record<string, string> => ({
     ...extra,
     ...(opts.token === undefined ? {} : { authorization: `Bearer ${opts.token}` }),
+    // ❗On **every** request, not only on `write`. Reading is where a private project is decided,
+    // and a shelf fetched without an identity is a shelf missing everything you own privately —
+    // which would read as songs having disappeared.
+    ...(opts.actor === undefined ? {} : { [ACTOR_HEADER]: opts.actor }),
   });
 
   /**

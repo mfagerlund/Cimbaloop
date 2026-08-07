@@ -40,8 +40,10 @@
  */
 import type { Server as HttpServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
+import { type Action, OPEN_ACCESS, may, roleOf } from './access.ts';
 import { deriveActor, sameActor } from './actor.ts';
 import type { ProjectId } from './core.ts';
+import type { Db } from './db.ts';
 import { REMEMBER_MS, RoomFailed, type Rooms } from './room.ts';
 import { checkEnvelope, isProjectId } from './wire.ts';
 
@@ -50,6 +52,8 @@ export const TAIL_LIMIT = 200;
 
 export interface IoOptions {
   rooms: Rooms;
+  /** Where access lives — `access.ts`. The socket asks it the same questions the HTTP door does. */
+  db: Db;
   token: string | null;
   origins: readonly string[] | '*';
   /** How long a room with nobody in it stays in memory. */
@@ -79,7 +83,7 @@ interface Who {
 }
 
 export function attachIo(http: HttpServer, opts: IoOptions): Server {
-  const { rooms, token, origins } = opts;
+  const { rooms, db, token, origins } = opts;
   const idleMs = opts.idleMs ?? 5 * 60_000;
   const retainMs = opts.retainMs ?? REMEMBER_MS;
   const tailLimit = opts.tailLimit ?? TAIL_LIMIT;
@@ -128,6 +132,15 @@ export function attachIo(http: HttpServer, opts: IoOptions): Server {
     return actorId;
   };
 
+  /**
+   * ❗**Re-read per request, never cached on the socket.** A grant revoked while somebody is in the
+   * room has to take effect on their next command rather than at their next reconnection — a
+   * permission that only applies to people who have not connected yet is not a permission. It is one
+   * indexed read on the same synchronous database `decide` is about to write to.
+   */
+  const allowed = (socket: Socket, projectId: string, action: Action): boolean =>
+    may(roleOf(whoIs(socket), db.access(projectId) ?? OPEN_ACCESS), action);
+
   const where = new WeakMap<Socket, Joined>();
 
   const announce = (projectId: string): void => {
@@ -159,6 +172,18 @@ export function attachIo(http: HttpServer, opts: IoOptions): Server {
           ? body.afterSequence
           : 0;
 
+      // ❗**Before `rooms.open`, so a refusal does not materialise an authority for a project the
+      // caller may not read.** Opening a room reads the head, replays its tail and keeps it in
+      // memory — work that a stranger should not be able to make the server do by guessing ids.
+      //
+      // ❗**Worded exactly like the missing-project answer, and it uses the same `reason`.** A
+      // private project must not be distinguishable from one that does not exist; `session.ts`
+      // already treats `missing` as "create it and retry", which fails honestly here — the write is
+      // refused too, so the retry loop ends with a refusal rather than with somebody else's song.
+      if (!allowed(socket, body.projectId, 'read')) {
+        reply({ ok: false, error: 'no such project', reason: 'missing' });
+        return;
+      }
       const opened = rooms.open(body.projectId as ProjectId);
       if (!opened.ok) {
         reply({ ok: false, error: opened.detail, reason: opened.reason });
@@ -215,6 +240,12 @@ export function attachIo(http: HttpServer, opts: IoOptions): Server {
        */
       if (!sameActor(checked.value.actorId, whoIs(socket))) {
         reply({ ok: false, error: 'a command must be signed by the connection that sends it' });
+        return;
+      }
+      // ❗**Per command, not per join** — see `allowed`. A viewer who was an editor when they joined
+      // must stop editing now, and a room somebody is sitting in is exactly where that matters.
+      if (!allowed(socket, at.projectId, 'edit')) {
+        reply({ ok: false, error: 'you may read this song but not change it' });
         return;
       }
       const opened = rooms.open(at.projectId);

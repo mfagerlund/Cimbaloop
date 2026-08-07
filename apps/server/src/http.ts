@@ -22,7 +22,19 @@
  * authorisation model when a project id *is* the capability.
  */
 import { type IncomingMessage, type ServerResponse } from 'node:http';
+import {
+  type Action,
+  type Grant,
+  OPEN_ACCESS,
+  type ProjectAccess,
+  type Role,
+  hidden,
+  may,
+  roleOf,
+} from './access.ts';
+import { deriveActor, isActorId } from './actor.ts';
 import { type ProjectId, readSong } from './core.ts';
+import type { Db } from './db.ts';
 import type { ServerStore } from './store.ts';
 import { isProjectId } from './wire.ts';
 
@@ -32,14 +44,42 @@ export const MAX_BODY = 2 * 1024 * 1024;
 /** What `/history` returns when nobody says. `MAX_HISTORY` in `store.ts` is the ceiling. */
 export const DEFAULT_HISTORY = 100;
 
+/**
+ * How many grants one request may change.
+ *
+ * ❗A bound on the *count* rather than only on the bytes, because `MAX_BODY` is two megabytes and a
+ * grant is about forty characters — tens of thousands of writes from one request. Sized for a class,
+ * not for a platform: a room this server can carry is a handful of people.
+ */
+export const MAX_GRANTS = 64;
+
 export interface HttpOptions {
   store: ServerStore;
+  /**
+   * Where access lives — `access.ts`. Separate from `store` because a `ProjectStore` is R1's
+   * five-method contract that four implementations keep, and permissions are not one of the five.
+   */
+  db: Db;
   /** `null` disables the check — development only, and `main.ts` says so out loud at boot. */
   token: string | null;
   /** Exact origins allowed to call this API, or `'*'`. */
   origins: readonly string[] | '*';
   now?: () => string;
 }
+
+/**
+ * The header a caller identifies itself with — the same secret the socket handshake takes.
+ *
+ * ❗**A header, never a query parameter.** `config.ts` refuses to read the shared token from the URL
+ * for the reason that a token in a query string ends up in history, in referrers and in screen
+ * shares; an actor secret is the same kind of thing and gets the same treatment.
+ *
+ * ❗**Optional, and that is not an oversight.** The token is the perimeter, and reading an unlisted
+ * link needs nothing beyond it — so an unidentified caller past the token is a `visitor`, which is
+ * exactly what R4 shipped. What identity buys here is *ownership*: only an identified writer can
+ * become an owner, and only an owner can make anything private.
+ */
+export const ACTOR_HEADER = 'x-cimbaloop-actor';
 
 const send = (res: ServerResponse, status: number, body: unknown): void => {
   const text = JSON.stringify(body);
@@ -87,7 +127,7 @@ async function readBody(req: IncomingMessage): Promise<string | null> {
 }
 
 export function httpApi(opts: HttpOptions) {
-  const { store, token, origins } = opts;
+  const { store, db, token, origins } = opts;
   const now = opts.now ?? (() => new Date().toISOString());
 
   const authorised = (req: IncomingMessage): boolean => {
@@ -96,6 +136,115 @@ export function httpApi(opts: HttpOptions) {
     if (typeof header !== 'string' || !header.startsWith('Bearer ')) return false;
     return sameSecret(header.slice(7), token);
   };
+
+  /** Who is asking, or `null` — see `ACTOR_HEADER`. A malformed secret is nobody, not an error. */
+  const whoIs = (req: IncomingMessage): string | null => deriveActor(req.headers[ACTOR_HEADER]);
+
+  /**
+   * Reading and changing who may do what.
+   *
+   * ❗**Two different permissions on one URL, and that is the point rather than a shortcut.** `GET`
+   * needs only `read`, because the question it answers is *what am I here* — which the editor has to
+   * know to draw an honest control, and which tells a caller nothing it could not infer by trying.
+   * `PUT` needs `grant`. What `GET` withholds from a non-owner is the **grant list**, since that is a
+   * roster of actor ids for a project they merely hold a link to.
+   *
+   * Returns whether it answered.
+   */
+  async function accessRoute(
+    req: IncomingMessage,
+    res: ServerResponse,
+    projectId: ProjectId,
+    access: ProjectAccess | null,
+    role: Role,
+    refuse: (action: Action) => boolean,
+  ): Promise<boolean> {
+    if (access === null) {
+      send(res, 404, { error: 'no such project' });
+      return true;
+    }
+    if (req.method === 'GET') {
+      if (refuse('read')) return true;
+      send(res, 200, {
+        role,
+        visibility: access.visibility,
+        owned: access.ownerId !== null,
+        ...(may(role, 'grant') ? { grants: access.grants } : {}),
+      });
+      return true;
+    }
+    if (req.method !== 'PUT') {
+      send(res, 405, { error: 'access takes GET and PUT' });
+      return true;
+    }
+    if (refuse('grant')) return true;
+
+    const text = await readBody(req);
+    if (text === null) {
+      send(res, 413, { error: 'that is not an access change' });
+      return true;
+    }
+    let body: unknown;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      send(res, 400, { error: 'an access change must be JSON' });
+      return true;
+    }
+    if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+      send(res, 400, { error: 'an access change must be an object' });
+      return true;
+    }
+    const patch = body as { visibility?: unknown; grants?: unknown };
+
+    if (patch.visibility !== undefined) {
+      if (patch.visibility !== 'link' && patch.visibility !== 'private') {
+        send(res, 400, { error: "visibility is 'link' or 'private'" });
+        return true;
+      }
+      // ❗**An unowned project can never reach here, and that is the matrix's doing rather than a
+      // check of its own.** `custodian` — the role everybody holds over an unowned link project — has
+      // `grant: false`, so `refuse('grant')` above has already answered `403`. A second guard here
+      // would be a second place the rule lives, and the first version of this file had one: it read
+      // well, it was unreachable, and a reader would have concluded the matrix did not cover the
+      // case. What it prevents is real — private with no owner is a one-way door with a song behind
+      // it, since `roleOf` then returns `stranger` for everybody and nobody can undo it.
+      db.setVisibility(projectId, patch.visibility);
+    }
+
+    if (patch.grants !== undefined) {
+      if (typeof patch.grants !== 'object' || patch.grants === null || Array.isArray(patch.grants)) {
+        send(res, 400, { error: 'grants must be an object of actor id to role' });
+        return true;
+      }
+      const entries = Object.entries(patch.grants as Record<string, unknown>);
+      // ❗A bound on the *count*, not only on the bytes. `MAX_BODY` is two megabytes, which is tens of
+      // thousands of grants — each one a write — from a single request.
+      if (entries.length > MAX_GRANTS) {
+        send(res, 400, { error: `at most ${MAX_GRANTS} grants in one change` });
+        return true;
+      }
+      for (const [actorId, role_] of entries) {
+        // ❗**Checked at the authority, not at the renderer.** An actor id reaches the history panel,
+        // the presence flash and the room chip; a value that is not one would be drawn by all three.
+        if (!isActorId(actorId)) {
+          send(res, 400, { error: `${JSON.stringify(actorId)} is not an actor id` });
+          return true;
+        }
+        if (role_ !== null && role_ !== 'editor' && role_ !== 'viewer') {
+          send(res, 400, { error: "a grant is 'editor', 'viewer' or null to revoke" });
+          return true;
+        }
+      }
+      for (const [actorId, role_] of entries) {
+        db.setGrant(projectId, actorId, role_ as Grant | null, now());
+      }
+    }
+
+    const after = db.access(projectId);
+    send(res, 200, { visibility: after?.visibility ?? access.visibility, grants: after?.grants ?? {} });
+    return true;
+  }
 
   /** Returns true when it handled the request. Anything else is left to the caller (Socket.IO). */
   return async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
@@ -118,14 +267,32 @@ export function httpApi(opts: HttpOptions) {
       return true;
     }
 
+    const asker = whoIs(req);
+
     if (url.pathname === '/api/projects' && req.method === 'GET') {
       const out = await store.list();
-      if (!out.ok) send(res, 500, { error: out.error });
-      else send(res, 200, { songs: out.value });
+      if (!out.ok) {
+        send(res, 500, { error: out.error });
+        return true;
+      }
+      // ❗**Filtered here rather than in the store**, because `list` is one of R1's five contract
+      // methods and four implementations keep it — three of which have no notion of an actor. A
+      // `ProjectStore` answers "what is on this shelf"; who may see a shelf entry is this door's
+      // question.
+      //
+      // ❗A project with no access row is not listable to anybody. That cannot happen — `allAccess`
+      // reads the same table `heads` does — and defaulting it to visible would make the one thing
+      // this filter exists to prevent the thing it does when confused.
+      const access = db.allAccess();
+      const songs = out.value.filter((s) => {
+        const a = access.get(s.projectId);
+        return a !== undefined && may(roleOf(asker, a), 'list');
+      });
+      send(res, 200, { songs });
       return true;
     }
 
-    const match = /^\/api\/projects\/([^/]+)(\/history)?$/.exec(url.pathname);
+    const match = /^\/api\/projects\/([^/]+)(\/history|\/access)?$/.exec(url.pathname);
     if (match === null) {
       send(res, 404, { error: 'no such route' });
       return true;
@@ -138,15 +305,48 @@ export function httpApi(opts: HttpOptions) {
     const projectId = raw as ProjectId;
 
     /**
-     * ❗**Read-only, and there is deliberately no route that takes one back.** A stored command has
-     * already passed `decide`; handing it out is a rendering question, and offering a way to POST one
-     * in would be a second door into the authority that skipped every check the first one makes.
+     * The project's access, and **`null` means it does not exist yet** — which is a real state here,
+     * because `PUT` is how a project is created.
      */
-    if (match[2] !== undefined) {
+    const access: ProjectAccess | null = db.access(projectId);
+    const role = roleOf(asker, access ?? OPEN_ACCESS);
+
+    /**
+     * ❗**A refusal on a private project is `404`, with the same body a missing project gets.** A
+     * `403` here is an oracle: ask it about ids until one answers differently and the different ones
+     * are real. Nothing else in this system makes an existence check cheaper than guessing 64 bits,
+     * and this would — for every project on the server, to anybody past the token.
+     *
+     * ❗**`401` when nothing was presented and the perimeter is on**, because "you have no
+     * credential" is actionable where "no such project" is not. That branch is unreachable today —
+     * `authorised` has already answered above and an actor secret is optional — and it is written
+     * anyway, because the day HTTP identity becomes mandatory is the day the wrong answer here would
+     * tell every unidentified caller their project had been deleted.
+     */
+    const refuse = (action: Action): boolean => {
+      if (may(role, action)) return false;
+      if (hidden(role)) send(res, 404, { error: 'no such project' });
+      else send(res, 403, { error: `a ${role} may not ${action} this song` });
+      return true;
+    };
+
+    if (match[2] === '/access') {
+      const done = await accessRoute(req, res, projectId, access, role, refuse);
+      if (done) return true;
+    } else if (match[2] === '/history') {
+      /**
+       * ❗**Read-only, and there is deliberately no route that takes one back.** A stored command has
+       * already passed `decide`; handing it out is a rendering question, and offering a way to POST
+       * one in would be a second door into the authority that skipped every check the first one
+       * makes.
+       */
       if (req.method !== 'GET') {
         send(res, 405, { error: 'history is read-only' });
         return true;
       }
+      // ❗The log is `read`, not a weaker action of its own. It names actors and describes every
+      // edit, so anybody who may not open the song may not read what has been done to it either.
+      if (refuse('read')) return true;
       const asked = Number(url.searchParams.get('limit') ?? DEFAULT_HISTORY);
       // ❗`Number('')` is 0 and `Number('abc')` is NaN, and both would otherwise reach the clamp as a
       // silent "no entries". A limit nobody can parse is a limit nobody set.
@@ -158,6 +358,7 @@ export function httpApi(opts: HttpOptions) {
     }
 
     if (req.method === 'GET') {
+      if (refuse('read')) return true;
       const out = await store.read(projectId);
       if (!out.ok) send(res, 500, { error: out.error });
       else if (out.value === null) send(res, 404, { error: 'no such project' });
@@ -166,6 +367,7 @@ export function httpApi(opts: HttpOptions) {
     }
 
     if (req.method === 'PUT') {
+      if (refuse('write')) return true;
       const text = await readBody(req);
       if (text === null) {
         send(res, 413, { error: `a song may not exceed ${MAX_BODY} bytes` });
@@ -177,6 +379,12 @@ export function httpApi(opts: HttpOptions) {
         return true;
       }
       const out = await store.writeUnlessLive({ ...found.song, projectId }, now());
+      // ❗**Ownership is claimed at creation and only then**, which is why this is inside the success
+      // arm and guarded on the project not having existed. `claim` refuses a project that already has
+      // an owner, so the guard is belt and braces — but the *reason* it is here rather than on every
+      // write is that a later writer taking ownership would let anybody holding a link lock out
+      // everybody else holding the same link. See `access.ts`.
+      if (access === null && asker !== null && 'ok' in out && out.ok) db.claim(projectId, asker);
       if ('live' in out) {
         // ❗Not a lock and not a conflict to retry — a statement that this project is being edited
         // through the other door. See `store.ts`: a whole-document write and a live room are
@@ -191,6 +399,7 @@ export function httpApi(opts: HttpOptions) {
     }
 
     if (req.method === 'DELETE') {
+      if (refuse('delete')) return true;
       const out = await store.remove(projectId);
       if (!out.ok) send(res, 500, { error: out.error });
       else send(res, 200, { ok: true });

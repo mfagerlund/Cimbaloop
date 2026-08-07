@@ -122,7 +122,7 @@ node tools/ingest/sound-census.mjs                        # → corpus/sound-cen
 | `docs/R3-FINDINGS.md` | **R3's write-up** — the gap recounted, the three findings, what was measured, what was tried and rejected, and the five things R3 did not settle |
 | `docs/R4-FINDINGS.md` | **R4's write-up** — what the relay cost, where it left the spec (§11's `connect()` was a guess and wrong), what was rejected, the one defect only a browser could find, and the six things R4 did not settle |
 | `docs/LOAD.md` | **What the relay costs, measured** — per-command cost, capacity, the bounds that are not CPU, and the three ways the benchmark measured itself before it measured the server. Reproduce with `npm run bench` (`apps/server/bench.mts`) |
-| `apps/server/` | The relay. `db.ts` is the schema (`project_head` = the materialised document **as of its own `sequence`**, a checkpoint written about once a second; `project_event` = the tail, and the durable record), `room.ts` one authority per open project plus `checkpoint` and `prune` (`RELEARN` rows on reopen, `REMEMBER_MS` of residency while live), `wire.ts` the envelope check, `io.ts` the socket, `http.ts` the library API, `core.ts` the **only** file naming `../../prototype/`, `actor.ts` R4's identity (a secret in, an actor id out, no table). `README.md` covers running, configuring and deploying it |
+| `apps/server/` | The relay. `db.ts` is the schema (`project_head` = the materialised document **as of its own `sequence`**, a checkpoint written about once a second; `project_event` = the tail, and the durable record), `room.ts` one authority per open project plus `checkpoint` and `prune` (`RELEARN` rows on reopen, `REMEMBER_MS` of residency while live), `wire.ts` the envelope check, `io.ts` the socket, `http.ts` the library API, `core.ts` the **only** file naming `../../prototype/`, `actor.ts` R4's identity (a secret in, an actor id out, no table), `access.ts` R4's **permission matrix** — a literal table, no database or request in it, called by both doors. `README.md` covers running, configuring and deploying it |
 | `docs/DECISIONS.md` | Settled (D1–D13), Verified (Strudel facts), Measured, Open |
 | `docs/specs/{equiv,period,security}.md` | The three pinned specs |
 | `docs/GLOSSARY.md` | Terms used precisely |
@@ -1465,6 +1465,41 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
   ❗`sessionStorage`, not `localStorage`, and it makes the *test* honest as well as the privacy: two
   tabs of one browser share `localStorage`, so "two people are in the room" would have been provable
   with one person — the `config.ts` lesson, one layer down.
+
+- **🛑 A PERMISSION MATRIX IS ONLY A MATRIX IF THE DEFAULT ROW IS ARGUED, AND THE DEFAULT IS THE ROW
+  NOBODY DESIGNS.** R4's signoff asked for owner/editor/viewer/visitor/unauthenticated "tested as
+  rules, not as hidden buttons" — the phrasing is a warning, since a UI that omits a delete button
+  implements nothing and the route is still there. So `access.ts` is a literal table with no database,
+  no request and no socket in it, both doors call it, and the test writes the table out **a second
+  time by hand** (reading `MATRIX` would agree with any table at all). What the five named roles do
+  not cover is every project that already exists, and getting that wrong is what breaks a running
+  deployment:
+  - **`custodian` — nobody owns it.** Every song written before ownership existed, and every song
+    written by a caller presenting no identity, has `ownerId: null`. Filed under `visitor` they become
+    permanently **undeletable**; fixed by giving `visitor` the delete instead, anybody you sent a link
+    to can destroy a song you own. They are genuinely different cases. It withholds `grant` alone —
+    which is *also* what prevents an unowned project going private, a one-way door with a song behind
+    it since `roleOf` then returns `stranger` for everybody and there is no owner to undo it. The
+    first draft had a second guard in the route for that; it was **unreachable**, and an unreachable
+    guard makes a reader conclude the table does not cover the case. Deleted, and the reason moved
+    into the matrix where it lives once.
+  - **`stranger` is not a synonym for `unauthenticated`.** One presented no credential, the other
+    presented a good one and has no business with this project — and they earn different answers.
+    A stranger asking about a private project gets **`404` with the byte-identical body a missing
+    project gets**, because a `403` is an existence oracle: ask about ids until one answers
+    differently and the different ones are real. The test asserts the *bodies match*, not merely that
+    both are 404 — a distinct message leaks exactly as well as a distinct status.
+  - **A grant is read before visibility**, or every grant on a link project is a no-op that reads as
+    if it worked. Configured, displayed and inert is the worst kind of permission bug.
+  - **Ownership is claimed at creation and never afterwards**, or a later writer holding a link locks
+    out everybody else holding the same link.
+  - **Permissions are re-read per request, never pinned at join.** A permission that only applies to
+    people who have not connected yet is not a permission, and a room somebody is sitting in is
+    exactly where a revocation matters.
+  ❗**`visitor.list = true`, and the elegant rule was rejected on measurement.** "An unlisted link is
+  unlisted, so it should not appear on your shelf" is coherent and makes a song somebody sent you
+  reachable only from the URL they sent — closing the tab loses it. Turning it off is one line and
+  eight failing tests, which is the right amount of friction for a change that empties every shelf.
 
 ## Working on the docs
 

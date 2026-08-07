@@ -525,7 +525,12 @@ everything built here sits on it.
   a server linking them engages §13's network clause, which is a different obligation and did not
   exist when D6 was written. R3 removed the last such edge from the edit core deliberately — do not
   let one back in without deciding this.
-- Account auth, project list, one owner, private projects, validated cloud heads, export.
+- ~~one owner, private projects~~ ✅ 2026-08-08 — `project_head.owner_id` and `visibility`, plus a
+  `project_grant` table (a row per grant rather than a JSON column on the head, because the head is
+  rewritten in full by every checkpoint and every whole-document write, and access would then be a
+  field those paths had to remember to carry). Migration is additive and defaults to the value that
+  preserves today: unowned, link-visible.
+- Account auth, project list, validated cloud heads, export.
 - Reuse R1's `ProjectStore` boundary. `readSong` validates server JSON exactly as it validates a
   file — **the trust boundary does not weaken because the bytes came from us**.
 - Durable compare-and-commit, which R5 needs.
@@ -536,9 +541,18 @@ after there is evidence anyone wants the room.
 
 **Signoff**
 
-- [ ] A permission matrix — owner, editor, viewer, visitor, unauthenticated — tested as rules, not
-      as hidden buttons. **Not started.** There is a token and a capability-shaped project id, which
-      is not a matrix and does not pretend to be.
+- [x] A permission matrix — owner, editor, viewer, visitor, unauthenticated — tested as rules, not
+      as hidden buttons. ✅ **2026-08-08.** `access.ts` is a literal table with no database, no
+      request and no socket in it; both doors call it and `access.test.ts` walks every role against
+      every action, with the table written out a second time by hand so a permission change costs two
+      edits. Two roles were added to the five named here and both are argued in the file: **custodian**
+      (nobody owns it — every song written before ownership existed, which would otherwise be
+      permanently undeletable) and **stranger** (identified, but this project is private), which is
+      distinct from `unauthenticated` because the two earn different answers — `401` versus a `404`
+      that is byte-identical to a missing project, since a `403` here is an existence oracle over 2⁶⁴
+      ids. Negative controls run at both doors: neutering the HTTP check fails 5 tests, the socket
+      check 3. ❗**No UI**, on purpose: the box asks for rules, and the panel for making a song private
+      belongs with named accounts.
 - [x] A song round-trips through the server with hap equality **plus** `cps` plus layer
       id/name/orbit/mute, the same gate `SONG-MODEL.md` Stage 1 used, for the same reason.
       `protocol.test.ts` compares documents that way after every scenario; the HTTP round trip is
