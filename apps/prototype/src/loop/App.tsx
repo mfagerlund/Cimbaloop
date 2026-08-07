@@ -456,7 +456,17 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
    * to the same song by another replica produces the same document, ids included. See `Ids`.
    */
   const command = useCallback(
-    (c: SongCommand) => setSong((s) => applyCommand(s, c, seededIds(newSeed()))),
+    (c: SongCommand) => {
+      // ❗**The seed is minted OUTSIDE the updater and the `Ids` INSIDE it**, and both halves
+      // matter. A React state updater must be pure and may be invoked more than once; `newSeed()`
+      // inside it would mint a different seed each time, so the ids in the document would not be
+      // the ids in the command envelope — precisely the divergence the seed exists to prevent, and
+      // silent, because only a *creating* gesture would show it. And `seededIds` carries a counter,
+      // so the instance has to be fresh per invocation or a replay continues counting from where
+      // the last one stopped. One seed, a new `Ids` from it each time.
+      const seed = newSeed();
+      setSong((s) => applyCommand(s, c, seededIds(seed)));
+    },
     [setSong],
   );
 

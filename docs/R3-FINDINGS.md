@@ -243,7 +243,19 @@ one in `events.ts` and two in `packages/loopgraph`. Those are TS-only *syntax* r
 types, so Node's strip-only mode refuses the whole file. Cost: one line each. Without the probe,
 that would have surfaced on R4's first day as a server that would not boot.
 
-### 5.6 The negative controls
+### 5.6 ✅ The command layer costs the same as the closures did
+
+`rebuild.test.ts` counts `rt.mini` calls — a deterministic integer, not a wall-clock mean, for the
+reason recorded when it was written: a timing measurement reports success either way. Every one of
+its ten absolute assertions (36, 0, 36, 6, 36, 6, 0, 16, 9, 0) is unchanged after the conversion, so
+routing every gesture through `applyCommand` re-parses exactly the mini strings the closures did.
+
+The one thing that is genuinely new per gesture is `newSeed()` — one `getRandomValues(8)`, at
+gesture rate rather than frame rate, and behind `IMMEDIATE_MIN_MS`'s coalescing like everything
+else. ❗Not soak-measured: the browser soak needs a human and a browser, and this phase had neither.
+That is an outstanding measurement, not an argument that it does not matter.
+
+### 5.7 The negative controls
 
 Every gate in this phase was broken deliberately and observed to fail by name, then restored:
 

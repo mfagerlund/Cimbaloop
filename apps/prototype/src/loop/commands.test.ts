@@ -155,6 +155,34 @@ describe('§6.3 — the completeness gate', () => {
     }
   });
 
+  /**
+   * ❗**A React state updater may run more than once, so it may not mint anything.**
+   * `setSong((s) => applyCommand(s, c, seededIds(newSeed())))` reads as one gesture and is not: on
+   * a replayed updater it mints a *second* seed, so the ids in the document stop matching the ids
+   * in the command envelope — which is exactly the divergence the seed exists to prevent, and
+   * which only a *creating* gesture would ever reveal. `useHistory.set` wraps the caller's updater
+   * inside `setH`, so the caller's function is a React updater whatever it looks like locally.
+   *
+   * A scan rather than a test with a DOM, because reproducing it needs React to choose to replay —
+   * which it is permitted to do and not obliged to do, so the reproduction would be flaky in the
+   * direction that says "fixed".
+   */
+  test('no state updater mints a seed', () => {
+    for (const file of UI) {
+      const body = strip(read(file));
+      for (const m of body.matchAll(/set[A-Z]\w*\(\s*\((\w*)\)\s*=>/g)) {
+        // The updater's body, to its balanced close — good enough on this codebase's formatting,
+        // and the assertion below fails loudly if the slice is wrong rather than passing quietly.
+        const from = m.index + m[0].length;
+        const chunk = body.slice(from, from + 400);
+        expect(
+          chunk.includes('newSeed('),
+          `${file}: a state updater mints a seed, so a replay changes the ids`,
+        ).toBe(false);
+      }
+    }
+  });
+
   test('every allow-list entry names a real export and gives a reason', () => {
     const all = new Set([...exportedFunctions(read('model.ts')).keys(), ...exportedFunctions(read('song.ts')).keys()]);
     for (const [name, why] of Object.entries(ALLOWED)) {

@@ -1434,3 +1434,101 @@ writes `.lpa(` **seven** times, which nearly falsified a documented number that 
 And `labels ($:)` read 1 in 1 508 because the table assumed every construct is a call, where `$:` is
 a labelled statement. Generalisation, in three parts: **count the spelling that occurs, not the one
 you would write; a construct is not always a call; and a union is not a sum.**
+
+## D18 — A command is intent, an event is a resolved fact, and `decide` is apply-then-diff
+
+R3, 2026-08-07. `specs/collaboration-protocol.md` §3 and §6; the evidence is `docs/R3-FINDINGS.md`.
+
+**Decided:** a `SongCommand` records what was *asked*; a `SongEvent` records what *happened* and
+carries a **whole entity** (`part.set` with the resolved `Part`, not a cell and an index). `decide`
+runs the existing verb and then **diffs** the resulting `Song` against the prior one; `evolve` is
+assignment.
+
+**Why both objects, rather than one.** Every gesture verb in `model.ts` is a resolver, and this is
+enumerable rather than asserted: a tie is a request `slotsOf` truncates, `holdOver` deletes the notes
+the drag crossed, any cell edit drops `Row.euclid`, `chordDegrees` declines on a collision,
+`clampVariant` rewrites a `:n`, `applySpread` repaints the row. A protocol carrying only commands
+makes every replica re-derive those against a base that may differ; one carrying only events cannot
+rebase a pending edit onto a base it was not composed against.
+
+**Why apply-then-diff.** A per-command table of "which fields this one writes" is the shape this
+repo has been bitten by five times — `chainKey`, `sameTrack`, the engine-in-a-ref sweep, the
+track-mix probe, and `ROADMAP.md` §6.1's own gap count, which said 17 when the answer was 18. A
+differ cannot leave a field off, and a test enumerates `Song`'s keys **from a real value** to prove
+each is either diffed or frozen.
+
+**Rejected:** cell-granular events. `applySpread` repaints a row and `holdOver` deletes several
+notes, so they would be re-batched immediately (invariant 6 — a gesture never tears); and the
+inverse for undo could not then be read off the previous document, which is the mechanism D19 rests
+on.
+
+**Consequence.** `schemaVersion`, `projectId`, `createdAt` and `updatedAt` are **frozen**: no command
+may move them, `diff` throws by name, and `decide` turns that into a `frozen_field` rejection rather
+than letting an exception escape into the transport.
+
+## D19 — New ids come from a seed carried in the command, never from the authority
+
+R3, 2026-08-07. `song.ts`'s `Ids`/`seededIds`/`newSeed`; `specs/collaboration-protocol.md` §4.
+
+**Decided:** a command carries a 64-bit `seed`, and `applyCommand` threads a deterministic
+`Ids = (prefix) => prefix + seed + ordinal` through every verb that mints. Applying one command
+twice produces the identical document.
+
+**The finding it answers.** Nine sites in `song.ts` mint ids, and one of them is not obvious:
+`editPart` **creates a part** when a gesture paints into a section where the track has none. So two
+replicas applying "the same" gesture produced two different documents, while every structural
+comparison in the repo reported them equal. Nothing about this is visible from the protocol spec,
+which was written against a model (`Loop`/`Row`) that had no entity creation on the edit path.
+
+**Why not authority-minted ids returned in the event** — the obvious alternative, and it is about
+identity rather than tidiness. An authority-minted id changes what you have just painted into the
+moment the acknowledgement lands, taking any selection, any open panel and any undo entry that
+pointed at it. A seeded source makes the optimistic id *the* id. It is only safe because `newId` is
+`getRandomValues(8)` — 64 bits, no counter, no `Math.random` — which was checked, not assumed.
+
+**Two traps recorded with it.** Threading the parameter, three of the nine sites were missed on the
+first pass (`removeSection`, `unsilenceTrack`, `unsharePart`) — the familiar "a list of inputs to
+keep complete is a thing you can leave one off", caught by the *property* (every fresh id contains
+the seed) rather than by re-reading the list. And **a React state updater may not mint the seed**:
+an updater may be invoked more than once, so `setSong((s) => applyCommand(s, c, seededIds(newSeed())))`
+mints a second seed on a replay and the document's ids stop matching the envelope's. The seed is
+minted outside the updater and a fresh `seededIds` built inside it; guarded by a scan, with its
+negative control run.
+
+## D20 — The edit core does not link Strudel, and that is a licence boundary rather than a preference
+
+R3, 2026-08-07. `euclid.ts`, `euclid.test.ts`, `node-probe.mts`.
+
+**Measured:** `@strudel/core`, `/mini`, `/tonal`, `/webaudio` and `superdough` are all
+**AGPL-3.0-or-later**, read from the installed `package.json` files. D6 parks *licensing* for the
+PoC, and that covers what the browser already ships; it does not cover **AGPL §13**, the network
+clause, which did not exist as a question until R4 put a server in the plan.
+
+The edge was two hops and invisible: `model.ts → euclid.ts → ../runtime.ts → @strudel/*`, so
+`song.ts`, `commands.ts` and therefore `decide` all linked it. `euclidOnsets` read its rhythms off
+the engine deliberately, because a hand-written Bjorklund had disagreed at `(2,5)` and `(4,9)`.
+
+**Re-measured: over every `(k, n)` a row can reach — 2 144 pairs — an independently written
+Bjorklund agrees with the engine exactly**, those two included, with no rotation-only matches. The
+old implementation was **buggy**, not a different defensible reading.
+
+**Decided:** `euclid.ts` computes its own onsets; `euclid.test.ts` diffs all 2 144 against the engine
+on every run, with a sensitivity control; the edit core links nothing but `@cimbaloop/loopgraph`,
+asserted by a **transitive** import walk from the protocol roots. Copying Strudel's own `bjorklund`
+was rejected — it is the same AGPL exposure plus the irreversible act the scope guardrail exists to
+prevent.
+
+**Generalisations, both transferable.** *An independent implementation is dangerous exactly to the
+extent that it is spot-checked* — `(3,8)` and `(5,8)` divide evenly and agree even when the
+implementation is broken, which is why eyeballing missed it — so **exhaustive beats delegated when
+the space is small enough to exhaust**, and it turns a version bump from a silent wrong answer into a
+failing test. And *a recorded lesson is a claim*: re-measuring one cost an hour and removed a
+constraint that would have shaped R4's whole architecture.
+
+**Proved, not argued.** `node --experimental-strip-types apps/prototype/src/loop/node-probe.mts`
+boots a `ProjectAuthority`, executes a `row.spread` and prints `x..x..x.` in a real Node process,
+run *by* a test — because it could not fail inside vitest, whose alias exists precisely to make
+Strudel importable there. Getting it to run found three TypeScript **parameter properties**
+(`constructor(readonly x: …)`), TS-only syntax that makes a file unloadable by Node's strip-only
+mode along with everything importing it. One line each; without the probe they would have surfaced
+as a server that would not boot.
