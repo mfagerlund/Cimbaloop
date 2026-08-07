@@ -71,9 +71,17 @@ export function Room({ collab, onSync, canSync, syncedMs, onLog }: RoomProps): J
       <span className={`chip ${tone}`} title={title}>
         <span className="chip__k">room</span>
         <span className="chip__v">{text}</span>
-        {/* ❗Only when there is something outstanding. A counter that reads `0` most of the time
-            teaches people to stop reading it, and this one matters exactly when it is not 0. */}
-        {collab.pending > 0 && <span className="room__pending">{collab.pending}</span>}
+        {/* ❗**Always present, only sometimes drawn.** Two separate rules, and they pull opposite
+            ways. A counter that reads `0` most of the time teaches people to stop reading it, and
+            this one matters exactly when it is not 0 — so it goes blank rather than showing a zero.
+            But a chip that *grows* when a command is outstanding moves everything to its right on
+            every click, and the thing to its right is the copy-link and sync buttons: the readout
+            would be reporting by jitter, which is the one channel nobody can read and everybody
+            notices. So the box keeps its width (`visibility`, not a conditional render) and is sized
+            for two digits, which is past anything the coalescer can produce at ~10 commands/s. */}
+        <span className={`room__pending ${collab.pending > 0 ? '' : 'room__pending--idle'}`}>
+          {collab.pending > 0 ? collab.pending : ''}
+        </span>
       </span>
       {collab.status === 'live' && (
         // ❗**The one affordance that makes a room joinable**, and it is here because the alternative

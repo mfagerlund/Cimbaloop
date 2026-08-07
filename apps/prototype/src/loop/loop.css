@@ -3178,15 +3178,31 @@ kbd {
   color: var(--bad);
 }
 
-/* Only drawn when it is not zero — see `Room.tsx`. A count of edits the server has not answered yet. */
+/**
+ * A count of edits the server has not answered yet. Only *drawn* when it is not zero — see
+ * `Room.tsx` for why it is nonetheless always in the layout.
+ *
+ * ❗**Sized for two digits and reserved whether or not there is a number in it.** `min-width`, so a
+ * third digit grows the box rather than clipping it; `border-box` is global, so the padding has to
+ * be in the calc or the reserved width is 6px short of what a `99` needs. `ch` is the advance of `0`
+ * in the font declared on this same rule, which is the mono face — a digit's width exactly, and the
+ * one unit here that stays right if the font size changes.
+ */
 .room__pending {
-  min-width: 1rem;
+  min-width: calc(2ch + 0.4rem);
   padding: 0 0.2rem;
   border-radius: 3px;
   background: var(--lit-soft);
   color: var(--ink);
   font: 11px/1.1 var(--mono);
   text-align: center;
+}
+
+/* ❗`visibility`, not `display: none` — the whole point is that the box keeps its space and its
+   share of the chip's flex `gap`. It also takes it out of the accessibility tree, which is correct:
+   with nothing outstanding there is nothing to announce. */
+.room__pending--idle {
+  visibility: hidden;
 }
 
 .room__leave,
