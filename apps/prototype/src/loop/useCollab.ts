@@ -28,6 +28,7 @@ import { socketTransport } from './transport.ts';
 export const LOCAL_ONLY: SessionState = {
   status: 'offline',
   song: null,
+  actorId: null,
   peers: 0,
   pending: 0,
   error: null,

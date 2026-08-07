@@ -95,6 +95,22 @@ result rather than a second decision. Two bounds on that, in different units on 
 leak: empty rooms go, and the ones somebody is sitting in stop growing. An answer is dropped between
 `REMEMBER_MS` and one sweep after it was given — a floor, never a deadline.
 
+### Reading the log
+
+`GET /api/projects/:id/history?limit=N` returns the tail as `{sequence, actorId, committedAt,
+command}`, oldest first, clamped at `MAX_HISTORY` (500). It is read **straight off the rows and never
+through a room** — reading the past must not materialise the present, and it means the route answers
+for a project nobody has open, which is the normal case for reading one. `command` is `null` for
+every batch committed before R4.5 added the column, and that is permanent: the intent was never
+written down. The editor's **log** button in the room chip is the reader (`chronicle.ts`,
+`History.tsx`).
+
+❗**`GET` only, and there is deliberately no route that takes a command back.** What is stored has
+already passed `decide`; handing it out is a rendering question, and a POST would be a second door
+into the authority that skipped every check the first one makes. Everything but `GET` is a `405`, and
+`HistoryEntry.command` is typed `unknown` at both ends so a call site has to write a visible cast
+before it can do anything with one.
+
 Note there is no `ProjectSnapshot` table, which spec §10 describes. The head is a snapshot at a known
 sequence and the tail after it is short; a table nobody reads is a schema everybody has to migrate.
 

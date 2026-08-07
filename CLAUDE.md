@@ -135,7 +135,7 @@ node tools/ingest/sound-census.mjs                        # → corpus/sound-cen
 | `apps/prototype/src/loop/` | The loop editor — the surface that replaced the board after the playtest. `model.ts` is the whole model (no React, no audio: rows in, `Doc` out); `samples.ts` is the curated drum half of the pack and `instruments.ts` the melodic half (oscillators + melodic samples + the key/mode/octave vocabulary). **A row is `pitched` or not**, and that one flag decides whether a cell is a hit or a scale degree. `Filter`/`Sweep`/`filterKey`/`shapeAt` are R2's moving low-pass (D15) |
 | `apps/prototype/src/loop/song.ts` | The song model — `Track`/`Part`/`Section`/`Occurrence`, `resolve`, `editRow`/`editPart`, `applyEdit`, `sectionDoc`/`songDoc`, `checkSong`, `songFits`. `Sections.tsx` is the two strips, `history.ts` undo, `storage.ts` the load boundary. `rebuild.test.ts` is the parse-count benchmark |
 | `apps/prototype/src/loop/commands.ts` | R3's protocol. `commands.ts` is the 36-variant `SongCommand` and `applyCommand`; `events.ts` the event union with `diff`/`evolve`/`invert`/`matches`; `authority.ts` `decide` and `ProjectAuthority`; `replica.ts` the optimistic replica. `commands.test.ts` and `commands-cover.test.ts` are §6.3's two gates, `collab.test.ts` the collision script, `node-probe.mts` the plain-Node proof |
-| `apps/prototype/src/loop/session.ts` | R4's client. `transport.ts` is Socket.IO (`onOpen` + `join`, because **joining recurs** on every reconnection), `session.ts` the replica driver, `useCollab.ts`/`useSong.ts` the React seam, `Room.tsx` the readout, `config.ts` whether there is a server at all, `httpStore.ts` a fourth `ProjectStore`. `store-contract.ts` is R1's contract run over all four. R4.5 adds `presence.ts` (whose edit just landed, and in what colour) and `sync.ts` (shared phase) |
+| `apps/prototype/src/loop/session.ts` | R4's client. `transport.ts` is Socket.IO (`onOpen` + `join`, because **joining recurs** on every reconnection), `session.ts` the replica driver, `useCollab.ts`/`useSong.ts` the React seam, `Room.tsx` the readout, `config.ts` whether there is a server at all, `httpStore.ts` a fourth `ProjectStore`. `store-contract.ts` is R1's contract run over all four. R4.5 adds `presence.ts` (whose edit just landed, and in what colour), `sync.ts` (shared phase) and `chronicle.ts` (a stored command → a sentence, or a stated absence; `History.tsx` is the panel behind **log**) |
 | `apps/prototype/src/loop/library.ts` | R1's library — the async `ProjectStore` (D14), `memoryStore`, the pure verbs and `migrate`. `idb.ts` is the IndexedDB adapter, `useLibrary.ts` the React side, `Library.tsx` the panel behind **songs N**. `library.test.ts` runs one contract suite over **both** adapters under `fake-indexeddb`, and holds the source scan proving `readSong` is the only door |
 | `apps/prototype/src/soak/` | `ROADMAP.md` R0's browser soak — `npm run soak`. Mounts the **real editor** and drives its real markup for a stated duration, counting `skip query: too late`. `workload.ts` splits the pure schedule from the DOM driving; the cache toggle is the control run, which is **expected to fail** |
 | `tools/ingest/` | `extract-corpus.mjs` (text only), `period-histogram.mjs` (executes patterns, hardened child), `strudel-node-resolver.mjs`, `extract-samples.mjs` (→ `sample-pack.ts`), `sound-census.mjs` (→ `sound-census.json`, what the corpus actually *plays*; tunes and docs counted apart) |
@@ -1378,6 +1378,32 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
   case: **a threshold on an accumulating quantity needs a flush on the transitions**, or the last
   partial batch never lands. Note the *durability* question is separate and was never the constraint —
   the event tail is written per command, so the head being behind costs a replay and nothing else.
+
+- **🛑 A NAME RESOLVED FROM THE PRESENT AND APPLIED TO THE PAST IS A LIE EXACTLY FOR THE COMMANDS THAT
+  CHANGED THE NAME.** The history viewer turns an id into something readable by looking it up in the
+  document on screen — a `Track` has no name, so `hh:1` is what it is *called today*. That is a
+  defensible approximation for 34 of the 36 commands and self-refuting for the other two:
+  `track.setVoice` renders as "set **sd:2** to sd", and `section.update`'s rename as "renamed
+  **bridge** to bridge", because by the time anybody reads the line the lookup returns the value that
+  very command wrote. Both arms take the value **off the command** instead, which is the one fact
+  about the past they hold. Generalisation, and it is not about names: **anything that annotates a
+  historical record with current state must exempt the entries that wrote the state it is reading**,
+  or the record describes its own effect and reads as a bug. Adjacent and already recorded from the
+  other direction — the chip and the banner disagreeing because they read the same session state at
+  different moments; this is the same disagreement across *time* rather than across surfaces.
+  ❗The lookup missing is fine and is the normal case: `track.remove`'s target is gone by definition,
+  so it degrades to "a track". A miss is honest; a hit can be the lie.
+
+- **A log's absences are plural, and collapsing them is how a reader learns to distrust it.** Three
+  different things reach the viewer as "no description": a row committed before `project_event.command`
+  existed (permanent — the intent was never written down and nothing recovers it), a row whose JSON
+  will not parse, and a `kind` this build has no wording for (a newer peer, or a forged one). `Told`
+  has three arms rather than a string plus a fallback sentence, because the tempting single answer —
+  "an edit" — **reads as information** and the log does not have it. Same rule the `:disabled` work
+  produced one layer along: a decline nobody drew is a bug report waiting, and an absence nobody named
+  is a fact nobody can check. The unknown `kind` is additionally the one string on that surface an
+  unknown peer chose, so it is filtered to `\w.-` and clamped to 32 characters before it is shown —
+  React escapes it, which is not the same as it being a sensible thing to put in a log line.
 
 ## Working on the docs
 

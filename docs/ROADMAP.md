@@ -31,7 +31,7 @@ They are **R4.5**, ahead of accounts, because none of them needs to know who any
 
 | | | |
 |---|---|---|
-| **History** | The log records *what was done*, not only what changed — a `command` column beside `command_id` | R4.5 ▸ durable half built 2026-08-07, no viewer |
+| **History** | The log records *what was done*, not only what changed — a `command` column beside `command_id` | R4.5 ▸ built 2026-08-07, viewer 2026-08-08 |
 | **Visible edits** | A peer's change flashes in that peer's colour; today nothing distinguishes it from your own | R4.5 ▸ built 2026-08-07 |
 | **Shared phase** | A sync button, so two people on a call hear the same bar | R4.5 ▸ built 2026-08-07 |
 
@@ -558,10 +558,27 @@ four other documents.
 
 **Work**
 
-1. ▸ **The durable half is BUILT 2026-08-07. The viewer is not.** `project_event.command` holds the
+1. ▸ **BUILT — the durable half 2026-08-07, the viewer 2026-08-08.** `project_event.command` holds the
    serialised `SongCommand`, `GET /api/projects/:id/history` serves it behind the same token as
    everything else, and `history.test.ts` covers the column, the migration, the clamp and the route.
-   What is missing is a surface a person reads it on, which is why the signoff box below is open.
+   On the client, **`chronicle.ts` is the whole reading half** — pure, React-free, `unknown` in and a
+   sentence or a stated absence out — with `History.tsx` the panel behind **log** in the room chip.
+   ▸ **A sentence per command kind, and the table is a mapped type over `SongCommand['kind']`**, so
+   adding a command is a compile error here rather than a silent "an edit" in the log. What a line
+   says is the *intent*: "held step 3 of hh:1 for 4 steps", not a diff.
+   ▸ ❗**Three absences, kept apart, because none of them may be described.** A row that predates the
+   column, a row whose text will not parse, and a `kind` this build has never heard of. The first is
+   permanent by construction and the panel says so in those words.
+   ▸ ❗**Names are resolved against the document as it is *now*, which is a claim about the present**
+   — a `Track` has no name, so `hh:1` is what it is called today. Two consequences are handled rather
+   than hidden: a lookup that misses degrades to "a track" (the normal case for anything removed), and
+   **the two commands that change the thing the name is read from — `track.setVoice` and
+   `section.update`'s rename — deliberately do not use the lookup**, because the current name is the
+   value that command wrote and the sentence would be a tautology about itself.
+   ▸ **An actor is a session, not a person**, and the panel leads with that: `CollabSession` mints
+   `actorId` per page load and R4 has no accounts, so two visits by one human are two colours. The
+   colour is `actorHue`, the same one the grid flashes (item 2), so one session reads the same on
+   both surfaces.
    ❗**The event log has to record what was *done*, not only what changed — and this one is first.**
    `project_event` already stores `actor_id`, `command_id`, `events` and `committed_at` per sequence,
    in the same transaction as the head, so **authorship is already durable**. What is missing is the
@@ -663,8 +680,15 @@ four other documents.
 
 **Signoff**
 
-- [ ] A batch's command is stored, and a room's history is readable as "who did what, when" rather
-      than as a diff. ❗Plus a test that nothing re-applies a stored command.
+- [x] A batch's command is stored, and a room's history is readable as "who did what, when" rather
+      than as a diff. ❗Plus a test that nothing re-applies a stored command. ▸ **Both halves done**
+      (2026-08-07 / 2026-08-08). The re-apply guard is now at **both** ends and they guard different
+      temptations: `history.test.ts` pins `HistoryEntry.command` as `unknown` on the server, so a
+      call site has to write a visible cast; `chronicle.test.ts` scans the two client files for any
+      import that applies a command and pins `SongCommand` as a **type-only** import — because in
+      `apps/prototype/src/loop/` the renderer already has the object and `applyCommand` is one line
+      away in the same directory. ❗What is **not** claimed: that anybody has read the log during a
+      real session and learned something from it. That is the countersign below, not this box.
 - [ ] **A remote edit is noticed by someone who was not told one was coming.** That is the gate —
       not "an animation plays", which is a claim about the stylesheet. ▸ The *mechanism* is confirmed
       in a browser (see item 2); what is open is the word **noticed**, and that needs a person who

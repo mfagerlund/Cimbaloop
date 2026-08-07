@@ -62,6 +62,15 @@ export interface SessionState {
   canEdit: boolean;
   canUndo: boolean;
   /**
+   * Who this session is, on the wire — so a reader can tell its own edits from everybody else's.
+   *
+   * ❗**A session, not a person.** `CollabSession` mints it per page load and R4 has no accounts, so
+   * two visits by one human are two actors. Exposed because the alternative is a history panel that
+   * cannot say "you", which is the first thing anybody looks for in a log; anything built on top of
+   * it has to carry that caveat rather than quietly treating this as an identity.
+   */
+  actorId: string | null;
+  /**
    * What **somebody else** last changed, per target — `presence.ts`.
    *
    * ❗Not cleared and not timed. A `Touch`'s `nonce` is what restarts the view's one-shot animation,
@@ -236,6 +245,7 @@ export class CollabSession {
       fault: this.fault,
       canEdit: live,
       canUndo: live && this.undos.length > 0,
+      actorId: this.actorId,
       remote: this.remote,
     };
   }

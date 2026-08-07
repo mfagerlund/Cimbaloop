@@ -27,6 +27,7 @@
  * *rejects*, and a rejection escaping an autosave tears down the render that fired it. Every method
  * here catches, and a caller that ignores an `Outcome` is visibly ignoring something.
  */
+import { type HistoryEntry, shapeEntries } from './chronicle.ts';
 import { type Outcome, type ProjectStore, type SongSummary } from './library.ts';
 import { type ProjectId, type Song } from './song.ts';
 import { readSong, serialiseSong } from './storage.ts';
@@ -42,10 +43,17 @@ export interface HttpStoreOptions {
 
 const OFFLINE = 'the server is not answering — this song is still saved in this browser';
 
-export function httpStore(opts: HttpStoreOptions): ProjectStore {
+/**
+ * The request machinery, shared by the store and by the history reader.
+ *
+ * ❗Hoisted out of `httpStore` when `serverHistory` arrived, rather than copied into it. The
+ * timeout, the bearer header and the classification of a failure are three decisions this file has
+ * already made once; a second endpoint reaching the server through its own `fetch` would be a second
+ * place for them to drift, and the one that drifts silently is the timeout.
+ */
+function requester(opts: HttpStoreOptions) {
   const doFetch = opts.fetch ?? globalThis.fetch.bind(globalThis);
   const timeoutMs = opts.timeoutMs ?? 8_000;
-  let closed = false;
 
   const headers = (extra: Record<string, string> = {}): Record<string, string> => ({
     ...extra,
@@ -88,6 +96,43 @@ export function httpStore(opts: HttpStoreOptions): ProjectStore {
     fault: 'unavailable',
     error: e instanceof Error && e.name === 'AbortError' ? OFFLINE : `${OFFLINE} (${String(e)})`,
   });
+
+  return { call, headers, failed, unreachable };
+}
+
+/**
+ * The log of what was done to one project — `GET /api/projects/:id/history`.
+ *
+ * ❗**Not a `ProjectStore` method, and that is not tidiness.** `store-contract.ts` runs one suite
+ * over four adapters, and only one of them has a server behind it: a map, IndexedDB and the local
+ * mirror have no event log and never will, so putting `history` on the contract would mean three
+ * implementations returning "not here" for a capability the interface promises. R1's boundary is
+ * *documents*; this is the relay's own surface, exactly as `ServerStore` is on the other side.
+ *
+ * ❗**Read-only by construction.** There is one function, it takes an id and a limit, and it returns
+ * `HistoryEntry[]` whose `command` is `unknown`. Nothing here can send one back.
+ */
+export async function serverHistory(
+  opts: HttpStoreOptions,
+  projectId: string,
+  limit: number,
+): Promise<Outcome<HistoryEntry[]>> {
+  const { call, headers, failed, unreachable } = requester(opts);
+  try {
+    const res = await call(
+      `/api/projects/${encodeURIComponent(projectId)}/history?limit=${encodeURIComponent(String(limit))}`,
+      { headers: headers() },
+    );
+    if (!res.ok) return failed(res);
+    return { ok: true, value: shapeEntries(await res.json()) };
+  } catch (e) {
+    return unreachable(e);
+  }
+}
+
+export function httpStore(opts: HttpStoreOptions): ProjectStore {
+  const { call, headers, failed, unreachable } = requester(opts);
+  let closed = false;
 
   const shut = <T>(): Outcome<T> => ({ ok: false, fault: 'unavailable', error: 'the library is closed' });
 

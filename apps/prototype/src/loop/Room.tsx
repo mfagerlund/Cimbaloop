@@ -27,6 +27,8 @@ export interface RoomProps {
   canSync: boolean;
   /** The tolerance of the last sync in milliseconds, or `null` — cleared by a tempo change. */
   syncedMs: number | null;
+  /** Open the log — R4.5 item 1. Lives here because the log is the *room's*, not the browser's. */
+  onLog: () => void;
 }
 
 /** The readout, its tone, and what it means — kept together so they cannot drift apart. */
@@ -57,7 +59,7 @@ export function roomState(collab: Collab): { text: string; tone: string; title: 
   }
 }
 
-export function Room({ collab, onSync, canSync, syncedMs }: RoomProps): JSX.Element | null {
+export function Room({ collab, onSync, canSync, syncedMs, onLog }: RoomProps): JSX.Element | null {
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   /** The last press produced no measurement. Local, and cleared by the next press. */
@@ -135,6 +137,17 @@ export function Room({ collab, onSync, canSync, syncedMs }: RoomProps): JSX.Elem
                 : `±${Math.round(syncedMs)} ms`}
         </button>
       )}
+      {/* ❗Offered whatever the socket is doing, because the log is HTTP and the two doors fail
+          independently — a dropped socket says nothing about whether the server can answer a read,
+          and "what did I miss" is a question people have exactly when the connection has wobbled. */}
+      <button
+        type="button"
+        className="room__log"
+        onClick={onLog}
+        title="What has been done to this song, oldest edits kept by the server. A record, not a way back — undo is how you take something out."
+      >
+        log
+      </button>
       {collab.status === 'failed' && (
         // ❗The escape hatch, and it is not a nicety: with a server configured and unreachable the
         // editor accepts no edits at all, so without this the only way back to a working app is to

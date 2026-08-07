@@ -59,6 +59,8 @@ import { httpStore } from './httpStore.ts';
 import { useCollab } from './useCollab.ts';
 import { useSong } from './useSong.ts';
 import { Room } from './Room.tsx';
+import { History, useChronicle } from './History.tsx';
+import { namesOf } from './chronicle.ts';
 
 /**
  * The play button's three states.
@@ -213,6 +215,8 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
   const [error, setError] = useState<string | null>(null);
   /** The library modal. Session state, like zen and the Strudel panel. */
   const [shelf, setShelf] = useState(false);
+  /** The log modal — R4.5 item 1. Also what gates the fetch: shut, nothing is asked for. */
+  const [log, setLog] = useState(false);
   /**
    * The songs this browser is holding — `useLibrary` owns the store and this owns the document.
    *
@@ -239,6 +243,16 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
     [server],
   );
   const library = useLibrary({ mirror: () => restored, ...(store === undefined ? {} : { store }) });
+  /**
+   * The server's log of this project — R4.5 item 1.
+   *
+   * ❗**Gated on the panel being open**, so a closed log costs one request per opening and nothing
+   * otherwise. `roomId` rather than `song.projectId` because the log belongs to the room this
+   * session actually joined; switching songs changes it and the effect re-reads.
+   */
+  const chronicle = useChronicle(server.url, server.token, roomId, log);
+  /** Ids to the words on screen, for the log. Per document, which is what keeps it current. */
+  const names = useMemo(() => namesOf(song), [song]);
   const { save: shelve } = library;
   /** One banner. A store failure is exactly as worth reporting as an autosave failure. */
   useEffect(() => {
@@ -916,6 +930,7 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
           onSync={syncPhase}
           canSync={engine !== null}
           syncedMs={synced?.toleranceMs ?? null}
+          onLog={() => setLog(true)}
         />
       </header>
 
@@ -1302,6 +1317,21 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
             }
           }}
           onRemove={(id) => void library.remove(id)}
+        />
+      )}
+
+      {log && (
+        <History
+          entries={chronicle.entries}
+          ready={chronicle.ready}
+          error={chronicle.error}
+          actorId={collab.actorId}
+          // ❗Names of the **present** — see `chronicle.ts`. A track has no name, so this is what it
+          // is called today; anything the log names that has since been removed reads as "a track"
+          // rather than as an id nobody can look up.
+          names={names}
+          onRefresh={chronicle.reload}
+          onClose={() => setLog(false)}
         />
       )}
 

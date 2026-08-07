@@ -2997,6 +2997,86 @@ kbd {
   font: 0.85rem var(--mono);
 }
 
+/* ── the log ────────────────────────────────────────────────────────────────────────────────
+ *
+ * What happened to this song, from the server — `History.tsx`.
+ *
+ * ❗**Four columns in a fixed order: when, who, what, which.** A log is scanned down one column at a
+ * time, so the time and the actor are aligned strips rather than words inside a sentence; `what` is
+ * the only elastic one. Reading it as prose would need the whole line, and nobody reads a log that
+ * way.
+ */
+.hist__list {
+  list-style: none;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.hist__row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.18rem 0.3rem;
+  border-radius: 5px;
+  font: 0.8rem var(--mono);
+}
+
+.hist__row:nth-child(even) {
+  background: var(--panel-lift);
+}
+
+.hist__when {
+  flex: none;
+  width: 4.2rem;
+  color: var(--ink-faint);
+}
+
+/* ❗The same hue the grid flashes when that session edits (`presence.ts`, `--actor-hue`). One person,
+   one colour, on both surfaces — a log whose colours disagreed with the flash would be worse than a
+   log with no colour, because the flash is what teaches the mapping. */
+.hist__who {
+  flex: none;
+  width: 3rem;
+  color: hsl(var(--actor-hue) 65% 68%);
+  text-align: center;
+  border-radius: 4px;
+  background: hsl(var(--actor-hue) 60% 50% / 0.14);
+}
+
+/* Yours reads as a word rather than a tag: it is the one row you never have to identify. */
+.hist__who--me {
+  color: var(--ink-dim);
+  background: none;
+}
+
+.hist__what {
+  flex: 1;
+  color: var(--ink);
+}
+
+/* An absence — no command recorded, or a name this build does not have. Deliberately quieter than a
+   described edit, because it carries less. */
+.hist__what--vague {
+  color: var(--ink-faint);
+  font-style: italic;
+}
+
+.hist__seq {
+  flex: none;
+  color: var(--ink-faint);
+  font-size: 0.72rem;
+}
+
+/* In the panel, never in the shared banner — see `useChronicle`. */
+.hist__bad {
+  margin: 0.4rem 0;
+  color: var(--bad);
+  font-size: 0.8rem;
+}
+
 /* ── zen ────────────────────────────────────────────────────────────────────────────────────
  *
  * Everything that is not the music, gone — for the stretch of work where you are writing the parts
@@ -3110,6 +3190,7 @@ kbd {
 }
 
 .room__leave,
+.room__log,
 .room__sync,
 .room__copy {
   height: 1.25rem;
@@ -3123,6 +3204,7 @@ kbd {
 }
 
 .room__leave:hover,
+.room__log:hover,
 .room__sync:hover,
 .room__copy:hover {
   border-color: var(--lit);

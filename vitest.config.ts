@@ -22,6 +22,22 @@ export default defineConfig({
   },
   test: {
     include: ['packages/**/*.test.ts', 'apps/**/*.test.ts', 'spikes/**/*.test.ts'],
+    /**
+     * ❗**Vitest's default is 5 s, and a handful of tests here legitimately cost half of that.**
+     * `model.test.ts`'s "every row length and grid size" evaluates hundreds of real documents
+     * through krill and `collab.test.ts` runs the whole §11 collision script; 2.5 s and 0.8 s
+     * respectively when the machine is idle, and both have timed out at ~5–6 s under full-suite
+     * contention on this laptop. Nothing about their *behaviour* changed — adding a test file was
+     * enough — which is the same shape `CLAUDE.md` records for `revalidate.test.ts`: a wall-clock
+     * limit makes every test under it a test of the machine, and it fails on whichever one happens
+     * to be slowest that run rather than on whichever one is wrong.
+     *
+     * Raised globally rather than per test, deliberately. Pinning the two that tripped first would
+     * move the flake to the third, which is the "each round finds the address the last round's fix
+     * moved it to" pattern this repo has paid for once already. Still a bound and not a removal: a
+     * genuinely hung test fails in 20 s instead of never.
+     */
+    testTimeout: 20_000,
     server: { deps: { inline: [/@strudel\//, /@kabelsalat\//] } },
   },
 });
