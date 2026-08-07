@@ -50,6 +50,23 @@ export interface EventRow {
   actorId: string;
   /** The serialised `SongEvent[]`. Parsed by the caller, which owns the type. */
   events: string;
+  /**
+   * The serialised `SongCommand` that produced them — what was *asked for*, beside what happened.
+   *
+   * ❗**`decide` is apply-then-diff and an event carries a whole entity**, so `events` records what
+   * the document *became* and structurally cannot say "the hat's fourth step was nudged". Without
+   * this column a room's history is a sequence of diffs with an author attached, which answers *who*
+   * and never *what*.
+   *
+   * ❗**Nullable, and the null means something.** Every batch committed before this column existed
+   * has no command and never will — the information was not written down, so no later feature
+   * recovers it. A reader must render that absence rather than invent a description for it.
+   *
+   * ❗**Storing a command must not create a second way to run one.** What is here has already passed
+   * `decide`; reading it back is a *rendering* question. Nothing may re-apply it — that is D12 one
+   * layer out, and `protocol.test.ts` scans for it.
+   */
+  command: string | null;
   committedAt: string;
 }
 
@@ -103,6 +120,7 @@ const SCHEMA = `
     command_id   TEXT NOT NULL,
     actor_id     TEXT NOT NULL,
     events       TEXT NOT NULL,
+    command      TEXT,
     committed_at TEXT NOT NULL,
     PRIMARY KEY (project_id, sequence)
   );
@@ -158,18 +176,42 @@ const toHead = (r: Record<string, unknown>): HeadRow => ({
   document: String(r['document']),
 });
 
+const EVENT_COLUMNS = 'sequence, command_id, actor_id, events, command, committed_at';
+
 const toEvent = (r: Record<string, unknown>): EventRow => ({
   sequence: Number(r['sequence']),
   commandId: String(r['command_id']),
   actorId: String(r['actor_id']),
   events: String(r['events']),
+  // ❗`?? null`, not `String(...)`. A row written before the column existed holds SQL `NULL`, and
+  // `String(null)` is the four-character string `"null"` — which parses as JSON and would render as
+  // a command rather than as the absence of one.
+  command: (r['command'] as string | null) ?? null,
   committedAt: String(r['committed_at']),
 });
+
+/**
+ * Bring an existing database up to the current schema.
+ *
+ * ❗**`CREATE TABLE IF NOT EXISTS` is not a migration** — it does nothing at all to a table that
+ * already exists, so a column added to `SCHEMA` reaches new databases and no others. Every
+ * deployment that has already committed a batch is exactly the case that matters.
+ *
+ * Additive and idempotent: read the columns, add what is missing. No `ALTER TABLE` in a `try` that
+ * swallows "duplicate column name", because that shape swallows the next error too.
+ */
+function migrate(db: DatabaseSync): void {
+  const columns = new Set(
+    (db.prepare('PRAGMA table_info(project_event)').all() as Record<string, unknown>[]).map((c) => String(c['name'])),
+  );
+  if (!columns.has('command')) db.exec('ALTER TABLE project_event ADD COLUMN command TEXT');
+}
 
 export function openDb(path: string): Db {
   const db = new DatabaseSync(path);
   db.exec(PRAGMAS);
   db.exec(SCHEMA);
+  migrate(db);
 
   const selectHead = db.prepare(`SELECT ${HEAD_COLUMNS} FROM project_head WHERE project_id = ?`);
   const selectHeads = db.prepare(`SELECT ${HEAD_COLUMNS} FROM project_head ORDER BY updated_at DESC`);
@@ -186,15 +228,15 @@ export function openDb(path: string): Db {
   `);
   const deleteHead = db.prepare('DELETE FROM project_head WHERE project_id = ?');
   const insertEvent = db.prepare(`
-    INSERT INTO project_event (project_id, sequence, command_id, actor_id, events, committed_at)
-    VALUES (?, ?, ?, ?, ?, ?)
+    INSERT INTO project_event (project_id, sequence, command_id, actor_id, events, command, committed_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
   `);
   const selectEvents = db.prepare(`
-    SELECT sequence, command_id, actor_id, events, committed_at
+    SELECT ${EVENT_COLUMNS}
     FROM project_event WHERE project_id = ? AND sequence > ? ORDER BY sequence ASC
   `);
   const selectRecent = db.prepare(`
-    SELECT sequence, command_id, actor_id, events, committed_at
+    SELECT ${EVENT_COLUMNS}
     FROM project_event WHERE project_id = ? ORDER BY sequence DESC LIMIT ?
   `);
 
@@ -251,6 +293,7 @@ export function openDb(path: string): Db {
           event.commandId,
           event.actorId,
           event.events,
+          event.command,
           event.committedAt,
         );
         db.exec('COMMIT');

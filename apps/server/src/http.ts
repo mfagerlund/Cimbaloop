@@ -29,6 +29,9 @@ import { isProjectId } from './wire.ts';
 /** Generous for a song (a few kilobytes) and small enough that a body cannot be a denial of service. */
 export const MAX_BODY = 2 * 1024 * 1024;
 
+/** What `/history` returns when nobody says. `MAX_HISTORY` in `store.ts` is the ceiling. */
+export const DEFAULT_HISTORY = 100;
+
 export interface HttpOptions {
   store: ServerStore;
   /** `null` disables the check — development only, and `main.ts` says so out loud at boot. */
@@ -122,7 +125,7 @@ export function httpApi(opts: HttpOptions) {
       return true;
     }
 
-    const match = /^\/api\/projects\/([^/]+)$/.exec(url.pathname);
+    const match = /^\/api\/projects\/([^/]+)(\/history)?$/.exec(url.pathname);
     if (match === null) {
       send(res, 404, { error: 'no such route' });
       return true;
@@ -133,6 +136,26 @@ export function httpApi(opts: HttpOptions) {
       return true;
     }
     const projectId = raw as ProjectId;
+
+    /**
+     * ❗**Read-only, and there is deliberately no route that takes one back.** A stored command has
+     * already passed `decide`; handing it out is a rendering question, and offering a way to POST one
+     * in would be a second door into the authority that skipped every check the first one makes.
+     */
+    if (match[2] !== undefined) {
+      if (req.method !== 'GET') {
+        send(res, 405, { error: 'history is read-only' });
+        return true;
+      }
+      const asked = Number(url.searchParams.get('limit') ?? DEFAULT_HISTORY);
+      // ❗`Number('')` is 0 and `Number('abc')` is NaN, and both would otherwise reach the clamp as a
+      // silent "no entries". A limit nobody can parse is a limit nobody set.
+      const limit = Number.isFinite(asked) && asked > 0 ? Math.floor(asked) : DEFAULT_HISTORY;
+      const out = await store.history(projectId, limit);
+      if (!out.ok) send(res, 500, { error: out.error });
+      else send(res, 200, { entries: out.value });
+      return true;
+    }
 
     if (req.method === 'GET') {
       const out = await store.read(projectId);

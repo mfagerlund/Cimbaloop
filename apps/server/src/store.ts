@@ -33,10 +33,39 @@ import {
 import type { Db } from './db.ts';
 import type { Rooms } from './room.ts';
 
+/**
+ * One committed batch, as history rather than as state.
+ *
+ * ❗**`command` is `null` for anything committed before the column existed**, and a reader must show
+ * that rather than describe it. See `db.ts`.
+ */
+export interface HistoryEntry {
+  sequence: number;
+  actorId: string;
+  committedAt: string;
+  command: unknown;
+}
+
+/** The most a single history request may return, whatever it asks for. */
+export const MAX_HISTORY = 500;
+
 export type ServerStore = ProjectStore & {
   /** Distinguishes "no such project" from "somebody is editing it" for the HTTP layer. */
   writeUnlessLive(song: Song, at: string): Promise<Outcome<Song> | { ok: false; live: true }>;
+  /** The most recent `limit` batches, oldest first. Not part of `ProjectStore` — only a server has one. */
+  history(projectId: ProjectId, limit: number): Promise<Outcome<HistoryEntry[]>>;
 };
+
+/** `null` for a row that predates the column, and for one whose text will not parse. Both are "no
+ * command was recorded", which is the only honest thing a reader can be told. */
+function parseCommand(text: string | null): unknown {
+  if (text === null) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
 
 export function sqliteStore(db: Db, rooms: Rooms): ServerStore {
   const fail = (e: unknown): Outcome<never> => ({
@@ -107,6 +136,28 @@ export function sqliteStore(db: Db, rooms: Rooms): ServerStore {
     async writeUnlessLive(song, at) {
       if (rooms.peek(song.projectId) !== null) return { ok: false, live: true };
       return put(song, at);
+    },
+
+    async history(projectId, limit): Promise<Outcome<HistoryEntry[]>> {
+      try {
+        // ❗Straight off the rows and **never through a room**. A history read must not open an
+        // authority — that is `peek`-versus-`open` again, and here it is stronger: reading the past
+        // has no business materialising the present. It also means history answers for a project
+        // nobody has open, which is the normal case for reading one.
+        const rows = db.recentEvents(projectId, Math.max(0, Math.min(limit, MAX_HISTORY)));
+        const value = rows.map((r) => ({
+          sequence: r.sequence,
+          actorId: r.actorId,
+          committedAt: r.committedAt,
+          // ❗Parsed here so a malformed row is this function's problem rather than every reader's.
+          // It cannot be re-run in any case — see `db.ts` — so a command that will not parse costs a
+          // line of history and nothing else.
+          command: parseCommand(r.command),
+        }));
+        return { ok: true, value };
+      } catch (e) {
+        return fail(e);
+      }
     },
 
     async remove(projectId): Promise<Outcome<void>> {

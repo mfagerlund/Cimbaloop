@@ -558,7 +558,11 @@ four other documents.
 
 **Work**
 
-1. ❗**The event log has to record what was *done*, not only what changed — and this one is first.**
+1. ▸ **The durable half is BUILT 2026-08-07. The viewer is not.** `project_event.command` holds the
+   serialised `SongCommand`, `GET /api/projects/:id/history` serves it behind the same token as
+   everything else, and `history.test.ts` covers the column, the migration, the clamp and the route.
+   What is missing is a surface a person reads it on, which is why the signoff box below is open.
+   ❗**The event log has to record what was *done*, not only what changed — and this one is first.**
    `project_event` already stores `actor_id`, `command_id`, `events` and `committed_at` per sequence,
    in the same transaction as the head, so **authorship is already durable**. What is missing is the
    command. `decide` is apply-then-diff and an event carries a whole entity, so the tail says what the

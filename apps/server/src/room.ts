@@ -116,6 +116,10 @@ export class Room {
           commandId: result.commandId,
           actorId: result.actorId,
           events: JSON.stringify(result.events),
+          // ❗The command as it arrived, and this is the only moment it can be captured. `result` is
+          // the *resolved* batch — apply-then-diff, whole entities — so by the time anything
+          // downstream sees a row, the intent is gone unless it was written here.
+          command: JSON.stringify(env.command),
           committedAt: at,
         },
       );
