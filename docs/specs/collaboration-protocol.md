@@ -293,6 +293,14 @@ a redelivery moves nothing.
 Drop that command, replay the rest, keep rendering. Rejection is expected for edits inside a deleted
 track; it is not an exceptional connection failure.
 
+❗**A pending command the new base refuses is skipped for display but stays queued.** Only the
+authority may remove it, because the authority is deciding against state this replica has not seen —
+a command that looks impossible here may be accepted there. That is correct and it has a tail R4
+owes: **the queue is currently unbounded.** Pending commands may be kept in session storage to
+survive an accidental refresh, but offline editing is out of scope, and commands created after a
+known disconnection should be **disabled rather than accumulated**. R3 has no connection to know it
+has lost, so there was nothing to implement; R4 has, and this is where it goes.
+
 ## 8. Conflict policy
 
 - Different entities: both ordered edits apply.
