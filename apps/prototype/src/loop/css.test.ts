@@ -734,4 +734,40 @@ describe('a declined control looks declined', () => {
       'a control that can be disabled but is drawn identically either way',
     ).toEqual([]);
   });
+
+  /**
+   * ❗**Disabled and absent are two different claims, and the rule that picks between them is the
+   * TYPE.** Asked as "why are those settings visible but disabled and the sweep settings hidden?",
+   * which is a fair question about what looked like two habits. It is one:
+   *
+   * - A field of `Track` — `resonance`, `lpenv`, `lpattack` — always holds a value. With no cutoff
+   *   `rowChain` declines to emit it and the value survives, so the control is **disabled**: it says
+   *   "yours, kept, doing nothing", and that is what makes the decline visible at all.
+   * - A field of `Sweep` — `shape`, `range`, `rate` — exists only while `Track.lpf` *is* a `Sweep`.
+   *   When it is not, there is no value to show, so the control is **absent**. Drawing it disabled
+   *   would mean greying out `DEFAULT_SWEEP`'s numbers: a control displaying something the document
+   *   does not contain.
+   *
+   * Both directions are a real regression and neither would fail anything else. Hiding the three
+   * `Track` fields is how the chord buttons declined invisibly. Showing the `Sweep` fields always is
+   * a panel inventing state. The scan is the cheap half — it cannot see *why* a control is absent,
+   * so it only pins that the three that must be greyed are rendered unconditionally and carry
+   * `disabled`, which is precisely the property a tidy-up would remove.
+   */
+  test('a control the row always holds is greyed, never hidden', () => {
+    const src = readFileSync(fileURLToPath(new URL('menus.tsx', HERE)), 'utf8')
+      // Comments name these controls repeatedly, including the docblock stating this very rule.
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/^\s*\/\/.*$/gm, '');
+    for (const field of ['resonance', 'envelope', 'attack']) {
+      const at = src.indexOf(`label="${field}"`);
+      expect(at, `the panel no longer renders a "${field}" field`).toBeGreaterThan(-1);
+      // Its control must take a `disabled` prop: the decline has to be drawn, not achieved by the
+      // field vanishing. Bounded to this field's own JSX by the start of the next `<Field`.
+      const next = src.indexOf('<Field', at);
+      const block = src.slice(at, next < 0 ? src.length : next);
+      expect(block, `"${field}" is rendered with no disabled state`).toMatch(/disabled=\{/);
+      expect(block, `"${field}" declines with no reason on it`).toMatch(/title=\{/);
+    }
+  });
 });

@@ -124,6 +124,30 @@ function SweepDraw({ sweep }: { sweep: Sweep }): JSX.Element {
 }
 
 /**
+ * ❗**Why some inapplicable controls are greyed and others are gone, which is one rule and not two.**
+ * Asked directly — "why are those settings visible but disabled, and the sweep settings hidden?" —
+ * and the honest first answer was that it had never been written down.
+ *
+ * **A control is DISABLED when the model holds a value it is not currently using, and ABSENT when
+ * the model holds no value at all.** The test is the type, not the mood:
+ *
+ * - `resonance`, `lpenv` and `lpattack` are fields of `Track`. They are *always* numbers. With no
+ *   cutoff, `rowChain` declines to emit them (superdough gates its whole filter block on
+ *   `cutoff !== undefined`) but the value is still there and comes back with the filter — D15's
+ *   discipline. Greying says "yours, kept, doing nothing right now", and it is what makes the
+ *   decline visible; hiding them is how five chord buttons once declined correctly and invisibly.
+ * - `shape`, `range`, `rate` and the drawing are fields of **`Sweep`**, and `Track.lpf` is
+ *   `number | Sweep | null`. When it is not a sweep there is no `shape` — not a shape that is
+ *   switched off, no such value. Rendering one disabled would mean showing `DEFAULT_SWEEP`'s
+ *   numbers greyed out, i.e. a control displaying a value the document does not contain, which is
+ *   the same failure as a readout claiming a sound that is not happening. The fixed-cutoff picker
+ *   is absent for exactly the same reason whenever `lpf` is not a number.
+ *
+ * So the rule reads off the type: a field of the row is disabled, a field of a variant it is not
+ * currently in is absent. Pinned by test, because "tidy up those grey rows" is a plausible edit.
+ */
+
+/**
  * The three controls that describe a sweep, plus its drawing — shared by both filters.
  *
  * ❗**One component rather than one per filter**, and that is this file's own lesson applied before
