@@ -1,0 +1,123 @@
+/**
+ * The optimistic client replica — `specs/collaboration-protocol.md` §6.
+ *
+ * A replica holds a **confirmed** document, the sequence it is current as of, and the commands it
+ * has sent but not yet heard back about. What the editor renders is `visible`, and `visible` is
+ * *derived*:
+ *
+ * ```
+ * visible = pending.reduce(preview, confirmed)
+ * ```
+ *
+ * ❗**Pending holds commands, not their previewed results, and that is the whole design.** The
+ * verbs are resolvers (see `events.ts`), so a preview computed against one base is not the answer
+ * against another: paint a step, have a remote tie arrive that covers it, and the same request now
+ * means something different. Keeping the *request* and re-deciding it on every rebase is what makes
+ * §6.2 step 5 correct rather than approximately correct.
+ *
+ * ❗**Rebasing is mandatory even for a command the authority accepted.** The batch that comes back
+ * may differ from the local preview because a remote command was accepted first, so `confirmed`
+ * advances by the *authority's* facts and every still-pending command is re-previewed on top. A
+ * replica that trusted its own preview for its own accepted command would drift by exactly the
+ * amount of the intervening edit — silently, and only under concurrency.
+ */
+import type { CommandEnvelope, EventEnvelope, Rejection, Snapshot } from './authority.ts';
+import { decide } from './authority.ts';
+import { evolve } from './events.ts';
+import type { Song } from './song.ts';
+
+export interface Replica {
+  readonly actorId: string;
+  readonly confirmed: Song;
+  readonly confirmedSequence: number;
+  readonly pending: readonly CommandEnvelope[];
+  /** Derived. Never assigned from anywhere but `project`. */
+  readonly visible: Song;
+}
+
+/** Apply the pending queue over the confirmed base. The one place `visible` is produced. */
+function project(base: Song, pending: readonly CommandEnvelope[]): Song {
+  let out = base;
+  for (const env of pending) {
+    const d = decide(out, env);
+    // A pending command the new base refuses is simply skipped for display. It stays in the queue —
+    // the authority is the only thing that may remove it, and it may yet succeed against the state
+    // the authority actually holds.
+    if (d.ok) out = evolve(out, d.events);
+  }
+  return out;
+}
+
+export function newReplica(actorId: string, snapshot: Snapshot): Replica {
+  return {
+    actorId,
+    confirmed: snapshot.song,
+    confirmedSequence: snapshot.sequence,
+    pending: [],
+    visible: snapshot.song,
+  };
+}
+
+/**
+ * Queue a command locally and render it immediately (§6.1).
+ *
+ * ❗It is **not** filtered by a local `decide` first. The spec's step 3 says "if locally invalid, do
+ * not send it", and that is wrong here for one measurable reason: local validity is judged against
+ * `visible`, which contains this replica's un-acknowledged guesses. A command dropped because a
+ * *pending* edit made it look impossible is a command the authority never gets to accept — and the
+ * authority is deciding against a different state. Sending it and letting the rejection come back
+ * costs one round trip and cannot lose an edit that was actually legal.
+ */
+export function submit(r: Replica, env: CommandEnvelope): Replica {
+  const pending = [...r.pending, env];
+  return { ...r, pending, visible: project(r.confirmed, pending) };
+}
+
+/**
+ * An accepted batch arrives (§6.2).
+ *
+ * Returns the replica unchanged if the batch is one it has already applied, and signals a gap
+ * rather than guessing — invariant 5, "a gap triggers recovery, never guesswork".
+ */
+export function accept(r: Replica, batch: EventEnvelope): { replica: Replica; gap: boolean } {
+  if (batch.sequence <= r.confirmedSequence) return { replica: r, gap: false };
+  if (batch.sequence !== r.confirmedSequence + 1) return { replica: r, gap: true };
+
+  const confirmed = evolve(r.confirmed, batch.events);
+  const pending = r.pending.filter((p) => p.commandId !== batch.commandId);
+  return {
+    replica: {
+      ...r,
+      confirmed,
+      confirmedSequence: batch.sequence,
+      pending,
+      visible: project(confirmed, pending),
+    },
+    gap: false,
+  };
+}
+
+/** A rejection arrives (§6.3): drop that command, replay the rest, keep rendering. */
+export function reject(r: Replica, rejection: Rejection): Replica {
+  const pending = r.pending.filter((p) => p.commandId !== rejection.commandId);
+  if (pending.length === r.pending.length) return r;
+  return { ...r, pending, visible: project(r.confirmed, pending) };
+}
+
+/**
+ * Recover from a snapshot when the event tail could not cover the gap (§7).
+ *
+ * Pending commands survive: they have not been accepted, so they are still requests, and they are
+ * re-previewed against whatever the snapshot says. That is the same rebase as everywhere else.
+ */
+export function recover(r: Replica, snapshot: Snapshot): Replica {
+  return {
+    ...r,
+    confirmed: snapshot.song,
+    confirmedSequence: snapshot.sequence,
+    visible: project(snapshot.song, r.pending),
+  };
+}
+
+/** True when this replica has nothing outstanding — the settled state a convergence test waits for. */
+export const settled = (r: Replica): boolean => r.pending.length === 0;

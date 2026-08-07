@@ -1,0 +1,225 @@
+/**
+ * Every gesture, as a value you could put on a wire — `ROADMAP.md` §6.
+ *
+ * `SONG-MODEL.md` §8 Stage 1 deliberately did *not* do this: the gestures are already pure
+ * `Row → Row` functions with their own rules, and a serialisable verb per gesture looked like a
+ * second spelling of each. That reasoning was right for a single-user editor and does not survive
+ * contact with a network, because `edit(trackId, (l, r) => paint(l, r, i, on, degs))` is a
+ * **closure**, and a closure cannot be sent, stored, retried, rebased or inverted.
+ *
+ * ❗The cost turned out to be one line per verb, not a second model. Every gesture in `model.ts` is
+ * already `(loop, id, …serialisable args) → Loop` — the closure was hiding a *name*, not an
+ * unserialisable argument. So this file is a union whose variants are the verb list, plus one
+ * `applyCommand` that dispatches it.
+ *
+ * ## What this file is not
+ *
+ * It is **not** `decide`. A command is a request; deciding whether it is allowed, turning it into
+ * facts and assigning it a sequence is `authority.ts`'s job. `applyCommand` is the pure semantic
+ * core both sides run: the client to preview optimistically, the authority to decide.
+ *
+ * ## Two rules that are load-bearing
+ *
+ * 1. **A command carries a `seed`, never an id it minted itself.** Painting into a section where a
+ *    track has no part *creates* one; adding a track creates a part per section; duplicating a
+ *    section copies every part it can see. Nine sites in `song.ts` mint. `seededIds` makes all of
+ *    them a deterministic function of the seed, so the same command applied by two replicas
+ *    produces the same document — see `Ids` in `song.ts` for why the seed lives in the command
+ *    rather than in the authority's reply.
+ * 2. **A command records the request, not the result.** The verbs are resolvers: a tie is truncated
+ *    at the next lit step, `holdOver` deletes the notes the drag crossed, any cell edit drops the
+ *    row's Euclidean spelling, `chordDegrees` declines out of range, `clampVariant` rewrites a `:n`
+ *    the new sound does not have. That is exactly why the *event* has to carry the result — but the
+ *    command must stay the request, or it cannot be rebased onto a base it was not composed
+ *    against. Both objects are needed and they are different objects.
+ */
+import type { CellControl, ChordEdit, Filter } from './model.ts';
+import {
+  type Ids,
+  type PartId,
+  type SectionId,
+  type Song,
+  type SongEdit,
+  type TrackId,
+  applyEdit,
+  editRow,
+  newId,
+} from './song.ts';
+import {
+  applySpread,
+  chordRow,
+  chordStep,
+  clearCell,
+  clearCellControl,
+  clearRow,
+  dragNote,
+  holdOver,
+  paint,
+  repeatRow,
+  setCell,
+  setDegrees,
+  setLength,
+  setSub,
+  toggleDegree,
+  transposeCell,
+  transposeRow,
+  updateRow,
+} from './model.ts';
+
+/**
+ * What a `cell.set` may write.
+ *
+ * ❗Narrower than `Partial<Cell>` on purpose. `Cell` carries `on` and `degs`, which have their own
+ * verbs with their own rules — routing them through a generic patch would give two ways to do one
+ * thing, and only one of them would clear the row's euclid spelling. This is the per-step control
+ * strip and nothing else.
+ */
+export interface CellPatch {
+  sound?: string;
+  variant?: number;
+  gain?: number;
+  speed?: number;
+  lpf?: number | null;
+  nudge?: number;
+}
+
+/**
+ * What a `row.update` may write.
+ *
+ * ❗**Narrower than `Partial<Row>`, and that narrowing is the point.** `Row` carries `cells`, so as
+ * a command `Partial<Row>` would be a whole-row write wearing a patch's clothes — the one variant
+ * through which arbitrary state could be smuggled onto the wire. Every real call site (fourteen, in
+ * `menus.tsx` and `Grid.tsx`) patches one of these scalars; `cells` is now a type error rather than
+ * a convention.
+ */
+export interface RowPatch {
+  gain?: number;
+  speed?: number;
+  lpf?: Filter;
+  resonance?: number;
+  lpenv?: number;
+  lpattack?: number;
+  hpf?: Filter;
+  room?: number;
+  delay?: number;
+  octave?: number;
+  muted?: boolean;
+  rev?: boolean;
+  slow?: number;
+  shift?: number;
+}
+
+/** A gesture aimed at one track's part in one section. The 18 routes §6.1 counted. */
+export type PartEdit =
+  // ❗`| undefined` on every optional field, because `exactOptionalPropertyTypes` is on and the
+  // gesture callbacks legitimately pass one. It is the same value on the wire either way: JSON drops
+  // an `undefined` member, so `{degs: undefined}` and an absent `degs` serialise identically.
+  | { kind: 'cell.paint'; step: number; on: boolean; degs?: number[] | undefined }
+  | { kind: 'cell.sub'; step: number; sub: number }
+  | { kind: 'cell.degrees'; step: number; degs: number[] }
+  | { kind: 'cell.toggleDegree'; step: number; deg: number }
+  | { kind: 'cell.dragNote'; step: number; from: number; to: number }
+  | { kind: 'cell.transpose'; step: number; by: number }
+  /** ❗`steps` is the **total** length, not an increment — `GridProps.onHold`'s unit trap. */
+  | { kind: 'cell.hold'; step: number; steps: number }
+  | { kind: 'cell.chord'; step: number; edit: ChordEdit; root?: number | undefined }
+  | { kind: 'cell.set'; step: number; patch: CellPatch }
+  | { kind: 'cell.clearControl'; step: number; control: CellControl }
+  | { kind: 'cell.reset'; step: number }
+  | { kind: 'row.transpose'; by: number }
+  | { kind: 'row.chord'; edit: ChordEdit }
+  | { kind: 'row.update'; patch: RowPatch }
+  | { kind: 'row.length'; length: number }
+  | { kind: 'row.repeat'; times: number }
+  | { kind: 'row.spread'; hits: number | null }
+  | { kind: 'row.clear' };
+
+/** A `PartEdit` addressed at a section and a track. */
+export type PartCommand = PartEdit & { sectionId: SectionId; trackId: TrackId };
+
+/**
+ * Everything a user can do to a song.
+ *
+ * `SongEdit` is the structural half and already existed (§6.1's "the command exists; the call site
+ * skips it"); `PartCommand` is the cell and part vocabulary, which had no serialisable
+ * representation at all.
+ */
+export type SongCommand = SongEdit | PartCommand;
+
+/** Where a command's new ids come from. `seed` is minted by the client — see `newSeed`. */
+export interface CommandMeta {
+  seed: string;
+}
+
+const isPart = (c: SongCommand): c is PartCommand =>
+  c.kind.startsWith('cell.') || c.kind.startsWith('row.');
+
+/**
+ * What a creating command minted, **found by diff rather than by predicting the mint order**.
+ *
+ * The caller needs it — adding a track opens the sound browser on it, adding a section switches to
+ * it — and with a seeded `Ids` the id is in principle computable from the seed. Computing it would
+ * mean a second copy of the order in which each verb mints, which is a fact about the inside of
+ * `addTrack` that would break silently the first time one of them mints an extra part. A diff asks
+ * the result.
+ */
+export const addedTrack = (before: Song, after: Song): TrackId | null =>
+  after.tracks.find((t) => !before.tracks.some((b) => b.id === t.id))?.id ?? null;
+
+export const addedSection = (before: Song, after: Song): SectionId | null =>
+  after.sections.find((s) => !before.sections.some((b) => b.id === s.id))?.id ?? null;
+
+/**
+ * Apply one command. The pure semantic core — no sequence, no authority, no transport.
+ *
+ * Declines by **identity**: a command the model refuses returns the same `Song` object, which is
+ * how every verb in this repo already says no, and is what lets `decide` distinguish "rejected"
+ * from "accepted, no change" without a second channel.
+ */
+export function applyCommand(song: Song, cmd: SongCommand, ids: Ids = newId): Song {
+  if (!isPart(cmd)) return applyEdit(song, cmd, ids);
+  const { sectionId, trackId } = cmd;
+  const at = (f: (l: Parameters<typeof paint>[0], id: string) => ReturnType<typeof paint>): Song =>
+    editRow(song, sectionId, trackId, f, ids);
+
+  switch (cmd.kind) {
+    case 'cell.paint':
+      return at((l, r) => paint(l, r, cmd.step, cmd.on, cmd.degs));
+    case 'cell.sub':
+      return at((l, r) => setSub(l, r, cmd.step, cmd.sub));
+    case 'cell.degrees':
+      return at((l, r) => setDegrees(l, r, cmd.step, cmd.degs));
+    case 'cell.toggleDegree':
+      return at((l, r) => toggleDegree(l, r, cmd.step, cmd.deg));
+    case 'cell.dragNote':
+      return at((l, r) => dragNote(l, r, cmd.step, cmd.from, cmd.to));
+    case 'cell.transpose':
+      return at((l, r) => transposeCell(l, r, cmd.step, cmd.by));
+    case 'cell.hold':
+      // ❗`holdOver`, not `setHold`: a tie gesture clears what is in the way, and the deletion is
+      // part of what the command means. See `GridProps.onHold`.
+      return at((l, r) => holdOver(l, r, cmd.step, cmd.steps));
+    case 'cell.chord':
+      return at((l, r) => chordStep(l, r, cmd.step, cmd.edit, cmd.root));
+    case 'cell.set':
+      return at((l, r) => setCell(l, r, cmd.step, cmd.patch));
+    case 'cell.clearControl':
+      return at((l, r) => clearCellControl(l, r, cmd.step, cmd.control));
+    case 'cell.reset':
+      return at((l, r) => clearCell(l, r, cmd.step));
+    case 'row.transpose':
+      return at((l, r) => transposeRow(l, r, cmd.by));
+    case 'row.chord':
+      return at((l, r) => chordRow(l, r, cmd.edit));
+    case 'row.update':
+      return at((l, r) => updateRow(l, r, cmd.patch));
+    case 'row.length':
+      return at((l, r) => setLength(l, r, cmd.length));
+    case 'row.repeat':
+      return at((l, r) => repeatRow(l, r, cmd.times));
+    case 'row.spread':
+      return at((l, r) => applySpread(l, r, cmd.hits));
+    case 'row.clear':
+      return at((l, r) => clearRow(l, r));
+  }
+}

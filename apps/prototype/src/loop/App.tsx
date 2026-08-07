@@ -34,44 +34,14 @@ import { Sections } from './Sections.tsx';
 import { SoundMenu } from './SoundMenu.tsx';
 import { DEFAULT_DRUM } from './samples.ts';
 import { DEFAULT_MELODIC } from './instruments.ts';
-import {
-  type Loop,
-  type Row,
-  applySpread,
-  chordRow,
-  chordStep,
-  clearCell,
-  clearCellControl,
-  clearRow,
-  emptyPitchedRow,
-  emptyRow,
-  paint,
-  setCell,
-  setDegrees,
-  toggleDegree,
-  holdOver,
-  dragNote,
-  repeatRow,
-  setLength,
-  setSub,
-  transposeCell,
-  transposeRow,
-  updateRow,
-} from './model.ts';
+import { type Loop, type Row, emptyPitchedRow, emptyRow } from './model.ts';
 import {
   type Song,
-  type SongEdit,
-  addSection,
-  addTrack,
-  applyEdit,
   atCycle,
-  duplicateSection,
-  editRow,
-  moveTrack,
-  removeTrack,
+  newSeed,
   resolve,
   sectionDoc,
-  setTrackVoice,
+  seededIds,
   songDoc,
   songFits,
   songFromLoop,
@@ -79,6 +49,13 @@ import {
   songVoices,
   starterSong,
 } from './song.ts';
+import {
+  type PartEdit,
+  type SongCommand,
+  addedSection,
+  addedTrack,
+  applyCommand,
+} from './commands.ts';
 import { useHistory } from './history.ts';
 import { fileNameFor, loadSong, readSong, saveSong, serialiseSong } from './storage.ts';
 import { importedProject, renameProject } from './library.ts';
@@ -470,12 +447,24 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
     setEngine(null);
   };
 
-  /** Every gesture from the grid: a `Loop → Loop` verb, aimed at this section's part. */
-  const edit = useCallback(
-    (trackId: string, f: (l: Loop, id: string) => Loop) => setSong((s) => editRow(s, live, trackId, f)),
-    [setSong, live],
+  /**
+   * **The one door.** Every gesture in the editor is a `SongCommand` and reaches the model through
+   * here — `ROADMAP.md` §6, enforced by `commands.test.ts` rather than by this comment.
+   *
+   * ❗The seed is minted **per command**, and that is what makes the gesture reproducible rather
+   * than merely repeatable: `applyCommand` mints every new id from it, so the same command applied
+   * to the same song by another replica produces the same document, ids included. See `Ids`.
+   */
+  const command = useCallback(
+    (c: SongCommand) => setSong((s) => applyCommand(s, c, seededIds(newSeed()))),
+    [setSong],
   );
-  const command = useCallback((e: SongEdit) => setSong((s) => applyEdit(s, e)), [setSong]);
+
+  /** A cell or part gesture, addressed at the section on screen. */
+  const part = useCallback(
+    (trackId: string, e: PartEdit) => command({ ...e, sectionId: live, trackId }),
+    [command, live],
+  );
 
   /**
    * The four gestures that can make the document **bigger**, guarded — §5.1's compiled-node budget,
@@ -503,6 +492,17 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
   );
 
   /**
+   * A command that makes a section, then switches to it — the growth guard and the "go there"
+   * together, because doing them apart is what lets a refused section still move the strip.
+   */
+  const created = (c: SongCommand, what: string): void => {
+    const next = applyCommand(song, c, seededIds(newSeed()));
+    const id = addedSection(song, next);
+    if (id === null) return;
+    if (grow(next, what)) setSectionId(id);
+  };
+
+  /**
    * Add a track and hand back its id, so the sound browser can be opened **on it**.
    *
    * ❗Returning the id is the whole reason this is a function rather than two `setSong` calls. The
@@ -516,18 +516,18 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
    * paint into in section 2 is a track that looks broken.
    */
   const add = (pitched: boolean, sound: string, variant: number): string | null => {
-    const { song: next, trackId } = addTrack(song, sound, pitched);
+    // One command — the track, its spread and its `:n`. See `SongEdit`'s `track.add`.
+    const next = applyCommand(
+      song,
+      { kind: 'track.add', sound, variant, pitched, sectionId: live },
+      seededIds(newSeed()),
+    );
+    const trackId = addedTrack(song, next);
     if (trackId === null) {
       setError('no free orbit — every track needs its own bus, and they are all taken');
       return null;
     }
-    // Four evenly spread hits, so a new track is audible in the loop from the first click rather
-    // than needing to be painted before it can be judged. `applySpread` on the fresh part.
-    const spread = editRow(next, live, trackId, (l, id) => applySpread(l, id, Math.min(4, song.base)));
-    // `addTrack` takes a sound name and nothing else; the `:n` is a second step. On a fresh track
-    // there are no per-cell variants for it to drop, so this is only ever setting the field.
-    const voiced = setTrackVoice(spread, trackId, sound, variant);
-    return grow(voiced, 'another track') ? trackId : null;
+    return grow(next, 'another track') ? trackId : null;
   };
 
   /**
@@ -905,19 +905,11 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
         // commands grow" in two places; asking the edit itself is one.
         onEdit={(e) =>
           e.kind === 'song.insert'
-            ? grow(applyEdit(song, e), 'another pass')
+            ? grow(applyCommand(song, e, seededIds(newSeed())), 'another pass')
             : command(e)
         }
-        onAdd={() => {
-          const { song: next, sectionId: id } = addSection(song);
-          if (id === null) return;
-          if (grow(next, 'another section')) setSectionId(id);
-        }}
-        onDuplicate={(from) => {
-          const { song: next, sectionId: id } = duplicateSection(song, from);
-          if (id === null) return;
-          if (grow(next, 'a copy of that section')) setSectionId(id);
-        }}
+        onAdd={() => created({ kind: 'section.add' }, 'another section')}
+        onDuplicate={(from) => created({ kind: 'section.duplicate', sectionId: from }, 'a copy of that section')}
       />
 
       <Grid
@@ -936,39 +928,38 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
         onSilence={(id, off) =>
           command({ kind: 'section.silence', sectionId: live, trackId: id, silent: off })
         }
-        onPaint={(id, i, on, degs) => edit(id, (l, r) => paint(l, r, i, on, degs))}
-        onSub={(id, i, sub) => edit(id, (l, r) => setSub(l, r, i, sub))}
-        onDegrees={(id, i, degs) => edit(id, (l, r) => setDegrees(l, r, i, degs))}
-        onToggleDegree={(id, i, deg) => edit(id, (l, r) => toggleDegree(l, r, i, deg))}
-        onDragNote={(id, i, from, to) => edit(id, (l, r) => dragNote(l, r, i, from, to))}
-        onTranspose={(id, i, by) => edit(id, (l, r) => transposeCell(l, r, i, by))}
-        onHold={(id, at, steps) =>
-          // ❗`holdOver`, not `setHold`: every tie *gesture* clears what is in the way. `setHold`
-          // alone left the drag looking like it worked — the pointer moved, the stored `hold` grew
-          // — while the bar stopped dead at the blocking note, which is indistinguishable from
-          // broken. The roll shows the notes it will clear struck through before the release.
-          edit(id, (l, r) => holdOver(l, r, at, steps))
-        }
-        onRowTranspose={(id, by) => edit(id, (l, r) => transposeRow(l, r, by))}
-        onChordStep={(id, i, e, root) => edit(id, (l, r) => chordStep(l, r, i, e, root))}
-        onChordRow={(id, e) => edit(id, (l, r) => chordRow(l, r, e))}
-        onCell={(id, i, patch) => edit(id, (l, r) => setCell(l, r, i, patch))}
-        onCellClear={(id, i, key) => edit(id, (l, r) => clearCellControl(l, r, i, key))}
-        onCellReset={(id, i) => edit(id, (l, r) => clearCell(l, r, i))}
-        onRow={(id, patch) => edit(id, (l, r) => updateRow(l, r, patch))}
+        onPaint={(id, i, on, degs) => part(id, { kind: 'cell.paint', step: i, on, degs })}
+        onSub={(id, i, sub) => part(id, { kind: 'cell.sub', step: i, sub })}
+        onDegrees={(id, i, degs) => part(id, { kind: 'cell.degrees', step: i, degs })}
+        onToggleDegree={(id, i, deg) => part(id, { kind: 'cell.toggleDegree', step: i, deg })}
+        onDragNote={(id, i, from, to) => part(id, { kind: 'cell.dragNote', step: i, from, to })}
+        onTranspose={(id, i, by) => part(id, { kind: 'cell.transpose', step: i, by })}
+        // ❗`cell.hold` resolves to `holdOver`, not `setHold`: every tie *gesture* clears what is in
+        // the way. `setHold` alone left the drag looking like it worked — the pointer moved, the
+        // stored `hold` grew — while the bar stopped dead at the blocking note, which is
+        // indistinguishable from broken. The roll shows the notes it will clear struck through
+        // before the release. `steps` is the total length, not an increment.
+        onHold={(id, at, steps) => part(id, { kind: 'cell.hold', step: at, steps })}
+        onRowTranspose={(id, by) => part(id, { kind: 'row.transpose', by })}
+        onChordStep={(id, i, e, root) => part(id, { kind: 'cell.chord', step: i, edit: e, root })}
+        onChordRow={(id, e) => part(id, { kind: 'row.chord', edit: e })}
+        onCell={(id, i, patch) => part(id, { kind: 'cell.set', step: i, patch })}
+        onCellClear={(id, i, key) => part(id, { kind: 'cell.clearControl', step: i, control: key })}
+        onCellReset={(id, i) => part(id, { kind: 'cell.reset', step: i })}
+        onRow={(id, patch) => part(id, { kind: 'row.update', patch })}
         // ❗A semantic command, not a patch: changing the sample has to fan out over **every** part
         // the track owns, dropping per-cell variants that named a sample the new sound does not
         // have. Only one of those parts is on screen, and superdough modulo-wraps a stale index into
         // a *different sample* rather than falling silent.
-        onVoice={(id, sound, variant) => setSong((s) => setTrackVoice(s, id, sound, variant))}
-        onLength={(id, n) => edit(id, (l, r) => setLength(l, r, n))}
-        onRepeat={(id, times) => edit(id, (l, r) => repeatRow(l, r, times))}
-        onSpread={(id, hits) => edit(id, (l, r) => applySpread(l, r, hits))}
+        onVoice={(id, sound, variant) => command({ kind: 'track.setVoice', trackId: id, sound, variant })}
+        onLength={(id, n) => part(id, { kind: 'row.length', length: n })}
+        onRepeat={(id, times) => part(id, { kind: 'row.repeat', times })}
+        onSpread={(id, hits) => part(id, { kind: 'row.spread', hits })}
         // Track order is a reading order and nothing else now — the orbit is a field on the track,
         // so this cannot change routing the way `moveRow`'s renumbering did.
-        onMove={(id, by) => setSong((s) => moveTrack(s, id, by))}
-        onClear={(id) => edit(id, (l, r) => clearRow(l, r))}
-        onRemove={(id) => setSong((s) => removeTrack(s, id))}
+        onMove={(id, by) => command({ kind: 'track.move', trackId: id, by })}
+        onClear={(id) => part(id, { kind: 'row.clear' })}
+        onRemove={(id) => command({ kind: 'track.remove', trackId: id })}
         menu={menu}
         onMenu={setMenu}
       />
@@ -1018,19 +1009,22 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
           swapMode={swapMode}
           anchor={menu.anchor}
           onClose={() => setMenu(null)}
-          onLoop={(patch) =>
+          onLoop={(patch) => {
             // ❗Three fields, three destinations — `onLoop` used to patch `cps`, `base` and `key`
             // through one callback onto one object. `base` is the one that matters: it re-periods
             // every polymetric part in the song, in sections nobody has open, so it is its own
             // command rather than a member of a patch (§2.2).
-            setSong((s) => {
-              const withBase = patch.base === undefined ? s : applyEdit(s, { kind: 'song.setBase', base: patch.base });
-              const rest = { ...patch };
-              delete rest.base;
-              delete (rest as { rows?: unknown }).rows;
-              return applyEdit(withBase, { kind: 'song.update', patch: rest });
-            })
-          }
+            //
+            // ❗Two commands now rather than two `applyEdit`s inside one `setSong`. The panel moves
+            // one control at a time, so in practice exactly one of these fires; issuing them
+            // separately is what keeps each an atomic gesture instead of a batch whose halves a
+            // peer could see interleaved.
+            if (patch.base !== undefined) command({ kind: 'song.setBase', base: patch.base });
+            const rest = { ...patch };
+            delete rest.base;
+            delete (rest as { rows?: unknown }).rows;
+            if (Object.keys(rest).length > 0) command({ kind: 'song.update', patch: rest });
+          }}
           onPreset={(id, found) => {
             setPreset(id);
             // Presets carry their own grid and tempo — a 12-step jazz ride is not the same rhythm

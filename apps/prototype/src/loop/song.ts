@@ -46,6 +46,7 @@ import {
   type Filter,
   type Loop,
   type Row,
+  applySpread,
   cell,
   clampVariant,
   emptyPitchedRow,
@@ -248,6 +249,45 @@ export function newId(prefix: string): string {
   idCounter += 1;
   return `${prefix}${Date.now().toString(16)}${idCounter.toString(16)}`;
 }
+
+/**
+ * Where an edit gets its new ids from.
+ *
+ * ❗**R3's first real finding: a pure function that mints an id is not deterministic, and `evolve`
+ * has to be.** `editPart` creates a part when a gesture paints into a section where the track has
+ * none, `addTrack` creates one per section, `duplicateSection` copies every part it can see — so
+ * "the same gesture" applied by two replicas produced two different documents, while every
+ * structural comparison in this repo reported them equal.
+ *
+ * The fix is a **seed carried in the command**, not an id minted by the authority and returned in
+ * the event. The deciding argument is about identity rather than tidiness: an authority-minted id
+ * means the part you have just painted into changes identity when the acknowledgement lands, taking
+ * any selection, any open panel and any undo entry that pointed at it. A seeded source makes the
+ * optimistic id *the* id.
+ */
+export type Ids = (prefix: string) => string;
+
+/**
+ * A deterministic `Ids` — the same seed produces the same ids in the same order.
+ *
+ * Uniqueness rests on the seed, which is `newSeed()`'s 64 random bits; the ordinal only separates
+ * ids minted **within one command**, where the order is fixed by the code that mints them. Applying
+ * one command twice therefore produces the identical document, which is exactly what an idempotent
+ * retry needs (§8: a duplicate returns the previously recorded result).
+ */
+export function seededIds(seed: string): Ids {
+  let n = 0;
+  return (prefix) => `${prefix}${seed}${(n++).toString(16)}`;
+}
+
+/**
+ * 64 bits of hex with no prefix — an `Ids` seed.
+ *
+ * The prefix is supplied by `seededIds` instead, so every id it mints still begins with a letter and
+ * survives `validate.ts`'s IDENTIFIER — the constraint `newId`'s own docblock records, and the one
+ * that makes a raw UUID illegal here.
+ */
+export const newSeed = (): string => newId('');
 
 /**
  * The smallest free orbit ≥ 1.
@@ -854,6 +894,7 @@ export function editPart(
   sectionId: SectionId,
   trackId: TrackId,
   f: (row: Row) => Row,
+  ids: Ids = newId,
 ): Song {
   const s = sectionAt(song, sectionId);
   const track = song.tracks.find((t) => t.id === trackId);
@@ -861,7 +902,7 @@ export function editPart(
 
   const existingId = s.parts[track.id] ?? null;
   const existing = existingId === null ? undefined : song.parts[existingId];
-  const base = existing ?? blankPart(track.id, song.base, newId('p'));
+  const base = existing ?? blankPart(track.id, song.base, ids('p'));
   // ❗One `rowOf`, held. Calling it twice and comparing gives two different objects, so the identity
   // check would never fire and every declining gesture would still cost a render, a full `evalDoc`
   // and an undo step.
@@ -910,12 +951,19 @@ export function editRow(
   sectionId: SectionId,
   trackId: TrackId,
   f: (loop: Loop, id: TrackId) => Loop,
+  ids: Ids = newId,
 ): Song {
-  return editPart(song, sectionId, trackId, (row) => {
-    const one: Loop = { cps: song.cps, base: song.base, key: song.key, rows: [row] };
-    const out = f(one, row.id);
-    return out === one ? row : (out.rows[0] ?? row);
-  });
+  return editPart(
+    song,
+    sectionId,
+    trackId,
+    (row) => {
+      const one: Loop = { cps: song.cps, base: song.base, key: song.key, rows: [row] };
+      const out = f(one, row.id);
+      return out === one ? row : (out.rows[0] ?? row);
+    },
+    ids,
+  );
 }
 
 const sameTrack = (a: Track, b: Track): boolean =>
@@ -951,7 +999,17 @@ const samePart = (a: Part, b: Part): boolean =>
  * collaboration protocol have something to address that is not an array index.
  */
 export type SongEdit =
-  | { kind: 'track.add'; sound: string; pitched: boolean }
+  /**
+   * ❗**One command, three transitions** — the track, four evenly spread hits in the section it was
+   * added from, and the `:n`. It used to be three `setSong` calls in `App.tsx`, which is invisible
+   * in one browser and wrong in two: a peer would observe a bare silent track, then a spread, then
+   * a voice change, and could interleave an edit with any of them. Invariant 6 — one gesture is one
+   * command — is exactly this case.
+   *
+   * `sectionId` is where the spread lands. The track gets a blank part in *every* section (§4.5);
+   * only the one you added it from starts audible.
+   */
+  | { kind: 'track.add'; sound: string; variant: number; pitched: boolean; sectionId: SectionId }
   | { kind: 'track.remove'; trackId: TrackId }
   | { kind: 'track.move'; trackId: TrackId; by: number }
   /** ctrl-click on mute. Sets `soloed`; see `soloTrack` for why it does not mute the others. */
@@ -971,10 +1029,24 @@ export type SongEdit =
   | { kind: 'song.setBase'; base: number }
   | { kind: 'song.update'; patch: Partial<Pick<Song, 'cps' | 'key' | 'name'>> };
 
-export function applyEdit(song: Song, edit: SongEdit): Song {
+export function applyEdit(song: Song, edit: SongEdit, ids: Ids = newId): Song {
   switch (edit.kind) {
-    case 'track.add':
-      return addTrack(song, edit.sound, edit.pitched).song;
+    case 'track.add': {
+      const { song: added, trackId } = addTrack(song, edit.sound, edit.pitched, ids);
+      if (trackId === null) return song;
+      // Four evenly spread hits, so a new track is audible from the first click rather than needing
+      // to be painted before it can be judged.
+      const spread = editRow(
+        added,
+        edit.sectionId,
+        trackId,
+        (l, id) => applySpread(l, id, Math.min(4, song.base)),
+        ids,
+      );
+      // `addTrack` takes a sound name and nothing else; the `:n` is a second step. On a fresh track
+      // there are no per-cell variants for it to drop, so this is only ever setting the field.
+      return setTrackVoice(spread, trackId, edit.sound, edit.variant);
+    }
     case 'track.remove':
       return removeTrack(song, edit.trackId);
     case 'track.solo':
@@ -992,11 +1064,11 @@ export function applyEdit(song: Song, edit: SongEdit): Song {
         : { ...song, tracks: song.tracks.map((t) => (t.id === edit.trackId ? next : t)) };
     }
     case 'section.add':
-      return addSection(song, edit.name).song;
+      return addSection(song, edit.name, ids).song;
     case 'section.duplicate':
-      return duplicateSection(song, edit.sectionId).song;
+      return duplicateSection(song, edit.sectionId, ids).song;
     case 'section.remove':
-      return removeSection(song, edit.sectionId);
+      return removeSection(song, edit.sectionId, ids);
     case 'section.update': {
       const patch =
         edit.patch.bars === undefined
@@ -1012,13 +1084,13 @@ export function applyEdit(song: Song, edit: SongEdit): Song {
     case 'section.silence':
       return edit.silent
         ? setPart(song, edit.sectionId, edit.trackId, null)
-        : unsilenceTrack(song, edit.sectionId, edit.trackId);
+        : unsilenceTrack(song, edit.sectionId, edit.trackId, ids);
     case 'song.insert': {
       if (song.song.length >= MAX_OCCURRENCES) return song;
       if (!song.sections.some((s) => s.id === edit.sectionId)) return song;
       const at = Math.max(0, Math.min(song.song.length, Math.floor(edit.at)));
       const next = [...song.song];
-      next.splice(at, 0, { id: newId('o'), sectionId: edit.sectionId });
+      next.splice(at, 0, { id: ids('o'), sectionId: edit.sectionId });
       return { ...song, song: next };
     }
     case 'song.remove':
@@ -1054,10 +1126,15 @@ export function applyEdit(song: Song, edit: SongEdit): Song {
  * Returns the new id, because adding a track opens the sound browser **on it** and that needs the id
  * in the same event.
  */
-export function addTrack(song: Song, sound: string, pitched: boolean): { song: Song; trackId: TrackId | null } {
+export function addTrack(
+  song: Song,
+  sound: string,
+  pitched: boolean,
+  ids: Ids = newId,
+): { song: Song; trackId: TrackId | null } {
   const orbit = freeOrbit(song.tracks);
   if (orbit === null || song.tracks.length >= MAX_TRACKS) return { song, trackId: null };
-  const id = newId('t');
+  const id = ids('t');
   const proto = (pitched ? emptyPitchedRow : emptyRow)(id, sound, song.base);
   const track: Track = {
     id,
@@ -1080,7 +1157,7 @@ export function addTrack(song: Song, sound: string, pitched: boolean): { song: S
   };
   const parts = { ...song.parts };
   const sections = song.sections.map((s) => {
-    const p = blankPart(id, song.base, newId('p'));
+    const p = blankPart(id, song.base, ids('p'));
     parts[p.id] = p;
     return { ...s, parts: { ...s.parts, [id]: p.id } };
   });
@@ -1181,9 +1258,13 @@ export function setTrackVoice(song: Song, trackId: TrackId, sound: string, varia
 }
 
 /** A new section: every track silent, so it is an empty canvas rather than a copy nobody asked for. */
-export function addSection(song: Song, name?: string): { song: Song; sectionId: SectionId | null } {
+export function addSection(
+  song: Song,
+  name?: string,
+  ids: Ids = newId,
+): { song: Song; sectionId: SectionId | null } {
   if (song.sections.length >= MAX_SECTIONS) return { song, sectionId: null };
-  const id = newId('s');
+  const id = ids('s');
   const parts: Record<TrackId, PartId | null> = {};
   for (const t of song.tracks) parts[t.id] = null;
   const s: Section = {
@@ -1197,7 +1278,7 @@ export function addSection(song: Song, name?: string): { song: Song; sectionId: 
     song: {
       ...song,
       sections: [...song.sections, name === undefined ? s : { ...s, name }],
-      song: [...song.song, { id: newId('o'), sectionId: id }],
+      song: [...song.song, { id: ids('o'), sectionId: id }],
     },
     sectionId: id,
   };
@@ -1210,10 +1291,14 @@ export function addSection(song: Song, name?: string): { song: Song; sectionId: 
  * surprises: editing the chorus would silently edit the verse it was copied from. The UI says
  * "copies — edits will not affect the original" at the point of use.
  */
-export function duplicateSection(song: Song, sectionId: SectionId): { song: Song; sectionId: SectionId | null } {
+export function duplicateSection(
+  song: Song,
+  sectionId: SectionId,
+  ids: Ids = newId,
+): { song: Song; sectionId: SectionId | null } {
   const src = song.sections.find((s) => s.id === sectionId);
   if (src === undefined || song.sections.length >= MAX_SECTIONS) return { song, sectionId: null };
-  const id = newId('s');
+  const id = ids('s');
   const parts = { ...song.parts };
   const slots: Record<TrackId, PartId | null> = {};
   const shelf: Record<TrackId, PartId> = {};
@@ -1222,7 +1307,7 @@ export function duplicateSection(song: Song, sectionId: SectionId): { song: Song
   const copyOf = (p: Part): Part => {
     const copy: Part = {
       ...p,
-      id: newId('p'),
+      id: ids('p'),
       cells: p.cells.map((c) => (c.degs === undefined ? { ...c } : { ...c, degs: [...c.degs] })),
     };
     parts[copy.id] = copy;
@@ -1256,7 +1341,7 @@ export function duplicateSection(song: Song, sectionId: SectionId): { song: Song
     ),
   );
   return {
-    song: { ...song, parts, sections, song: [...song.song, { id: newId('o'), sectionId: id }] },
+    song: { ...song, parts, sections, song: [...song.song, { id: ids('o'), sectionId: id }] },
     sectionId: id,
   };
 }
@@ -1267,7 +1352,7 @@ export function duplicateSection(song: Song, sectionId: SectionId): { song: Song
  * ❗**Never the last one**, and never leaving the arrangement empty: a song with no sections has
  * nothing to draw and no button that brings one back, and `arrange()` with no entries does not play.
  */
-export function removeSection(song: Song, sectionId: SectionId): Song {
+export function removeSection(song: Song, sectionId: SectionId, ids: Ids = newId): Song {
   if (song.sections.length <= 1) return song;
   const doomed = song.sections.find((s) => s.id === sectionId);
   if (doomed === undefined) return song;
@@ -1291,7 +1376,7 @@ export function removeSection(song: Song, sectionId: SectionId): Song {
     ...song,
     sections,
     parts,
-    song: arrangement.length > 0 ? arrangement : [{ id: newId('o'), sectionId: sections[0]!.id }],
+    song: arrangement.length > 0 ? arrangement : [{ id: ids('o'), sectionId: sections[0]!.id }],
   };
 }
 
@@ -1368,7 +1453,12 @@ function withShelf(section: Section, shelf: Record<TrackId, PartId>): Section {
  * `removeTrack`, and a song loaded from a file may carry a shelf entry naming nothing. The fallback
  * is the same empty part `editPart` would have made, so there is exactly one shape a fresh part has.
  */
-export function unsilenceTrack(song: Song, sectionId: SectionId, trackId: TrackId): Song {
+export function unsilenceTrack(
+  song: Song,
+  sectionId: SectionId,
+  trackId: TrackId,
+  ids: Ids = newId,
+): Song {
   const s = sectionAt(song, sectionId);
   const track = song.tracks.find((t) => t.id === trackId);
   if (s === undefined || track === undefined || (s.parts[trackId] ?? null) !== null) return song;
@@ -1377,18 +1467,23 @@ export function unsilenceTrack(song: Song, sectionId: SectionId, trackId: TrackI
   if (kept !== undefined) return setPart(song, s.id, trackId, kept.id);
   // No shelf, or the shelved part is gone: the identity verb through `editPart`, which is the one
   // door that creates a part, so a restored slot and a painted one cannot differ.
-  return editPart(song, s.id, trackId, (row) => row);
+  return editPart(song, s.id, trackId, (row) => row, ids);
 }
 
 /** Give this section its own copy of a shared part, so an edit here stops affecting the others. */
-export function unsharePart(song: Song, sectionId: SectionId, trackId: TrackId): Song {
+export function unsharePart(
+  song: Song,
+  sectionId: SectionId,
+  trackId: TrackId,
+  ids: Ids = newId,
+): Song {
   const s = sectionAt(song, sectionId);
   const id = s === undefined ? null : (s.parts[trackId] ?? null);
   const p = id === null ? undefined : song.parts[id];
   if (s === undefined || p === undefined || partUsage(song, p.id).length < 2) return song;
   const copy: Part = {
     ...p,
-    id: newId('p'),
+    id: ids('p'),
     cells: p.cells.map((c) => (c.degs === undefined ? { ...c } : { ...c, degs: [...c.degs] })),
   };
   return {

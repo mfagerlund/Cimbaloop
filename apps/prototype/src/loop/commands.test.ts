@@ -1,0 +1,169 @@
+/**
+ * `ROADMAP.md` §6.3's completeness gate.
+ *
+ * The requirement is deliberately not "write a test per command" — that is a list you can leave one
+ * off, which is the failure this repo has already paid for four times over with the engine-in-a-ref
+ * bug, and twice more in one week with a count written into prose (`wild-stats.mjs`'s docblock, and
+ * §6.1's own gap table, which said 17 when the answer was 18). So this file holds two gates that
+ * fail *by themselves* when a gesture escapes the command path:
+ *
+ * 1. **A source scan.** Every UI file, comment-stripped, must reach the model only through the
+ *    command path. The set of forbidden names is enumerated from `model.ts` and `song.ts` at run
+ *    time — every exported function that returns a `Loop` or a `Song` — so a *new* mutator is
+ *    covered the day it is written rather than the day somebody remembers this file.
+ * 2. **A table-driven suite** over the command union, in `commands-cover.test.ts`, where the
+ *    exhaustive `switch` makes a missing variant a compile error rather than a silent gap.
+ *
+ * ❗Both scans run on a comment-stripped copy. The `:disabled` guard in `css.test.ts` passed its own
+ * negative control by reading a *comment* that named the rule, and a doc comment here quoting
+ * `paint(l, r, i, on, degs)` reads exactly like the call it forbids.
+ */
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, test } from 'vitest';
+
+const HERE = new URL('./', import.meta.url);
+const read = (name: string): string => readFileSync(fileURLToPath(new URL(name, HERE)), 'utf8');
+
+/**
+ * Comments out, and **string and template literals blanked**, because a rejection message may
+ * legitimately name the verb it is rejecting.
+ */
+const strip = (src: string): string =>
+  src
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/^\s*\/\/.*$/gm, ' ')
+    .replace(/'(?:[^'\\\n]|\\.)*'/g, "''")
+    .replace(/"(?:[^"\\\n]|\\.)*"/g, '""')
+    .replace(/`(?:[^`\\]|\\.)*`/g, '``');
+
+/**
+ * Every exported function of a module, as `name → return type`.
+ *
+ * ❗**Two declaration forms, and the second was found by this gate failing on itself.** The first
+ * version read `export function` only, so `starterSong` — `export const starterSong = (): Song =>`
+ * — was invisible to it, and with it any future mutator someone happened to write as an arrow. A
+ * gate that covers one spelling of a declaration is a gate you can step around without meaning to.
+ *
+ * ❗The parse is checked against its own input rather than trusted: the count of declarations must
+ * equal the count classified, so a signature this regex cannot read fails loudly instead of quietly
+ * dropping a mutator out of the forbidden set. That is the whole difference between a gate and a
+ * decoration. Its companion is the return-annotation test below — an arrow with no annotation is
+ * unreadable to any regex, so the annotation is made mandatory rather than assumed.
+ */
+function exportedFunctions(src: string): Map<string, string> {
+  const body = strip(src);
+  const out = new Map<string, string>();
+  for (const m of body.matchAll(/export function (\w+)\s*\(([\s\S]*?)\)\s*:\s*([\w<>[\]| ]+?)\s*\{/g)) {
+    out.set(m[1]!, m[3]!.trim());
+  }
+  for (const m of body.matchAll(/export const (\w+)\s*=\s*\(([\s\S]*?)\)\s*:\s*([\w<>[\]| ]+?)\s*=>/g)) {
+    out.set(m[1]!, m[3]!.trim());
+  }
+  const declared = new Set([
+    ...[...body.matchAll(/export function (\w+)/g)].map((m) => m[1]!),
+    ...[...body.matchAll(/export const (\w+)\s*=\s*\(/g)].map((m) => m[1]!),
+  ]);
+  const missed = [...declared].filter((n) => !out.has(n));
+  expect(missed, 'a signature in this module could not be parsed, so the gate is incomplete').toEqual(
+    [],
+  );
+  return out;
+}
+
+/**
+ * The names a UI file may not call.
+ *
+ * A function returning `Loop` or `Song` is by definition an edit — there is no read-only reason to
+ * produce one. Enumerated rather than listed, for the reason in the file docblock.
+ */
+function mutators(): Set<string> {
+  const out = new Set<string>();
+  for (const file of ['model.ts', 'song.ts']) {
+    for (const [name, ret] of exportedFunctions(read(file))) {
+      if (ret === 'Loop' || ret === 'Song') out.add(name);
+    }
+  }
+  return out;
+}
+
+/**
+ * Names a UI file may call despite returning a `Song`, each with the reason it is not a musical
+ * edit.
+ *
+ * ❗An allow-list is a hand-maintained list, which is what this file exists to argue against — but
+ * it fails in the **safe** direction. Forgetting an entry makes the gate red, never green, so the
+ * cost of it rotting is a failing test rather than an escaped gesture.
+ */
+const ALLOWED: Readonly<Record<string, string>> = {
+  // The command path itself. `applyEdit` is what `command()` calls; `applyCommand` is what the
+  // whole cell vocabulary will call once §6 lands.
+  applyEdit: 'the command path',
+  applyCommand: 'the command path',
+  // Construction, not edit: these make a document rather than change one, and they run at the load
+  // boundary (a preset, a file, an empty session) where there is nothing yet to send a command to.
+  starterSong: 'constructs a new document',
+  starterLoop: 'constructs a new document',
+  songFromLoop: 'the v1 load boundary',
+};
+
+const UI = ['App.tsx', 'Grid.tsx', 'Roll.tsx', 'menus.tsx', 'Sections.tsx'];
+
+describe('§6.3 — the completeness gate', () => {
+  test('the forbidden set is enumerated, not guessed', () => {
+    const found = mutators();
+    // An anchor, not the list: if the parse silently stopped finding things, these are the names
+    // whose absence would be least noticeable, because nothing else in the suite mentions them.
+    for (const name of ['paint', 'holdOver', 'chordRow', 'applySpread', 'removeTrack', 'moveTrack']) {
+      expect(found, `${name} is a mutator and the scan cannot see it`).toContain(name);
+    }
+    expect(found.size).toBeGreaterThan(25);
+  });
+
+  test('no UI file reaches a model mutator outside the command path', () => {
+    const forbidden = [...mutators()].filter((n) => ALLOWED[n] === undefined);
+    const escapes: string[] = [];
+    for (const file of UI) {
+      const body = strip(read(file));
+      for (const name of forbidden) {
+        // A call, not a mention: `onPaint` and `repaint` must not match `paint`.
+        const at = [...body.matchAll(new RegExp(String.raw`(?<![\w.$])${name}\s*\(`, 'g'))];
+        if (at.length > 0) escapes.push(`${file}: ${name}() × ${at.length}`);
+      }
+    }
+    expect(
+      escapes,
+      'a gesture reaches the model directly, so it has no serialisable representation',
+    ).toEqual([]);
+  });
+
+  /**
+   * ❗The one thing the scan above cannot do without a type checker. `export const f = (x) => …`
+   * has no readable return type, so it would fall out of the forbidden set silently — the same hole
+   * `starterSong` walked through on this file's first run, one declaration form over. Both modules
+   * already annotate every exported arrow, so this pins the style rather than asking for a change.
+   */
+  test('every exported arrow says what it returns, or the scan cannot classify it', () => {
+    for (const file of ['model.ts', 'song.ts']) {
+      const body = strip(read(file));
+      const bare = [...body.matchAll(/export const (\w+)\s*=\s*(?:\(([\s\S]*?)\)|\w+)\s*=>/g)]
+        .filter((m) => !/\)\s*:\s*[\w<>[\]| ]+\s*=>/.test(m[0]))
+        .map((m) => m[1]!);
+      expect(bare, `${file} exports an arrow with no return type, so the gate cannot see it`).toEqual(
+        [],
+      );
+    }
+  });
+
+  test('every allow-list entry names a real export and gives a reason', () => {
+    const all = new Set([...exportedFunctions(read('model.ts')).keys(), ...exportedFunctions(read('song.ts')).keys()]);
+    for (const [name, why] of Object.entries(ALLOWED)) {
+      // `applyCommand` is allowed ahead of existing, so that the conversion commit does not have to
+      // edit this file. Everything else must be real, or the allow-list is hiding a rename.
+      if (name !== 'applyCommand') {
+        expect(all, `${name} is allowed but no longer exists`).toContain(name);
+      }
+      expect(why.length, `${name} is allowed with no reason`).toBeGreaterThan(8);
+    }
+  });
+});

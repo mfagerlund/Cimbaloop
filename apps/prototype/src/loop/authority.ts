@@ -1,0 +1,192 @@
+/**
+ * The authority — `specs/collaboration-protocol.md` §5, in memory.
+ *
+ * "It is the production semantic core, not a disposable mock." Everything here is transport-free and
+ * storage-free on purpose: R3's whole question is whether the *protocol* converges, and answering it
+ * behind a socket would mean debugging two things at once. R4 puts this same object behind
+ * Socket.IO and Postgres without changing `decide`.
+ *
+ * ❗**A rejection is a value, never a throw.** `ROADMAP.md` §6.2 assertion 2. An oracle that throws
+ * is one that gets wrapped in a `try` and ignored — the same argument `equiv.md` makes about `score`
+ * running on every keystroke.
+ */
+import { type SongCommand, applyCommand } from './commands.ts';
+import { type SongEvent, diff, evolve } from './events.ts';
+import { type Ids, type SectionId, type Song, type TrackId, seededIds } from './song.ts';
+
+export const PROTOCOL_VERSION = 1;
+
+/** A request, with everything the authority needs to decide it exactly once. */
+export interface CommandEnvelope {
+  protocolVersion: typeof PROTOCOL_VERSION;
+  commandId: string;
+  actorId: string;
+  /** Where every id this command mints comes from — see `Ids`. */
+  seed: string;
+  /** What the client last saw. Informational: `decide` runs against current state (§8). */
+  baseSequence: number;
+  command: SongCommand;
+}
+
+/** An accepted fact batch. One command, one sequence, one atomic batch (invariant 2). */
+export interface EventEnvelope {
+  protocolVersion: typeof PROTOCOL_VERSION;
+  sequence: number;
+  commandId: string;
+  actorId: string;
+  events: readonly SongEvent[];
+}
+
+/**
+ * Why a command was refused.
+ *
+ * `target_missing` is the expected one and the reason §8 calls rejection "not an exceptional
+ * connection failure": editing a track somebody else has just deleted is a race, not a fault.
+ * `no_effect` is the model declining — a chord that would collide, a move off the end of the stack
+ * — which the UI normally prevents with a disabled control, so seeing it means two peers disagreed
+ * about what was reachable.
+ */
+export type RejectionReason = 'target_missing' | 'no_effect' | 'protocol_version' | 'frozen_field';
+
+export interface Rejection {
+  commandId: string;
+  actorId: string;
+  reason: RejectionReason;
+  /** Machine-readable is the gate (§12); this is the human half beside it. */
+  detail: string;
+}
+
+export type Decision = { ok: true; events: readonly SongEvent[] } | { ok: false } & Rejection;
+
+const sectionOf = (c: SongCommand): SectionId | undefined =>
+  'sectionId' in c ? (c.sectionId as SectionId) : undefined;
+
+const trackOf = (c: SongCommand): TrackId | undefined =>
+  'trackId' in c ? (c.trackId as TrackId) : undefined;
+
+/**
+ * Does the thing this command addresses still exist?
+ *
+ * ❗Checked **before** applying, because `applyCommand` declines by identity and so cannot tell
+ * "there is nothing there" from "the model said no". Those are different rejections and the client
+ * treats them differently: `target_missing` is somebody else's edit landing first and needs no
+ * notice, `no_effect` means the two peers disagree about what is reachable and does.
+ */
+function missing(song: Song, c: SongCommand): string | null {
+  const s = sectionOf(c);
+  if (s !== undefined && !song.sections.some((x) => x.id === s)) return `section ${s}`;
+  const t = trackOf(c);
+  if (t !== undefined && !song.tracks.some((x) => x.id === t)) return `track ${t}`;
+  if (c.kind === 'song.remove' || c.kind === 'song.reorder') {
+    if (!song.song.some((o) => o.id === c.occurrenceId)) return `occurrence ${c.occurrenceId}`;
+  }
+  return null;
+}
+
+/**
+ * Current state + one command → accepted facts, or a reason.
+ *
+ * Pure. The authority calls it; so does a replica, to preview optimistically against `visible`.
+ * That is the point of `decide` being a function rather than a method: one implementation of the
+ * semantics, run in two places, which is `specs/collaboration-protocol.md` §4's whole requirement.
+ */
+export function decide(song: Song, env: CommandEnvelope): Decision {
+  const no = (reason: RejectionReason, detail: string): Decision => ({
+    ok: false,
+    commandId: env.commandId,
+    actorId: env.actorId,
+    reason,
+    detail,
+  });
+
+  if (env.protocolVersion !== PROTOCOL_VERSION) {
+    return no('protocol_version', `this authority speaks ${PROTOCOL_VERSION}`);
+  }
+  const gone = missing(song, env.command);
+  if (gone !== null) return no('target_missing', `${gone} is no longer in the song`);
+
+  const next = applyCommand(song, env.command, seededIds(env.seed));
+  if (next === song) return no('no_effect', `${env.command.kind} changed nothing`);
+
+  try {
+    return { ok: true, events: diff(song, next) };
+  } catch (err) {
+    // A verb moved a `FROZEN` key. That is a bug in this repo, not a user's doing, so it becomes a
+    // rejection rather than an exception escaping into the transport.
+    return no('frozen_field', (err as Error).message);
+  }
+}
+
+/** What a client needs to start: a document and the sequence it is current as of. */
+export interface Snapshot {
+  sequence: number;
+  song: Song;
+}
+
+/**
+ * One project, serialised.
+ *
+ * ❗Commands for one project are serialised (§5). This is a single-threaded in-memory spike, so the
+ * serialisation is free — but it is the property the whole conflict policy rests on, and R4's
+ * durable version has to buy it back with a lock or a compare-and-swap on the project head.
+ */
+export class ProjectAuthority {
+  private seq = 0;
+  private state: Song;
+  private readonly log: EventEnvelope[] = [];
+  /** `commandId → the result it already got`, so a retry is answered, not re-decided (§8). */
+  private readonly seen = new Map<string, EventEnvelope | Rejection>();
+
+  constructor(initial: Song) {
+    this.state = initial;
+  }
+
+  execute(env: CommandEnvelope): EventEnvelope | Rejection {
+    const already = this.seen.get(env.commandId);
+    // ❗Idempotence is a *replay of the recorded result*, not a re-run. Re-deciding a duplicate
+    // against state that has moved on would produce a second, different batch for one command id —
+    // which is the one thing invariant 4 forbids.
+    if (already !== undefined) return already;
+
+    const decision = decide(this.state, env);
+    if (!decision.ok) {
+      const { ok: _ok, ...rejection } = decision;
+      this.seen.set(env.commandId, rejection);
+      return rejection;
+    }
+
+    this.seq += 1;
+    const batch: EventEnvelope = {
+      protocolVersion: PROTOCOL_VERSION,
+      sequence: this.seq,
+      commandId: env.commandId,
+      actorId: env.actorId,
+      events: decision.events,
+    };
+    // Evolve, then record. In R4 these two plus the log insert are one transaction, and the
+    // broadcast happens only after it commits (invariant 3).
+    this.state = evolve(this.state, decision.events);
+    this.log.push(batch);
+    this.seen.set(env.commandId, batch);
+    return batch;
+  }
+
+  snapshot(): Snapshot {
+    return { sequence: this.seq, song: this.state };
+  }
+
+  eventsAfter(sequence: number): readonly EventEnvelope[] {
+    return this.log.filter((b) => b.sequence > sequence);
+  }
+}
+
+/** A command envelope with the fields a caller should not have to remember. */
+export function envelope(
+  command: SongCommand,
+  opts: { commandId: string; actorId: string; seed: string; baseSequence: number },
+): CommandEnvelope {
+  return { protocolVersion: PROTOCOL_VERSION, ...opts, command };
+}
+
+/** Re-export so a caller needs one import to build an `Ids` from an envelope's seed. */
+export const idsFor = (env: CommandEnvelope): Ids => seededIds(env.seed);
