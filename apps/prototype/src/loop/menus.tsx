@@ -204,9 +204,10 @@ function HighPassField({ hpf, onFilter }: { hpf: Filter; onFilter: (f: Filter) =
   const set = (patch: Partial<Sweep>): void => onFilter({ ...(sweep ?? DEFAULT_SWEEP), ...patch });
   return (
     <>
+      <div className="pop__group">high-pass</div>
       <Field
         label="hpf"
-        hint="High-pass filter — removes everything below this pitch. Thins a part so it stops fighting the kick, or, set high, leaves nothing but air. Used in 24% of the sets sampled for this editor, which is more than the resonance control beside it."
+        hint="High-pass filter — removes everything below this pitch. Thins a part so it stops fighting the kick, or, set high, leaves nothing but air. Used in 24% of the sets sampled for this editor, which is more than the resonance control beside it. It has no resonance or envelope of its own: the ones under the low-pass belong to the low-pass, and superdough's high-pass equivalents are used in 0 and 1 of 737 sets."
       >
         <select
           className="pick"
@@ -280,9 +281,10 @@ function FilterField({
   const needsEnvelope = 'Give the envelope some depth first — with none, there is no travel for this to take time over.';
   return (
     <>
+      <div className="pop__group">low-pass</div>
       <Field
         label="lpf"
-        hint="Low-pass filter — muffles everything above this pitch. A sweep moves it; ten of the thirty-one tunes measured for this editor drive their filter from a signal rather than pinning it."
+        hint="Low-pass filter — muffles everything above this pitch. A sweep moves it; ten of the thirty-one tunes measured for this editor drive their filter from a signal rather than pinning it. The three controls under it — resonance, envelope, attack — are this filter's, and do nothing to the high-pass."
       >
         <select
           className="pick"
@@ -337,7 +339,7 @@ function FilterField({
           control you are looking at. */}
       <Field
         label="resonance"
-        hint="How hard the filter rings at its cutoff — a whistle, not a space. This is not the sound of a room: for that, use `room` in the left column. Past about 8 it starts to sing, which is the point — every use of it in the tunes measured for this editor is between 8 and 20."
+        hint="How hard the LOW-PASS rings at its cutoff — a whistle, not a space. It does nothing to the high-pass, which has no resonance of its own here. This is also not the sound of a room: for that, use `room` in the left column. Past about 8 it starts to sing, which is the point — every use of it in the tunes measured for this editor is between 8 and 20."
       >
         <input
           className="slider"
@@ -360,7 +362,7 @@ function FilterField({
           unreachable. */}
       <Field
         label="envelope"
-        hint="Move the cutoff on every note, in octaves. Positive opens the filter as the note starts; negative starts it bright and drops it — which is what six of the seven uses in the measured tunes do."
+        hint="Move the LOW-PASS cutoff on every note, in octaves — the high-pass is unaffected. Positive opens the filter as the note starts; negative starts it bright and drops it, which is what six of the seven uses in the measured tunes do."
       >
         <input
           className="slider"
@@ -385,7 +387,7 @@ function FilterField({
           for the same reason; this is the half that says so. */}
       <Field
         label="attack"
-        hint="How long the envelope takes to travel. superdough's default is 5 ms — a snap; every use of it in the measured tunes is 100–200 ms, which is a swell. This is most of the difference between a filter that plucks and one that breathes."
+        hint="How long the LOW-PASS envelope above takes to travel. superdough's default is 5 ms — a snap; every use of it in the measured tunes is 100–200 ms, which is a swell. This is most of the difference between a filter that plucks and one that breathes."
       >
         <input
           className="slider"

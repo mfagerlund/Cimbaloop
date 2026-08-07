@@ -2110,6 +2110,21 @@ kbd {
   min-width: 0;
 }
 
+/* A heading over a group of fields, naming what they all belong to.
+ *
+ * ❗**It exists because a column boundary is not a statement**, and this panel has two filters whose
+ * controls are spelled the same. Position said which was which while three columns fit; `.pop__cols`
+ * is `auto-fit`, so on a narrow window they stack and that answer disappears exactly when the
+ * controls end up adjacent. A word survives the reflow. */
+.pop__group {
+  font: 0.7rem var(--mono);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+  padding-bottom: 0.15rem;
+  border-bottom: 1px solid var(--line);
+}
+
 .pop__label {
   font: 0.7rem var(--mono);
   letter-spacing: 0.09em;

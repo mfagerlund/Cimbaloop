@@ -113,6 +113,66 @@ describe('every sound the app can produce is in the pack', () => {
  * "superdough registers nothing" — a confident wrong answer in the one place whose whole discipline
  * is verifying against the installed package.
  */
+/**
+ * ❗**The two filters take DISJOINT control names, and the whole high-pass design rests on it.**
+ *
+ * `Track` carries `resonance`, `lpenv` and `lpattack` and no high-pass equivalents, and the panel
+ * says in three tooltips that those three do nothing to the high-pass. That is a claim about
+ * superdough, not about this editor: `superdough.mjs` builds the low-pass from a map naming
+ * `resonance`/`lpenv`/`lpattack` and the high-pass from a *separate* map naming
+ * `hresonance`/`hpenv`/`hpattack`, and only `ftype`, `fanchor` and `drive` appear in both.
+ *
+ * If a version ever unified them — made `resonance` set the Q of both — the panel would be lying in
+ * a way nothing else here could detect: the emitted source is unchanged, the haps are unchanged, and
+ * the only difference is a filter ringing that the tooltip says cannot. Read from the installed
+ * package for the same reason as the block below, and with the same warning about Bash and
+ * `node_modules`.
+ */
+describe('the low-pass and the high-pass share no per-filter control', () => {
+  const filterMaps = (): { lp: string[]; hp: string[] } => {
+    const root = fileURLToPath(new URL('../../../../', import.meta.url));
+    const src = readFileSync(join(root, 'node_modules/superdough/superdough.mjs'), 'utf8');
+    const names = (decl: string): string[] => {
+      const body = new RegExp(`const ${decl} = \\{([\\s\\S]*?)\\n\\s*\\};`).exec(src)?.[1];
+      if (body === undefined) throw new Error(`superdough no longer declares ${decl}`);
+      return [...body.matchAll(/:\s*'([^']+)'/g)].map((m) => m[1]!);
+    };
+    return { lp: names('lpMap'), hp: names('hpMap') };
+  };
+
+  test('each filter names its own Q, envelope and attack', () => {
+    const { lp, hp } = filterMaps();
+    for (const n of ['cutoff', 'resonance', 'lpenv', 'lpattack']) expect(lp).toContain(n);
+    for (const n of ['hcutoff', 'hresonance', 'hpenv', 'hpattack']) expect(hp).toContain(n);
+  });
+
+  test('and the only names in both are the ones this editor does not offer', () => {
+    const { lp, hp } = filterMaps();
+    const shared = lp.filter((n) => hp.includes(n)).sort();
+    // `ftype` (filter model), `fanchor` (what the envelope moves around) and `drive` genuinely are
+    // one setting for both filters — which is exactly why none of them is a per-track control here.
+    expect(shared).toEqual(['drive', 'fanchor', 'ftype']);
+    // The three the panel claims are the low-pass's must not appear on the other side.
+    for (const n of ['resonance', 'lpenv', 'lpattack']) expect(hp).not.toContain(n);
+  });
+
+  test('the high-pass is gated on itself, so it needs no low-pass', () => {
+    const root = fileURLToPath(new URL('../../../../', import.meta.url));
+    const src = readFileSync(join(root, 'node_modules/superdough/superdough.mjs'), 'utf8');
+    // Siblings, not nested: `hcutoff`'s guard must not sit inside `cutoff`'s. Compared by index
+    // because the shape that would break this is the high-pass block moving *into* the low-pass one.
+    const lpAt = src.indexOf('if (fx.cutoff !== undefined)');
+    const hpAt = src.indexOf('if (fx.hcutoff !== undefined)');
+    expect(lpAt).toBeGreaterThan(-1);
+    expect(hpAt).toBeGreaterThan(lpAt);
+    // The low-pass block has closed before the high-pass one opens: no `cutoff` guard encloses it.
+    const between = src.slice(lpAt, hpAt);
+    const opens = (between.match(/\{/g) ?? []).length;
+    const closes = (between.match(/\}/g) ?? []).length;
+    expect(closes).toBe(opens);
+  });
+});
+
 describe('an oscillator is real if superdough registered it, and nothing else says so', () => {
   const synthSource = (): string => {
     const root = fileURLToPath(new URL('../../../../', import.meta.url));
