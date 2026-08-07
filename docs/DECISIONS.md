@@ -1318,10 +1318,24 @@ and a canary should be a *name it must find*, not a count.
 is deliberately NOT COMMITTED.** `tools/ingest/collect-wild.mjs` collects it and
 `tools/ingest/wild-stats.mjs` reads it. Attribution and licence are out of scope by instruction;
 where a file was found is recorded — repo, path, URL — which is also what makes the sample
-dedupable and re-fetchable. **4 621 patterns from 800 repositories**, of which **737 are `.strudel`
-performance sets**: someone's saved set, under an extension that says so, and the only carrier
-comparable to the corpus's 31 tunes. The other carriers are application source, docs fences and
-`<MiniRepl>` copies.
+dedupable and re-fetchable.
+
+❗**The whole count, in one table, because quoting a cell out of it is how this got misreported.**
+800 repositories were *walked*; 336 contributed a kept file and 93 contributed a set. "Raw" is what
+the collector fetched, "kept" is what the stats read — the difference is the census overlap below.
+Every figure elsewhere in this section is from the **kept** column.
+
+| carrier | raw | corpus dupes | **kept** | what it is |
+|---|---|---|---|---|
+| **set** | 753 | 16 | **737** | a saved `.strudel` set — the only carrier comparable to the corpus's 31 tunes |
+| minirepl | 2 006 | 365 | 1 641 | `<MiniRepl>` snippets in docs sites |
+| fence | 327 | 1 | 326 | fenced blocks in markdown |
+| source | 1 535 | 0 | 1 535 | application code dense enough to pass the gate — **not music** |
+| **total** | **4 621** | **382** | **4 239** | |
+
+**1.64 MB and 40 567 lines of sets**, median file 979 B — the size that matters for any question
+about what the sample can support, and a fifth of the raw byte count, because `source` is four
+times the music and is not music.
 
 ❗**These numbers must never be quoted beside the corpus's as one figure**, and the tooling enforces
 it rather than asking. `corpus/` is a census of one repository at one commit; this is a differently
@@ -1350,11 +1364,20 @@ readout is a teaching surface. Also `$:` layer labels in **41 %** of sets.
 
 **Three method findings, and each is a repeat of a lesson already in this file.**
 
-**The sample contained the census.** 230 of the first 1 508 entries were byte-identical to a vendored
-corpus pattern — **43 % of the `<MiniRepl>` carrier**, because people fork Strudel's website and
-paste its tutorial pages into their own repos. Left in, the "wild" numbers would have been the corpus
-counted a second time wearing different provenance. Subtracted by default; exact matches only, so the
-figure is a floor.
+**The sample contained the census.** **382 of the 4 621 entries** are byte-identical to a vendored
+corpus pattern, and they land almost entirely in one carrier — **365 of the 382 are `<MiniRepl>`**,
+against 16 sets and 1 fence — because people fork Strudel's website and paste its tutorial pages into
+their own repos. Left in, the "wild" numbers would have been the corpus counted a second time wearing
+different provenance. Subtracted by default; exact matches only, so the figure is a floor.
+
+❗**A fourth count was wrong, and it is the one that was quoted at a human.** The figures above read
+"230 of 1 508, 43 % of the `minirepl` carrier" until 2026-08-07 — true of the **first** sweep and
+left in place while the sample grew 3×, both in this file and in `wild-stats.mjs`'s docblock. Nothing
+failed, because **a number written into prose does not re-run**. Two rules follow, and the second is
+the one that actually bit: anything that matters is printed by the tool at run time — `load()` now
+reports the exclusion on every invocation — and **a total and a subtotal must be published as one
+table, or they get quoted as a series.** `4 621` (raw) and `737` (kept) are two columns of the table
+above; quoted one per message they read as a number that keeps changing, which is how they were read.
 
 **Presence cannot tell a pattern from a program that manipulates patterns.** The first sweep kept an
 LSP server, a SuperCollider renderer and a sample loader, all of which say `s(` and `stack(`. The

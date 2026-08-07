@@ -79,11 +79,19 @@ const call = (name) => new RegExp(`(^|[^\\w$])${name}\\s*\\(`, 'm');
 /**
  * ❗**The wild sample contains the corpus, and by default that is subtracted.**
  *
- * Measured on the first sweep: **230 of 1 508 entries are byte-identical to a vendored corpus
- * pattern**, and they are not spread evenly — 43 % of the `minirepl` carrier, because people fork
- * Strudel's website or paste its tutorial pages into their own docs. So the naive reading of this
- * sample is the corpus counted a second time, wearing different provenance, which is precisely the
- * double-count this project already made once with tunes and docs.
+ * Measured on the **third and final sweep**: **382 of 4 621 entries are byte-identical to a vendored
+ * corpus pattern**, and they are not spread evenly — 365 of them are `minirepl`, because people fork
+ * Strudel's website or paste its tutorial pages into their own docs. Only **16 of 753 sets** are
+ * affected. So the naive reading of this sample is the corpus counted a second time, wearing
+ * different provenance, which is precisely the double-count this project already made once with
+ * tunes and docs.
+ *
+ * ❗**The first sweep read 230 of 1 508 and "43 % of the minirepl carrier", and both were left here
+ * after the sample grew 3×.** A count written into a comment does not re-run, so it dates from
+ * whichever sweep happened to be current when it was typed, and nothing fails when it stops being
+ * true. It survived being quoted in conversation. Anything counted here that matters is printed by
+ * the tool at run time (`load()` reports the exclusion on every invocation) — this docblock exists
+ * to say *why* the subtraction happens, and a figure in it is an illustration, not a source.
  *
  * Exact matches only, so this is a **floor** — a copy with a changed indent or an added comment is
  * still in. `--with-corpus` puts them back for anyone who wants the raw sample.
@@ -114,12 +122,21 @@ function load() {
       return { ...e, text, inCorpus };
     });
   const shared = all.filter((e) => e.inCorpus).length;
+  /**
+   * ❗**Raw, subtracted and kept on one line, always** — because the failure this guards against is
+   * not a wrong number, it is a right number quoted without its column. `4 621` (what the collector
+   * fetched) and `737` (sets after the census overlap comes out) are both correct and are two
+   * different columns; reported one at a time, a message apart, they read as a figure that keeps
+   * changing. Printing the arithmetic makes the relationship impossible to drop.
+   */
+  const kept = KEEP_CORPUS ? all : all.filter((e) => !e.inCorpus);
   console.log(
     KEEP_CORPUS
-      ? `# ❗including ${shared} entries that ARE vendored corpus patterns`
-      : `# ${shared} entries are byte-identical to a corpus pattern and are excluded (--with-corpus to keep)`,
+      ? `# ${all.length} entries, ❗INCLUDING ${shared} that ARE vendored corpus patterns`
+      : `# ${all.length} collected − ${shared} byte-identical to a corpus pattern = ${kept.length} counted` +
+        ` (--with-corpus to keep them)`,
   );
-  return KEEP_CORPUS ? all : all.filter((e) => !e.inCorpus);
+  return kept;
 }
 
 function main() {
