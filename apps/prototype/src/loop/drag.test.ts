@@ -322,6 +322,89 @@ describe('the wire', () => {
   });
 });
 
+/**
+ * ❗**Reported from the running app as a red `no_effect: row.update changed nothing`.** A drag that
+ * comes back to where it started is one gesture that meant nothing, and it reached the authority as
+ * a command, got refused, and landed on the one shared error banner — which nothing clears. Offline
+ * the same gesture is silent, because every verb declines by identity and `history.set` absorbs it.
+ * These pin the online side to the offline one.
+ */
+describe('a gesture that changes nothing is not a gesture', () => {
+  test('asking for the value the row already has costs no command at all', async () => {
+    const r = rig();
+    await r.ready;
+    const was = gainOf(r.session.snapshot().song!, r)!;
+    r.session.send(gain(r, was));
+    expect(r.sent).toHaveLength(0);
+    // ❗And it is not left queued either: `pending` is what the room chip counts, so a withdrawn
+    // command that stayed in it would read as an edit for ever in flight.
+    expect(r.session.outstanding).toHaveLength(0);
+  });
+
+  test('a drag superseded back to what the room already holds is withdrawn, not sent', async () => {
+    vi.useFakeTimers();
+    try {
+      const r = rig();
+      await r.ready;
+      const was = gainOf(r.session.snapshot().song!, r)!;
+      expect(was).not.toBe(0.4); // the fixture discriminates: the first move is a real one
+
+      r.session.send(gain(r, 0.4)); // leading edge — out at once
+      expect(r.sent).toHaveLength(1);
+      r.ack(); // ...and the room now holds 0.4
+
+      vi.advanceTimersByTime(5); // still inside the window, so the next one is held
+      r.session.send(gain(r, 0.7));
+      vi.advanceTimersByTime(5);
+      r.session.send(gain(r, 0.4)); // the pointer comes back
+      vi.advanceTimersByTime(DRAG_MS * 2); // the trailing edge fires
+
+      expect(r.sent).toHaveLength(1);
+      expect(r.session.outstanding).toHaveLength(0);
+      expect(gainOf(r.session.snapshot().song!, r)).toBe(0.4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('a drag itself is not judged against a document that already contains it', async () => {
+    vi.useFakeTimers();
+    try {
+      const r = rig();
+      await r.ready;
+      // ❗The control for `baseFor`. Judged against `visible` — which is the projection of the whole
+      // queue, this command included — every step of every drag resolves to "changed nothing", and
+      // the mixer would stop reaching the room entirely.
+      for (const v of [0.1, 0.2, 0.3, 0.4]) {
+        r.session.send(gain(r, v));
+        vi.advanceTimersByTime(DRAG_MS);
+      }
+      expect(r.sent).toHaveLength(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('a command queued behind another is judged with that one applied', async () => {
+    vi.useFakeTimers();
+    try {
+      const r = rig();
+      await r.ready;
+      const was = gainOf(r.session.snapshot().song!, r)!;
+      r.session.send(gain(r, 0.7)); // out, unanswered — still pending
+      vi.advanceTimersByTime(DRAG_MS);
+      // Back to where it began. Against `confirmed` this changes nothing; against `confirmed` plus
+      // the command ahead of it, it is a real edit — and the authority will see it that way.
+      r.session.send(gain(r, was));
+      expect(r.sent).toHaveLength(2);
+      r.ack();
+      r.ack(); // the rig throws if the authority would have refused either
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('the document', () => {
   test('every event still moves it, so the slider does not feel late', async () => {
     vi.useFakeTimers();

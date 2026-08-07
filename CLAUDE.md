@@ -1405,6 +1405,34 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
   unknown peer chose, so it is filtered to `\w.-` and clamped to 32 characters before it is shown —
   React escapes it, which is not the same as it being a sensible thing to put in a log line.
 
+- **🛑 A REDUNDANT GESTURE WAS AN ERROR ONLINE AND SILENT OFFLINE, and the surface it landed on
+  cannot take a message back.** Reported from the running app as a red `no_effect: row.update changed
+  nothing`. Grab any mixer slider, move it and come back inside one `DRAG_MS` window: supersession
+  rewrites the *held* command to the value the room already holds, the authority applies it, nothing
+  moves, and the rejection goes into the one shared banner — which nothing clears, because `setError`
+  only ever sets (the same write-only-reporter shape as the `missing` join). Offline the identical
+  wiggle is absorbed without a trace: every verb in `model.ts` declines by identity and a
+  `history.set` whose updater returns its input is a no-op. **Two implementations of "did anything
+  happen", agreeing only when something did** — and the local one was right.
+  `CollabSession.transmit` now withdraws a command its own basis refuses as `no_effect`, so the
+  round trip is not spent and the two sides agree about nothing.
+  ❗**The basis is not `visible`, and that is the whole difficulty.** `visible` is the projection of
+  the *entire* pending queue, so it already contains the command's own effect — asking whether the
+  command changes it asks whether applying a value twice differs from applying it once, which for
+  every scalar in the mixer is *no*. Judged that way every step of every drag looks pointless: the
+  negative control fails **13 of 21** drag tests, i.e. the mixer stops reaching the room at all.
+  `baseFor` is `confirmed` plus the commands queued **ahead** of it, which is what the authority will
+  actually be holding, and it is also why a command queued *behind* an unacknowledged one is still
+  correctly a change.
+  ❗**This is not the local filtering `replica.ts` refuses to do**, and the distinction is worth
+  keeping: that refusal is about *reachability* — a command dropped because a pending guess made it
+  look impossible is one the authority never gets to accept — where this is about a request that
+  resolves to nothing against the state the authority will decide it against. Nothing else is
+  intercepted, and after it a `no_effect` that does arrive means what the spec says it means.
+  Generalisation: **when one action has a local implementation and a remote one, check that they
+  agree about the null case**, not only about success — and a transient failure pushed into a
+  persistent surface has to be *worth* being permanent.
+
 ## Working on the docs
 
 `docs/DECISIONS.md` is **append-only**, newest at the bottom of each section, and points at

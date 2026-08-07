@@ -98,6 +98,44 @@ export function supersede(r: Replica, env: CommandEnvelope): Replica {
 }
 
 /**
+ * The document one pending command will be decided against, as this replica models it: `confirmed`
+ * plus the commands queued **ahead** of it.
+ *
+ * ❗**Ahead of it — not `visible`, and not "the other pending ones".** `visible` is the projection
+ * of the *whole* queue, so it already contains this command's own effect; asking whether the command
+ * changes `visible` asks whether applying it twice differs from applying it once, which for every
+ * scalar in the mixer is *no*. Judged that way a slider drag would look pointless at every step of
+ * itself. And the queue behind it has not been sent — the wire keeps gesture order, so the authority
+ * sees this command with exactly the earlier ones applied.
+ *
+ * `null` when the command is not pending, which is the caller's signal that there is no basis to
+ * speak of rather than an invitation to guess one.
+ */
+export function baseFor(r: Replica, commandId: string): Song | null {
+  const at = r.pending.findIndex((p) => p.commandId === commandId);
+  if (at === -1) return null;
+  return at === 0 ? r.confirmed : project(r.confirmed, r.pending.slice(0, at));
+}
+
+/**
+ * Take a command back before it is sent — see `CollabSession.transmit`.
+ *
+ * ❗**`visible` is carried across rather than rebuilt, and that is a correctness claim before it is
+ * a saving.** This is only ever called for a command whose own basis refuses it, and `project`
+ * already skips exactly those — so it was contributing nothing and removing it cannot change what
+ * is on screen. Re-projecting would hand the editor a structurally identical document with a new
+ * identity, i.e. a render and a full `evalDoc` for an edit that did not happen.
+ *
+ * ❗Not `reject`, which *does* re-project and must: a command the authority refuses may well have
+ * been previewed locally, and dropping it has to take its preview with it.
+ */
+export function withdraw(r: Replica, commandId: string): Replica {
+  const pending = r.pending.filter((p) => p.commandId !== commandId);
+  if (pending.length === r.pending.length) return r;
+  return { ...r, pending, visible: r.visible };
+}
+
+/**
  * An accepted batch arrives (§6.2).
  *
  * Returns the replica unchanged if the batch is one it has already applied, and signals a gap

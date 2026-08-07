@@ -26,12 +26,12 @@
  * against an hour of other people's edits cannot honestly do.
  */
 import type { CommandEnvelope, EventEnvelope, Rejection } from './authority.ts';
-import { envelope } from './authority.ts';
+import { decide, envelope } from './authority.ts';
 import { coalesce } from '../coalesce.ts';
 import { type SongCommand, type UndoCommand, dragKey } from './commands.ts';
 import { type SongEvent, invert } from './events.ts';
 import { type Touches, NO_TOUCHES, touch } from './presence.ts';
-import { type Replica, accept, newReplica, recover, reject, submit, supersede } from './replica.ts';
+import { type Replica, accept, baseFor, newReplica, recover, reject, submit, supersede, withdraw } from './replica.ts';
 import { type Song, newId, newSeed } from './song.ts';
 import { type ClockSync, type TimeSample, clockSync } from './sync.ts';
 import { type CollaborationTransport, type InitialSync, TransportError } from './transport.ts';
@@ -306,6 +306,7 @@ export class CollabSession {
   }
 
   private transmit(env: CommandEnvelope): void {
+    if (this.pointless(env)) return;
     void this.transport.submit(env).catch((e: Error) => {
       // ❗The command stays pending. A delivery failure is not an answer, and the reconnection that
       // follows re-joins and rebases — at which point either the authority has it, or it never
@@ -313,6 +314,44 @@ export class CollabSession {
       this.error = e.message;
       this.announce();
     });
+  }
+
+  /**
+   * Take back a command that changes nothing, rather than spend a round trip on being told so.
+   *
+   * ❗**Reported as `no_effect: row.update changed nothing`, in the red banner, from a wiggle.**
+   * Grab any mixer slider, move it and come back inside one `DRAG_MS` window: supersession rewrites
+   * the held command to the value the room already holds, the authority applies it, nothing moves,
+   * and the rejection lands on the one shared error surface — which nothing clears, because
+   * `setError` only ever sets. Offline the identical gesture is silent: `useSong`'s `command` is a
+   * `history.set` whose updater returns its input, and every verb in this repo declines by identity.
+   * **The two sides disagreed about whether a redundant gesture is an error, and offline was right.**
+   *
+   * ❗**Here, and not in `submit`.** `replica.ts` deliberately does not filter a submission through a
+   * local `decide`, because local *validity* is judged against a document holding this replica's own
+   * guesses and a command dropped for looking impossible is one the authority never gets to accept.
+   * That argument is about reachability and does not reach this: `baseFor` is the state the authority
+   * will actually decide against, and `no_effect` there means the request resolves to nothing — not
+   * that it is out of reach. Nothing else is intercepted; `target_missing` and the rest still go and
+   * still come back as answers.
+   *
+   * ❗The narrow cost, stated: if a command queued *ahead* of this one is refused by the authority,
+   * this one might have meant something after all and is gone. It takes two commands writing the same
+   * value to the same control with the first one rejected, and it costs a redundant edit — against a
+   * red banner on every wiggle of every slider.
+   *
+   * After this, a `no_effect` that does arrive means what §8 says it means: the two peers disagreed
+   * about what was reachable. That is worth the line it gets.
+   */
+  private pointless(env: CommandEnvelope): boolean {
+    if (this.replica === null) return false;
+    const base = baseFor(this.replica, env.commandId);
+    if (base === null) return false;
+    const d = decide(base, env);
+    if (d.ok || d.reason !== 'no_effect') return false;
+    this.replica = withdraw(this.replica, env.commandId);
+    this.announce();
+    return true;
   }
 
   /**
