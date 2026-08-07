@@ -211,6 +211,26 @@ describe('§6.2 — every command, end to end', () => {
         }
       });
 
+      /**
+       * ❗The property the whole exercise is *for*, and the one nothing else touches: these objects
+       * cross a wire. A command that decides differently after `JSON.parse(JSON.stringify(…))`, or
+       * an event batch that evolves differently, is broken in the one way that shows up only over a
+       * real network — i.e. at R4, under two browsers, where it is hardest to see.
+       */
+      test('(f) command and events survive a JSON round trip', () => {
+        const { ctx, cmd } = prepared();
+        const meta = { commandId: 'c1', actorId: 'a', seed: 's1', baseSequence: 0 };
+        const wire = JSON.parse(JSON.stringify(cmd)) as SongCommand;
+        const direct = decide(ctx.song, envelope(cmd, meta));
+        const viaWire = decide(ctx.song, envelope(wire, meta));
+        expect(viaWire, `${kind} decides differently after a JSON round trip`).toEqual(direct);
+        if (!direct.ok || !viaWire.ok) return;
+        const events = JSON.parse(JSON.stringify(direct.events)) as typeof direct.events;
+        expect(evolve(ctx.song, events), `${kind}'s events evolve differently after a round trip`).toEqual(
+          evolve(ctx.song, direct.events),
+        );
+      });
+
       test('(e) no frozen field moved', () => {
         const { ctx, cmd } = prepared();
         const after = applyCommand(ctx.song, cmd, seededIds('s1'));

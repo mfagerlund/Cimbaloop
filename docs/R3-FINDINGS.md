@@ -282,7 +282,18 @@ refused across the 40 seeds — because a randomised test that generates nothing
 Which is the clearest statement of why (b) is the load-bearing property: convergence tests can only
 see whether the replicas agree, never whether they agree about the right thing.
 
-### 5.8 The negative controls
+### 5.8 ✅ All 36 commands survive the wire; validating what comes back is still owed
+
+`JSON.parse(JSON.stringify(cmd))` decides identically, and the event batch evolves identically, for
+every command. Worth having explicitly: this is the property the exercise exists for, and it is the
+one that would otherwise first be tested at R4 by two browsers disagreeing.
+
+❗**Round-tripping is not validating.** `decide` trusts the shape of what it is handed, and R4 owes
+runtime schemas for `CommandEnvelope` and `EventEnvelope` — the `readSong` discipline, where the
+trust boundary does not weaken because the bytes came from us. Recorded in the spec's §3.3 rather
+than left as a gap somebody notices later.
+
+### 5.9 The negative controls
 
 Every gate in this phase was broken deliberately and observed to fail by name, then restored:
 

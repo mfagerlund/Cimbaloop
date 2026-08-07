@@ -125,6 +125,21 @@ B's is decided, so B's whole-part event contains both. It is the serialisation a
 doing that work, not the event granularity. Pinned by `collab.test.ts` scenarios 1 and 2 rather than
 left as this paragraph.
 
+### 3.3 On the wire
+
+✅ **Every command and every event batch survives `JSON.parse(JSON.stringify(…))` with an identical
+decision and an identical `evolve`** — asserted per command, all 36. That is the property this whole
+exercise is for and the one nothing else touches: a command that decides differently after a round
+trip is broken in the way that only appears at R4, under two browsers, where it is hardest to see.
+
+❗**Round-tripping is not validating, and the second half is still owed.** Runtime schemas must
+validate every network payload; TypeScript types do not validate JSON, and `decide` currently trusts
+the shape of what it is handed. `readSong` is the model to follow — it validates a file and a server
+response identically, because the trust boundary does not weaken because the bytes came from us. R4
+owes the same for `CommandEnvelope` and `EventEnvelope`. Protocol and document schema versions are
+explicit and independently migratable: `protocolVersion` is checked and rejected by name;
+`SCHEMA_VERSION` is the document's and is untouched by R3 (D16 left it at 2).
+
 ❗The frozen row is a guard, not an omission. `updatedAt` is stamped by the store and not by an edit
 — a timestamp an edit maintains is a timestamp in the undo stack — and a command that moved
 `projectId` would silently re-file the song under a different library entry. `diff` throws by name
