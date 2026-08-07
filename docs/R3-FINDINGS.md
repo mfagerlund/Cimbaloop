@@ -320,7 +320,16 @@ Every gate in this phase was broken deliberately and observed to fail by name, t
 | The authority's idempotence check | Exactly the lost-acknowledgement scenario red |
 | An undo sent with an empty `expect` | Accepted, and silently reverts the other peer's edit |
 | Every Euclidean answer rotated one step | 120 of 120 pairs disagree |
+| `newSeed()` moved back inside the `setSong` updater | `commands.test.ts`, by file and reason |
+| `Layer['muted']` read as `'mute'` | The mute-on-a-silent-track control, by name |
+| The `track.order` event dropped from `diff` | **Neither convergence test**, by design — caught by `commands-cover` property (b). See §5.7 |
 | `filterKey(track.hpf)` out of `chainKey` / `sameTrack` | Each fails by name (re-run from R2) |
+
+Six of these found a real defect in something written during this phase, and three of the defects
+were in the *gates* rather than in the protocol: a gate that reads the wrong field name, a control
+that passes for the wrong reason, and a signoff line whose wording pointed at the weaker of two
+comparisons. That ratio is worth stating plainly — the protocol code was mostly right on the first
+pass and the things measuring it were not.
 
 ---
 
