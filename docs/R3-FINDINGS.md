@@ -151,16 +151,161 @@ song in the library. The differ fails on any change to those four.
 
 ## 4. What has been built
 
-⏳ In progress — this section is filled in as work lands.
+| File | What |
+|---|---|
+| `commands.ts` | The 36-variant `SongCommand` union and `applyCommand`. One door for every gesture |
+| `events.ts` | The 10-variant `SongEvent` union, `diff`, `evolve`, `invert`, `matches` |
+| `authority.ts` | `decide` (pure, rejection-as-value) and `ProjectAuthority` (sequence, idempotence, event log) |
+| `replica.ts` | The optimistic replica — `confirmed`/`pending`/`visible`, rebase, rollback, recovery |
+| `commands.test.ts` | §6.3's source-scan gate: no UI file may reach a model mutator outside the command path |
+| `commands-cover.test.ts` | §6.3's table gate: 36 rows × 5 properties, and the table will not compile with a row missing |
+| `collab.test.ts` | §11's collision script — 21 scenarios, no timers, five documents compared by haps |
+| `euclid.test.ts` | The exhaustive differential that let `euclid.ts` stop importing Strudel |
+| `node-probe.mts` | The edit core booted in a real Node process, run as a test |
+
+Tests went 1 365 → **1 385**. `App.tsx` lost 22 direct model calls and gained one `command()` door.
+
+### 4.1 Three things changed shape while being converted
+
+- **`track.add` became one command instead of three transitions.** It was `addTrack` then
+  `applySpread` then `setTrackVoice`, three `setSong` calls — invisible in one browser, wrong in
+  two, because a peer would observe a bare silent track and could interleave an edit with any of
+  them. Invariant 6 is exactly this case.
+- **`onLoop` became two commands instead of two `applyEdit`s inside one `setSong`.** Same reason,
+  smaller.
+- **`row.update` was narrowed from `Partial<Row>` to the mix and shape fields.** `Row` carries
+  `cells`; as a command the loose type was a whole-row write wearing a patch's clothes.
 
 ---
 
 ## 5. What was measured
 
-⏳
+### 5.1 ✅ The command union is a 1:1 with the verb list
+
+18 closure routes → 18 variants, one line each. `SONG-MODEL.md` §8 Stage 1 predicted "a second
+spelling of each"; the second spelling turned out to be a `kind` and its arguments, because every
+verb was already `(loop, id, …serialisable args) → Loop`.
+
+### 5.2 ✅ `decide` = apply-then-diff is lossless for all 36 commands
+
+`evolve(song, decide(song, cmd).events)` deep-equals `applyCommand(song, cmd)`, per command, as a
+test. That property is what everything downstream rests on: if the events faithfully encode the
+verb, convergence is a question about ordering rather than about semantics.
+
+### 5.3 ❗2 144 of 2 144 — the model can compute its own Euclidean onsets
+
+`euclid.ts` read its rhythms off Strudel because a hand-written Bjorklund had disagreed at `(2,5)`
+and `(4,9)`, and the docblock generalised that into the `rational.ts` lesson: *a second
+implementation of someone else's semantics is a silent disagreement waiting for the case nobody
+tried*.
+
+Re-measured over **every `(k, n)` the editor can reach — k ∈ [0, n], n ∈ [1, 64], 2 144 pairs — an
+independently written Bjorklund agrees with the engine exactly. No differences, and no
+rotation-only matches either.** `(2,5)` and `(4,9)` agree.
+
+**The old hand-written one was buggy, not a different defensible reading.** The instinct
+(delegate, make agreement structural) was right; the diagnosis it rested on was wrong. The
+generalisation that survives is narrower and more useful: *an independent implementation is
+dangerous exactly to the extent that it is spot-checked*, and the cases anybody checks by eye —
+`(3,8)`, `(5,8)` — are the ones that divide evenly and agree even when the implementation is
+broken. Exhaustive beats delegated when the space is small enough to exhaust; 2 144 pairs run in
+well under a second.
+
+### 5.4 ❗Every Strudel package is AGPL-3.0-or-later, and that constrains R4's architecture
+
+Verified against the installed `package.json` files: `@strudel/core`, `/mini`, `/tonal`,
+`/webaudio` and `superdough` are all **AGPL-3.0-or-later**.
+
+The app already ships them to a browser and D6 parks the licensing question. A *server* linking
+them is different in kind: AGPL §13 covers conveying the work over a network, and D6 predates there
+being a server to convey it from.
+
+`euclidOnsets` was the single edge pulling the engine into `model.ts`'s import closure — and
+therefore into `song.ts`, `commands.ts` and `decide`. §5.3 removed it. The edit core now links
+nothing but `@cimbaloop/loopgraph`, asserted by a **transitive** import walk from the four protocol
+roots (an earlier version of that test checked seven named files and would have proved nothing about
+the eighth — which is how `euclid.ts` hid in the first place, two hops from anything anyone was
+looking at).
+
+### 5.5 ✅ The edit core runs in plain Node — proved, not argued
+
+`node --experimental-strip-types apps/prototype/src/loop/node-probe.mts` boots a `ProjectAuthority`,
+executes a `row.spread` and prints `x..x..x.`, in a real Node process with no bundler, no Strudel
+and no vitest alias. It runs as a test on every suite, because it is the single fact R4's server
+rests on and the only way to hold it is to keep running it.
+
+❗**It could not fail inside vitest**, which is the point: `vitest.config.ts`'s alias exists
+precisely to make Strudel importable in Node, so a test written the ordinary way would pass for the
+wrong reason.
+
+❗Getting it to run found **three TypeScript parameter properties** — `constructor(readonly x: …)` —
+one in `events.ts` and two in `packages/loopgraph`. Those are TS-only *syntax* rather than erasable
+types, so Node's strip-only mode refuses the whole file. Cost: one line each. Without the probe,
+that would have surfaced on R4's first day as a server that would not boot.
+
+### 5.6 The negative controls
+
+Every gate in this phase was broken deliberately and observed to fail by name, then restored:
+
+| Broken | Result |
+|---|---|
+| A command variant with no table row | Compile error, twice — the `Record` **and** `applyCommand`'s switch |
+| `onClear` routed straight to `removeTrack` | `commands.test.ts`: `App.tsx: removeTrack() × 1` |
+| The replica's rebase after `accept` | 11 of 21 collision scenarios red |
+| The authority's idempotence check | Exactly the lost-acknowledgement scenario red |
+| An undo sent with an empty `expect` | Accepted, and silently reverts the other peer's edit |
+| Every Euclidean answer rotated one step | 120 of 120 pairs disagree |
+| `filterKey(track.hpf)` out of `chainKey` / `sameTrack` | Each fails by name (re-run from R2) |
 
 ---
 
 ## 6. What was tried and rejected
 
-⏳
+- **Two independently built fixtures as the determinism test.** It failed for all 35 commands and
+  was measuring the wrong thing: `fixture()` calls `starterSong()`, which mints with the unseeded
+  `newId`, so the fixtures differed before any command ran. Two real replicas are handed the same
+  snapshot; they do not each build a document. Replaced with the narrower and stronger property —
+  *every id this command minted came from the seed*.
+
+- **Filtering locally invalid commands before sending them**, which the previous spec prescribed.
+  Local validity is judged against `visible`, which contains this replica's own unacknowledged
+  guesses, so a command dropped because a *pending* edit made it look impossible is one the
+  authority never gets to accept — deciding against different state. Sending it costs a round trip
+  and cannot lose a legal edit.
+
+- **Cell-granular events.** `applySpread` repaints a row and `holdOver` deletes several notes, so
+  they would be batched back together immediately; and the inverse for undo could not then be read
+  off the previous document, which is the mechanism §9 rests on.
+
+- **Implementing `CollaborationTransport` now.** Specified, not built. Its only job is to let R4 swap
+  Socket.IO in, and an interface written before its second implementation exists is a guess. The
+  collision harness is the loopback in substance.
+
+- **Porting Strudel's own `bjorklund`.** It is AGPL, and copying it into a closed-source PoC is the
+  irreversible act `CLAUDE.md`'s scope guardrail exists to prevent. §5.3's independent
+  implementation plus an exhaustive differential gets the same guarantee with none of the exposure.
+
+- **Extracting `packages/sequencer-model` in this phase.** Deferred to R4, with the enabler done and
+  proved. What remains is not mechanical: `model.test.ts` and `song.test.ts` verify against the
+  engine, the engine lives in the app's `runtime.ts`, and `runtime.ts` also holds `FULL_VOCABULARY`
+  — so whether the vocabulary is part of the model or part of the host decides where the package
+  boundary falls. That deserves an answer rather than whichever side the files happen to land on at
+  the end of a long session.
+
+---
+
+## 7. What R3 did not settle
+
+1. **The package boundary** (§6, last item). R4's first question.
+2. **The editor still undoes by snapshot.** `history.ts` is a bounded stack of whole `Song`s, which
+   the brief explicitly sanctions before live collaboration and which is wrong the moment somebody
+   else's edits are in the stack. The protocol half is built and tested; the wiring is R5's.
+3. **Convergence is proved against an in-memory authority, not a socket.** Everything about ordering,
+   idempotence and rebase holds; nothing about real network reordering, partial writes or reconnect
+   timing has been exercised.
+4. **`SONG-MODEL.md` §11 decision 3** — structural edits mid-play re-mapping absolute time — was
+   named in `ROADMAP.md` §7 as the one R3 was most likely to force. **It did not.** Every command in
+   this phase was decided against a document, never against a transport position, so the question is
+   still open and still reachable.
+5. **The countersign.** Two people, two browsers, one hacked relay, twenty minutes — the gate no test
+   substitutes for, and the reason R3 exists as a phase rather than a refactor.

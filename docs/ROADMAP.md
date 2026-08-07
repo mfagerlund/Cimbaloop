@@ -550,33 +550,82 @@ back badly, R2's work sits on a library whose shape may move.
 
 ---
 
-### R3 — The collaboration spike, with no network
+### R3 — The collaboration spike, with no network ▸ BUILT 2026-08-07
 
 **Entry:** R2 signed off, so the schema has stopped moving.
 
-This is the phase that can falsify the plan, and it is the reason the server comes after it.
+This is the phase that can falsify the plan, and it is the reason the server comes after it. **It did
+not falsify it.** The write-up, including what was tried and rejected, is
+[`R3-FINDINGS.md`](R3-FINDINGS.md); the rewritten spec is
+[`specs/collaboration-protocol.md`](specs/collaboration-protocol.md).
 
 **Work**
 
-- ❗**Rewrite `specs/collaboration-protocol.md` first.** It still addresses `rowId`, `Row` and
-  `Loop` with five commands; it predates the part/section/occurrence model entirely. It has to be
-  rewritten, not wired up.
-- Move the browser-independent model into a shared package (`packages/sequencer-model`), per the
-  spec's §4: `model.ts`, `commands.ts`, `events.ts`, `decide.ts`, `evolve.ts`.
-- **Name every gesture as a serialisable command.** This is §6 below and is the bulk of the work.
-- In-memory authority, two optimistic replicas, loopback transport. Duplicate retry, rejection,
-  rebase, snapshot recovery, under a deterministic collision script.
+- ✅ **The protocol spec is rewritten**, not wired up. It addressed `rowId`/`Row`/`Loop` with five
+  commands and predated the part/section/occurrence model entirely.
+- ✅ **Every gesture is a serialisable command** — §6 below, and the bulk of the work. `SongCommand`
+  has 36 variants: 17 structural, 18 cell and part gestures, and `undo`. `App.tsx`'s 18
+  closure routes and 3 bypassing `setSong` calls are gone; there is one `command()` door.
+  ❗§6.1's table said **17** closure routes and the answer was **18** — the tie gesture arrived after
+  the table was written. Third stale count in a week, and the whole argument for §6.3 being a test.
+- ✅ **In-memory authority, two optimistic replicas, deterministic collision script.** 21 scenarios,
+  **no timers** — delivery is a method call, so every ordering is exact rather than usually-one-way.
+- ⏳ **`packages/sequencer-model` is deferred to R4**, with its enabler done and *proved*. See the
+  licence finding below: the edit core no longer links Strudel and now boots in a plain Node process
+  as a test. What remains is a boundary question, not a move — `model.test.ts` and `song.test.ts`
+  verify against the engine, the engine is the app's `runtime.ts`, and `runtime.ts` also holds
+  `FULL_VOCABULARY`, so whether the vocabulary belongs to the model or to the host decides where the
+  package edge falls.
+
+**The three findings that were not on anyone's list**
+
+- ❗**A pure function that mints an id is not deterministic, and `evolve` must be.** Nine sites in
+  `song.ts` mint — painting into a section where a track has no part *creates* one. Two replicas
+  applying the same gesture produced two documents while every structural comparison called them
+  equal. Fixed with a **seed carried in the command** (`Ids`/`seededIds`) rather than an
+  authority-minted id returned in the event, because an authority-minted id changes the identity of
+  the thing you just painted into when the acknowledgement lands, taking any selection, open panel
+  or undo entry pointing at it.
+- ❗**Every `@strudel/*` package and `superdough` are AGPL-3.0-or-later**, and a server linking them
+  engages §13's network clause — a different obligation from the client-side distribution D6 parked,
+  and one that did not exist when D6 was written. `euclidOnsets` was the single edge pulling the
+  engine into `decide`'s import closure.
+- ❗**2 144 of 2 144.** `euclid.ts` delegated to the engine because a hand-written Bjorklund had
+  disagreed at `(2,5)` and `(4,9)`. Re-measured over every reachable `(k, n)`, an independent
+  implementation agrees **exactly**, those two included, with no rotation slack. The old one was
+  buggy, not a different defensible reading. `euclid.ts` is now pure, `euclid.test.ts` diffs all
+  2 144 against the engine every run with a sensitivity control, and the edit core links nothing but
+  `@cimbaloop/loopgraph`.
 
 **Signoff**
 
-- [ ] Every gesture has a command, an event, and an end-to-end test. §6's completeness gate passes.
-- [ ] The deterministic collision script converges, with rejection and reconnect exercised.
-- [ ] Two replicas driven by a scripted collision produce **hap-identical** documents, not merely
-      structurally equal ones.
-- [ ] The rewritten protocol spec matches what was built.
+- [x] Every gesture has a command, an event, and an end-to-end test. §6's completeness gate passes.
+      **36 commands × 5 properties in `commands-cover.test.ts`**, whose table is a
+      `Record<SongCommand['kind'], …>` — a variant with no row does not compile, and neither does one
+      with no `applyCommand` case. Plus `commands.test.ts`'s comment-stripped source scan, whose
+      forbidden set is *enumerated* from `model.ts` and `song.ts` at run time (every export returning
+      `Loop` or `Song`) rather than listed. ❗Its first run found a hole in itself: it read
+      `export function` only, so `starterSong` — an arrow — was invisible, and with it any future
+      mutator written that way. Both declaration forms now, plus a test that every exported arrow
+      carries a return annotation, since one without is unreadable to any regex.
+      §6.3's mandated negative controls were run and restored — see `R3-FINDINGS.md` §5.6.
+- [x] The deterministic collision script converges, with rejection and reconnect exercised.
+      **`collab.test.ts`, all ten of §11's scenarios plus undo.** Negative controls: removing the
+      replica's rebase reddens 11 of 21; removing the authority's idempotence check reddens exactly
+      the lost-acknowledgement scenario.
+- [x] Two replicas driven by a scripted collision produce **hap-identical** documents, not merely
+      structurally equal ones. **Five documents compared, not two** — the authority's, both replicas'
+      `confirmed` and both replicas' `visible` — by haps **plus `cps` plus each layer's id, name,
+      orbit and mute**, since tempo is not recoverable from a hap query and a muted layer evaluates
+      to silence. The comparison has its own negative control, because a fingerprint that cannot fail
+      is the `Outcome.found` failure one layer over.
+- [x] The rewritten protocol spec matches what was built. Its §12 lists the 21 scenarios and its §13
+      marks the two acceptance criteria that remain R4's (a real socket, and credentials).
 - [ ] **Countersigned:** two people, two browsers, one hacked relay, twenty minutes. Did it feel
       faster than working alone? ❗A "no" here is a plan-level finding and stops R4/R5 until it is
-      understood — that is what this phase is for.
+      understood — that is what this phase is for. **Blocked on R4**: there is no relay to hack yet,
+      the transport is deliberately unimplemented (spec §11), and the honest reading is that this box
+      cannot be ticked until something crosses a wire.
 
 *Estimate: 2–3 weeks, provisional, plus 1–2 weeks for §6 alone.*
 
@@ -587,8 +636,23 @@ This is the phase that can falsify the plan, and it is the reason the server com
 **Entry:** R3 signed off, so both the schema (R2) and the command vocabulary (R3) have stopped
 moving. That is the whole argument for this order.
 
+❗**R3's countersign cannot be given before this phase exists** — it needs two browsers and a relay,
+and the transport is deliberately unimplemented. So R4 is entered on R3's *technical* work, recorded
+here rather than waived, exactly as R2 was entered on R1's. If the countersign comes back badly the
+protocol moves, and everything built here sits on it.
+
 **Work**
 
+- ❗**Decide where the package boundary falls, first.** R3 deferred `packages/sequencer-model` with
+  its enabler proved (the edit core links no AGPL code and boots in plain Node) and one question
+  open: `model.test.ts` and `song.test.ts` verify against the engine, the engine is the app's
+  `runtime.ts`, and `runtime.ts` also holds `FULL_VOCABULARY`. Whether the vocabulary is part of the
+  model or part of the host is the decision; the file move follows from it.
+- ❗**The licence question is now load-bearing and is no longer D6's to park.** Every `@strudel/*`
+  package and `superdough` are AGPL-3.0-or-later. Client-side distribution is what D6 deferred;
+  a server linking them engages §13's network clause, which is a different obligation and did not
+  exist when D6 was written. R3 removed the last such edge from the edit core deliberately — do not
+  let one back in without deciding this.
 - Account auth, project list, one owner, private projects, validated cloud heads, export.
 - Reuse R1's `ProjectStore` boundary. `readSong` validates server JSON exactly as it validates a
   file — **the trust boundary does not weaken because the bytes came from us**.

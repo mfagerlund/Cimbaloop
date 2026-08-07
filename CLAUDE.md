@@ -29,6 +29,18 @@ Per-cell `room`/`delay` is refused by a test that names §4.2. No routing graph 
 item 4, the per-step lane, is last or never — the countersign says the sweep works in the hand, not
 that the lane was compared against it.
 
+**R3 is BUILT (2026-08-07); its countersign is blocked on R4.** Every gesture is a serialisable
+command — `SongCommand`, 36 variants — and the whole path exists: `commands.ts` (`applyCommand`),
+`events.ts` (`diff`/`evolve`/`invert`/`matches`), `authority.ts` (`decide`, `ProjectAuthority`),
+`replica.ts` (optimistic `confirmed`/`pending`/`visible`). **`decide` is apply-then-diff**, so there
+is no per-command event authoring and no list of touched fields to keep complete; **an event carries
+a whole entity**, which is what makes `evolve` an assignment and what lets `invert` read an undo off
+the previous document. Commands are intent, events are resolved, and `pending` holds *commands* so a
+rebase re-decides rather than replaying a stale preview. `collab.test.ts` runs §11's ten scenarios
+plus undo with **no timers**, comparing five documents by haps plus `cps` plus layer
+id/name/orbit/mute. The countersign needs two browsers and a relay; the transport is deliberately
+unimplemented (spec §11), so it moves to R4. Read `docs/R3-FINDINGS.md` before touching any of it.
+
 **The loop editor now does pitched rows as well as drums** (2026-08-04). A row carries `pitched`,
 and a cell is then a list of **scale degrees** rather than a hit: same click/drag, same wheel (pitch
 instead of hit-count), same digits, plus ties and chords. Voices are superdough's six oscillators
@@ -69,7 +81,7 @@ community during the PoC) is what it enforces, and the vendored `corpus/` makes 
 
 ```
 npm install                          # npm workspaces: packages/*, apps/*, spikes
-npm test                             # vitest, whole workspace (672 tests)
+npm test                             # vitest, whole workspace (~1 385 as of 2026-08-07)
 npm run typecheck                    # tsc --noEmit over everything
 npm run check                        # typecheck + test
 npx vitest run packages/loopgraph    # one package
@@ -88,6 +100,7 @@ node tools/ingest/sound-census.mjs                        # → corpus/sound-cen
 | `docs/ROADMAP.md` | **The agreed build order, R0–R5, with a signoff per phase. Start here.** §4 is the measured brief on what a "mixer" can be in this engine; §6 is the end-to-end contract every command owes |
 | `docs/COLLABORATIVE-SEQUENCER.md` | The product direction — a shared live sequencer, not a game. Its §12 phases are superseded as an *order* by `ROADMAP.md` and remain the record of what each contains |
 | `docs/PLAN.md` | The game's phased build plan. The long one, and now history: the record of how LoopGraph and the sequencer arrived here |
+| `docs/R3-FINDINGS.md` | **R3's write-up** — the gap recounted, the three findings, what was measured, what was tried and rejected, and the five things R3 did not settle |
 | `docs/DECISIONS.md` | Settled (D1–D13), Verified (Strudel facts), Measured, Open |
 | `docs/specs/{equiv,period,security}.md` | The three pinned specs |
 | `docs/GLOSSARY.md` | Terms used precisely |
@@ -99,6 +112,7 @@ node tools/ingest/sound-census.mjs                        # → corpus/sound-cen
 | `apps/prototype/` | Phase 0's vertical prototype, **built**. `runtime.ts` is the only file that imports Strudel and doubles as the stand-in for `vocab.ts`; `engine.ts` is the IR hot-swap; `tiles.ts` is the board's model — every edit is a pure `Chain → Chain`, so `tiles.test.ts` tests the board without a browser; `board/` is React (Option A). `level.test.ts` runs P3's winnability gate headlessly |
 | `apps/prototype/src/loop/` | The loop editor — the surface that replaced the board after the playtest. `model.ts` is the whole model (no React, no audio: rows in, `Doc` out); `samples.ts` is the curated drum half of the pack and `instruments.ts` the melodic half (oscillators + melodic samples + the key/mode/octave vocabulary). **A row is `pitched` or not**, and that one flag decides whether a cell is a hit or a scale degree. `Filter`/`Sweep`/`filterKey`/`shapeAt` are R2's moving low-pass (D15) |
 | `apps/prototype/src/loop/song.ts` | The song model — `Track`/`Part`/`Section`/`Occurrence`, `resolve`, `editRow`/`editPart`, `applyEdit`, `sectionDoc`/`songDoc`, `checkSong`, `songFits`. `Sections.tsx` is the two strips, `history.ts` undo, `storage.ts` the load boundary. `rebuild.test.ts` is the parse-count benchmark |
+| `apps/prototype/src/loop/commands.ts` | R3's protocol. `commands.ts` is the 36-variant `SongCommand` and `applyCommand`; `events.ts` the event union with `diff`/`evolve`/`invert`/`matches`; `authority.ts` `decide` and `ProjectAuthority`; `replica.ts` the optimistic replica. `commands.test.ts` and `commands-cover.test.ts` are §6.3's two gates, `collab.test.ts` the collision script, `node-probe.mts` the plain-Node proof |
 | `apps/prototype/src/loop/library.ts` | R1's library — the async `ProjectStore` (D14), `memoryStore`, the pure verbs and `migrate`. `idb.ts` is the IndexedDB adapter, `useLibrary.ts` the React side, `Library.tsx` the panel behind **songs N**. `library.test.ts` runs one contract suite over **both** adapters under `fake-indexeddb`, and holds the source scan proving `readSong` is the only door |
 | `apps/prototype/src/soak/` | `ROADMAP.md` R0's browser soak — `npm run soak`. Mounts the **real editor** and drives its real markup for a stated duration, counting `skip query: too late`. `workload.ts` splits the pure schedule from the DOM driving; the cache toggle is the control run, which is **expected to fail** |
 | `tools/ingest/` | `extract-corpus.mjs` (text only), `period-histogram.mjs` (executes patterns, hardened child), `strudel-node-resolver.mjs`, `extract-samples.mjs` (→ `sample-pack.ts`), `sound-census.mjs` (→ `sound-census.json`, what the corpus actually *plays*; tunes and docs counted apart) |
@@ -365,6 +379,54 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
   **A cache warm is the one thing safe to compute from a stale render** — being wrong costs a
   redundant fetch, being late costs a dropped hit — which is why `start()` may pass the click's
   voices without a ref.
+
+- **🛑 STRUDEL IS AGPL-3.0-OR-LATER, AND A SERVER LINKING IT IS A DIFFERENT QUESTION FROM A BROWSER
+  LOADING IT.** `@strudel/core`, `/mini`, `/tonal`, `/webaudio` and `superdough` all are — checked
+  against the installed `package.json` files, not assumed. D6 parks *licensing* for the PoC and that
+  covers what the browser already ships; it does not cover **AGPL §13**, the network clause, which
+  did not exist as a question until R4 put a server in the plan. The edge that mattered was invisible
+  and two hops long: `model.ts → euclid.ts → ../runtime.ts → @strudel/*`, so `song.ts`,
+  `commands.ts` and therefore `decide` all linked it. Removed in R3 (see below) and now asserted by a
+  **transitive** import walk from the protocol roots — the first version of that test named seven
+  files and would have proved nothing about the eighth, which is exactly how `euclid.ts` hid.
+  Corollary: copying from the engine is not a workaround, it is the same exposure plus the
+  irreversible act the scope guardrail exists to prevent.
+
+- **❗A DELEGATED IMPLEMENTATION CAN BE THE RIGHT INSTINCT ON A WRONG DIAGNOSIS — 2 144 of 2 144.**
+  `euclid.ts` read its Euclidean onsets off the engine rather than computing them, on the recorded
+  grounds that a hand-written Bjorklund had disagreed at `(2,5)` and `(4,9)` — generalised into the
+  `rational.ts` lesson, *a second implementation of someone else's semantics is a silent disagreement
+  waiting for the case nobody tried*. Re-measured over **every `(k, n)` a row can reach — 2 144
+  pairs — an independently written Bjorklund agrees exactly**, those two included, with no
+  rotation-only matches either. The old one was simply **buggy**. What survives is narrower and more
+  useful: *an independent implementation is dangerous exactly to the extent that it is spot-checked*,
+  and the cases anyone checks by eye — `(3,8)`, `(5,8)` — divide evenly and agree even when the
+  implementation is broken. **Exhaustive beats delegated when the space is small enough to exhaust**,
+  and it converts a version bump from a silent wrong answer into a failing test. Also: a recorded
+  lesson is a claim, and re-measuring one costs less than living with the constraint it imposes.
+
+- **🛑 A PURE FUNCTION THAT MINTS AN ID IS NOT DETERMINISTIC, AND ANYTHING TWO PEERS BOTH RUN MUST
+  BE.** Nine sites in `song.ts` mint: painting into a section where a track has no part *creates*
+  one, `addTrack` creates one per section, `duplicateSection` copies every part it can see. Two
+  replicas applying the same gesture produced two different documents, while every structural
+  comparison in the repo reported them equal. Fixed with `Ids`/`seededIds` — a **seed carried in the
+  command**, threaded through every minting verb — not with an authority-minted id returned in the
+  event, and the reason is identity rather than tidiness: an authority-minted id changes what you
+  just painted into the moment the acknowledgement lands, taking any selection, open panel or undo
+  entry pointing at it. Guard: per command, every id in the result that was not in the base must
+  contain the seed. ❗Threading it, three of the nine sites were missed on the first pass
+  (`removeSection`, `unsilenceTrack`, `unsharePart`) — the same "a list of inputs to keep complete is
+  a thing you can leave one off" shape, caught by the property rather than by re-reading the list.
+
+- **❗A TS PARAMETER PROPERTY MAKES A FILE UNLOADABLE BY NODE, AND THE WHOLE IMPORT GRAPH WITH IT.**
+  `constructor(readonly path: string)` is TypeScript-only *syntax*, not an erasable type, so
+  `node --experimental-strip-types` refuses the file outright — and every module that imports it.
+  Three instances (`events.ts`, `packages/loopgraph/src/{eval,validate}.ts`), one line each to fix,
+  found only by actually running the edit core in a plain Node process. The generalisation is about
+  the probe, not the syntax: **a portability claim that is only ever tested inside the bundler that
+  papers over the problem is not tested at all.** `vitest.config.ts`'s alias exists precisely to make
+  Strudel importable in Node, so an ordinary test would have passed for the wrong reason;
+  `node-probe.mts` spawns a real process and is run *by* a test for that reason.
 
 - **🛑 The Bash tool cannot see `node_modules`; PowerShell can.** `ls node_modules` returns zero
   entries and `grep -rn <anything> node_modules/` returns nothing, **with no error** — so a search
