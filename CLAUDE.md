@@ -115,7 +115,8 @@ node tools/ingest/sound-census.mjs                        # → corpus/sound-cen
 
 | Path | What |
 |---|---|
-| `docs/ROADMAP.md` | **The agreed build order, R0–R5, with a signoff per phase. Start here.** §4 is the measured brief on what a "mixer" can be in this engine; §6 is the end-to-end contract every command owes |
+| `docs/ROADMAP.md` | **The agreed build order, R0–R5, with a signoff per phase. Start here.** §4 is the measured brief on what a "mixer" can be in this engine; §6 is the end-to-end contract every command owes. **R4.5** was added 2026-08-07 — history in the log, visible remote edits, a clock-sync button — deliberately ahead of R4's accounts, since none of it needs identity |
+| `docs/ROADMAP-HISTORY.md` | The signoff records for R0–R3: what each phase established, what it cost, who countersigned. Split out 2026-08-07 so `ROADMAP.md` is a build order rather than an archive. ❗§4 and §6 stayed in `ROADMAP.md` at their existing numbers, because ~20 source files cite them by section |
 | `docs/COLLABORATIVE-SEQUENCER.md` | The product direction — a shared live sequencer, not a game. Its §12 phases are superseded as an *order* by `ROADMAP.md` and remain the record of what each contains |
 | `docs/PLAN.md` | The game's phased build plan. The long one, and now history: the record of how LoopGraph and the sequencer arrived here |
 | `docs/R3-FINDINGS.md` | **R3's write-up** — the gap recounted, the three findings, what was measured, what was tried and rejected, and the five things R3 did not settle |

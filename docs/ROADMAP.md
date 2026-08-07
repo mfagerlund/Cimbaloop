@@ -1,10 +1,15 @@
 # Cimbaloop — Roadmap
 
-Status: **active build order, agreed 2026-08-05.** This document decides *what order* the four
-remaining bodies of work happen in and *what has to be true* before each one is called done. It
-does not replace [`COLLABORATIVE-SEQUENCER.md`](COLLABORATIVE-SEQUENCER.md), which remains the
-product brief — but where its §12 delivery phases and this document disagree, **this document
+Status: **active build order, agreed 2026-08-05, extended 2026-08-07.** This document decides *what
+order* the remaining bodies of work happen in and *what has to be true* before each one is called
+done. It does not replace [`COLLABORATIVE-SEQUENCER.md`](COLLABORATIVE-SEQUENCER.md), which remains
+the product brief — but where its §12 delivery phases and this document disagree, **this document
 wins**, and §3 below says exactly where they disagree and why.
+
+▸ **R0–R3 are built.** Their signoff records live in [`ROADMAP-HISTORY.md`](ROADMAP-HISTORY.md) and
+the full checklists are in git; what stays here is the part that still constrains unbuilt work. §4
+and §6 are delivered briefs kept **at their existing numbers**, because about twenty source files
+cite them by section.
 
 Phases here are numbered **R0–R5** deliberately. `PLAN.md` has Phases 0–5, `SONG-MODEL.md` has
 Stages 0–4 and `COLLABORATIVE-SEQUENCER.md` has Phases 0–6; three overlapping numbering schemes is
@@ -16,24 +21,26 @@ Asked as four, and they are not four independent options — two of them constra
 
 | | | |
 |---|---|---|
-| **Library** | Many songs rather than one: named, listed, opened, duplicated, deleted, all local | R1 |
-| **Server** | Accounts, projects, cloud persistence | R4 |
-| **Collaboration** | Two to four people editing one song live | R3 spike, R5 production |
-| **Mixer** | "Several LPFs. A nice LPF editor. Same LPF for all tracks? One per track? Multiple connected to several tracks?" | R2 |
+| **Library** | Many songs rather than one: named, listed, opened, duplicated, deleted, all local | R1 ▸ built |
+| **Server** | Accounts, projects, cloud persistence | R4 ▸ storage built, accounts not |
+| **Collaboration** | Two to four people editing one song live | R3 spike ▸ built · R5 production |
+| **Mixer** | "Several LPFs. A nice LPF editor. Same LPF for all tracks? One per track? Multiple connected to several tracks?" | R2 ▸ signed off |
+
+Three more were added on 2026-08-07, after the relay first carried an edit between two browsers.
+They are **R4.5**, ahead of accounts, because none of them needs to know who anybody is:
+
+| | | |
+|---|---|---|
+| **History** | The log records *what was done*, not only what changed — a `command` column beside `command_id` | R4.5 ▸ do first, it is the only one that rots |
+| **Visible edits** | A peer's change flashes in that peer's colour; today nothing distinguishes it from your own | R4.5 |
+| **Shared phase** | A sync button, so two people on a call hear the same bar | R4.5 |
 
 ## 2. How this order was arrived at
 
-Two reviewers answered the same brief independently and without seeing each other: the Codex CLI
-(a different vendor's model) and an Opus-class subagent with no memory of the authoring. Each was
-told to verify claims against the code and to disagree with the existing documents where it had
-grounds. Both did.
-
-They agreed, independently, on: the library first; the mixer's **schema** frozen before anything is
-stored on a server or replicated; no routing graph; collaboration last and loopback-first; and that
-the seventeen closure-based gestures in `App.tsx` are the real blocker for collaboration.
-
-They disagreed on one thing — whether the server precedes the collaboration spike. The resolution
-taken here is in §3.3.
+Two independent reviewers, 2026-08-05 — the full account is in
+[`ROADMAP-HISTORY.md`](ROADMAP-HISTORY.md). They agreed on the library first, the mixer's schema
+frozen before anything is replicated, no routing graph, and collaboration loopback-first; they split
+on whether the server precedes the spike, resolved as §3.3.
 
 Everything in §4 below was verified by reading `node_modules` directly, not from documentation.
 
@@ -73,6 +80,12 @@ needs no server, but *shipping* collaboration does. Hence R3 (spike, no network)
 (production, after R4).
 
 ## 4. The mixer, as this engine actually is
+
+▸ **R2 is signed off, so this is a delivered brief rather than a plan.** It stays here, at these
+numbers, because **about twenty source files cite it by section** — `model.ts` §4.2 and §4.6,
+`model.test.ts` §4.6.1, `DECISIONS.md` §4.6 — and moving or renumbering it would break every one of
+those references silently. §4.2's per-cell refusal and §4.4's rejection are still live constraints on
+anything built after it.
 
 Measured against the installed packages — `superdough@1.3.0`, `@strudel/core@1.2.6` — by reading
 them. This section is the reason R2 exists as its own phase and the reason it is small.
@@ -317,234 +330,59 @@ Costs are **provisional estimates**, marked as such per house style. Nothing her
 
 ---
 
+▸ **R0–R3 are built.** Their signoff records — what each established, what it cost, and who
+countersigned — are in [`ROADMAP-HISTORY.md`](ROADMAP-HISTORY.md), and the full checklists are in
+git. What is repeated below is only what still constrains work that has not happened yet.
+
 ### R0 — Close the gate that is already owed ✅ SIGNED OFF 2026-08-05
 
-**Entry:** none. This is outstanding work, not new work.
+`npm run soak` is the browser soak and it is still the instrument. **Two things it established that
+later phases have to keep honouring:** a tick is dropped only by a **single synchronous block longer
+than the scheduler's 200 ms lookahead**, so `late` is a single-block measure and never a throughput
+one; and the monitor is proven by a positive control (400 ms × 15 blocks → 78 drops, 5.2 per block
+against a predicted 5), not by having come back clean.
 
-`COLLABORATIVE-SEQUENCER.md` §12 Phase 1 and `SONG-MODEL.md` §8 Stage 3 both have exit criteria
-that have never been run. Everything after this builds on an instrument whose central performance
-claim is unverified.
-
-**Work**
-
-- The **browser soak**: a scripted workload at a stated cps on a stated device, console captured,
-  over a song with at least six sections. Zero `skip query: too late`.
-  ❗`skip query: too late` is a bare `console.log` in `cyclist.mjs` and is **not** on the
-  `strudel.log` event channel, so `onStrudelLog` cannot see it. The soak has to read the console.
-- ❗An **uncached control run** that is *expected to fail* — with the `partChain` memo and the
-  `Chain → Pattern` cache disabled. A soak that passes both ways has measured a gentle workload,
-  not a working cache. This is the same discipline as `rebuild.test.ts`'s control run.
-- Include a **filter-knob drag** in the workload. A mixer knob invalidates the `partChain` memo
-  (`sameTrack` includes `lpf` and `gain`), re-parsing every section that track plays in, per 60 ms
-  coalesce tick, on the scheduler's thread. That is the bug `coalesce()` exists for, and R2 is the
-  most natural way to walk back into it. Measuring it here means R2 has a baseline.
-  ❗**There is no filter knob to drag.** The track's `lpf` is a `<select>` today
-  (`menus.tsx:705`) — which is half of what R2 is for. The soak drags **`gain`** instead, and the
-  substitution is exact rather than approximate: `sameTrack` lists `lpf` and `gain` side by side, so
-  either invalidates the same memo the same way. When R2 makes the filter continuous, the workload
-  changes one selector and the baseline still applies.
-
-**Built.** `npm run soak`, then press *run*. `apps/prototype/src/soak/` — `fixture.ts` builds the
-six-section song and seeds it through `serialiseSong` so the app's own `readSong` admits it,
-`workload.ts` splits the schedule (pure, tested) from the DOM driving (impure, and reports whether
-it found anything), `monitor.ts` patches the console because `skip query: too late` is not on the
-`strudel.log` channel, and `Soak.tsx` mounts the **real editor** and drives its real markup.
-`soak.test.ts` asserts everything the run's honesty depends on. The cache toggle is the control run;
-`App` takes a `runtime` prop for that and no other reason.
-- The **playtest**: a person builds a two-minute arrangement from four sections without opening the
-  source panel.
-
-❗**Both runs are in and the gate as written cannot be met — see `DECISIONS.md`, "the browser soak,
-both runs".** Cached 250 parses, uncached 2098, **zero dropped ticks either way**. The cache is
-confirmed on the parse count (8.4×, the deterministic measure); the drop count could not confirm it,
-because a tick is dropped only by a **single synchronous block longer than the scheduler's 200 ms
-lookahead** — a hardcoded `0.1 + 0.1` in `Cyclist`'s `createClock` call — and hundreds of separate
-commits, however many parses they total, never block that long. `late` is a single-block measure,
-not a throughput one.
-
-That makes the uncached run a control for the **cache**, not for the **instrument**: `late: 0` from
-a healthy editor and `late: 0` from a monitor that never matches the string read identically. The
-signoff below therefore asks for a **positive control** instead — block the thread past the lookahead
-and the scheduler must report.
-
-✅ **It has been run and it proves both.** A 400 ms block once per cycle produced **78 dropped ticks
-from 15 blocks, 5.2 per block against a predicted 5**. The monitor sees the failure it exists to
-see, so the two clean sheets are real results, and the lookahead model is confirmed to within a
-tick rather than merely in direction.
-
-**Signoff**
-
-- [x] Soak run recorded: device, cps, section count, duration, console captured, zero `skip query: too late`.
-- [x] Control run recorded, with the numbers. ❗It did **not** fail, and the replacement for
-      "expected to fail" is the parse count: 250 against 2098. The original wording assumed the drop
-      count was sensitive to load, which the scheduler's source says it is not.
-- [x] ❗**Positive control run and passed** — 400 ms × 15 blocks, 78 dropped ticks, 5.2 per block
-      against a predicted 5. The instrument is proven and so is the model behind the prediction.
-- [x] Playtest run; **it works out**. The one observation — a section cutting a part longer than
-      itself, silently — is recorded under Measured and is built: `clippedIn`/`barsNeeded` and the
-      `✂` on the section chip, amber and not red, because clipping is legal.
-- [x] ❗The Phase 0 playtest observations from 2026-08-04 are **declared LOST** (2026-08-05).
-      Nobody remembered them and nothing has surfaced; the 2026-08-05 session above is Phase 3's
-      brief in their place. Recorded under Measured with the rule that follows from it — **a
-      playtest's write-up is part of the playtest**, since a signoff box pointing at a memory can
-      only ever be closed by declaring a loss.
-- [x] **Countersigned:** the instrument holds under a real arrangement. — *Mattias, 2026-08-05.*
-
-*Estimate: 2–3 days, provisional.*
+*Estimate: 2–3 days, provisional. Actual: 2026-08-05.*
 
 ---
 
 ### R1 — The local library ▸ BUILT 2026-08-05, awaiting countersign
 
-**Entry:** R0 signed off.
+`ProjectStore` (D14) is the interface the server implemented again at R4, which is what it was for.
+The technical boxes are ticked; the one that is not is a human gate, and it is still owed.
 
-**Work**
-
-- `Song` gains `projectId`, `createdAt`, `updatedAt`. Cheap now; a migration later.
-- An **async `ProjectStore`** interface, per `COLLABORATIVE-SEQUENCER.md` §8.1, with an IndexedDB
-  adapter. The local library is the first implementation of the interface the server will later
-  implement again — not throwaway UI.
-- One-time migration of the existing `cimbaloop.song.v1` localStorage song into the store.
-- List, open, rename, duplicate, delete. Quota and async-failure handling.
-- ❗**Opening a song uses `reset`, not `set`.** Undo crossing between two different pieces of music
-  lands every later redo in whichever one the pointer happened to be in — the rule `App.tsx`
-  already follows for file import.
-- ❗**The restore-in-initialiser rule survives.** `useState(loadSong)` assumes a synchronous read;
-  IndexedDB is async. Either gate the boot or keep a `last-open` mirror in `localStorage`. Reading
-  the autosave in an effect renders the starter beat first and puts the load in the undo stack.
-
-**Built 2026-08-05.** `song.ts` carries the three identity fields at `SCHEMA_VERSION = 2`;
-`library.ts` is the interface plus a map adapter, `idb.ts` the IndexedDB one, `useLibrary.ts` the
-React side and `Library.tsx` the panel behind **songs N** in the transport. The contract suite runs
-unchanged against both adapters.
-
-❗**One finding worth carrying forward: `serialiseSong` now sorts keys at every level.** R1's own
-acceptance test compares bytes across a save and a reload, and `JSON.stringify` emits keys in
-*insertion* order — so a freshly built song and the same song read back differed by nothing but
-where `createdAt` happened to be declared. A byte comparison that also reports an object's
-construction history cannot prove a song survived, which is the one job it has here.
-
-**Signoff**
-
-- [x] `readSong`/`checkSong` is the only path into the app for a stored song. No `JSON.parse(…) as Song` anywhere.
-      Guarded by a **source scan** (`library.test.ts`, "there is one door") rather than a runtime
-      test, because the claim is about doors that have not been built yet.
-- [x] A song created, closed, reopened and duplicated survives a browser restart with byte-identical `serialiseSong` output.
-      ❗**Headlessly**, against the real adapter under `fake-indexeddb`, including a second
-      `idbStore` over the same database — which is what proves nothing is being held in a JS map
-      beside it. The fake is in-memory, so *a browser actually restarting* is the one part of this
-      line a test cannot make; it is checked by hand at the countersign below.
-- [x] The one-time migration is tested from a real v1 payload, and is idempotent.
-      It is `stamps()` inside `readSong`, not a separate pass — every path into the app already
-      comes through there, so there is no second door and no "have we migrated" flag to rot.
-- [x] Quota exhaustion produces a message, not a blank editor. Nothing in the store throws; a
-      failure is a value with a `fault` of `quota`/`unavailable`/`failed`, reported once per
-      distinct message, and the mirror is written *first* so a full disk costs the list rather than
-      the song on screen.
 - [ ] **Countersigned:** put in front of 6–8 people for two sessions a week apart. Success is at
       least five creating a second song, reopening the intended one, and recovering after a reload
       with **zero export/import coaching and no lost work**. ❗If people do not return to a second
       song, cloud organisation is premature and R4 should be reconsidered before it is built.
 
-*Estimate: 1–2 weeks, provisional.*
+*Estimate: 1–2 weeks, provisional. Actual: 2026-08-05.*
 
 ---
 
 ### R2 — The mixer, narrowly ✅ SIGNED OFF 2026-08-07
 
-**Entry:** R1 signed off. §4 is the brief.
+**Entry:** R1's technical work, not its countersign — recorded rather than waived. §4 is the brief.
 
-❗**Entered on R1's technical work, not on its countersign** — which is a human gate (6–8 people,
-two sessions a week apart) and remains open. Recorded rather than waived: if the countersign comes
-back badly, R2's work sits on a library whose shape may move.
-
-**Work**
-
-- ✅ A **per-track LPF editor** worth using — cutoff **and a sweep**, drawn, with the value legible.
-  Built 2026-08-05; see §4.6.1 item 1 and D15. No schema change was needed for the fixed cutoff or
-  the per-cell overrides; the sweep adds a structure to `Track.lpf`, which `readSong` shapes and
-  `filterKey` compares. **Resonance and the envelope followed as item 2 on 2026-08-06**, with
-  `lpattack` measured and held back for the `equiv`-whitelist reason recorded there.
-- ✅ Per-track `room` and `delay` sends (§4.2). Free, safe under P9, and already in the vocabulary.
-  Built 2026-08-06 as two sliders in the track panel, emitted as scalars. ❗**`0` emits nothing
-  rather than `.room(0)`** — `superdough.mjs:937` gates the whole reverb block on `room > 0` with no
-  default, so a dry track must stay *unconnected* to the bus rather than connected and sending
-  nothing. `delay` takes superdough's own `delaysync` of 3/16 cycle and feedback of 0.5, which are
-  tempo-relative and are also the block's gates, so the amount is the whole control.
-  ❗Adding two fields to `Track` meant editing **five** enumerations of its fields, of which the
-  compiler can only see three: `chainKey` joins fields into a string and `sameTrack` `&&`s
-  comparisons, and both compile fine with one left out — the two failure modes D15 recorded. The
-  guard is `song.test.ts`'s "every field of the mix is accounted for", enumerated from `TrackMix` at
-  runtime so a *future* field with no probe fails by name, and both its negative controls were run.
-- ✅ ❗**Freeze the effect schema**, whether or not the UI exposes it: are effects *values on
-  tracks*, or *named objects with ids, typed parameters and ordered assignments*? This is the whole
-  reason R2 precedes R4. **Decided 2026-08-06 as D16: values on tracks**, no registry and no ids —
-  and `SCHEMA_VERSION` stays at **2**, because nothing about the decision changes a byte and a bump
-  would spend the signal a real migration wants. The escape hatch is measured rather than assumed:
-  item 1 widened `Track.lpf` from a scalar to a structure for one shaper function and no bump, so a
-  later `{ref}` arm is the same size of change.
-- ✅ Define precedence against the **existing per-cell `lpf` override** (`CELL_CONTROLS`, `cellLpf`,
-  emitted with the `LPF_OPEN` fallback). A named shared filter and a per-cell override are two
-  authorities over one value and the rule has to be written down. **Written down as D15**, for the
-  sweep: one authority per track, the step panel declines visibly, and the stored overrides survive
-  the sweep so turning it off gives them back. A *shared* filter is still undecided — that is the
-  schema-freeze item below.
-- ✅ Refuse per-cell `room`/`delay` explicitly, with a test. `model.test.ts`, "§4.2 — neither is a
-  per-cell control, and `CELL_CONTROLS` is where that is enforced": the list is the mechanism (the
-  step panel enumerates it, `clearCellControl` clears from it, `isCustom` marks a corner from it), so
-  the list is what is asserted, plus a cell carrying a smuggled `room` key reaching nothing.
+**Three decisions, and they are the phase.** **D15** one authority per track, so a swept track has no
+per-step `lpf` and the step panel declines *visibly* while keeping the overrides for when the sweep
+goes. **D16** the effect schema is **values on tracks** — no ids, no registry — at `SCHEMA_VERSION`
+**2**. **D17** the price of an `equiv` whitelist add, paid once for `lpattack` and not again for
+`hpf`. Per-cell `room`/`delay` is refused by a test naming §4.2, and **no routing graph was built**;
+§4.4 stands as the reason.
 
 **Signoff**
 
-- [x] The effect schema decision is recorded in `DECISIONS.md` with its rejected alternatives.
-      **D16**, 2026-08-06 — values on tracks; the two rejected shapes are the id registry and the
-      stubbed-empty `effects: {}`.
-- [x] A filter drag under the R0 soak workload produces no `skip query: too late`, measured against
-      R0's baseline. **Run 2026-08-06, Firefox 152, 12 cores: 64 s, 7 cycles, `late 0`, 267 commits,
-      169 parses, every gesture 100% found — `slide 480/480`, `filter 8/8`.** The control runs were
-      *not* repeated and did not need to be: nothing in this change touches the monitor or the
-      cache, and both were signed off under R0 on 2026-08-05.
-      ❗**The first run of this could not be read, and that is the finding.** It came back PASS with
-      `slide 900/900` and 297 parses against R0's 250 — equally consistent with a drag the caches
-      absorb and a drag that never arrives, because `found` is a claim about the *element*, not
-      about the framework agreeing an event happened. `Run.commits` counts `evalDoc` (via the one
-      `stack` no cache can skip) and settles it: **38.1 commits per cycle against ~19 for a cycle
-      with no drag in it.** A gate that cannot distinguish success from a dead instrument is the
-      failure mode this whole soak is built against, and it had one more instance in it.
-      ▸ **The workload is now the one this line describes** (2026-08-06): the cycle
-      opens a track's panel, switches its filter to `sweep`, and drags `resonance` for a second at
-      60 Hz — strictly heavier than the `gain` drag it replaces, since a swept track also redraws
-      `SweepDraw`'s path per commit. Only the run itself is outstanding, and it needs a browser.
-      ❗**Building it found that the drag had never reached the app.** R0's step did
-      `slider.value = x` and dispatched an `input` event; react-dom installs its own `value` setter
-      on every tracked input, so the assignment updates the value tracker as a side effect,
-      `updateValueIfChanged` then answers "nothing changed", and `onChange` is never called. Sixty
-      events a cycle, `found: true` every time, and the app heard none of them — the flattering
-      failure `Outcome.found` exists to catch, through the one door it cannot see. `setValue` calls
-      the *prototype's* setter, which the node's own property shadows. **So R0's soak measured a
-      workload with no drag in it**, and its `late: 0` covers painting, panels, section switches and
-      mutes only. That does not reopen R0's signoff — the positive control proved the monitor, and
-      the parse-count control proved the cache, neither of which depends on the drag — but the drag
-      is unmeasured until this line is ticked, and it is the gesture R0 said was the point.
-- [x] Per-cell `room`/`delay` is refused by a test that names §4.2 as the reason. `model.test.ts`,
-      2026-08-06.
-- [x] No routing graph was built. §4.4 stands as the recorded reason. Confirmed 2026-08-06: every
-      effect R2 shipped is a scalar or a shaper on a `Track`, D16 froze that shape, and nothing in
-      the code has an effect id, a receiver or an assignment order.
-      ❗**One measurement from the drag that bears on §4.1 and is worth carrying into R3.** A track
-      control is an op on the outside of the chain, so it *looked* as though a drag would leave the
-      part's mini string alone and cost nothing after the first commit. It does not: `rowChain`
-      rebuilds the whole chain, mini node included, so **every commit of a drag re-parses every part
-      that track plays** — six in the song document, one in the section document you edit against
-      (`rebuild.test.ts`, both directions pinned). What keeps a 60 Hz drag survivable is
-      `IMMEDIATE_MIN_MS`'s coalescing, not the cache, which is a thinner margin than it reads as.
-      Anything that raises that floor, or adds a continuous control that bypasses it, is a scheduler
-      change rather than a UI one.
-- [x] **Countersigned:** the filter editor is used, by ear, to make something sound better.
-      **Owner, 2026-08-07: "it works as intended and is great."** Note what this gate is and is not
-      — it is one person's ear on the surface §4 argued for, which is the whole question R2 asked
-      (§4.7's first row) and is not answerable by a test. It says nothing about the sweep being the
-      right shape *versus* the per-step lane; §4.6.1 item 4 stays last-or-never on its own terms.
+All boxes ticked, 2026-08-07. **Countersigned:** *"it works as intended and is great."* — *Owner.*
+
+❗**One measurement from the filter drag is a live constraint on everything after it.** A track
+control is an op on the *outside* of the chain, so a drag looks as though it should leave the part's
+mini string alone and cost nothing after the first commit. It does not: `rowChain` rebuilds the whole
+chain, mini node included, so **every commit of a drag re-parses every part that track plays** — six
+in the song document, one in the section document you edit against (`rebuild.test.ts` pins both
+directions). What keeps a 60 Hz drag survivable is `IMMEDIATE_MIN_MS`'s coalescing, **not** the
+cache, which is a thinner margin than it reads as. Anything that raises that floor, or adds a
+continuous control bypassing it, is a scheduler change rather than a UI one.
 
 *Estimate: 2–3 weeks, provisional. Actual: 2026-08-05 → 2026-08-07.*
 
@@ -559,93 +397,32 @@ not falsify it.** The write-up, including what was tried and rejected, is
 [`R3-FINDINGS.md`](R3-FINDINGS.md); the rewritten spec is
 [`specs/collaboration-protocol.md`](specs/collaboration-protocol.md).
 
-**Work**
+**Built.** `SongCommand`, 36 variants, one `command()` door. The record of what it cost — fourteen
+defects across two adversarial review rounds, and the three findings nobody had listed — is in
+[`ROADMAP-HISTORY.md`](ROADMAP-HISTORY.md) and [`R3-FINDINGS.md`](R3-FINDINGS.md).
 
-- ✅ **The protocol spec is rewritten**, not wired up. It addressed `rowId`/`Row`/`Loop` with five
-  commands and predated the part/section/occurrence model entirely.
-- ✅ **Every gesture is a serialisable command** — §6 below, and the bulk of the work. `SongCommand`
-  has 36 variants: 17 structural, 18 cell and part gestures, and `undo`. `App.tsx`'s 18
-  closure routes and 3 bypassing `setSong` calls are gone; there is one `command()` door.
-  ❗§6.1's table said **17** closure routes and the answer was **18** — the tie gesture arrived after
-  the table was written. Third stale count in a week, and the whole argument for §6.3 being a test.
-- ✅ **In-memory authority, two optimistic replicas, deterministic collision script.** 21 scenarios,
-  **no timers** — delivery is a method call, so every ordering is exact rather than usually-one-way.
-- ⏳ **`packages/sequencer-model` is deferred to R4**, with its enabler done and *proved*. See the
-  licence finding below: the edit core no longer links Strudel and now boots in a plain Node process
-  as a test. What remains is a boundary question, not a move — `model.test.ts` and `song.test.ts`
-  verify against the engine, the engine is the app's `runtime.ts`, and `runtime.ts` also holds
-  `FULL_VOCABULARY`, so whether the vocabulary belongs to the model or to the host decides where the
-  package edge falls.
+**Still open, and carried forward rather than closed:**
 
-❗**And a fourth, found by adversarial review *after* 1 400 tests were green: `decide` checked that a
-command's targets existed and never that its result was legal.** Eight defects, every one a *valid*
-command sequence producing an *invalid* document — a forged `undo` writing arbitrary state, a part
-assigned to the wrong track, `sound`/`pitched` through `track.update` because the type is erased
-before the wire, unclamped `row.length` and `song.setBase`, `gain: NaN`, a sweep shape that is not a
-signal, and `recover` re-applying commands the snapshot already held. The last mints **duplicate
-ids**, so `track.add` gave two tracks sharing an orbit — O8, the hazard P9 exists to prevent.
-`checkSong` now runs inside `decide`; the rest are clamps. **The property tests could not have found
-any of them**, because none was asking whether the model should have been asked, which is the
-argument for review as a separate act rather than more tests.
-❗**A second review, of the fixes, found six more** — a filter applied to a command with no call
-sites while the door in use went unguarded, a validator that locked a room out for good, and a
-tightening that made a saved song unopenable through the autosave. **Two rounds, fourteen defects:
-writing a guard is about as error-prone as writing the thing it guards**, and one of the fixes' own
-compile-time checks was inert until its negative control was run. `R3-FINDINGS.md` §§5.10–5.13.
+- ⏳ **`packages/sequencer-model`**, with its enabler done and *proved*: the edit core no longer links
+  Strudel and boots in a plain Node process as a test. What remains is a boundary question, not a
+  move — `model.test.ts` and `song.test.ts` verify against the engine, the engine is the app's
+  `runtime.ts`, and `runtime.ts` also holds `FULL_VOCABULARY`, so whether the vocabulary belongs to
+  the model or to the host decides where the package edge falls. ❗Deferred again at R4: the only
+  file that would move is `apps/server/src/core.ts`, so the extraction buys nothing until a second
+  consumer exists.
 
-**The three findings that were not on anyone's list**
-
-- ❗**A pure function that mints an id is not deterministic, and `evolve` must be.** Nine sites in
-  `song.ts` mint — painting into a section where a track has no part *creates* one. Two replicas
-  applying the same gesture produced two documents while every structural comparison called them
-  equal. Fixed with a **seed carried in the command** (`Ids`/`seededIds`) rather than an
-  authority-minted id returned in the event, because an authority-minted id changes the identity of
-  the thing you just painted into when the acknowledgement lands, taking any selection, open panel
-  or undo entry pointing at it.
-- ❗**Every `@strudel/*` package and `superdough` are AGPL-3.0-or-later**, and a server linking them
-  engages §13's network clause — a different obligation from the client-side distribution D6 parked,
-  and one that did not exist when D6 was written. `euclidOnsets` was the single edge pulling the
-  engine into `decide`'s import closure.
-- ❗**2 144 of 2 144.** `euclid.ts` delegated to the engine because a hand-written Bjorklund had
-  disagreed at `(2,5)` and `(4,9)`. Re-measured over every reachable `(k, n)`, an independent
-  implementation agrees **exactly**, those two included, with no rotation slack. The old one was
-  buggy, not a different defensible reading. `euclid.ts` is now pure, `euclid.test.ts` diffs all
-  2 144 against the engine every run with a sensitivity control, and the edit core links nothing but
-  `@cimbaloop/loopgraph`.
+❗**Two constraints from R3 bind everything after it, and both are easy to undo by accident.**
+**A command is untrusted input, and checking its targets is not checking its result** — `checkSong`
+runs inside `decide`, compared against the base so a pre-existing problem cannot lock a room out, and
+the numbers that a validator cannot judge are clamped. **A pure function that mints an id is not
+deterministic, and `evolve` must be** — the seed is carried in the command, and the guard is that
+every id in a result which was not in the base must contain it.
 
 **Signoff**
 
-- [x] Every gesture has a command, an event, and an end-to-end test. §6's completeness gate passes.
-      **36 commands × 5 properties in `commands-cover.test.ts`**, whose table is a
-      `Record<SongCommand['kind'], …>` — a variant with no row does not compile, and neither does one
-      with no `applyCommand` case. Plus `commands.test.ts`'s comment-stripped source scan, whose
-      forbidden set is *enumerated* from `model.ts` and `song.ts` at run time (every export returning
-      `Loop` or `Song`) rather than listed. ❗Its first run found a hole in itself: it read
-      `export function` only, so `starterSong` — an arrow — was invisible, and with it any future
-      mutator written that way. Both declaration forms now, plus a test that every exported arrow
-      carries a return annotation, since one without is unreadable to any regex.
-      §6.3's mandated negative controls were run and restored — see `R3-FINDINGS.md` §5.6.
-- [x] The deterministic collision script converges, with rejection and reconnect exercised.
-      **`collab.test.ts`, all ten of §11's scenarios plus undo.** Negative controls: removing the
-      replica's rebase reddens 11 of 21; removing the authority's idempotence check reddens exactly
-      the lost-acknowledgement scenario.
-- [x] Two replicas driven by a scripted collision produce **hap-identical** documents, not merely
-      structurally equal ones. **Five documents compared, not two** — the authority's, both replicas'
-      `confirmed` and both replicas' `visible` — by haps **plus `cps` plus each layer's id, name,
-      orbit and mute**, since tempo is not recoverable from a hap query and a muted layer evaluates
-      to silence. The comparison has its own negative control, because a fingerprint that cannot fail
-      is the `Outcome.found` failure one layer over.
-      ❗**This line's "not merely" is wrong and the gate no longer follows it.** Hap-identity is not
-      *stronger* than structural equality, it is **different**: track order is a reading order (P9
-      put the orbit on the track so that it could be), so are section names, hues and part ids, and
-      all of them are inaudible. Deleting the `track.order` event passed 40 randomised seeds. The
-      gate asserts **both** — structure is what convergence means, the fingerprint catches a
-      structural comparison written too laxly. Found by a negative control, `R3-FINDINGS.md` §5.7.
-- [x] **Beyond what was asked:** 40 seeded runs × 24 randomly interleaved commands, drawn against
-      each replica's own *visible* document, all converge — ~960 accepted and >40 refused, counted,
-      because a randomised test that generates nothing passes.
-- [x] The rewritten protocol spec matches what was built. Its §12 lists the 21 scenarios and its §13
-      marks the two acceptance criteria that remain R4's (a real socket, and credentials).
+- [x] All technical boxes ticked 2026-08-07 — the completeness gate, the collision script, five
+      documents compared by structure **and** by haps, and 40 seeded randomised runs with their
+      accept/reject counts asserted. Detail in [`ROADMAP-HISTORY.md`](ROADMAP-HISTORY.md).
 - [x] ❗**The wire is crossed, and this box is no longer blocked** (2026-08-07). Two genuinely
       separate browsers, one relay, one song: *"edits come over immediately … playing the music on one
       instance and editing on the other and my changes make it through without any delay."* — *Mattias.*
@@ -703,12 +480,28 @@ the browser, which is not a place to keep the only copy of somebody's work.
 **Entry:** R3 signed off, so both the schema (R2) and the command vocabulary (R3) have stopped
 moving. That is the whole argument for this order.
 
-❗**R3's countersign cannot be given before this phase exists** — it needs two browsers and a relay,
-and the transport is deliberately unimplemented. So R4 is entered on R3's *technical* work, recorded
-here rather than waived, exactly as R2 was entered on R1's. If the countersign comes back badly the
-protocol moves, and everything built here sits on it.
+R4 was entered on R3's *technical* work, recorded rather than waived, exactly as R2 was entered on
+R1's. ▸ The relay has since crossed the wire, so what is left of R3's countersign is two people and
+twenty minutes rather than a missing transport. If it comes back badly the protocol moves, and
+everything built here sits on it.
 
 **Work**
+
+- ❗**Identity: anonymous by default, named by choice.** Owner's call, 2026-08-07 — two variants are
+  required, for school use and for named use, and they are **one mechanism**: `actor_id` stays the
+  durable key and only what stands behind it changes.
+  - **Anonymous** — a per-session id plus a room-local display name, *assigned* rather than typed if
+    the moderation surface is to be zero. No account, no PII, no consent flow.
+    ❗**This is the default and it must be built first.** Under-13s plus a Google sign-in is a school
+    data-protection question; a mode that collects nothing avoids it rather than answering it. Built
+    second, anonymous ends up defined as "named with the name blanked out", which leaks — session
+    ids, log rows, `updatedAt`.
+  - **Named** — Google sign-in; `actor_id` becomes the account id and the log gets real names.
+  - ❗**A display name is untrusted input, exactly like a project id** — charset, length, and checked
+    at the authority rather than at the renderer, because the renderer is not the only reader.
+  - ❗**Today a client may assert any `actor_id`.** That is honest under a shared-token perimeter and
+    dishonest the moment the log is evidence about who broke the chorus. This is the point at which
+    the permission matrix below stops being optional.
 
 - ❗**Decide where the package boundary falls, first.** R3 deferred `packages/sequencer-model` with
   its enabler proved (the edit core links no AGPL code and boots in plain Node) and one question
@@ -744,10 +537,89 @@ after there is evidence anyone wants the room.
       documents the backup command and says out loud that documenting it is not the drill.
 - [ ] **Countersigned:** two accounts share a private project asynchronously without either losing work.
       Blocked on accounts. ❗**R3's countersign, which this phase existed to unblock, is not** — the
-      relay runs and two browsers converge, so it is now a human gate needing one person, two
-      browsers and a session.
+      relay runs and two browsers converge live (2026-08-07), so what is left of it is a human gate
+      needing **two people**, two browsers and twenty minutes.
 
 *Estimate: 4–6 weeks, provisional.*
+
+---
+
+### R4.5 — Playing together, before accounts
+
+**Entry:** the relay runs and two browsers converge live (2026-08-07).
+
+❗**Deliberately not gated on R4's accounts half, and the reason is not impatience.** None of the
+three items below needs to know who anybody is, all three improve the sessions happening *now*, and
+one of them gets permanently more expensive with every day it is not built. Sequencing them behind a
+Google sign-in would be sequencing them behind the largest design surface left in the plan.
+
+The numbering is `.5` rather than a renumber because R0–R5 are cited by name from the source and from
+four other documents.
+
+**Work**
+
+1. ❗**The event log has to record what was *done*, not only what changed — and this one is first.**
+   `project_event` already stores `actor_id`, `command_id`, `events` and `committed_at` per sequence,
+   in the same transaction as the head, so **authorship is already durable**. What is missing is the
+   command. `decide` is apply-then-diff and an event carries a whole entity, so the tail says what the
+   document *became* and structurally cannot say "Sam nudged the hat". Add `command TEXT` beside
+   `command_id`.
+   ❗**It is the cheapest item here and the only one that rots.** Every batch committed before the
+   column exists is permanently unreadable as history — the information was never written down, so no
+   later feature recovers it. Do this first whatever else slips.
+   ❗**Storing a command must not create a second way to run one.** What is stored has already passed
+   `decide`, so it is validated input; reading it back for display is a *rendering* question. Nothing
+   may re-apply a stored command. That is D12 one layer out and it is the R3 lesson verbatim.
+2. **A remote edit has to be visible.** Measured 2026-08-07: `loop.css` has **five** `transition`
+   declarations (70 ms cell fill, 110 ms playhead sweep, two 120 ms focus rings, one 120 ms chip) and
+   **one** `@keyframes` — `pulse`, the boot spinner — all under a `prefers-reduced-motion` kill
+   switch. Nothing distinguishes a peer's edit from your own; it arrives as a plain re-render.
+   ❗**That is a correctness gap, not missing polish.** It is the same family as *a gesture that
+   silently declines is indistinguishable from a broken one*: **a change you did not make and did not
+   see is worse than one that did not happen**, because you will act on a document you believe you
+   know.
+   - The input exists. `session.ts` already knows a batch was remote (`batch.actorId !== this.actorId`)
+     and the events name the entities they touched.
+   - ❗**CSS, never per-frame React state.** The playhead lesson verbatim — report the fact, let CSS
+     interpolate. A class added on the commit that applies the batch, removed on `animationend`. A
+     `requestAnimationFrame` highlight spends the scheduler's thread on decoration and P1 is what
+     pays for it.
+   - Colour derived from `actor_id` by hash, **not from join order**, or everybody's colour changes
+     when one person leaves.
+   - ❗`prefers-reduced-motion` must degrade to something still *visible* — a static outline that
+     persists a second, not nothing. Noticing is the entire feature.
+3. **A sync button — shared phase, on request.** Asked for as: on a call together, hearing the same
+   bar at the same time so that "that drum beat needs more MEAT" refers to something.
+   ❗**Tempo is already shared and phase is not.** `cps` is a field on the song, so two instances run
+   at the same *rate* by construction. But `Cyclist.start()` sets `num_cycles_at_cps_change = 0` and
+   `lastEnd = 0` (`cyclist.mjs`), so **cycle 0 is the moment you pressed play** — two people starting
+   four seconds apart are four seconds out for ever, and nothing in the system ever converges them.
+   - Offset estimation is Cristian's algorithm over the socket that is already open:
+     `offset = ((t1−t0) + (t2−t3))/2`. Milliseconds, orders of magnitude below audible.
+   - Applying it is either a restart at a computed shared boundary (simple, costs a gap in the audio)
+     or a shift of the pattern by `.late(δ)` (gapless) — the same operation seen from either end.
+     ❗`late` is **not** in `FULL_VOCABULARY`; check before assuming the gapless route is free.
+   - ❗**A button, not a service, and the reason is drift.** Two audio clocks are two crystals.
+     Continuous sync means something trimming playback rate against a reference, which is a
+     materially larger machine and a new way for the music to stop. A press when it feels off costs
+     nothing and cannot fight the scheduler.
+   - **Not a problem: a call's audio delay.** Each person hears their own local render, so equal cycle
+     position means the same bar; only the conversation is late.
+
+**Signoff**
+
+- [ ] A batch's command is stored, and a room's history is readable as "who did what, when" rather
+      than as a diff. ❗Plus a test that nothing re-applies a stored command.
+- [ ] **A remote edit is noticed by someone who was not told one was coming.** That is the gate —
+      not "an animation plays", which is a claim about the stylesheet.
+- [ ] The flash costs no dropped ticks: R0's soak run **with a peer feeding it**. ❗The monitor has
+      never run with a second browser attached, so this is also the first measurement of a remote
+      edit against a running scheduler — currently an ear, not a count.
+- [ ] Two instances sync to a **stated tolerance, measured and recorded** — not "sounds right".
+- [ ] **Countersigned:** two people on a call, one press of sync, and the conversation is about the
+      music rather than about who is hearing what.
+
+*Estimate: 1–2 weeks, provisional.*
 
 ---
 
@@ -757,6 +629,10 @@ after there is evidence anyone wants the room.
 
 **Work:** the same authority behind Socket.IO, atomic Postgres commit, presence, attribution,
 reconnect, visible conflict handling, session checkpointing.
+
+▸ **R4.5 takes the parts of presence and attribution that do not need identity.** What is left here
+is the part that does: a **roster** rather than a count (Invariant 10 keeps it out of the event log),
+live "who is editing this track", and attribution surfaced under real names.
 
 **Signoff**
 
@@ -773,11 +649,15 @@ reconnect, visible conflict handling, session checkpointing.
 
 ## 6. Commands: every action, end to end
 
-This is a hard requirement on R3 and the reason R3 has its own weeks.
+▸ **Delivered by R3.** Like §4, this stays at these numbers because the source cites it by section —
+`commands.ts` §6, `authority.ts` §6.2, `commands.test.ts` §6.3, `collaboration-protocol.md` §6.1 —
+and §6.2's six assertions are still the contract every *new* command owes. The gap counted in §6.1 is
+closed; it is kept because §6.1's own number was **wrong** (17 against a real 18), which is the
+argument §6.3 exists to make.
 
-### 6.1 The gap, counted
+### 6.1 The gap, counted — ▸ closed by R3, and the count was wrong
 
-`App.tsx` today:
+`App.tsx` before R3:
 
 | Route | Count | Serialisable? |
 |---|---:|---|
@@ -818,10 +698,14 @@ The assertions, in order:
    resolver-shaped command: a tie is a *request* the model truncates, a note drag *deletes* what it
    crosses, and any cell edit *drops the row's Euclidean spelling*. A command that records only what
    was asked for diverges from one that records what happened.
-5. **The result is hap-identical**, not merely structurally equal. `SONG-MODEL.md` Stage 1 learned
-   that hap equality alone is not enough either — so this is haps **plus** `cps` **plus** layer
-   id/name/orbit/mute, since `setcps` is not recoverable from haps and a muted layer evaluates to
-   silence.
+5. **The result is hap-identical** — haps **plus** `cps` **plus** layer id/name/orbit/mute, since
+   `setcps` is not recoverable from haps and a muted layer evaluates to silence.
+   ❗**This line used to read "not merely structurally equal", and R3 proved that wrong.** Hap
+   identity is not *stronger* than structural equality, it is **different**: track order is a reading
+   order (P9 put the orbit on the track so that it could be), and so are section names, hues and part
+   ids — all inaudible. Deleting the `track.order` event passed 40 randomised seeds against the
+   fingerprint alone. **Assert both.** Structure is what convergence means; the fingerprint catches a
+   structural comparison written too laxly. Found by a negative control, `R3-FINDINGS.md` §5.7.
 6. **Undo.** The command's inverse, applied after intervening remote events, produces a defensible
    state. §4.3 of the product brief is explicit that a command is not its own inverse and must
    carry the prior state of what it touched.
@@ -845,18 +729,28 @@ a test per command", it is **a gate that fails when a command has no test**:
 
 ## 7. Open decisions this roadmap does not close
 
-1. **The effect schema shape** — values on tracks, or named objects with assignments (§4.5). R2
-   decides it; it is listed here because it is the single decision with the widest blast radius.
-2. Whether `djf` is offered at all, given §4.3's leak.
-3. `SONG-MODEL.md` §11's open decisions **3** (structural edits mid-play re-map absolute time), 5
+~~1. The effect schema shape~~ — **closed as D16**, values on tracks, 2026-08-06.
+
+1. Whether `djf` is offered at all, given §4.3's leak.
+2. `SONG-MODEL.md` §11's open decisions **3** (structural edits mid-play re-map absolute time), 5
    (per-section `base`), 6 (per-section key), 7 (shared-part UI), 8 (audition a section against the
-   song). Decision 3 became *reachable* when the song model shipped and is the one most likely to
-   be forced by R3.
-4. `COLLABORATIVE-SEQUENCER.md` §14's fourteen, none of which are closed here — this document
+   song). ▸ Decision 3 was *not* forced by R3 and is still open; it becomes much harder to avoid once
+   two people are arranging at once.
+3. `COLLABORATIVE-SEQUENCER.md` §14's fourteen, none of which are closed here — this document
    orders work, it does not choose a provider or a licence.
-5. **D6 and the corpus.** The public-publishing direction in the product brief and the
+4. **D6 and the corpus.** The public-publishing direction in the product brief and the
    closed-source PoC guardrail in `CLAUDE.md` are in tension, and the vendored `corpus/` must not
-   ship. Owed before anything is public, i.e. before R4's exit.
-6. The **`packages/loopgraph` disposition.** It is the only code `CLAUDE.md` calls "the only code
+   ship. Owed before anything is public. ❗**Sharpened by R4:** every `@strudel/*` package and
+   `superdough` are AGPL-3.0-or-later, so a *server* linking them engages §13's network clause, which
+   is a different obligation from the client-side distribution D6 parked. The relay avoids it today
+   only because R3 removed the last such edge from the edit core; a transitive import test holds it
+   there.
+5. The **`packages/loopgraph` disposition.** It is the only code `CLAUDE.md` calls "the only code
    with a future", written for a game the product brief supersedes. `equiv/` grades player input
    against a target; nothing in R0–R5 needs that. Decide what it is for, or decide it is dormant.
+6. **`score()`'s retrospective deadline** (`equiv.md` §7.6). `observe` runs the query to completion
+   and *then* checks the clock, so the budget cannot bound spending — it only converts an answer
+   already paid for into a `0`. Under P1 a GC pause mid-solve reports the player at 0%, driving the
+   P4 ghost to full volume, with no diagnostic, because `limitDiagnostic` mints one only for
+   `hapCount`. Left alone deliberately: §1's diagnostic codes are a closed set and §7.6's budget is
+   spec'd, so this is a governed change rather than a fix to slip into a transport commit.
