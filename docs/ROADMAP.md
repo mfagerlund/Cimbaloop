@@ -31,9 +31,9 @@ They are **R4.5**, ahead of accounts, because none of them needs to know who any
 
 | | | |
 |---|---|---|
-| **History** | The log records *what was done*, not only what changed — a `command` column beside `command_id` | R4.5 ▸ do first, it is the only one that rots |
-| **Visible edits** | A peer's change flashes in that peer's colour; today nothing distinguishes it from your own | R4.5 |
-| **Shared phase** | A sync button, so two people on a call hear the same bar | R4.5 |
+| **History** | The log records *what was done*, not only what changed — a `command` column beside `command_id` | R4.5 ▸ durable half built 2026-08-07, no viewer |
+| **Visible edits** | A peer's change flashes in that peer's colour; today nothing distinguishes it from your own | R4.5 ▸ built 2026-08-07 |
+| **Shared phase** | A sync button, so two people on a call hear the same bar | R4.5 ▸ built 2026-08-07 |
 
 ## 2. How this order was arrived at
 
@@ -599,7 +599,11 @@ four other documents.
      when one person leaves.
    - ❗`prefers-reduced-motion` must degrade to something still *visible* — a static outline that
      persists a second, not nothing. Noticing is the entire feature.
-3. **A sync button — shared phase, on request.** Asked for as: on a call together, hearing the same
+3. ▸ **BUILT 2026-08-07. Measured against a real socket and against two simulated peers; not yet
+   heard by two people.** `sync.ts` is the pure half, `time` is a fourth socket event that needs no
+   room, `CollabSession.syncClock` takes five round trips, and `Engine.setPhase` applies the shift.
+   The **gapless** route was taken.
+   **A sync button — shared phase, on request.** Asked for as: on a call together, hearing the same
    bar at the same time so that "that drum beat needs more MEAT" refers to something.
    ❗**Tempo is already shared and phase is not.** `cps` is a field on the song, so two instances run
    at the same *rate* by construction. But `Cyclist.start()` sets `num_cycles_at_cps_change = 0` and
@@ -607,17 +611,36 @@ four other documents.
    four seconds apart are four seconds out for ever, and nothing in the system ever converges them.
    - Offset estimation is Cristian's algorithm over the socket that is already open:
      `offset = ((t1−t0) + (t2−t3))/2`. Milliseconds, orders of magnitude below audible.
+     ▸ **Five round trips, and the one believed is the *quickest*, not the average.** Delay is
+     bounded below and unbounded above, so a mean is dragged by every queued packet and never pulled
+     back. The bound on the estimate is **half the round trip** of that sample, and that is the
+     number the button shows.
    - Applying it is either a restart at a computed shared boundary (simple, costs a gap in the audio)
      or a shift of the pattern by `.late(δ)` (gapless) — the same operation seen from either end.
      ▸ **Checked 2026-08-07: `late` IS in the vocabulary** (`runtime.ts:67`, `core.late`), so the
      gapless route is open and needs no whitelist change. This line previously said the opposite as
      a thing to verify; it was verified and it was wrong.
+     ▸ **δ is constant in time, which is what makes one measurement enough** — the local cycle
+     position and the canonical one advance at the same `cps`, so their difference does not move. It
+     moves only as the two *clocks* diverge, which is drift.
+     ▸ ❗**The shift lives in the engine, never in the document.** The document is shared: a `late`
+     written into it would send one person's clock correction to everybody, and the source readout
+     would describe this machine rather than this music.
+     ▸ ❗**Reduced against `period()`, not against the section's length.** `songDoc` ribbons every
+     entry so the arrangement's period *is* its length, but `sectionDoc` does not — **a row shorter
+     than the grid is polymetric**, one click away, and reducing against the wrong modulus leaves two
+     peers on the same beat of different bars. That is a correction that looks applied and is not.
    - ❗**A button, not a service, and the reason is drift.** Two audio clocks are two crystals.
      Continuous sync means something trimming playback rate against a reference, which is a
      materially larger machine and a new way for the music to stop. A press when it feels off costs
      nothing and cannot fight the scheduler.
    - **Not a problem: a call's audio delay.** Each person hears their own local render, so equal cycle
      position means the same bar; only the conversation is late.
+   - ▸ **A tempo change invalidates a sync, and nothing else does.** The canonical position is
+     server-seconds × `cps` over a number around 1.8 × 10¹², so a different `cps` moves it by an
+     amount unrelated to the old one while the local cyclist carries on smoothly. The readout is
+     dropped when `cps` moves rather than left standing as a number that has quietly stopped being
+     true.
 
 **Signoff**
 
@@ -629,6 +652,14 @@ four other documents.
       never run with a second browser attached, so this is also the first measurement of a remote
       edit against a running scheduler — currently an ear, not a count.
 - [ ] Two instances sync to a **stated tolerance, measured and recorded** — not "sounds right".
+      ▸ **Half done, and the open half is the word *instances*.** What is measured: over a real
+      socket the estimate is asserted to lie inside the tolerance it reports (machine-independent —
+      with one clock the true offset is zero and both one-way delays are non-negative, so
+      `|(a−b)/2| ≤ (a+b)/2` however slow the box is); and two simulated peers who pressed play 3.517 s
+      apart, corrected only against the server and never against each other, render **hap-identical**
+      output at the same instant — over a one-bar loop and over a three-bar polymetric one, each with
+      its own negative control. What is *not* measured is two browsers on two machines, where the
+      round trip is a network rather than a loopback and the two audio crystals are genuinely two.
 - [ ] **Countersigned:** two people on a call, one press of sync, and the conversation is about the
       music rather than about who is hearing what.
 

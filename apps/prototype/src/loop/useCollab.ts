@@ -21,6 +21,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SongCommand } from './commands.ts';
 import { NO_TOUCHES } from './presence.ts';
 import { CollabSession, type SessionState } from './session.ts';
+import type { ClockSync } from './sync.ts';
 import { socketTransport } from './transport.ts';
 
 /** What the editor sees when there is no server configured at all. */
@@ -54,6 +55,11 @@ export interface Collab extends SessionState {
   undo: () => boolean;
   /** Join again — for the caller that has just created the project the join could not find. */
   retry: () => void;
+  /**
+   * Measure this browser's clock against the server's — `sync.ts`. `null` when there is no socket to
+   * ask, which is the honest answer rather than a zero offset dressed up as a measurement.
+   */
+  sync: (rounds?: number) => Promise<ClockSync | null>;
 }
 
 export function useCollab({ url, token, projectId }: CollabOptions): Collab {
@@ -89,9 +95,18 @@ export function useCollab({ url, token, projectId }: CollabOptions): Collab {
   );
   const undo = useCallback((): boolean => session.current?.undo() ?? false, []);
   const retry = useCallback((): void => session.current?.retry(), []);
+  const sync = useCallback(
+    // ❗`session.current` is read at the click, not captured at render — the same reason `send` is a
+    // ref read. This one additionally *awaits*, so the session it resolves against is the one that
+    // was live when it started; a room change between the press and the reply resolves the old
+    // session's promise, and the caller applies a correction measured against a clock it is no
+    // longer keeping. Harmless — the clock is the same clock — and worth knowing it was considered.
+    (rounds?: number): Promise<ClockSync | null> => session.current?.syncClock(rounds) ?? Promise.resolve(null),
+    [],
+  );
 
   return useMemo(
-    () => ({ ...state, enabled: url !== null, send, undo, retry }),
-    [state, url, send, undo, retry],
+    () => ({ ...state, enabled: url !== null, send, undo, retry, sync }),
+    [state, url, send, undo, retry, sync],
   );
 }

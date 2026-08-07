@@ -460,6 +460,55 @@ describe('the perimeter', () => {
 });
 
 /**
+ * The clock — `ROADMAP.md` R4.5 item 3, over a real socket.
+ *
+ * ❗**The two clocks here are the same clock**, since the server is in this process. That is a
+ * limitation for measuring an *offset* and it is exactly what is wanted for measuring the **bound**:
+ * the true offset is known to be zero, so an estimate that strays outside its own stated tolerance
+ * is a defect the test can see. That relationship is the one thing R4.5's signoff asks to be stated,
+ * and it is asserted rather than described.
+ */
+describe('the clock', () => {
+  test('the estimate stays inside the tolerance it reports', async () => {
+    const rig = await start();
+    const song = await seed(rig, 'clocks');
+    const session = open(rig, song.projectId);
+    await until(session, (s) => s.status === 'live', 'never joined');
+
+    const sync = (await session.syncClock())!;
+    expect(sync).not.toBeNull();
+    expect(sync.samples).toBe(5);
+    // ❗Machine-independent by construction: with one clock the true offset is 0, and both one-way
+    // delays are non-negative, so |(a−b)/2| ≤ (a+b)/2 holds however slow the box is. A threshold in
+    // milliseconds here would have made this a test of the machine — the mistake `revalidate.test.ts`
+    // was carrying until R4.
+    expect(Math.abs(sync.offsetMs)).toBeLessThanOrEqual(sync.toleranceMs);
+    expect(sync.toleranceMs).toBe(sync.roundTripMs / 2);
+  });
+
+  test('asking the time needs no room, because a clock is not project state', async () => {
+    const rig = await start();
+    const raw = socketRaw(rig.url);
+    await raw.connected;
+    // Deliberately no `join` first. Every other message on this socket answers "join a project
+    // first"; this one must not, or "what time is it" fails for reasons that are not about time.
+    const reply = (await raw.call('time', {})) as { ok: boolean; t1: number; t2: number };
+    raw.close();
+    expect(reply.ok).toBe(true);
+    expect(reply.t2).toBeGreaterThanOrEqual(reply.t1);
+  });
+
+  test('a session with no connection reports no measurement rather than a zero offset', async () => {
+    const rig = await start();
+    const song = await seed(rig, 'gone');
+    const session = open(rig, song.projectId);
+    await until(session, (s) => s.status === 'live', 'never joined');
+    session.close();
+    expect(await session.syncClock()).toBeNull();
+  });
+});
+
+/**
  * A bare socket, for the messages a well-behaved client would never send.
  *
  * ❗`socketTransport` cannot produce them — it builds its envelopes from typed values — which is

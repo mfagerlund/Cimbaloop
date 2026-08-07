@@ -3110,6 +3110,7 @@ kbd {
 }
 
 .room__leave,
+.room__sync,
 .room__copy {
   height: 1.25rem;
   padding: 0 0.35rem;
@@ -3122,9 +3123,24 @@ kbd {
 }
 
 .room__leave:hover,
+.room__sync:hover,
 .room__copy:hover {
   border-color: var(--lit);
   color: var(--ink);
+}
+
+/**
+ * ❗**Sync is disabled before the first press of play, so it needs a disabled look.** A control that
+ * declines invisibly is indistinguishable from a broken one — the rule the step panel's chord buttons
+ * shipped without, and the reason `css.test.ts` now fails any `disabled=` element whose classes have
+ * no `:disabled` rule. `:hover` still matches a disabled element, so the hover has to be undone too
+ * or the button lights up under the pointer and does nothing.
+ */
+.room__sync:disabled,
+.room__sync:disabled:hover {
+  border-color: var(--line);
+  color: var(--ink-faint);
+  cursor: default;
 }
 
 /**

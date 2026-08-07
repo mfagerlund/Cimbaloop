@@ -112,6 +112,23 @@ export interface Engine {
    * music; it is an edit to whether you can hear it.
    */
   setDoc(doc: Doc, urgent?: boolean): void;
+  /**
+   * Shift the playing pattern by a number of cycles — `loop/sync.ts`, `ROADMAP.md` R4.5 item 3.
+   *
+   * ❗**Here rather than in the document, and that is not a placement preference.** The document is
+   * *shared*: a shift written into it would be sent to everybody, so one person's clock correction
+   * would become everybody's, and the source readout would show a `.late()` that describes this
+   * machine rather than this music. A phase correction is a fact about one browser's audio clock. It
+   * belongs to the thing that owns that clock.
+   *
+   * Applies immediately and to every document after it. There is no gap: this is `late` on the
+   * pattern, not a scheduler restart — the alternative `ROADMAP.md` lists, which genuinely does
+   * return the cyclist to cycle 0 and costs silence to do it. The music *jumps*, because moving to
+   * somebody else's bar is a jump; it does not stop, and P1 is about the second thing.
+   */
+  setPhase(cycles: number): void;
+  /** The shift currently applied, in cycles. `0` when nothing has been synced. */
+  phase(): number;
   setSwapMode(mode: SwapMode): void;
   swapMode(): SwapMode;
   setCps(cps: number): void;
@@ -148,6 +165,16 @@ export async function boot(runtime: Runtime, events: EngineEvents = {}): Promise
   let pendingTimer: ReturnType<typeof setTimeout> | null = null;
   let pendingDoc: Doc | null = null;
   let requestedAt = 0;
+  /** Cycles, from `setPhase`. See the interface. */
+  let phase = 0;
+  /**
+   * The newest document handed in, so `setPhase` has something to re-commit.
+   *
+   * ❗Not a second source of truth about what is playing — it is the same object `pendingDoc` or the
+   * coalescer is already holding, kept because a phase change has to re-apply *whatever is current*
+   * and the caller has no reason to hand it in again.
+   */
+  let lastDoc: Doc | null = null;
 
   const nowMs = () => performance.now();
 
@@ -172,7 +199,13 @@ export async function boot(runtime: Runtime, events: EngineEvents = {}): Promise
       // question to ask at every await in this codebase.
       const at = requestedAt;
       const committedMode = mode;
-      void instance.setPattern(pattern, true).then(
+      // ❗`core.late(δ, pattern)` — the standalone export applied to the pattern, never
+      // `pattern.late(δ)`. D12's third escape is that indexing the receiver lets the prototype chain
+      // pick the implementation, and `applyOp` was rewritten to avoid exactly this shape; a second
+      // call site that does it the other way is how a rule stops being one. Same curried form
+      // `eval.ts` uses, and the same operator `songDoc` already emits for `origin`.
+      const playing = phase === 0 ? pattern : core.late(phase, pattern);
+      void instance.setPattern(playing, true).then(
         () => events.onSwap?.(nowMs() - at, committedMode),
         (err: unknown) => events.onError?.(err),
       );
@@ -197,6 +230,7 @@ export async function boot(runtime: Runtime, events: EngineEvents = {}): Promise
     // question is supposed to be settled on, and a metric that is wrong when it is finally wired up
     // is worse than no metric.
     requestedAt = nowMs();
+    lastDoc = doc;
 
     if (urgent) {
       // Nothing queued may outlive an urgent doc: a pending cycle swap or a trailing coalescer
@@ -235,6 +269,16 @@ export async function boot(runtime: Runtime, events: EngineEvents = {}): Promise
 
   return {
     setDoc,
+    setPhase: (cycles) => {
+      if (!Number.isFinite(cycles) || cycles === phase) return;
+      phase = cycles;
+      // ❗Urgent, like the hush and for the same reason. Sync is not an edit to the music, it is an
+      // edit to *when* you hear it, and deferring it to the next cycle boundary would mean the
+      // correction lands up to a whole cycle after the measurement it was computed from — at which
+      // point the number is no longer the one that was measured.
+      if (lastDoc !== null) setDoc(lastDoc, true);
+    },
+    phase: () => phase,
     setSwapMode: (m) => {
       mode = m;
       if (m === 'immediate' && pendingTimer !== null) {
@@ -261,6 +305,11 @@ export async function boot(runtime: Runtime, events: EngineEvents = {}): Promise
       pendingTimer = null;
       // The one field the three other cancellation sites clear and this one did not.
       pendingDoc = null;
+      lastDoc = null;
+      // ❗A stop sets the cyclist's `lastEnd` to 0, so the next start is cycle 0 again and the shift
+      // that aligned the *previous* run describes nothing. Keeping it would be a correction applied
+      // to a clock that no longer exists — silently, since the number would still look measured.
+      phase = 0;
       immediate.cancel();
       instance.scheduler.stop();
     },

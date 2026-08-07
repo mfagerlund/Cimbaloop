@@ -15,6 +15,8 @@
  *    for ever.
  *  - `event(batch)` to the whole room including the sender, `rejected(rejection)` to the sender
  *    alone.
+ *  - `time()` → two server stamps. The fourth, added by R4.5, and the only one that is not about a
+ *    project at all: it needs no room, carries no body and reads nothing. See the handler.
  *
  * ❗**The sender gets its own batch back over the broadcast, not privately**, and `accept` is what
  * makes that safe: a batch at or below `confirmedSequence` moves the document nothing but still
@@ -158,6 +160,22 @@ export function attachIo(http: HttpServer, opts: IoOptions): Server {
       reply({ ok: true });
       if ('sequence' in result) io.to(at.projectId).emit('event', result);
       else socket.emit('rejected', result);
+    });
+
+    // ❗**The clock, and it is the one handler that needs neither a room nor a body.** A peer asks
+    // what time it is so it can put its own phase where everybody else's is (`sync.ts`); the answer
+    // does not depend on which project is open, and making it depend on one would mean "what time is
+    // it" failing for reasons that have nothing to do with time. Still behind the token — the
+    // middleware above has already run — because a clock is a fingerprint of the host and there is
+    // no reason to hand one to a stranger.
+    //
+    // Two stamps rather than one: `t1` on arrival and `t2` on the way out. They are the same
+    // millisecond here, because `DatabaseSync` is why this whole server is one synchronous process
+    // and nothing can interleave between them. Reporting both anyway is what stops the *client's*
+    // estimate from silently assuming it, on the day that stops being true.
+    socket.on('time', (_raw: unknown, ack?: (reply: unknown) => void) => {
+      const t1 = Date.now();
+      (ack ?? ((): void => {}))({ ok: true, t1, t2: Date.now() });
     });
 
     socket.on('leave', () => part(socket));

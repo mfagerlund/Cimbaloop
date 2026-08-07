@@ -43,10 +43,12 @@ import {
   songDoc,
   songFits,
   songFromLoop,
+  songLength,
   songText,
   songVoices,
   starterSong,
 } from './song.ts';
+import { periodOf, phaseShift, syncStale } from './sync.ts';
 import { type PartEdit, type SongCommand, addedSection, addedTrack } from './commands.ts';
 import { fileNameFor, loadSong, readSong, saveSong, serialiseSong } from './storage.ts';
 import { importedProject, renameProject } from './library.ts';
@@ -382,6 +384,59 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
   const fromTheTop = useCallback(() => {
     setOrigin(Math.ceil(engine?.now() ?? 0));
   }, [engine]);
+
+  /**
+   * **Sync** — put this browser's phase where the room's is. `sync.ts` is the whole argument;
+   * `ROADMAP.md` R4.5 item 3 is why it exists. Tempo is shared by construction and phase is shared
+   * by nothing, so two people who pressed play at different moments are apart for ever.
+   *
+   * ❗**Everything after the `await` is read from a ref, not from the closure.** This is the codebase's
+   * standing rule (`engine-swap.test.ts`) applied to a click rather than to a boot: the round trips
+   * take tens of milliseconds, and in that time the song can change, the transport can flip and the
+   * engine can arrive or go. A correction computed against the document that was playing when the
+   * button was pressed is a correction for a pattern that may no longer be the one being shifted.
+   *
+   * ❗**`period()` is called here and not in a `useMemo`.** It walks the IR, and a memo keyed on `doc`
+   * would run it on every keystroke — on the thread the scheduler wakes on, for a number nobody has
+   * asked for. Once per press.
+   *
+   * ❗**Both clocks are read on adjacent lines**, because δ is the difference between them and any
+   * work between the two reads is error in it.
+   */
+  const [synced, setSynced] = useState<{ toleranceMs: number; cps: number } | null>(null);
+  const syncing = useRef({ engine, doc, song, transport, live, sync: collab.sync });
+  syncing.current = { engine, doc, song, transport, live, sync: collab.sync };
+
+  const syncPhase = useCallback(async (): Promise<void> => {
+    const clock = await syncing.current.sync();
+    const now = syncing.current;
+    if (clock === null || now.engine === null) return;
+    // The transport's own length, for the case `period()` cannot answer. Shorter than the truth
+    // aligns the grid and not the bar — a real degradation, and the honest one to fall back to.
+    const fallback =
+      now.transport === 'song'
+        ? songLength(now.song)
+        : (now.song.sections.find((s) => s.id === now.live)?.bars ?? 1);
+    const localCycle = now.engine.now();
+    const localMs = Date.now();
+    now.engine.setPhase(
+      phaseShift({
+        localCycle,
+        localMs,
+        offsetMs: clock.offsetMs,
+        cps: now.song.cps,
+        period: periodOf(now.doc, fallback),
+      }),
+    );
+    setSynced({ toleranceMs: clock.toleranceMs, cps: now.song.cps });
+  }, []);
+
+  // ❗A tempo change is the one edit that invalidates a measured sync — see `sync.ts`. Dropping the
+  // readout is the whole of the fix: a number that has silently stopped being true is worse than no
+  // number, and the button is right there.
+  useEffect(() => {
+    setSynced((s) => (s !== null && syncStale(s.cps, song.cps) ? null : s));
+  }, [song.cps]);
 
   /**
    * ❗**Preload every sample the song can sound.** See `warm` — a sample's first hit is *dropped*,
@@ -850,7 +905,12 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
 
         {/* ❗Beside the song, not in `.transport__stats` — zen hides those, and "you cannot edit
             right now" is the one readout that must not disappear when the chrome does. */}
-        <Room collab={collab} />
+        <Room
+          collab={collab}
+          onSync={syncPhase}
+          canSync={engine !== null}
+          syncedMs={synced?.toleranceMs ?? null}
+        />
       </header>
 
       {/**

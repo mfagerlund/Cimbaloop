@@ -24,6 +24,7 @@
  */
 import { io, type Socket } from 'socket.io-client';
 import type { CommandEnvelope, EventEnvelope, Rejection, Snapshot } from './authority.ts';
+import type { TimeSample } from './sync.ts';
 
 /** What a join hands back: the batches this replica has missed, or a whole document to restart from. */
 export type InitialSync =
@@ -43,6 +44,15 @@ export interface CollaborationTransport {
   onRejection(fn: (rejection: Rejection) => void): Unsubscribe;
   /** Presence, and nothing durable — invariant 10. A count, not a roster. */
   onPeers(fn: (count: number) => void): Unsubscribe;
+  /**
+   * One clock round trip — `sync.ts`.
+   *
+   * ❗**Needs no room, and deliberately so.** A clock is not project state: it is the same clock
+   * whichever song is open, and requiring a join would make "what time is it" fail for exactly the
+   * reasons that have nothing to do with time. It is still behind the token, because everything on
+   * this socket is.
+   */
+  sample(): Promise<TimeSample>;
   close(): void;
 }
 
@@ -145,6 +155,16 @@ export function socketTransport(opts: TransportOptions): CollaborationTransport 
     },
     onPeers(fn) {
       return on<{ count: number }>('peers', (p) => fn(p.count));
+    },
+    async sample() {
+      // ❗`Date.now()` on both ends, not `performance.now()`. The offset this produces is applied to
+      // `Date.now()` later, so the two have to be the same timebase; a monotonic clock with no epoch
+      // measures the round trip beautifully and cannot be compared with anything the server said.
+      // Browser coarsening costs a millisecond or so, three orders of magnitude below audible.
+      const t0 = Date.now();
+      const reply = await emit('time', {});
+      const t3 = Date.now();
+      return { t0, t1: reply['t1'] as number, t2: reply['t2'] as number, t3 };
     },
     close() {
       socket.close();

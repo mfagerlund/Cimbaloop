@@ -32,6 +32,7 @@ import { type SongEvent, invert } from './events.ts';
 import { type Touches, NO_TOUCHES, touch } from './presence.ts';
 import { type Replica, accept, newReplica, recover, reject, submit } from './replica.ts';
 import { type Song, newId, newSeed } from './song.ts';
+import { type ClockSync, type TimeSample, clockSync } from './sync.ts';
 import { type CollaborationTransport, type InitialSync, TransportError } from './transport.ts';
 
 export type SessionStatus = 'connecting' | 'live' | 'offline' | 'failed';
@@ -166,6 +167,12 @@ export class CollabSession {
 
   close(): void {
     for (const off of this.off) off();
+    // ❗Set here as well as in `onClose`, because the listeners have just been removed: closing the
+    // socket no longer tells this object anything, so a session that did not record its own shutdown
+    // would go on believing it was connected for ever. Nothing needed that until `syncClock`, which
+    // is the first method that *asks* the socket a question rather than pushing one at it — and on a
+    // dead socket the question is five timeouts long.
+    this.connected = false;
     this.transport.close();
   }
 
@@ -253,6 +260,33 @@ export class CollabSession {
       return false;
     }
     return true;
+  }
+
+  /**
+   * Measure this machine's clock against the server's — `sync.ts`, `ROADMAP.md` R4.5 item 3.
+   *
+   * Returns `null` when the socket is down, which is a real answer: there is nothing to ask.
+   *
+   * ❗**Sequential, and that is the whole reason it is a loop rather than a `Promise.all`.** Every
+   * round trip shares one socket, so firing five at once makes each of them wait behind the others
+   * and inflates the very number the estimate is selected on. Five in a row cost five round trips of
+   * wall clock — tens of milliseconds — and are five *independent* draws from the delay
+   * distribution, which is what `bestSample` needs to have something to choose between.
+   *
+   * ❗**A failed round trip is dropped, not fatal.** Timing is a measurement: fewer samples is a
+   * worse measurement, not a broken one, and `ClockSync.samples` reports how many there were.
+   */
+  async syncClock(rounds = 5): Promise<ClockSync | null> {
+    if (!this.connected) return null;
+    const samples: TimeSample[] = [];
+    for (let i = 0; i < rounds; i += 1) {
+      try {
+        samples.push(await this.transport.sample());
+      } catch {
+        // See above. The next one may well land.
+      }
+    }
+    return clockSync(samples);
   }
 
   // ── the wire ──────────────────────────────────────────────────────────────────────────────

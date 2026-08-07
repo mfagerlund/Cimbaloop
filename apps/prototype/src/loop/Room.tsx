@@ -18,6 +18,12 @@ import type { Collab } from './useCollab.ts';
 
 export interface RoomProps {
   collab: Collab;
+  /** R4.5 item 3 — measure the server's clock and shift this browser's phase onto it. */
+  onSync: () => Promise<void>;
+  /** False while there is no engine to shift, i.e. before the first press of play. */
+  canSync: boolean;
+  /** The tolerance of the last sync in milliseconds, or `null` — cleared by a tempo change. */
+  syncedMs: number | null;
 }
 
 /** The readout, its tone, and what it means — kept together so they cannot drift apart. */
@@ -48,8 +54,9 @@ export function roomState(collab: Collab): { text: string; tone: string; title: 
   }
 }
 
-export function Room({ collab }: RoomProps): JSX.Element | null {
+export function Room({ collab, onSync, canSync, syncedMs }: RoomProps): JSX.Element | null {
   const [copied, setCopied] = useState(false);
+  const [busy, setBusy] = useState(false);
   if (!collab.enabled) return null;
   const { text, tone, title } = roomState(collab);
   return (
@@ -80,6 +87,34 @@ export function Room({ collab }: RoomProps): JSX.Element | null {
           }}
         >
           {copied ? 'link copied' : 'copy link'}
+        </button>
+      )}
+      {collab.status === 'live' && (
+        // ❗**A button, not a service** — `sync.ts`. Two audio clocks are two crystals, so a
+        // correction is true when it is taken and drifts afterwards; something trimming playback rate
+        // against a reference for ever is a materially larger machine and a new way for the music to
+        // stop. Pressing again when it feels off costs one round trip.
+        //
+        // ❗**The label becomes the measurement.** `±7 ms` is the *bound on the estimate*, which is
+        // the number R4.5's signoff asks to be stated — not a claim that the two are 7 ms apart, and
+        // not "synced ✓", which would be a promise nothing here can keep.
+        <button
+          type="button"
+          className="room__sync"
+          disabled={busy || !canSync}
+          title={
+            canSync
+              ? 'Line this browser up with the room’s clock, so everyone hears the same bar at the ' +
+                'same moment. The music jumps; it does not stop. The number is how far out the ' +
+                'measurement itself could be. Changing the tempo undoes it — press again.'
+              : 'Press play first: there is no transport to move yet.'
+          }
+          onClick={() => {
+            setBusy(true);
+            void onSync().finally(() => setBusy(false));
+          }}
+        >
+          {busy ? 'syncing…' : syncedMs === null ? 'sync' : `±${Math.round(syncedMs)} ms`}
         </button>
       )}
       {collab.status === 'failed' && (

@@ -134,7 +134,7 @@ node tools/ingest/sound-census.mjs                        # → corpus/sound-cen
 | `apps/prototype/src/loop/` | The loop editor — the surface that replaced the board after the playtest. `model.ts` is the whole model (no React, no audio: rows in, `Doc` out); `samples.ts` is the curated drum half of the pack and `instruments.ts` the melodic half (oscillators + melodic samples + the key/mode/octave vocabulary). **A row is `pitched` or not**, and that one flag decides whether a cell is a hit or a scale degree. `Filter`/`Sweep`/`filterKey`/`shapeAt` are R2's moving low-pass (D15) |
 | `apps/prototype/src/loop/song.ts` | The song model — `Track`/`Part`/`Section`/`Occurrence`, `resolve`, `editRow`/`editPart`, `applyEdit`, `sectionDoc`/`songDoc`, `checkSong`, `songFits`. `Sections.tsx` is the two strips, `history.ts` undo, `storage.ts` the load boundary. `rebuild.test.ts` is the parse-count benchmark |
 | `apps/prototype/src/loop/commands.ts` | R3's protocol. `commands.ts` is the 36-variant `SongCommand` and `applyCommand`; `events.ts` the event union with `diff`/`evolve`/`invert`/`matches`; `authority.ts` `decide` and `ProjectAuthority`; `replica.ts` the optimistic replica. `commands.test.ts` and `commands-cover.test.ts` are §6.3's two gates, `collab.test.ts` the collision script, `node-probe.mts` the plain-Node proof |
-| `apps/prototype/src/loop/session.ts` | R4's client. `transport.ts` is Socket.IO (`onOpen` + `join`, because **joining recurs** on every reconnection), `session.ts` the replica driver, `useCollab.ts`/`useSong.ts` the React seam, `Room.tsx` the readout, `config.ts` whether there is a server at all, `httpStore.ts` a fourth `ProjectStore`. `store-contract.ts` is R1's contract run over all four |
+| `apps/prototype/src/loop/session.ts` | R4's client. `transport.ts` is Socket.IO (`onOpen` + `join`, because **joining recurs** on every reconnection), `session.ts` the replica driver, `useCollab.ts`/`useSong.ts` the React seam, `Room.tsx` the readout, `config.ts` whether there is a server at all, `httpStore.ts` a fourth `ProjectStore`. `store-contract.ts` is R1's contract run over all four. R4.5 adds `presence.ts` (whose edit just landed, and in what colour) and `sync.ts` (shared phase) |
 | `apps/prototype/src/loop/library.ts` | R1's library — the async `ProjectStore` (D14), `memoryStore`, the pure verbs and `migrate`. `idb.ts` is the IndexedDB adapter, `useLibrary.ts` the React side, `Library.tsx` the panel behind **songs N**. `library.test.ts` runs one contract suite over **both** adapters under `fake-indexeddb`, and holds the source scan proving `readSong` is the only door |
 | `apps/prototype/src/soak/` | `ROADMAP.md` R0's browser soak — `npm run soak`. Mounts the **real editor** and drives its real markup for a stated duration, counting `skip query: too late`. `workload.ts` splits the pure schedule from the DOM driving; the cache toggle is the control run, which is **expected to fail** |
 | `tools/ingest/` | `extract-corpus.mjs` (text only), `period-histogram.mjs` (executes patterns, hardened child), `strudel-node-resolver.mjs`, `extract-samples.mjs` (→ `sample-pack.ts`), `sound-census.mjs` (→ `sound-census.json`, what the corpus actually *plays*; tunes and docs counted apart) |
@@ -1277,6 +1277,36 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
   `delaysync` is 3/16 of a **cycle**, so the repeat is tempo-relative, and both it and
   `delayfeedback` are gates as well as defaults (`delay > 0 && delaytime > 0 && delayfeedback > 0`),
   which is why a bare amount is the whole control.
+
+- **🛑 CYCLE 0 IS THE MOMENT YOU PRESSED PLAY, so tempo is shared by construction and phase is shared
+  by nothing.** `Cyclist.start()` zeroes `num_ticks_since_cps_change` and `num_cycles_at_cps_change`,
+  and `stop()` zeroes `lastEnd`; `setPattern` touches none of them. `cps` is a field on the *song*, so
+  two instances run at the same rate without anything being done about it — and four seconds apart
+  for ever, with nothing in the system converging them. `songDoc`'s `origin` was already this fact
+  seen from one machine. Three things fall out of it that are not obvious in advance:
+  - **The correction is constant in time, which is why one measurement is enough and why it is a
+    button.** `δ = localCycle − canonical` where both terms advance at `cps`, so their difference
+    does not move; it moves only as the two *clocks* diverge, which is crystal drift. Continuous sync
+    would mean trimming playback rate against a reference — a much larger machine, running for ever,
+    on the thread the scheduler wakes on.
+  - **A local correction must never enter a shared document.** The `late` lives in `engine.ts`, not
+    in the `Doc`: written into the document it would send one person's clock error to everybody, and
+    the source readout would describe that machine rather than the music.
+  - **A tempo change invalidates a sync and nothing else does**, because the canonical position is
+    server-seconds × `cps` over a number around 1.8 × 10¹². The readout is dropped rather than left
+    standing, since a number that has quietly stopped being true is worse than no number.
+
+- **🛑 A PERIOD COMPUTED FROM STRUCTURE IS NOT A PERIOD OBSERVED IN THE OUTPUT, and a fixture built by
+  repeating a row's own cells is the case where they differ.** The test for "does the shift reduce
+  against the right modulus" needed a loop whose period exceeds its section, so a row was stretched
+  from 8 steps to 12 on a base of 8 — `period()` said **3 cycles**, correctly. Its haps were
+  identical every bar. An 8-step window over a 12-step ring repeats every 3 cycles *unless* the ring
+  is `gcd(8, 12) = 4`-periodic, and the obvious construction — `cells[i % 8]` — is exactly that when
+  the row is a `x···x···` kick, which the starter beat is. So **the negative control passed**: the
+  modulus could be broken and nothing failed. The fix is four inverted steps at the end; the lesson is
+  that a fixture for a periodicity claim has to be checked against the *rendered output*, because
+  `period()` erring upward is a feature and it means a structurally 3-periodic pattern may be
+  musically 1-periodic. Found only by running the control, which is the argument for running them.
 
 ## Working on the docs
 
