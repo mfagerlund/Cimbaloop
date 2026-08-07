@@ -450,7 +450,7 @@ construction history cannot prove a song survived, which is the one job it has h
 
 ---
 
-### R2 — The mixer, narrowly ▸ STARTED 2026-08-05
+### R2 — The mixer, narrowly ✅ SIGNED OFF 2026-08-07
 
 **Entry:** R1 signed off. §4 is the brief.
 
@@ -540,9 +540,13 @@ back badly, R2's work sits on a library whose shape may move.
       `IMMEDIATE_MIN_MS`'s coalescing, not the cache, which is a thinner margin than it reads as.
       Anything that raises that floor, or adds a continuous control that bypasses it, is a scheduler
       change rather than a UI one.
-- [ ] **Countersigned:** the filter editor is used, by ear, to make something sound better.
+- [x] **Countersigned:** the filter editor is used, by ear, to make something sound better.
+      **Owner, 2026-08-07: "it works as intended and is great."** Note what this gate is and is not
+      — it is one person's ear on the surface §4 argued for, which is the whole question R2 asked
+      (§4.7's first row) and is not answerable by a test. It says nothing about the sweep being the
+      right shape *versus* the per-step lane; §4.6.1 item 4 stays last-or-never on its own terms.
 
-*Estimate: 2–3 weeks, provisional.*
+*Estimate: 2–3 weeks, provisional. Actual: 2026-08-05 → 2026-08-07.*
 
 ---
 

@@ -18,15 +18,16 @@ is the async `ProjectStore` (D14) with a map adapter, `idb.ts` the IndexedDB one
 suite runs unchanged against both — the server implements the same five methods at R4. The
 countersign is a *human* gate (6–8 people, two sessions a week apart) and is the one thing left.
 
-**R2 has STARTED (2026-08-05) and its first item is BUILT: the filter sweep.** `Track.lpf` is now a
-`Filter` — a number, a `Sweep` (`{shape, from, to, slow}` emitting `sine.range(300, 4000).slow(8)`),
-or off — with the panel drawing the shape, `cosine`/`perlin`/`range` added to `FULL_VOCABULARY`, and
-**D15** as the precedence rule R2 asked to have written down: **one authority per track**, so a swept
-track has no per-step `lpf` and the step panel declines *visibly* while keeping the stored overrides
-for when the sweep goes. Remaining in R2: `lpenv` + resonance (§4.6.1 item 2), per-track `room`/
-`delay` sends, refusing per-cell `room`/`delay` by test, and the **effect-schema freeze**, which is
-the whole reason R2 precedes R4 and is still open. The per-step lane is last or never. ❗R2 was
-entered on R1's *technical* work; R1's countersign is still outstanding.
+**R2 is SIGNED OFF (2026-08-07)** — the mixer, narrowly. A track carries a **`Filter`** (a number, a
+`Sweep` of `{shape, from, to, slow}` emitting `sine.range(300, 4000).slow(8)`, or off) for **both**
+`lpf` and `hpf`, plus `resonance`, `lpenv`, `lpattack`, `room` and `delay`. The decisions it was
+there to make are made: **D15** one authority per track, so a swept track has no per-step `lpf` and
+the step panel declines *visibly* while keeping the overrides for when the sweep goes; **D16** the
+effect schema is **values on tracks**, no ids and no registry, at `SCHEMA_VERSION` **2**; **D17** the
+price of an `equiv` whitelist add, paid once for `lpattack` (1.0.0 → 2.0.0) and not again for `hpf`.
+Per-cell `room`/`delay` is refused by a test that names §4.2. No routing graph was built. §4.6.1
+item 4, the per-step lane, is last or never — the countersign says the sweep works in the hand, not
+that the lane was compared against it.
 
 **The loop editor now does pitched rows as well as drums** (2026-08-04). A row carries `pitched`,
 and a cell is then a list of **scale degrees** rather than a hit: same click/drag, same wheel (pitch
