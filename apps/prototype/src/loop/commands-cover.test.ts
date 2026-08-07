@@ -285,6 +285,23 @@ describe('rejections are values with stable reasons', () => {
     if (!d.ok) expect(d.reason).toBe('no_effect');
   });
 
+  test('a command that mints a new object but changes nothing is no_effect, not an empty batch', () => {
+    // ❗`applyEdit`'s `song.update` is an unconditional `{...song, ...patch}`, so it fails the
+    // identity check even when the patch says what the song already says. Accepted, that would
+    // consume a sequence number and broadcast a batch every replica ignores.
+    const { song } = fixture();
+    const d = run(song, { kind: 'song.update', patch: { cps: song.cps } }, 's1');
+    expect(d.ok).toBe(false);
+    if (!d.ok) expect(d.reason).toBe('no_effect');
+  });
+
+  test('an undo whose inverse is a no-op is refused for the same reason', () => {
+    const { song } = fixture();
+    const d = run(song, { kind: 'undo', undoing: 'x', expect: [], inverse: [] }, 's1');
+    expect(d.ok).toBe(false);
+    if (!d.ok) expect(d.reason).toBe('no_effect');
+  });
+
   test('a wrong protocol version is refused before anything is applied', () => {
     const { song, drum, sectionA } = fixture();
     const d = decide(song, {

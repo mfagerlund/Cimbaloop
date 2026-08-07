@@ -619,6 +619,15 @@ not falsify it.** The write-up, including what was tried and rejected, is
       orbit and mute**, since tempo is not recoverable from a hap query and a muted layer evaluates
       to silence. The comparison has its own negative control, because a fingerprint that cannot fail
       is the `Outcome.found` failure one layer over.
+      ❗**This line's "not merely" is wrong and the gate no longer follows it.** Hap-identity is not
+      *stronger* than structural equality, it is **different**: track order is a reading order (P9
+      put the orbit on the track so that it could be), so are section names, hues and part ids, and
+      all of them are inaudible. Deleting the `track.order` event passed 40 randomised seeds. The
+      gate asserts **both** — structure is what convergence means, the fingerprint catches a
+      structural comparison written too laxly. Found by a negative control, `R3-FINDINGS.md` §5.7.
+- [x] **Beyond what was asked:** 40 seeded runs × 24 randomly interleaved commands, drawn against
+      each replica's own *visible* document, all converge — ~960 accepted and >40 refused, counted,
+      because a randomised test that generates nothing passes.
 - [x] The rewritten protocol spec matches what was built. Its §12 lists the 21 scenarios and its §13
       marks the two acceptance criteria that remain R4's (a real socket, and credentials).
 - [ ] **Countersigned:** two people, two browsers, one hacked relay, twenty minutes. Did it feel

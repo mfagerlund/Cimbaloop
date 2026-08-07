@@ -101,6 +101,8 @@ class World {
   /** Batches decided but not yet delivered, per actor, in authority order. */
   private queued: Record<string, (EventEnvelope | Rejection)[]> = { a: [], b: [] };
   private n = 0;
+  /** How many commands the authority refused — the randomised run's evidence that it got contested. */
+  refused = 0;
 
   constructor(song: Song) {
     this.authority = new ProjectAuthority(song);
@@ -135,6 +137,7 @@ class World {
    */
   run(env: CommandEnvelope, to: readonly ('a' | 'b')[] = ['a', 'b']): EventEnvelope | Rejection {
     const result = this.authority.execute(env);
+    if (!('sequence' in result)) this.refused += 1;
     for (const actor of to) this.queued[actor]!.push(result);
     return result;
   }
@@ -182,13 +185,36 @@ class World {
   }
 }
 
-/** The five documents that must agree, and the assertion R3 is signed off against. */
+/**
+ * The five documents that must agree, and the assertion R3 is signed off against.
+ *
+ * ❗**Both comparisons, and finding out why is what the randomised run was for.** `ROADMAP.md` R3
+ * asks for "hap-identical documents, **not merely** structurally equal ones", which reads as though
+ * hap-identity were the stronger test. It is not stronger, it is *different*: dropping the
+ * `track.order` event from `diff` — a deliberate break — left every replica sounding exactly the
+ * same and showing the tracks in a different order, and the randomised search passed 40 seeds
+ * without noticing. Track order is a *reading* order (P9 put the orbit on the track precisely so it
+ * could be), and so are section names, hues and part ids: all invisible to a hap query, all things
+ * two people would see differ.
+ *
+ * So structure is what convergence means, and the fingerprint is kept beside it for the thing
+ * structure cannot check — that the document still *evaluates* the same, which is what catches a
+ * structural comparison written too laxly. Neither subsumes the other.
+ */
 function settledAndIdentical(w: World): void {
   expect(w.a.pending, 'a still has pending commands').toEqual([]);
   expect(w.b.pending, 'b still has pending commands').toEqual([]);
   const truth = w.authority.snapshot();
   expect(w.a.confirmedSequence).toBe(truth.sequence);
   expect(w.b.confirmedSequence).toBe(truth.sequence);
+
+  // Structure — catches everything a hap query cannot see.
+  expect(w.a.confirmed, "a's confirmed document differs from the authority's").toEqual(truth.song);
+  expect(w.b.confirmed, "b's confirmed document differs from the authority's").toEqual(truth.song);
+  expect(w.a.visible, "a's visible document differs from the authority's").toEqual(truth.song);
+  expect(w.b.visible, "b's visible document differs from the authority's").toEqual(truth.song);
+
+  // Sound — catches a structural comparison that is passing for the wrong reason.
   const want = music(truth.song);
   expect(music(w.a.confirmed), "a's confirmed document does not sound like the authority's").toBe(want);
   expect(music(w.b.confirmed), "b's confirmed document does not sound like the authority's").toBe(want);
@@ -507,6 +533,29 @@ describe('undo is a new forward edit, not a rewind', () => {
     expect(back.cells).toEqual(was.cells);
   });
 
+  test('it puts a deleted track back where it was, with its parts', () => {
+    // ❗The batch that has to be ordered correctly on the way back. Removing a track emits
+    // `track.removed` + `part.removed` × n + `section.set` × n + `track.order`; the inverse is
+    // `track.set` + `part.set` × n + `section.set` × n + `track.order`, and the restore must land
+    // *before* the order event names it. `invert` puts removals last for exactly this.
+    const c = ctx();
+    const w = new World(c.song);
+    const wasOrder = c.song.tracks.map((t) => t.id);
+    const wasParts = Object.keys(c.song.parts).sort();
+    const u = undoable(w, 'a', { kind: 'track.remove', trackId: c.drum });
+    w.both();
+    expect(w.authority.snapshot().song.tracks.map((t) => t.id)).not.toEqual(wasOrder);
+
+    w.send('a', { kind: 'undo', undoing: 'x', expect: u.expect, inverse: u.inverse });
+    w.both();
+    settledAndIdentical(w);
+
+    const back = w.authority.snapshot().song;
+    expect(back.tracks.map((t) => t.id), 'the track came back in the wrong place').toEqual(wasOrder);
+    expect(Object.keys(back.parts).sort(), 'its parts did not come back').toEqual(wasParts);
+    expect(music(back), 'the restored song does not sound like the original').toBe(music(c.song));
+  });
+
   test("it leaves somebody else's intervening edit standing", () => {
     const c = ctx();
     const w = new World(c.song);
@@ -561,6 +610,132 @@ describe('undo is a new forward edit, not a rewind', () => {
       false,
     );
   });
+});
+
+/**
+ * §11's script is ten orderings somebody thought of. This searches the space.
+ *
+ * ❗**Seeded, so a failure is reproducible.** A randomised convergence test that cannot be replayed
+ * is a test that reports "flaky" and gets deleted. The seed is printed with any failure and the
+ * whole run is a pure function of it.
+ *
+ * Commands are drawn against the *sending replica's own visible document*, which is what a real
+ * user does — they click what they can see, including their own un-acknowledged edits. That is the
+ * case most likely to produce a command the authority decides against different state, which is the
+ * whole thing being tested.
+ */
+describe('randomised convergence', () => {
+  /** mulberry32 — small, fast, and deterministic from one 32-bit seed. */
+  function rng(seed: number): () => number {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  /** A command aimed at whatever this replica can currently see. */
+  function pick(song: Song, r: () => number): SongCommand | null {
+    const one = <T,>(xs: readonly T[]): T | undefined => xs[Math.floor(r() * xs.length)];
+    const section = one(song.sections);
+    const track = one(song.tracks);
+    if (section === undefined || track === undefined) return null;
+    const partId = section.parts[track.id];
+    const steps = partId == null ? 8 : (song.parts[partId]?.cells.length ?? 8);
+    const step = Math.floor(r() * steps);
+    const sectionId = section.id;
+    const trackId = track.id;
+
+    switch (Math.floor(r() * 12)) {
+      case 0:
+        return { kind: 'cell.paint', sectionId, trackId, step, on: r() < 0.7 };
+      case 1:
+        return { kind: 'cell.set', sectionId, trackId, step, patch: { gain: Math.round(r() * 100) / 100 } };
+      case 2:
+        return { kind: 'row.spread', sectionId, trackId, hits: 1 + Math.floor(r() * 6) };
+      case 3:
+        return track.pitched
+          ? { kind: 'row.transpose', sectionId, trackId, by: r() < 0.5 ? 1 : -1 }
+          : { kind: 'row.clear', sectionId, trackId };
+      case 4:
+        return { kind: 'track.update', trackId, patch: { gain: Math.round(r() * 100) / 100 } };
+      case 5:
+        return { kind: 'track.move', trackId, by: r() < 0.5 ? 1 : -1 };
+      case 6:
+        return { kind: 'section.silence', sectionId, trackId, silent: r() < 0.5 };
+      case 7:
+        return track.pitched
+          ? { kind: 'cell.chord', sectionId, trackId, step, edit: { kind: 'stack', notes: 3 } }
+          : { kind: 'cell.sub', sectionId, trackId, step, sub: 1 + Math.floor(r() * 3) };
+      case 8:
+        return { kind: 'row.length', sectionId, trackId, length: 8 + 8 * Math.floor(r() * 3) };
+      case 9:
+        return r() < 0.3 ? { kind: 'section.add' } : { kind: 'song.update', patch: { cps: 0.4 + r() / 2 } };
+      case 10:
+        return { kind: 'track.solo', trackId };
+      default:
+        return { kind: 'cell.transpose', sectionId, trackId, step, by: r() < 0.5 ? 1 : -1 };
+    }
+  }
+
+  const SEEDS = 40;
+  const STEPS = 24;
+
+  test(`${SEEDS} seeded runs of ${STEPS} interleaved commands all converge`, () => {
+    // ❗Counted, because a randomised test that generates nothing passes. `accepted` is the number
+    // of batches the authority actually committed across all runs, and `rejected` proves the runs
+    // reached contested state rather than politely taking turns.
+    let accepted = 0;
+    let rejected = 0;
+    for (let seed = 1; seed <= SEEDS; seed++) {
+      const r = rng(seed);
+      const c = ctx();
+      const w = new World(c.song);
+      const inflight: ('a' | 'b')[] = [];
+
+      for (let i = 0; i < STEPS; i++) {
+        const actor: 'a' | 'b' = r() < 0.5 ? 'a' : 'b';
+        const cmd = pick(actor === 'a' ? w.a.visible : w.b.visible, r);
+        if (cmd !== null) {
+          // Sometimes queue locally without telling the authority — a slow connection.
+          if (r() < 0.25) inflight.push(actor);
+          else w.send(actor, cmd);
+          if (r() < 0.25) w.submitOnly(actor, cmd);
+        }
+        // Deliver to one side, both, or neither. This is where the interleavings come from.
+        const roll = r();
+        if (roll < 0.35) w.flush('a');
+        else if (roll < 0.7) w.flush('b');
+        else if (roll < 0.85) w.both();
+      }
+
+      // Settle: send everything still pending, then deliver everything.
+      for (const actor of ['a', 'b'] as const) {
+        for (const env of [...(actor === 'a' ? w.a : w.b).pending]) w.run(env);
+      }
+      w.both();
+      // A command rejected while pending stays queued until its answer is delivered; one more pass
+      // clears anything the first delivery produced.
+      w.both();
+
+      accepted += w.authority.snapshot().sequence;
+      rejected += w.refused;
+
+      try {
+        settledAndIdentical(w);
+      } catch (err) {
+        throw new Error(`seed ${seed} diverged: ${(err as Error).message}`);
+      }
+    }
+    expect(accepted, 'the runs accepted almost nothing, so convergence is trivial').toBeGreaterThan(
+      SEEDS * 8,
+    );
+    expect(rejected, 'nothing was ever refused, so no run reached contested state').toBeGreaterThan(
+      SEEDS,
+    );
+  }, 120_000);
 });
 
 describe('the encoding is lossless under concurrency, not only per command', () => {

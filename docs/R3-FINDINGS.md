@@ -255,7 +255,34 @@ gesture rate rather than frame rate, and behind `IMMEDIATE_MIN_MS`'s coalescing 
 else. ❗Not soak-measured: the browser soak needs a human and a browser, and this phase had neither.
 That is an outstanding measurement, not an argument that it does not matter.
 
-### 5.7 The negative controls
+### 5.7 ✅ 40 seeded runs × 24 interleaved commands converge — and the search found a hole in its own gate
+
+The collision script is ten orderings somebody thought of. `collab.test.ts`'s randomised run draws
+commands against **the sending replica's own visible document** (what a real user clicks, including
+their own unacknowledged edits), delivers to one side, both or neither at random, and settles. It is
+seeded, so a failure is replayable; and it counts what it did — ~960 commands accepted and >40
+refused across the 40 seeds — because a randomised test that generates nothing passes.
+
+❗**Its negative control is the finding.** Deleting the `track.order` event from `diff` passed all
+40 seeds. Two reasons, and both are worth having:
+
+1. **Hap-identity is not stronger than structural equality; it is different.** Track order is a
+   *reading* order — P9 put the orbit on the track precisely so that reordering could not change
+   routing — so a divergence in it is inaudible. So are section names, hues and part ids. `ROADMAP.md`
+   R3's signoff line reads "hap-identical documents, **not merely** structurally equal ones", which
+   invites exactly the mistake of checking only the first. `settledAndIdentical` now asserts **both**,
+   for reasons that do not overlap: structure is what convergence *means*, and the fingerprint
+   catches a structural comparison written too laxly.
+2. **Even with both, the randomised run still passes**, and that is correct rather than a second
+   hole. With the event dropped, the authority evolves from the same events the replicas do, so
+   nobody reorders and everybody agrees — on the wrong answer. That is a **losslessness** failure,
+   not a convergence one, and it is caught by `commands-cover.test.ts` property (b) —
+   `evolve(song, decide(…).events)` must equal `applyCommand(song, cmd)` — which fails by name.
+
+Which is the clearest statement of why (b) is the load-bearing property: convergence tests can only
+see whether the replicas agree, never whether they agree about the right thing.
+
+### 5.8 The negative controls
 
 Every gate in this phase was broken deliberately and observed to fail by name, then restored:
 

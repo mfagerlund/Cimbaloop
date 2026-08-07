@@ -119,7 +119,15 @@ export function decide(song: Song, env: CommandEnvelope): Decision {
   if (next === song) return no('no_effect', `${env.command.kind} changed nothing`);
 
   try {
-    return { ok: true, events: diff(song, next) };
+    const events = diff(song, next);
+    // ❗**Identity is not enough to mean "nothing happened".** Two paths produce a *new* `Song`
+    // object that says the same thing: `applyEdit`'s `song.update` is an unconditional
+    // `{...song, ...patch}`, so setting `cps` to the value it already has mints a new object; and
+    // `undo` is `evolve(song, inverse)`, which always spreads. Without this, both are accepted,
+    // consume a sequence number and broadcast an empty batch — every replica does nothing, and the
+    // sequence a gap check relies on has advanced for no reason.
+    if (events.length === 0) return no('no_effect', `${env.command.kind} produced no facts`);
+    return { ok: true, events };
   } catch (err) {
     // A verb moved a `FROZEN` key. That is a bug in this repo, not a user's doing, so it becomes a
     // rejection rather than an exception escaping into the transport.
