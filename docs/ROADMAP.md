@@ -577,6 +577,17 @@ not falsify it.** The write-up, including what was tried and rejected, is
   `FULL_VOCABULARY`, so whether the vocabulary belongs to the model or to the host decides where the
   package edge falls.
 
+❗**And a fourth, found by adversarial review *after* 1 400 tests were green: `decide` checked that a
+command's targets existed and never that its result was legal.** Eight defects, every one a *valid*
+command sequence producing an *invalid* document — a forged `undo` writing arbitrary state, a part
+assigned to the wrong track, `sound`/`pitched` through `track.update` because the type is erased
+before the wire, unclamped `row.length` and `song.setBase`, `gain: NaN`, a sweep shape that is not a
+signal, and `recover` re-applying commands the snapshot already held. The last mints **duplicate
+ids**, so `track.add` gave two tracks sharing an orbit — O8, the hazard P9 exists to prevent.
+`checkSong` now runs inside `decide`; the rest are clamps. **The property tests could not have found
+any of them**, because none was asking whether the model should have been asked, which is the
+argument for review as a separate act rather than more tests. `R3-FINDINGS.md` §§5.10–5.12.
+
 **The three findings that were not on anyone's list**
 
 - ❗**A pure function that mints an id is not deterministic, and `evolve` must be.** Nine sites in
