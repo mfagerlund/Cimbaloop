@@ -1325,13 +1325,22 @@ dedupable and re-fetchable.
 the collector fetched, "kept" is what the stats read — the difference is the census overlap below.
 Every figure elsewhere in this section is from the **kept** column.
 
-| carrier | raw | corpus dupes | **kept** | what it is |
+| carrier | raw | corpus dupes | **kept** | what it is, in plain words |
 |---|---|---|---|---|
-| **set** | 753 | 16 | **737** | a saved `.strudel` set — the only carrier comparable to the corpus's 31 tunes |
-| minirepl | 2 006 | 365 | 1 641 | `<MiniRepl>` snippets in docs sites |
-| fence | 327 | 1 | 326 | fenced blocks in markdown |
-| source | 1 535 | 0 | 1 535 | application code dense enough to pass the gate — **not music** |
+| **set** | 753 | 16 | **737** | **a `.strudel` file** — Strudel's own save format. Somebody made a piece of music and saved it. The only carrier comparable to the corpus's 31 tunes, and **the population every percentage in this section is over** |
+| minirepl | 2 006 | 365 | 1 641 | a one-line snippet embedded in a documentation web page (`<MiniRepl>`). Median 114 bytes — a teaching example, not a piece |
+| fence | 327 | 1 | 326 | a fenced code block inside a markdown file — docs and notes |
+| source | 1 535 | 0 | 1 535 | **a JavaScript program, not music** — a library, editor, or test harness that *manipulates* patterns. It says `note(` and `stack(` and so passes any "is this Strudel" test; one of them is a diagnostic script whose first line is `console.log('noteToMidi exists?')` |
 | **total** | **4 621** | **382** | **4 239** | |
+
+❗**Why the total is never the number quoted.** Every question this sample was gathered to answer —
+does anyone use the high-pass, are soundfonts real, is `djf` dead — is a question about *what people
+play*. Answered over all 4 239, it is mostly a measurement of how often a word appears in
+documentation and in other people's application source. 3 502 of the 4 239 files are not music.
+This is the **same merge that made the 16-cycle period cap read as 88 % survivable** (§`period.md`
+7.1) — 434 docs one-liners counted beside 27 tunes whose real median was 20 — and that one stood as
+an engineering decision until the populations were separated. `--kind set` is not a refinement of
+the default; it is the only comparison that answers the question, and the default is the scrape.
 
 **1.64 MB and 40 567 lines of sets**, median file 979 B — the size that matters for any question
 about what the sample can support, and a fifth of the raw byte count, because `source` is four
