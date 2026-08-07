@@ -609,6 +609,38 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
   does not miss. `gain` stays in the tile catalogue and out of every palette, because offering it
   would be offering a route to a 100% that sounds wrong.
 
+- **🛑 `score()`'s deadline is checked AFTER the work is done, so it does not bound spending — it
+  discards an answer already paid for. And a target-side failure carries no reason out at all.**
+  Found 2026-08-07 when `revalidate.test.ts` failed under full-suite load and passed alone:
+  `straight-eight` read `expected NaN to be 100`, on `LEVELS[0]` only, at 2 514 ms against 46 ms for
+  the whole file in isolation. The chain is four hops and every one is silent. `observe` runs the
+  query to completion, *then* asks `now() - started > limits.deadlineMs` (250 ms under
+  `SCORE_LIMITS`, §7.6) and throws the result away; `score` maps that to `targetError` with
+  `matchPct: 0`; `limitDiagnostic` mints a diagnostic only for `hapCount`, and `playerFailure` is set
+  only for `playerError` — so a **target** that blows the deadline produces zero diagnostics and no
+  failure object, i.e. a hard 0% with nothing saying why. The test's `pct` then folded all three
+  causes into `NaN`. Three things worth separating:
+  - **The cost is warm-up, not the pattern.** The first score in a process pays evaluation and krill
+    parsing; every later one runs warm. That is why exactly one test in the file failed, and why the
+    suite had been green until `apps/server`'s three files added enough parallel load to push the
+    first one past 250 ms. A budget that only ever trips on the first call is measuring the process,
+    not the work.
+  - **A retrospective deadline cannot do a deadline's job.** The signal-sampling loop checks *inside*
+    the loop and genuinely bounds; the discrete path cannot stop a slow query it has already run. Its
+    only effect is to convert a correct answer into a 0. Under P1 that means a GC pause mid-solve
+    reports the player at 0%, driving the P4 ghost to full volume, with no diagnostic. Not changed
+    here — `equiv.md` §1's diagnostic codes are a closed set and §7.6's budget is spec'd and
+    provisional, so this is a governed change, not a fix to slip into a transport commit.
+  - **A report must measure the music, not the machine.** `revalidate.test.ts` is §8's re-validation
+    *report*, so it now passes `EXACT_LIMITS` — the existing "oracle, take your time" tier that
+    `08-equiv-vectors.test.ts` already uses — rather than borrowing the per-keystroke budget.
+    ❗`level.test.ts` and `tiles.test.ts` still score through `scoreAttempt`, which hardcodes the
+    product default, so they carry the same latent flake on their own first call; left alone
+    deliberately, because threading `limits` through a product signature to steady a test is the
+    wrong trade until one of them actually flakes. **Generalisation: a wall-clock limit inside a pure
+    function makes every test of that function a test of the machine**, and it will fail on whichever
+    assertion happens to run first.
+
 - **The signal deny-list cannot be a list.** `ref()` is a public core export, so any pattern
   builds a live-state signal in one line. The name list (all four `mouseX` spellings, `whenKey`,
   `timeline`, the gamepad/motion/midi families, transpiler-injected `slider()`) is the fast

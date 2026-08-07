@@ -31,7 +31,7 @@ import type { SongCommand, UndoCommand } from './commands.ts';
 import { type SongEvent, invert } from './events.ts';
 import { type Replica, accept, newReplica, recover, reject, submit } from './replica.ts';
 import { type Song, newId, newSeed } from './song.ts';
-import type { CollaborationTransport, InitialSync } from './transport.ts';
+import { type CollaborationTransport, type InitialSync, TransportError } from './transport.ts';
 
 export type SessionStatus = 'connecting' | 'live' | 'offline' | 'failed';
 
@@ -45,6 +45,17 @@ export interface SessionState {
   pending: number;
   /** The last thing that went wrong, or `null`. Cleared by the next successful join. */
   error: string | null;
+  /**
+   * Why the *join* failed, when it failed for a reason the caller can act on.
+   *
+   * ❗**`'missing'` is not an error to show — it is a question with an obvious answer.** A browser
+   * arrives holding a song from before there was a server, or from another machine's export, and
+   * the room for it does not exist yet. The caller's move is to create the project and try again,
+   * and it needs to know that is the situation without matching on a sentence. Distinguishing it
+   * from `'unreadable'` matters just as much in the other direction: a document the server cannot
+   * parse must **not** be silently overwritten by whatever this browser happens to be holding.
+   */
+  fault: 'missing' | 'unreadable' | null;
   canEdit: boolean;
   canUndo: boolean;
 }
@@ -96,6 +107,7 @@ export class CollabSession {
   private connected = false;
   private peers = 0;
   private error: string | null = null;
+  private fault: 'missing' | 'unreadable' | null = null;
   /**
    * ❗**Events that arrive before the join has been processed are held, not dropped.** The server
    * subscribes the socket before it reads the catch-up, so a batch committed by somebody else in
@@ -144,6 +156,18 @@ export class CollabSession {
     this.transport.close();
   }
 
+  /**
+   * Try the join again — for the caller that has just fixed the reason it failed.
+   *
+   * ❗The one case that exists today is `fault: 'missing'`: the browser is holding a song the server
+   * has never seen, the caller writes it through the library, and the room can then be opened. There
+   * is deliberately no automatic retry loop, because the only faults that reach here are ones a
+   * retry alone does not fix.
+   */
+  retry(): void {
+    void this.rejoin();
+  }
+
   /** The state a renderer reads. A fresh object per notification, so identity means "something moved". */
   snapshot(): SessionState {
     const live = this.status === 'live' && this.replica !== null;
@@ -153,6 +177,7 @@ export class CollabSession {
       peers: this.peers,
       pending: this.replica?.pending.length ?? 0,
       error: this.error,
+      fault: this.fault,
       canEdit: live,
       canUndo: live && this.undos.length > 0,
     };
@@ -162,15 +187,22 @@ export class CollabSession {
    * Send a gesture. Returns false when the room is not accepting them, which is a real answer the
    * caller should show rather than an error to swallow.
    */
-  send(command: SongCommand): boolean {
+  /**
+   * @param seed the seed to mint ids from, when the caller has **already applied this command
+   *   locally** to inspect the result. `App`'s growth guard does exactly that — it builds the
+   *   document, asks `songFits` whether it would still play, and only then commits. Letting `send`
+   *   mint a fresh one would make the document that was checked a different document from the one
+   *   that ships, differing in every id the command created. Ordinary gestures pass nothing.
+   */
+  send(command: SongCommand, seed = newSeed()): boolean {
     if (this.replica === null || this.status !== 'live') return false;
     const env = envelope(command, {
       commandId: this.mintId(),
       actorId: this.actorId,
-      // ❗One seed per command, minted here and carried on the wire — invariant 11. Every id the
-      // command creates is a function of it, so the authority's copy of the edit produces the same
-      // document as the optimistic one, down to the ids a new part was given.
-      seed: newSeed(),
+      // ❗One seed per command, carried on the wire — invariant 11. Every id the command creates is a
+      // function of it, so the authority's copy of the edit produces the same document as the
+      // optimistic one, down to the ids a new part was given.
+      seed,
       baseSequence: this.replica.confirmedSequence,
     });
     this.replica = submit(this.replica, env);
@@ -227,7 +259,10 @@ export class CollabSession {
       this.apply(sync);
       this.status = 'live';
       this.error = null;
+      this.fault = null;
     } catch (e) {
+      const reason = e instanceof TransportError ? e.reason : undefined;
+      this.fault = reason === 'missing' || reason === 'unreadable' ? reason : null;
       // ❗A join that fails because the project is gone is terminal; one that fails because the pipe
       // broke under it is not, and socket.io will call `onOpen` again of its own accord. `connected`
       // is the one that answers which happened — `status` cannot, because this method sets it.

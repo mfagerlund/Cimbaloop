@@ -29,6 +29,7 @@ export const LOCAL_ONLY: SessionState = {
   peers: 0,
   pending: 0,
   error: null,
+  fault: null,
   canEdit: false,
   canUndo: false,
 };
@@ -44,8 +45,10 @@ export interface CollabOptions {
 export interface Collab extends SessionState {
   /** True when a server is configured, whatever the connection is currently doing. */
   enabled: boolean;
-  send: (command: SongCommand) => boolean;
+  send: (command: SongCommand, seed?: string) => boolean;
   undo: () => boolean;
+  /** Join again — for the caller that has just created the project the join could not find. */
+  retry: () => void;
 }
 
 export function useCollab({ url, token, projectId }: CollabOptions): Collab {
@@ -74,11 +77,16 @@ export function useCollab({ url, token, projectId }: CollabOptions): Collab {
     };
   }, [url, token, projectId]);
 
-  const send = useCallback((command: SongCommand): boolean => session.current?.send(command) ?? false, []);
+  const send = useCallback(
+    (command: SongCommand, seed?: string): boolean =>
+      (seed === undefined ? session.current?.send(command) : session.current?.send(command, seed)) ?? false,
+    [],
+  );
   const undo = useCallback((): boolean => session.current?.undo() ?? false, []);
+  const retry = useCallback((): void => session.current?.retry(), []);
 
   return useMemo(
-    () => ({ ...state, enabled: url !== null, send, undo }),
-    [state, url, send, undo],
+    () => ({ ...state, enabled: url !== null, send, undo, retry }),
+    [state, url, send, undo, retry],
   );
 }

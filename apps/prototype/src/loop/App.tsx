@@ -38,10 +38,8 @@ import { type Loop, type Row, emptyPitchedRow, emptyRow } from './model.ts';
 import {
   type Song,
   atCycle,
-  newSeed,
   resolve,
   sectionDoc,
-  seededIds,
   songDoc,
   songFits,
   songFromLoop,
@@ -49,18 +47,16 @@ import {
   songVoices,
   starterSong,
 } from './song.ts';
-import {
-  type PartEdit,
-  type SongCommand,
-  addedSection,
-  addedTrack,
-  applyCommand,
-} from './commands.ts';
-import { useHistory } from './history.ts';
+import { type PartEdit, type SongCommand, addedSection, addedTrack } from './commands.ts';
 import { fileNameFor, loadSong, readSong, saveSong, serialiseSong } from './storage.ts';
 import { importedProject, renameProject } from './library.ts';
 import { useLibrary } from './useLibrary.ts';
 import { Library } from './Library.tsx';
+import { serverConfig } from './config.ts';
+import { httpStore } from './httpStore.ts';
+import { useCollab } from './useCollab.ts';
+import { useSong } from './useSong.ts';
+import { Room } from './Room.tsx';
 
 /**
  * The play button's three states.
@@ -125,16 +121,48 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
    * only thing standing between "my work is gone" and "the file says it was saved by a newer build".
    */
   const [restored] = useState(loadSong);
+  /**
+   * ❗**The starting document, as a value rather than an initialiser passed down.** `roomId` below is
+   * seeded from its `projectId`, and a lazy initialiser inside `useHistory` would mint the starter
+   * song *after* the room had already been decided — so a first-ever boot would join a project id
+   * that belongs to nothing.
+   */
+  const [booted] = useState<Song>(() => (restored?.ok === true ? restored.song : starterSong()));
+
+  /**
+   * Where the server is, if there is one — see `config.ts`. Read once: a session does not change
+   * which machine it is talking to, and re-reading it per render would make the socket's identity a
+   * render-time value.
+   */
+  const [server] = useState(() => serverConfig());
+  /**
+   * Which project this browser is *in*, as distinct from which song is on screen.
+   *
+   * ❗They are the same thing offline and they are not online, which is the whole reason this is
+   * state rather than `song.projectId`. Opening a different song means **leaving one room and
+   * joining another**, and the new room's document does not exist locally until the join lands — so
+   * reading the id off a document that is about to be replaced is reading it off the wrong one.
+   */
+  const [roomId, setRoomId] = useState<string>(booted.projectId);
+
+  const collab = useCollab({
+    url: server.url,
+    token: server.token,
+    projectId: server.url === null ? null : roomId,
+  });
+
   const {
-    value: song,
-    set: setSong,
+    song,
+    command,
+    attempt,
+    replace: replaceSong,
     undo,
     redo,
     canUndo,
     canRedo,
+    canEdit,
     mark,
-    reset: resetSong,
-  } = useHistory<Song>(() => (restored?.ok === true ? restored.song : starterSong()));
+  } = useSong({ initial: booted, collab, onSwitch: (next) => setRoomId(next.projectId) });
   /** Which section the grid is editing. Not necessarily the one sounding — see `Sections`. */
   const [sectionId, setSectionId] = useState(() => song.sections[0]!.id);
   const [transport, setTransport] = useState<Transport>('section');
@@ -182,12 +210,58 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
    * upgrade, two library entries, and the copy the player then opens is the one that stops being
    * updated. The whole hazard is that `readSong` is honestly non-deterministic on old input.
    */
-  const library = useLibrary({ mirror: () => restored });
+  /**
+   * ❗**With a server configured, the shelf is the server's** — `httpStore`, not IndexedDB. The
+   * reason is the plainer half of R4 and worth separating from collaboration: a song that exists
+   * only in one browser's IndexedDB is one cleared cache, one profile reset or one dead laptop from
+   * being gone. Rooms are why a second person can join; this is why the work survives the machine.
+   *
+   * `httpStore`'s own docblock states what is *not* being done — the local database is not kept as a
+   * write-through offline cache, because reconciling the two needs a rule for disagreement and the
+   * only honest ones are "the server always" (making the local copy decoration) or a conflict the
+   * player resolves (a feature, not a fallback).
+   */
+  const store = useMemo(
+    () => (server.url === null ? undefined : httpStore({ url: server.url, token: server.token })),
+    [server],
+  );
+  const library = useLibrary({ mirror: () => restored, ...(store === undefined ? {} : { store }) });
   const { save: shelve } = library;
   /** One banner. A store failure is exactly as worth reporting as an autosave failure. */
   useEffect(() => {
     if (library.error !== null) setError(library.error);
   }, [library.error]);
+  useEffect(() => {
+    if (collab.error !== null) setError(collab.error);
+  }, [collab.error]);
+
+  /**
+   * ❗**A room that does not exist yet is a question, not an error.**
+   *
+   * A browser arrives holding a song from before there was a server, from another machine's export,
+   * or simply from its own first boot — and the project has never been written. The join comes back
+   * `fault: 'missing'`, and the answer is to create it and try again. It has to be `'missing'`
+   * specifically: an `'unreadable'` document on the server must **not** be overwritten by whatever
+   * this browser happens to be holding, which is how a stale tab silently reverts somebody's work.
+   *
+   * ❗The song and the store are read from a **ref**, so this effect depends only on the fault and
+   * the room. Depending on `song` would re-run it on every keystroke; closing over the first `song`
+   * would write whatever the session booted with — the staleness this codebase has paid for four
+   * times over. Nothing here runs before an `await` either way, but the rule is the rule.
+   */
+  const adopting = useRef({ song, save: library.save, retry: collab.retry });
+  adopting.current = { song, save: library.save, retry: collab.retry };
+  useEffect(() => {
+    if (collab.fault !== 'missing') return;
+    let live = true;
+    const { song: mine, save, retry } = adopting.current;
+    void save(mine, new Date().toISOString()).then((written) => {
+      if (live && written !== null) retry();
+    });
+    return () => {
+      live = false;
+    };
+  }, [collab.fault, roomId]);
   /**
    * Which panel is open — see `Menu`.
    *
@@ -355,7 +429,17 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
        * looking at and only the list is stale. Writing the store first and the mirror only on success
        * would trade the thing you are working on for the catalogue of things you are not.
        */
-      void shelve(song, now.toISOString());
+      /**
+       * ❗**Not while a room is holding this song.** Online, every accepted command is already
+       * persisted before it is broadcast — the commit *is* the save — and a whole-document `PUT` on
+       * top of that is the other door, which the server refuses with a `409` for exactly the reason
+       * it should: a document landing under a live authority leaves the head row saying one thing
+       * and every connected browser another. Left in, this fired a banner once a second.
+       *
+       * The `localStorage` mirror above is untouched and still the fast-boot cache, so an
+       * unreachable server costs the *shelf*, never the song on screen.
+       */
+      if (!collab.enabled) void shelve(song, now.toISOString());
     }, 1000);
     return () => clearTimeout(at);
     // ❗`shelve` and not `library`: the hook returns a fresh object every render, and depending on it
@@ -448,27 +532,10 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
   };
 
   /**
-   * **The one door.** Every gesture in the editor is a `SongCommand` and reaches the model through
-   * here — `ROADMAP.md` §6, enforced by `commands.test.ts` rather than by this comment.
-   *
-   * ❗The seed is minted **per command**, and that is what makes the gesture reproducible rather
-   * than merely repeatable: `applyCommand` mints every new id from it, so the same command applied
-   * to the same song by another replica produces the same document, ids included. See `Ids`.
+   * **The one door**, now one layer down — `useSong` decides whether a command becomes local state
+   * or an envelope on a socket, and nothing below here knows which. `ROADMAP.md` §6, enforced by
+   * `commands.test.ts` rather than by this comment.
    */
-  const command = useCallback(
-    (c: SongCommand) => {
-      // ❗**The seed is minted OUTSIDE the updater and the `Ids` INSIDE it**, and both halves
-      // matter. A React state updater must be pure and may be invoked more than once; `newSeed()`
-      // inside it would mint a different seed each time, so the ids in the document would not be
-      // the ids in the command envelope — precisely the divergence the seed exists to prevent, and
-      // silent, because only a *creating* gesture would show it. And `seededIds` carries a counter,
-      // so the instance has to be fresh per invocation or a replay continues counting from where
-      // the last one stopped. One seed, a new `Ids` from it each time.
-      const seed = newSeed();
-      setSong((s) => applyCommand(s, c, seededIds(seed)));
-    },
-    [setSong],
-  );
 
   /** A cell or part gesture, addressed at the section on screen. */
   const part = useCallback(
@@ -489,27 +556,32 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
    * indistinguishable from a broken button, and this one would be pressed again immediately.
    */
   const grow = useCallback(
-    (next: Song, what: string): boolean => {
-      const problem = songFits(next);
-      if (problem !== null) {
-        setError(`this song is as big as it can get — ${what} would not play (${problem})`);
-        return false;
+    (c: SongCommand, what: string): Song | null => {
+      const out = attempt(c, songFits);
+      if (out.ok) return out.song;
+      if (out.why === 'refused') {
+        setError(`this song is as big as it can get — ${what} would not play (${out.problem})`);
       }
-      setSong(next);
-      return true;
+      // `declined` is the model saying the gesture was not reachable, which the caller phrases —
+      // and `offline` already has its own banner and its own greyed-out grid.
+      return null;
     },
-    [setSong],
+    [attempt],
   );
 
   /**
    * A command that makes a section, then switches to it — the growth guard and the "go there"
    * together, because doing them apart is what lets a refused section still move the strip.
+   *
+   * ❗The id is read from the document the guard **committed**, not from one built beside it. Online
+   * those are the same document only because `attempt` uses one seed for the check and the wire; the
+   * whole hazard `Ids` exists for is a gesture whose optimistic ids differ from its accepted ones.
    */
   const created = (c: SongCommand, what: string): void => {
-    const next = applyCommand(song, c, seededIds(newSeed()));
+    const next = grow(c, what);
+    if (next === null) return;
     const id = addedSection(song, next);
-    if (id === null) return;
-    if (grow(next, what)) setSectionId(id);
+    if (id !== null) setSectionId(id);
   };
 
   /**
@@ -527,17 +599,17 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
    */
   const add = (pitched: boolean, sound: string, variant: number): string | null => {
     // One command — the track, its spread and its `:n`. See `SongEdit`'s `track.add`.
-    const next = applyCommand(
-      song,
-      { kind: 'track.add', sound, variant, pitched, sectionId: live },
-      seededIds(newSeed()),
-    );
-    const trackId = addedTrack(song, next);
-    if (trackId === null) {
+    const out = attempt({ kind: 'track.add', sound, variant, pitched, sectionId: live }, songFits);
+    if (out.ok) return addedTrack(song, out.song);
+    // ❗**`track.add` declines by identity when every orbit is taken**, and that is the one decline in
+    // this app with a real explanation. It has to be told apart from the size guard's refusal, or
+    // the button that adds a track does nothing and says nothing — see `Attempt`.
+    if (out.why === 'declined') {
       setError('no free orbit — every track needs its own bus, and they are all taken');
-      return null;
+    } else if (out.why === 'refused') {
+      setError(`this song is as big as it can get — another track would not play (${out.problem})`);
     }
-    return grow(next, 'another track') ? trackId : null;
+    return null;
   };
 
   /**
@@ -626,20 +698,41 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
    * songs is the one action that makes the debounce lossy: the timer belongs to a `song` that is
    * about to stop existing, and its cleanup runs before it ever fires.
    */
-  const openSong = (next: Song) => {
+  /**
+   * ❗**Online this is not an edit — it is leaving one room and joining another**, and that is the
+   * one place the two modes genuinely differ rather than being the same call with a different
+   * destination. There is no `SongCommand` for "become this other song" and there should not be: it
+   * would be a whole document on the wire, applied to every peer, undoable by ctrl+Z, wearing the
+   * clothes of a gesture. `useSong.replace` resets the local document (so the fallback shows the
+   * incoming song while the join is in flight) and reports the switch to `setRoomId`.
+   */
+  const switchTo = (next: Song) => {
     const at = new Date().toISOString();
     if (next.projectId !== song.projectId) {
-      // The outgoing song to the shelf…
+      // ❗The outgoing song to the shelf, and only when it is *going* — an offline session opening
+      // the song it already has would otherwise write it twice for no reason, and an online one
+      // would PUT a document into a room that is live and get a 409 back.
       saveSong(song, at);
-      void shelve(song, at);
+      if (!collab.enabled) void shelve(song, at);
     }
     // …and the incoming one to the mirror **now**, not in a second. ❗The mirror is what the next
     // boot restores, so leaving it holding the previous song means closing the tab within a second
     // of switching reopens the song you just left — the one moment somebody is most sure they
     // changed something.
     saveSong(next, at);
-    resetSong(next);
+    replaceSong(next);
     setSectionId(next.sections[0]!.id);
+  };
+
+  /**
+   * Put a different document on screen, from the shelf or from a file — and put the panels away.
+   *
+   * ❗Separate from `switchTo` because **the preset picker must stay open**. Auditioning presets is a
+   * run of switches, and a picker that closed on the first one would make trying a second one a
+   * three-click job. Closing panels is what *this* route means, not what switching means.
+   */
+  const openSong = (next: Song) => {
+    switchTo(next);
     setPreset('');
     setMenu(null);
     setShelf(false);
@@ -665,7 +758,7 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
   }, [undo, redo]);
 
   return (
-    <div className={`shell ${zen ? 'shell--zen' : ''}`}>
+    <div className={`shell ${zen ? 'shell--zen' : ''} ${canEdit ? '' : 'shell--held'}`}>
       {/* ❗**No prose out here at all now.** It was three paragraphs, then one, and one was still one
           too many: a sentence printed permanently over an instrument is read once and occupies the
           surface forever. Everything it said is the opening of `EditorHelp`, behind the ⓘ in the
@@ -708,6 +801,10 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
             <span className="chip__n">of {library.rows.length}</span>
           )}
         </button>
+
+        {/* ❗Beside the song, not in `.transport__stats` — zen hides those, and "you cannot edit
+            right now" is the one readout that must not disappear when the chrome does. */}
+        <Room collab={collab} />
       </header>
 
       {/**
@@ -913,11 +1010,10 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
         // ❗`song.insert` grows the document and the other commands do not, so it is the one that
         // goes through the budget guard. Splitting the callback would put the same list of "which
         // commands grow" in two places; asking the edit itself is one.
-        onEdit={(e) =>
-          e.kind === 'song.insert'
-            ? grow(applyCommand(song, e, seededIds(newSeed())), 'another pass')
-            : command(e)
-        }
+        onEdit={(e) => {
+          if (e.kind === 'song.insert') grow(e, 'another pass');
+          else command(e);
+        }}
         onAdd={() => created({ kind: 'section.add' }, 'another section')}
         onDuplicate={(from) => created({ kind: 'section.duplicate', sectionId: from }, 'a copy of that section')}
       />
@@ -1041,10 +1137,13 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
             // read on an 8-step grid — so loading one replaces the song. `mark` first, so the song
             // that was there is one ctrl+Z away rather than gone.
             if (found !== undefined) {
-              mark();
-              const next = songFromLoop(found, PRESETS.find((p) => p.id === id)?.name ?? 'preset');
-              setSong(next);
-              setSectionId(next.sections[0]!.id);
+              // ❗**`openSong`, not `setSong` with a `mark()` in front of it.** A preset is a whole
+              // different piece of music with its own grid and tempo, so it is the same act as
+              // opening one from the shelf — which online means *changing rooms*, and which offline
+              // has always meant saving the outgoing song before the debounce loses it. The old
+              // shape put the previous song one ctrl+Z away, which is the thing the import rule was
+              // written to forbid.
+              switchTo(songFromLoop(found, PRESETS.find((p) => p.id === id)?.name ?? 'preset'));
             }
           }}
           onShowText={setShowText}

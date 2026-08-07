@@ -22,7 +22,7 @@ import { doc as mkdoc, layer, lit, op } from '@cimbaloop/loopgraph/build';
 import type { Chain } from '@cimbaloop/loopgraph/ir';
 import { evalDoc } from '@cimbaloop/loopgraph/eval';
 import { WHITELIST } from '@cimbaloop/loopgraph/equiv/controls';
-import { equivVersion, score } from '@cimbaloop/loopgraph/equiv';
+import { EXACT_LIMITS, equivVersion, score } from '@cimbaloop/loopgraph/equiv';
 import { LEVELS, windowFor } from './level.ts';
 import { FULL_VOCABULARY, clock, makeRuntime } from './runtime.ts';
 
@@ -34,12 +34,43 @@ import { FULL_VOCABULARY, clock, makeRuntime } from './runtime.ts';
  */
 const pat = (c: Chain): unknown => evalDoc(mkdoc([layer(c, { orbit: 1 })]), makeRuntime(FULL_VOCABULARY)).pattern;
 
+/**
+ * ❗**A report must measure the music, not the machine — so it does not use the keystroke budget.**
+ * `SCORE_LIMITS.deadlineMs` is 250 ms because `score()` runs on every edit under P1 (§7.6), and a
+ * wall-clock budget is the right shape for that. It is the wrong shape here: this file's numbers are
+ * facts about five curated levels, and borrowing the product's budget silently made them facts about
+ * how busy the CPU was. Measured 2026-08-07 — the file passes alone in 46 ms and failed in CI-shaped
+ * load at 2 514 ms, on `LEVELS[0]` only, because the *first* score in a process pays evaluation and
+ * krill warm-up and the rest run warm. `EXACT_LIMITS` is the existing "oracle, take your time" tier
+ * (`08-equiv-vectors.test.ts` uses it for the same reason), so this invents no third number.
+ */
 const pct = (player: Chain, target: Chain, grid: Parameters<typeof score>[2]): number => {
   const r = score(pat(player) as never, pat(target) as never, grid, {
     window: windowFor(player, target),
     clock,
+    limits: EXACT_LIMITS,
   });
-  return r.status === 'ok' ? r.matchPct : Number.NaN;
+  // ❗**Not `NaN`.** A failed score has three causes — the pattern threw, it blew the hap ceiling, or
+  // it blew the deadline — and folding them into one number made the assertion read `expected NaN to
+  // be 100`, which names none of the three and cost an hour to tell apart. Same shape as the trap
+  // this whole design is built around: `queryArc` swallowing an exception makes "empty" and "threw"
+  // indistinguishable, and a report that cannot distinguish them is not a report.
+  //
+  // ❗A **target**-side failure genuinely carries no reason out: `score` sets `playerFailure` only
+  // for `playerError`, and `limitDiagnostic` mints a diagnostic only for `hapCount`. So a target that
+  // blows the deadline is `targetError` + `matchPct: 0` + zero diagnostics — which is what this test
+  // hit, and why the message below can only name the side. Recorded in `CLAUDE.md`.
+  if (r.status !== 'ok') {
+    const why = r.playerFailure;
+    const detail =
+      why === undefined
+        ? 'target side, and score carries no reason out for that side'
+        : why.status === 'limit'
+          ? `${why.reason} ${why.detail}`
+          : why.status;
+    throw new Error(`score reported ${r.status}: ${detail}`);
+  }
+  return r.matchPct;
 };
 
 /** The target plus one op — a near miss that differs in exactly one control. */

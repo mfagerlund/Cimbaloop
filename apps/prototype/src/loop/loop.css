@@ -3015,3 +3015,71 @@ kbd {
 .shell--zen .grid {
   gap: 0.2rem;
 }
+
+/**
+ * The room readout — `Room.tsx`.
+ *
+ * ❗**`.chip--warn` earns its own colour rather than reusing `--bad`.** `--bad` means *mute* in this
+ * editor, on the one control people look at most; a connection that dropped is not a thing anybody
+ * switched off, and a chip that borrowed the mute colour would read as one. `--lit` is taken by "this
+ * sounds" and `--good` by solo, so amber-with-no-fill is the remaining honest choice.
+ */
+.room {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.chip--warn {
+  border-color: var(--bad);
+  color: var(--ink);
+}
+
+.chip--warn .chip__v {
+  color: var(--bad);
+}
+
+/* Only drawn when it is not zero — see `Room.tsx`. A count of edits the server has not answered yet. */
+.room__pending {
+  min-width: 1rem;
+  padding: 0 0.2rem;
+  border-radius: 3px;
+  background: var(--lit-soft);
+  color: var(--ink);
+  font: 11px/1.1 var(--mono);
+  text-align: center;
+}
+
+.room__leave {
+  height: 1.25rem;
+  padding: 0 0.35rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  background: var(--panel-lift);
+  color: var(--ink-dim);
+  font: 11px/1 var(--sans);
+  cursor: pointer;
+}
+
+.room__leave:hover {
+  border-color: var(--lit);
+  color: var(--ink);
+}
+
+/**
+ * The grid while the room is not accepting edits — `specs/collaboration-protocol.md` §7.3.
+ *
+ * ❗**Both halves, and neither alone is enough.** `pointer-events: none` is what actually stops a
+ * gesture, and on its own it is the failure this repo has already shipped twice: a control that
+ * declines invisibly is indistinguishable from a broken one. The dimming is what says so before the
+ * click. The transport keeps working — ▶, the hush and zen are about *this browser's* audio, and
+ * pausing somebody's monitoring because their wifi blinked would be the wrong thing to take away.
+ */
+.shell--held .grid,
+.shell--held .sections {
+  opacity: 0.45;
+  pointer-events: none;
+  /* A cursor is worth more than the dimming here: it is the one signal that arrives while the
+     pointer is already over the thing that will not respond. */
+  cursor: progress;
+}
