@@ -37,14 +37,34 @@ import {
 import type { Db, EventRow } from './db.ts';
 
 /**
- * How many answered commands a reopened room re-learns.
+ * How many answered commands a reopened room re-learns from disk.
  *
- * ❗`Snapshot.applied`'s docblock says the durable authority "owes it a window", and this is it. A
- * replica cannot hold a pending command older than its own session, and a session that has been
- * disconnected for 512 edits is not resuming — it is starting again. Too small and a legitimate
- * retry after a long stall is re-decided; too large and every room open reads a table scan.
+ * A count, and the unit is right because what this bounds is a **read**: too small and a legitimate
+ * retry after a long stall is re-decided, too large and every room open scans the tail. Rows are the
+ * thing being paid for, so rows are the thing to cap.
+ *
+ * ❗Contrast `REMEMBER_MS`, which bounds a *residency* and is therefore a duration. The two are
+ * about the same set — the answers a room can replay — and are deliberately in different units,
+ * because a read is priced in rows and a stalled client is priced in seconds.
  */
-export const RETAIN = 512;
+export const RELEARN = 512;
+
+/**
+ * How long a live room remembers an answer before `ProjectAuthority.prune` drops it.
+ *
+ * ❗**A duration, because what it protects against is a duration.** The set exists so a client that
+ * reconnects gets told its command was already answered; the thing that varies is how long that
+ * client has been away, which has nothing to do with how many commands anybody else has sent. A
+ * count here would mean ten minutes of protection for an idle project and fifty *seconds* for one
+ * somebody is dragging a filter through — least protection exactly when there is most traffic to be
+ * cut off by.
+ *
+ * Ten minutes is far beyond any reconnection: socket.io retries in seconds, and a client that has
+ * been gone this long is starting a session rather than resuming one. At the client's coalesced
+ * ceiling of ~10 commands a second it is also the memory bound — ~6 000 batches, single digit
+ * megabytes for the busiest room anyone will have.
+ */
+export const REMEMBER_MS = 10 * 60_000;
 
 export class RoomFailed extends Error {
   readonly projectId: string;
@@ -86,6 +106,18 @@ export class Room {
    * and a checkpoint is not a touch.
    */
   private touched: string;
+  /**
+   * Where the tail stood at each of the last few `prune` ticks, oldest first — the ruler that turns
+   * "ten minutes ago" into a sequence number.
+   *
+   * ❗**It lives on the `Room` rather than in a map beside `live`.** `Rooms` already keys three maps
+   * by project id and cleans them in three places; a fourth would be one more list to keep complete,
+   * which is the shape this repo has been bitten by repeatedly. State that dies with the room should
+   * be held by the room, and then there is nothing to remember to delete.
+   *
+   * Bounded by the window over the tick interval — about eleven entries at the defaults.
+   */
+  private readonly marks: { at: number; sequence: number }[] = [];
   /**
    * ❗A room that failed to commit is **not** reusable, and the in-memory authority is why: it has
    * already advanced past the batch the database refused, so it would go on numbering from a
@@ -198,6 +230,36 @@ export class Room {
   }
 
   /**
+   * Drop the answers older than `windowMs`, and report how many went.
+   *
+   * ❗**The window is a floor, not a deadline.** A mark is taken per call, so an answer is forgotten
+   * somewhere between `windowMs` and `windowMs + oneTick` after it was given — which is the right
+   * direction to be wrong in, since the cost of remembering too long is bytes and the cost of
+   * forgetting too early is a duplicated preview.
+   *
+   * ❗**Why a ruler and not a timestamp per answer.** The authority stamps an answer with the
+   * *sequence* it stood at, so nothing in the semantic core reads a clock (`ProjectAuthority.prune`
+   * says why that matters). The translation has to happen somewhere, and it happens here, where
+   * there is already a `now` being passed in for the sweep.
+   *
+   * A quiet room costs nothing: the sequence has not moved, so every mark holds the same number and
+   * `prune` finds nothing left to drop.
+   */
+  prune(now: number, windowMs: number): number {
+    this.marks.push({ at: now, sequence: this.persisted });
+    let through = -1;
+    while (this.marks.length > 0 && now - this.marks[0]!.at >= windowMs) {
+      through = this.marks.shift()!.sequence;
+    }
+    return through < 0 ? 0 : this.authority.prune(through);
+  }
+
+  /** How many answers this room is holding. `Rooms` has no window onto the authority otherwise. */
+  get remembered(): number {
+    return this.authority.remembered;
+  }
+
+  /**
    * ❗**`song` and `applied` come from one synchronous expression**, which is the warning
    * `Snapshot`'s docblock leaves for R4: read separately, a command committed between the two reads
    * lands in `applied` but not in `song`, and `recover` then drops it from `pending` while the
@@ -224,13 +286,14 @@ export type OpenResult =
   | { ok: false; reason: 'missing' | 'unreadable'; detail: string };
 
 /**
- * The live rooms, and the one thing that closes them.
+ * The live rooms, and the two things that bound them.
  *
- * ❗**Idle eviction is what bounds memory, and it is load-bearing rather than tidy.**
- * `ProjectAuthority` keeps every batch it has accepted in `log` and every command it has answered in
- * `seen`, both unbounded — correct for a spike that lives for one test, a leak for a process that
- * lives for months. Nothing trims them, so the room's *lifetime* is the bound, and a room with
- * nobody in it has no reason to have one.
+ * ❗**Eviction and pruning answer different halves of the same leak, and only one of them used to
+ * exist.** `ProjectAuthority` keeps every batch it accepts in `log` and every command it answers in
+ * `seen`; idle eviction bounds a room people have *left*, which left the case with no answer at all
+ * — a room somebody keeps open all day. At the client's coalesced ceiling that is ~36 000 retained
+ * batches an hour. `prune` is the other half, and after it the bound on an occupied room is
+ * `REMEMBER_MS` of traffic rather than the room's lifetime.
  */
 export class Rooms {
   private readonly db: Db;
@@ -282,7 +345,7 @@ export class Rooms {
       this.db,
       song,
       last === null ? head.sequence : last.sequence,
-      this.db.recentEvents(projectId, RETAIN),
+      this.db.recentEvents(projectId, RELEARN),
       { sequence: head.sequence, touched: last === null ? head.updatedAt : last.committedAt },
     );
     this.live.set(projectId, room);
@@ -360,6 +423,20 @@ export class Rooms {
     let wrote = 0;
     for (const projectId of [...this.live.keys()]) if (this.flush(projectId)) wrote += 1;
     return wrote;
+  }
+
+  /**
+   * Forget the answers older than `windowMs` in every live room. Returns how many answers went.
+   *
+   * ❗**Called from the sweep's interval rather than the checkpoint's**, because this is the sweep's
+   * job — bounding memory — done for the rooms eviction cannot reach. A minute's granularity on a
+   * ten-minute window is fine; a second's would be a hundred times the bookkeeping for a bound
+   * nobody is measuring that closely.
+   */
+  prune(now: number, windowMs: number): number {
+    let dropped = 0;
+    for (const room of this.live.values()) dropped += room.prune(now, windowMs);
+    return dropped;
   }
 
   /** Evict every room that has been empty for `idleMs`. Returns how many went. */

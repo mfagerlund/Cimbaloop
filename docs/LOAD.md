@@ -117,13 +117,23 @@ with the number of rooms.
 
 ## 6. The bounds that are not CPU
 
-These are the ones likely to bite first in production, and none is fixed yet.
+These are the ones likely to bite first in production.
 
-- ❗**A busy room's memory grows without limit while it is open.** `ProjectAuthority` keeps every
-  accepted batch in `log` and every answered command in `seen`; `room.ts` states plainly that nothing
-  trims them and the room's *lifetime* is the bound. At 10 commands/s that is ~36 000 retained batches
-  an hour. Idle eviction handles rooms people leave; a room somebody keeps open all day is the case
-  with no answer.
+- ~~**A busy room's memory grows without limit while it is open.**~~ **Fixed.** `ProjectAuthority`
+  kept every accepted batch in `log` and every answered command in `seen`, with the room's *lifetime*
+  as the only bound — ~36 000 retained batches an hour at 10 commands/s. Idle eviction handled the
+  rooms people leave; a room somebody keeps open all day had no answer at all. `prune` is the other
+  half: `Rooms.prune` runs on the sweep's interval and drops answers older than `REMEMBER_MS`, so an
+  occupied room now holds ten minutes of traffic rather than a session's worth.
+
+  **A duration, not a count, and for a different reason than the checkpoint's.** There the argument
+  was convergence. Here it is that the unit has to match what is being protected against: the set
+  exists so a reconnecting client is told its command was already answered, and what varies is how
+  long that client has been away — nothing to do with how many commands anybody else sent. A count
+  would give ten minutes of cover to an idle project and fifty *seconds* to one somebody is dragging
+  a filter through, which is least protection exactly when there is most traffic to be cut off by.
+  ❗Contrast `RELEARN`, the sibling constant, which is still a count and correctly so: it bounds the
+  *read* a reopening room does against the tail, and a read is priced in rows.
 - **The event tail is never trimmed.** ~0.6 kB per command, so ~4 MB per editor-hour at 1 command/s.
   Fine for months, not for ever, and `db.ts` notes that a historical snapshot table only earns its
   keep once trimming exists.
@@ -146,6 +156,6 @@ high-rate traffic (playhead, cursors, clock sync) peer to peer.
   2× between runs on it.
 - Sustained multi-room load. The benchmark drives one project at a time.
 - Memory per room, empirically. §6's first bullet is arithmetic from a stated growth rate, not a
-  measurement.
+  measurement — including the figure for what a pruned room settles at.
 - Socket fan-out via `npm run bench` — the figure in §5 came from a scratchpad rig that no longer
   exists, and should be re-measured before anyone plans against it.

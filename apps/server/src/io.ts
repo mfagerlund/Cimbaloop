@@ -34,7 +34,7 @@
 import type { Server as HttpServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
 import type { ProjectId } from './core.ts';
-import { RoomFailed, type Rooms } from './room.ts';
+import { REMEMBER_MS, RoomFailed, type Rooms } from './room.ts';
 import { checkEnvelope, isProjectId } from './wire.ts';
 
 /** Above this many batches, a snapshot is cheaper than the tail — and exercises the other path. */
@@ -46,6 +46,8 @@ export interface IoOptions {
   origins: readonly string[] | '*';
   /** How long a room with nobody in it stays in memory. */
   idleMs?: number;
+  /** How long an *occupied* room remembers an answered command. Overrides `REMEMBER_MS`. */
+  retainMs?: number;
   sweepMs?: number;
   /** How far the head row may lag its event tail. See the interval below; a knob for tests. */
   checkpointMs?: number;
@@ -60,6 +62,7 @@ interface Joined {
 export function attachIo(http: HttpServer, opts: IoOptions): Server {
   const { rooms, token, origins } = opts;
   const idleMs = opts.idleMs ?? 5 * 60_000;
+  const retainMs = opts.retainMs ?? REMEMBER_MS;
   const tailLimit = opts.tailLimit ?? TAIL_LIMIT;
 
   const io = new Server(http, {
@@ -184,7 +187,14 @@ export function attachIo(http: HttpServer, opts: IoOptions): Server {
     socket.on('disconnect', () => part(socket));
   });
 
-  const sweep = setInterval(() => rooms.sweep(Date.now(), idleMs), opts.sweepMs ?? 60_000);
+  // ❗**Two jobs, one interval, and they are the same job.** Eviction bounds the rooms nobody is in;
+  // pruning bounds the ones somebody is. Sweeping first so a room about to be evicted is not pruned
+  // on the way out.
+  const sweep = setInterval(() => {
+    const now = Date.now();
+    rooms.sweep(now, idleMs);
+    rooms.prune(now, retainMs);
+  }, opts.sweepMs ?? 60_000);
   // ❗`unref`, or the interval alone keeps the process alive and every test that starts a server
   // hangs on exit rather than failing.
   sweep.unref();

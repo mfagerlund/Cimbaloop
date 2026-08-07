@@ -223,9 +223,13 @@ export function decide(song: Song, env: CommandEnvelope): Decision {
  * occurrences with one id. Measured before the fix; `track.solo` simply toggled back off.
  *
  * It carries every command the authority has answered, accepted or rejected — a rejected command
- * must be dropped from `pending` on recovery too. ❗Unbounded in this in-memory spike, and R4 owes
- * it a window: the durable authority should return only ids at or after the snapshot's own
- * retention horizon, since a replica cannot hold a pending command older than its own session.
+ * must be dropped from `pending` on recovery too.
+ *
+ * ❗**It is a window, and `prune` is what R4 owed §7.2.** The spec said "`applied` is unbounded in
+ * the in-memory authority; the durable one owes it a retention window", and this is that debt paid:
+ * a replica cannot hold a pending command older than its own session, so an answer nobody can still
+ * be waiting for is dead weight. What the window costs, and why the residue is survivable, is in
+ * `prune`.
  */
 export interface Snapshot {
   sequence: number;
@@ -260,17 +264,33 @@ export interface RestoredState {
   answered?: Iterable<readonly [string, EventEnvelope | Rejection]>;
 }
 
+/** An answer, with the sequence the authority stood at when it gave it. See `prune`. */
+interface Answer {
+  at: number;
+  result: EventEnvelope | Rejection;
+}
+
 export class ProjectAuthority {
   private seq: number;
   private state: Song;
   private readonly log: EventEnvelope[] = [];
   /** `commandId → the result it already got`, so a retry is answered, not re-decided (§8). */
-  private readonly seen: Map<string, EventEnvelope | Rejection>;
+  private readonly seen: Map<string, Answer>;
 
   constructor(initial: Song, restored: RestoredState = {}) {
     this.state = initial;
     this.seq = restored.sequence ?? 0;
-    this.seen = new Map(restored.answered ?? []);
+    // ❗Restored answers are stamped at the sequence the room reopened at, which is the only stamp
+    // available: a restored pair carries no answer time, and a `Rejection` has no sequence of its
+    // own at all. It is also the generous direction — every relearned answer's window starts over.
+    //
+    // ❗Through `Rooms` this is unobservable, and saying so is more useful than implying otherwise:
+    // a mark records `persisted`, which at reopen is already the restore sequence, so no horizon the
+    // server can produce is ever *below* it. The choice only shows up when `prune` is called
+    // directly, which is where its test is.
+    this.seen = new Map(
+      [...(restored.answered ?? [])].map(([id, result]) => [id, { at: this.seq, result }] as const),
+    );
   }
 
   execute(env: CommandEnvelope): EventEnvelope | Rejection {
@@ -278,12 +298,12 @@ export class ProjectAuthority {
     // ❗Idempotence is a *replay of the recorded result*, not a re-run. Re-deciding a duplicate
     // against state that has moved on would produce a second, different batch for one command id —
     // which is the one thing invariant 4 forbids.
-    if (already !== undefined) return already;
+    if (already !== undefined) return already.result;
 
     const decision = decide(this.state, env);
     if (!decision.ok) {
       const { ok: _ok, ...rejection } = decision;
-      this.seen.set(env.commandId, rejection);
+      this.seen.set(env.commandId, { at: this.seq, result: rejection });
       return rejection;
     }
 
@@ -299,8 +319,55 @@ export class ProjectAuthority {
     // broadcast happens only after it commits (invariant 3).
     this.state = evolve(this.state, decision.events);
     this.log.push(batch);
-    this.seen.set(env.commandId, batch);
+    this.seen.set(env.commandId, { at: this.seq, result: batch });
     return batch;
+  }
+
+  /**
+   * Forget every answer given at or before `through`, and every batch at or below it. Returns how
+   * many answers went.
+   *
+   * ❗**What this is bounding is a *residency*, so the caller's window is a duration** — see
+   * `Rooms.prune`, which owns the clock and translates it into a sequence. Nothing here reads a
+   * clock: an authority that did would make the semantic core depend on wall time, and
+   * `collab.test.ts` runs the whole of §11 with no timers on purpose.
+   *
+   * ❗**This is a deliberate weakening of invariant 4, and the honest statement of it is that the
+   * system has always had a window — this one is just wider than the one it already had.** A
+   * reopened room relearns `RELEARN` answers and no more (`room.ts`), so a client has never been
+   * able to tell whether the room it rejoined still remembers a command from an hour ago, and the
+   * unbounded in-memory set was an accident of the spike rather than a promise.
+   *
+   * ❗**What survives the window is a re-decide, and §7.2's hazard is now caught by something that
+   * did not exist when it was written.** The danger was never the retry — it is `Snapshot.applied`
+   * shrinking, so `recover` keeps a pending command the snapshot already contains and previews it a
+   * second time, minting the *same* seeded ids. `checkSong` is what closed that: a duplicate track,
+   * part, section or occurrence id is `invalid_result`, on the authority **and** in the replica's own
+   * `project`, which decides through the same function. What is left is the narrow class of commands
+   * that re-apply cleanly and mean something different the second time — a toggle like `track.solo`
+   * — and only for a replica that has been away longer than the window with a command in flight.
+   *
+   * ❗Rejections are stamped at the sequence current when they were refused, so one given late in a
+   * quiet stretch is forgotten early. Benign, and already the accepted trade: `RestoredState` records
+   * that a rejection is not written down at all, so a restart forgets every one of them immediately.
+   */
+  prune(through: number): number {
+    let dropped = 0;
+    // Both are in insertion order and `at`/`sequence` are non-decreasing, so this is a prefix.
+    for (const [commandId, answer] of this.seen) {
+      if (answer.at > through) break;
+      this.seen.delete(commandId);
+      dropped += 1;
+    }
+    let keep = 0;
+    while (keep < this.log.length && this.log[keep]!.sequence <= through) keep += 1;
+    this.log.splice(0, keep);
+    return dropped;
+  }
+
+  /** How many answers are being held. For the tests and for anything that wants to watch a room. */
+  get remembered(): number {
+    return this.seen.size;
   }
 
   /**

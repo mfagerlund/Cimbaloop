@@ -80,6 +80,21 @@ Two consequences worth knowing before reading a row directly: a listing may be o
 `name`/`updated_at`/`bytes` for a song somebody has open right now, and `GET /api/projects/:id` avoids
 that by asking a live room via `Rooms.peek` rather than the row.
 
+### What a room holds in memory
+
+A live room keeps the answers it has given, so a client that retries a command gets the recorded
+result rather than a second decision. Two bounds on that, in different units on purpose:
+
+- **`RELEARN` (512 rows)** — how many answers a *reopening* room reads back off the tail. It bounds a
+  read, and a read is priced in rows.
+- **`REMEMBER_MS` (10 minutes)** — how long a *live* room keeps one. It bounds a residency against a
+  client that has been away, which is a duration; a count here would mean fifty seconds of cover for
+  a project somebody is dragging a filter through and ten minutes for an idle one.
+
+`Rooms.prune` runs on the sweep's interval, so eviction and pruning cover the two halves of the same
+leak: empty rooms go, and the ones somebody is sitting in stop growing. An answer is dropped between
+`REMEMBER_MS` and one sweep after it was given — a floor, never a deadline.
+
 Note there is no `ProjectSnapshot` table, which spec §10 describes. The head is a snapshot at a known
 sequence and the tail after it is short; a table nobody reads is a schema everybody has to migrate.
 

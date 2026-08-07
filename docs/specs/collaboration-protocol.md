@@ -331,8 +331,19 @@ is what makes that possible.** Recovery is triggered by a *gap*, and the gap may
 acknowledgement of this replica's own command — so re-previewing `pending` over the snapshot applies
 it twice. With seeded ids (§4) that is not a duplicated edit but a duplicated **entity**: measured,
 `track.add` gave two tracks sharing an orbit — O8, the exact hazard P9 exists to prevent — and
-`song.insert` two occurrences with one id. `applied` is unbounded in the in-memory authority; the
-durable one owes it a retention window.
+`song.insert` two occurrences with one id.
+
+❗**The window is now built and the hazard above is no longer reachable through it** —
+`ProjectAuthority.prune`, driven by `Rooms.prune` on the sweep's interval at `REMEMBER_MS`. It is
+worth recording *why* the weakening is affordable, because it is not the reason this paragraph would
+suggest: `decide` runs `checkSong` on its result, which refuses a duplicate track, part, section or
+occurrence id — and the replica's own `project` decides through the same function, so a re-previewed
+`track.add` is `invalid_result` on both sides rather than a second track. That check did not exist
+when this warning was written. What a shortened `applied` still costs is the narrow class of command
+that re-applies cleanly and means the opposite the second time — `track.solo` is a toggle — and only
+for a replica away longer than the window with a command in flight. If that ever stops being
+acceptable, the fix is §7.3's unimplemented half (disable edits after a known disconnection), not a
+longer window.
 
 ### 7.3 Rejection
 

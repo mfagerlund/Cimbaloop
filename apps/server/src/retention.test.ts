@@ -1,0 +1,219 @@
+/**
+ * `Room.prune` / `Rooms.prune` — the half of the memory bound that idle eviction cannot reach.
+ *
+ * ❗**The leak was never the rooms people leave.** `Rooms`' docblock has always said eviction is what
+ * bounds memory, and for an empty room it is. A room somebody keeps open all day was the case with no
+ * answer at all: `ProjectAuthority` retains every batch it accepts and every command it answers, so
+ * at the client's coalesced ceiling of ~10 commands a second that is ~36 000 batches an hour, held
+ * for as long as the tab is open. `docs/LOAD.md` §6 lists it as the bound most likely to bite first.
+ *
+ * The window's *semantics* — what a forgotten answer costs — are `retention.test.ts` in the
+ * prototype, beside `prune` itself. This file is about the wiring: that the window is a floor, that
+ * the growth actually stops, and that nothing durable moves when memory is trimmed.
+ */
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, test } from 'vitest';
+import { type ProjectId, type Song, type SongCommand, envelope, newSeed, serialiseSong, starterSong } from './core.ts';
+import { type Db, openDb } from './db.ts';
+import { type Room, Rooms } from './room.ts';
+
+const AT = '2026-08-07T10:00:00.000Z';
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+const tempFile = (): string => {
+  const dir = mkdtempSync(join(tmpdir(), 'cimba-retention-'));
+  dirs.push(dir);
+  return join(dir, 'live.sqlite');
+};
+
+function seed(db: Db, name = 'retention'): Song {
+  const song = { ...starterSong(), name, createdAt: AT, updatedAt: AT };
+  const document = serialiseSong(song, AT);
+  db.putHead({
+    projectId: song.projectId,
+    schemaVersion: song.schemaVersion,
+    name: song.name,
+    createdAt: AT,
+    updatedAt: AT,
+    bytes: document.length,
+    document,
+  });
+  return song;
+}
+
+function rig(path = ':memory:'): { song: Song; rooms: Rooms; db: Db; room: Room } {
+  const db = openDb(path);
+  const song = seed(db);
+  const rooms = new Rooms(db);
+  const opened = rooms.open(song.projectId);
+  if (!opened.ok) throw new Error(`the rig could not open its own project: ${opened.detail}`);
+  return { song, rooms, db, room: opened.room };
+}
+
+let nth = 0;
+const rename = (name: string): SongCommand => ({ kind: 'song.update', patch: { name } });
+
+function edit(room: Room, name: string): void {
+  nth += 1;
+  const result = room.execute(
+    envelope(rename(name), {
+      commandId: `k-${nth}`,
+      actorId: 'a-one',
+      seed: newSeed(),
+      baseSequence: 0,
+    }),
+  );
+  expect('sequence' in result, `refused: ${JSON.stringify(result)}`).toBe(true);
+}
+
+describe('the window is a floor, not a deadline', () => {
+  test('an answer survives its whole window and goes on the tick after', () => {
+    const { room } = rig();
+    edit(room, 'the one being timed');
+    expect(room.remembered).toBe(1);
+
+    // A mark per call, so the ruler needs a reading before the window can have elapsed against it.
+    expect(room.prune(0, 1_000), 'nothing is old yet').toBe(0);
+    expect(room.prune(999, 1_000), 'one millisecond short').toBe(0);
+    expect(room.remembered).toBe(1);
+
+    expect(room.prune(1_000, 1_000), 'and now').toBe(1);
+    expect(room.remembered).toBe(0);
+  });
+
+  test('a quiet room costs nothing to prune, however often', () => {
+    const { room } = rig();
+    edit(room, 'once, long ago');
+    for (let t = 0; t <= 20_000; t += 1_000) room.prune(t, 5_000);
+    // One answer went, at the first tick past its window; the other twenty ticks found the same
+    // unmoved sequence and had nothing to say about it.
+    expect(room.remembered).toBe(0);
+    expect(room.prune(30_000, 5_000)).toBe(0);
+  });
+});
+
+describe('the growth stops', () => {
+  test('steady traffic plateaus instead of accumulating', () => {
+    const { room } = rig();
+    const seen: number[] = [];
+    // Twenty ticks, one command each, a window ten ticks wide.
+    for (let k = 0; k < 20; k += 1) {
+      edit(room, `edit ${k}`);
+      room.prune(k * 100, 1_000);
+      seen.push(room.remembered);
+    }
+    // ❗**The assertion the whole change exists for.** Unbounded, this ends at 20 and keeps going;
+    // bounded, it settles at the window's worth of traffic and stays there.
+    expect(seen[19]).toBeLessThanOrEqual(11);
+    expect(seen[19], 'and it does not collapse either — the window still holds a window').toBe(
+      seen[14],
+    );
+    expect(Math.max(...seen), 'never more than the window plus the tick that has not expired').toBeLessThanOrEqual(11);
+  });
+
+  test('the sequence keeps climbing — this forgets answers, not the tail', () => {
+    const { room } = rig();
+    for (let k = 0; k < 12; k += 1) {
+      edit(room, `edit ${k}`);
+      room.prune(k * 100, 500);
+    }
+    expect(room.snapshot().sequence).toBe(12);
+    expect(room.snapshot().song.name).toBe('edit 11');
+  });
+});
+
+describe('nothing durable moves', () => {
+  test('a catching-up client still gets the whole tail after memory is trimmed', () => {
+    const path = tempFile();
+    const { room, db } = rig(path);
+    for (const n of [1, 2, 3, 4, 5]) edit(room, `edit ${n}`);
+    room.prune(0, 0);
+    expect(room.remembered, 'a zero window forgets everything it may forget').toBe(0);
+
+    // ❗`Room.eventsAfter` reads the **database**, and its docblock says why: after a restart the
+    // in-memory log is empty while the project has a full history. Pruning is that restart, in
+    // miniature — so if the two were ever wired to the same source this is the test that fails.
+    expect(room.eventsAfter(0).map((b) => b.sequence)).toEqual([1, 2, 3, 4, 5]);
+    expect(db.eventsAfter(room.projectId, 0)).toHaveLength(5);
+    db.close();
+  });
+
+  test('a pruned room still checkpoints the document it has', () => {
+    const { room, rooms, db, song } = rig();
+    edit(room, 'what the head should learn');
+    room.prune(0, 0);
+    expect(rooms.checkpointAll()).toBe(1);
+    expect(db.head(song.projectId)!.name).toBe('what the head should learn');
+  });
+});
+
+describe('Rooms.prune reaches the rooms eviction cannot', () => {
+  test('an occupied room is pruned; it is not a candidate for the sweep', () => {
+    const { rooms, room, song } = rig();
+    rooms.joined(song.projectId);
+    edit(room, 'somebody is still here');
+
+    // The first tick is a reading, never a prune — a room that opened between ticks has no ruler yet.
+    expect(rooms.prune(0, 60_000)).toBe(0);
+    expect(rooms.sweep(1_000_000, 60_000), 'nobody left, so nothing is evicted').toBe(0);
+    expect(rooms.prune(1_000_000, 60_000), 'but it is still pruned').toBe(1);
+    expect(rooms.size, 'and the room is untouched').toBe(1);
+  });
+
+  test('the total is across every live room', () => {
+    const db = openDb(':memory:');
+    const rooms = new Rooms(db);
+    for (const name of ['one', 'two']) {
+      const song = seed(db, name);
+      const opened = rooms.open(song.projectId);
+      expect(opened.ok).toBe(true);
+      if (!opened.ok) return;
+      edit(opened.room, `${name} edited`);
+    }
+    expect(rooms.size).toBe(2);
+    expect(rooms.prune(0, 1_000), 'the reading').toBe(0);
+    expect(rooms.prune(1_000, 1_000), 'one answer from each room').toBe(2);
+    db.close();
+  });
+});
+
+describe('a room that reopens relearns a window it can still replay', () => {
+  test('the relearned answers are held, and a retry against them is still a replay', () => {
+    const path = tempFile();
+    const first = rig(path);
+    const commandId = `k-${nth + 1}`;
+    edit(first.room, 'before the restart');
+    first.rooms.checkpointAll();
+    first.db.close();
+
+    const db = openDb(path);
+    const opened = new Rooms(db).open(first.song.projectId);
+    expect(opened.ok).toBe(true);
+    if (!opened.ok) return;
+    // ❗`RELEARN` answers come back off the tail, and the window starts at the reopen: the first
+    // tick is a reading, so nothing a reopened room relearned can be dropped by it. (Whether they
+    // are stamped at the reopen or at their original sequences is *unobservable from here* — no
+    // horizon the server can produce is below the restore sequence. `retention.test.ts` in the
+    // prototype is where that choice is discriminating, and it is tested there.)
+    expect(opened.room.remembered).toBe(1);
+    expect(opened.room.prune(0, 60_000)).toBe(0);
+
+    // And the replay is still a replay: the same command id gets the same sequence back.
+    const again = opened.room.execute(
+      envelope(rename('before the restart'), {
+        commandId,
+        actorId: 'a-one',
+        seed: newSeed(),
+        baseSequence: 0,
+      }),
+    );
+    expect('sequence' in again && again.sequence).toBe(1);
+    db.close();
+  });
+});

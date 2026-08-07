@@ -122,7 +122,7 @@ node tools/ingest/sound-census.mjs                        # → corpus/sound-cen
 | `docs/R3-FINDINGS.md` | **R3's write-up** — the gap recounted, the three findings, what was measured, what was tried and rejected, and the five things R3 did not settle |
 | `docs/R4-FINDINGS.md` | **R4's write-up** — what the relay cost, where it left the spec (§11's `connect()` was a guess and wrong), what was rejected, the one defect only a browser could find, and the six things R4 did not settle |
 | `docs/LOAD.md` | **What the relay costs, measured** — per-command cost, capacity, the bounds that are not CPU, and the three ways the benchmark measured itself before it measured the server. Reproduce with `npm run bench` (`apps/server/bench.mts`) |
-| `apps/server/` | The relay. `db.ts` is the schema (`project_head` = the materialised document **as of its own `sequence`**, a checkpoint written about once a second; `project_event` = the tail, and the durable record), `room.ts` one authority per open project plus `checkpoint`, `wire.ts` the envelope check, `io.ts` the socket, `http.ts` the library API, `core.ts` the **only** file naming `../../prototype/`. `README.md` covers running, configuring and deploying it |
+| `apps/server/` | The relay. `db.ts` is the schema (`project_head` = the materialised document **as of its own `sequence`**, a checkpoint written about once a second; `project_event` = the tail, and the durable record), `room.ts` one authority per open project plus `checkpoint` and `prune` (`RELEARN` rows on reopen, `REMEMBER_MS` of residency while live), `wire.ts` the envelope check, `io.ts` the socket, `http.ts` the library API, `core.ts` the **only** file naming `../../prototype/`. `README.md` covers running, configuring and deploying it |
 | `docs/DECISIONS.md` | Settled (D1–D13), Verified (Strudel facts), Measured, Open |
 | `docs/specs/{equiv,period,security}.md` | The three pinned specs |
 | `docs/GLOSSARY.md` | Terms used precisely |
@@ -1333,6 +1333,41 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
   absolutes**: two runs minutes apart on one idle laptop differ by 2×, and the largest song's number is
   I/O rather than CPU — it went 2.42 → 4.51 ms while both of its CPU phases got *faster*, which is how
   the write-bandwidth problem was found. `docs/LOAD.md` is the write-up.
+
+- **🛑 A RETENTION WINDOW'S UNIT MUST MATCH WHAT IT PROTECTS AGAINST, and two windows over the same
+  set can honestly disagree about theirs.** `ProjectAuthority` retains an answer per command so a
+  retry is replayed rather than re-decided (invariant 4), and a room held that set for its whole
+  lifetime — ~36 000 batches an hour at the client's coalesced ceiling. Idle eviction bounds the rooms
+  people *leave*; the room somebody keeps open all day had no bound at all. Two constants now cover
+  the same set and are deliberately in different units: **`RELEARN` (512 rows)** is what a reopening
+  room reads off the tail — it bounds a **read**, and a read is priced in rows — while
+  **`REMEMBER_MS` (10 minutes)** is how long a live room keeps an answer, which bounds a **residency**
+  against a client that has been away, and *that* is a duration. A count there would give ten minutes
+  of cover to an idle project and **fifty seconds** to one somebody is dragging a filter through:
+  least protection exactly when there is most traffic to be cut off by. Note this is a *different*
+  argument from the checkpoint's time-vs-count below, which was about convergence — the shapes look
+  identical and the reasons are not.
+  Two things that fell out of building it. **`prune` takes a sequence, not a clock**: the authority
+  stamps each answer with the sequence it stood at, and `Room.prune` keeps a ~11-entry ruler of
+  `{at, sequence}` marks that turns "ten minutes ago" into a number — so the semantic core still reads
+  no wall clock and `collab.test.ts` still runs §11 with no timers. **The marks live on the `Room`,
+  not in a fourth map beside `live`**: state that dies with the room should be held by the room, and
+  then there is no cleanup path to leave incomplete.
+  ❗**And the hazard this was supposed to reintroduce is already closed, by a guard written for
+  something else.** Spec §7.2 records that a replica recovering while still holding a command the
+  snapshot has answered re-previews it with the *same* seeded ids — measured as two tracks sharing an
+  orbit, O8 exactly. Trimming `applied` makes that reachable again. But `decide` now runs `checkSong`
+  on its result (R3's adversarial-review fix), `checkSong` refuses a duplicate
+  track/part/section/occurrence id, and the replica's own `project` decides through the same function
+  — so the second application is `invalid_result` on both sides. What survives is only the commands
+  that re-apply *cleanly* and mean something else the second time: `soloTrack` is `!t.soloed`, so a
+  toggle flips back. Named in a test rather than left to be rediscovered. Generalisation: **before
+  pricing a weakening, check whether the failure it exposes is still reachable** — the guard that
+  closes it may have been added since the warning was written, and the warning does not update itself.
+  ❗A related trap in its own tests: the server-side reopen case **could not discriminate** the choice
+  it claimed to test, because a mark can never record a sequence below the one a room reopened at. Only
+  the negative control said so. The assertion stayed, relabelled as what it does prove, and the real
+  claim moved to the direct-call test where breaking it actually fails something.
 
 - **A time bound converges and a count does not — which is why the head write is deferred by seconds,
   not by commands.** "Checkpoint every N commands" leaves a room that stops at N−1 stale for ever, and
