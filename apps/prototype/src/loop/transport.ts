@@ -72,6 +72,18 @@ export interface TransportOptions {
   reconnectionDelayMs?: number;
 }
 
+/**
+ * How long to wait for a clock round trip, as opposed to for a command.
+ *
+ * ❗**Its own deadline, and the reason came out of a browser rather than a test.** Pointed at a
+ * server built before `time` existed, the emit had no handler to answer it, so five rounds at the
+ * ten-second command timeout left the sync button reading `syncing…` for the better part of a
+ * minute. The general timeout is right for a command — an edit that took eight seconds still wants
+ * to land — and wrong for a measurement: a round trip slower than two seconds would report a
+ * tolerance of ±1 000 ms, which is not a sync, so waiting for it is waiting for nothing.
+ */
+export const SAMPLE_TIMEOUT_MS = 2_000;
+
 type Ack = { ok: true } & Record<string, unknown> | { ok: false; error: string; reason?: string };
 
 export class TransportError extends Error {
@@ -105,10 +117,10 @@ export function socketTransport(opts: TransportOptions): CollaborationTransport 
     reconnectionDelayMax: 5_000,
   });
 
-  const emit = (event: string, payload: unknown): Promise<Record<string, unknown>> =>
+  const emit = (event: string, payload: unknown, deadline = timeout): Promise<Record<string, unknown>> =>
     new Promise((resolve, reject) => {
       socket
-        .timeout(timeout)
+        .timeout(deadline)
         .emit(event, payload, (err: Error | null, reply: Ack | undefined) => {
           if (err !== null) return reject(new TransportError(`${event} timed out`));
           if (reply === undefined) return reject(new TransportError(`${event} got no reply`));
@@ -162,7 +174,7 @@ export function socketTransport(opts: TransportOptions): CollaborationTransport 
       // measures the round trip beautifully and cannot be compared with anything the server said.
       // Browser coarsening costs a millisecond or so, three orders of magnitude below audible.
       const t0 = Date.now();
-      const reply = await emit('time', {});
+      const reply = await emit('time', {}, Math.min(timeout, SAMPLE_TIMEOUT_MS));
       const t3 = Date.now();
       return { t0, t1: reply['t1'] as number, t2: reply['t2'] as number, t3 };
     },

@@ -599,10 +599,20 @@ four other documents.
      when one person leaves.
    - ❗`prefers-reduced-motion` must degrade to something still *visible* — a static outline that
      persists a second, not nothing. Noticing is the entire feature.
-3. ▸ **BUILT 2026-08-07. Measured against a real socket and against two simulated peers; not yet
-   heard by two people.** `sync.ts` is the pure half, `time` is a fourth socket event that needs no
+3. ▸ **BUILT 2026-08-07, and pressed in a real browser against the real relay: `±2 ms`, then `±1 ms`
+   on a second press, with the music running and zero `skip query: too late` in the console.** What
+   remains unmeasured is two *machines* — one loopback round trip is not a network, and one audio
+   crystal is not two. `sync.ts` is the pure half, `time` is a fourth socket event that needs no
    room, `CollabSession.syncClock` takes five round trips, and `Engine.setPhase` applies the shift.
    The **gapless** route was taken.
+   ▸ ❗**The browser found the defect the suite could not, again.** Pointed at a relay built before
+   `time` existed, the emit had no handler to answer it and the button read `syncing…` for nearly a
+   minute — five rounds at the ten-second *command* timeout. Every test had a server that answers, so
+   nothing could see it. Two fixes, and they are different in kind: a measurement gets its own
+   deadline (`SAMPLE_TIMEOUT_MS`, 2 s — a round trip slower than that reports a ±1 000 ms tolerance,
+   which is not a sync, so waiting for it is waiting for nothing), and `syncClock` gives up after
+   **two consecutive** failures, because two in a row is not a lost packet, it is a server that is
+   not answering. The button now says `no clock` rather than returning silently to `sync`.
    **A sync button — shared phase, on request.** Asked for as: on a call together, hearing the same
    bar at the same time so that "that drum beat needs more MEAT" refers to something.
    ❗**Tempo is already shared and phase is not.** `cps` is a field on the song, so two instances run
@@ -658,8 +668,10 @@ four other documents.
       `|(a−b)/2| ≤ (a+b)/2` however slow the box is); and two simulated peers who pressed play 3.517 s
       apart, corrected only against the server and never against each other, render **hap-identical**
       output at the same instant — over a one-bar loop and over a three-bar polymetric one, each with
-      its own negative control. What is *not* measured is two browsers on two machines, where the
-      round trip is a network rather than a loopback and the two audio crystals are genuinely two.
+      its own negative control. And in a browser, against the relay, with audio running: **±2 ms**,
+      **±1 ms** on the second press, no dropped ticks. What is *not* measured is two browsers on two
+      machines, where the round trip is a network rather than a loopback and the two audio crystals
+      are genuinely two.
 - [ ] **Countersigned:** two people on a call, one press of sync, and the conversation is about the
       music rather than about who is hearing what.
 

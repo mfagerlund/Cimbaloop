@@ -16,7 +16,9 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import { evalDoc } from '@cimbaloop/loopgraph/eval';
 import { FULL_VOCABULARY, core, makeRuntime } from '../runtime.ts';
+import { CollabSession } from './session.ts';
 import { type Song, sectionDoc, songDoc, songLength, starterSong } from './song.ts';
+import type { CollaborationTransport } from './transport.ts';
 import {
   type TimeSample,
   MAX_SYNC_PERIOD,
@@ -261,6 +263,57 @@ describe.each([
     const right = phaseShift({ localCycle, localMs: NOW, offsetMs: 0, cps, period });
     const wrong = phaseShift({ localCycle, localMs: NOW, offsetMs: 40, cps, period });
     expect(Math.abs(right - wrong) / cps).toBeCloseTo(0.04, 4);
+  });
+});
+
+/**
+ * ❗**Found in a browser, not here** — the whole reason this block exists. Pointed at a server built
+ * before `time` existed, the emit had no handler to answer it, so five rounds at the ten-second
+ * command timeout left the button reading `syncing…` for the better part of a minute. Nothing in the
+ * suite could see it: every test had a server that answers.
+ */
+describe('a server that does not answer', () => {
+  /** The interface, minus everything a clock does not use. */
+  function deafTransport(fail: () => boolean): { transport: CollaborationTransport; asked: () => number } {
+    let asked = 0;
+    const none = (): (() => void) => (): void => {};
+    return {
+      asked: () => asked,
+      transport: {
+        onOpen: (fn: () => void) => {
+          fn();
+          return none();
+        },
+        onClose: none,
+        onEvent: none,
+        onRejection: none,
+        onPeers: none,
+        join: () => new Promise(() => {}),
+        submit: () => Promise.resolve(),
+        close: () => {},
+        sample: () => {
+          asked += 1;
+          return fail() ? Promise.reject(new Error('timed out')) : Promise.resolve(sample(0, 1, 1, 2));
+        },
+      } as unknown as CollaborationTransport,
+    };
+  }
+
+  test('costs two round trips, not five, and reports no measurement', async () => {
+    const deaf = deafTransport(() => true);
+    const session = new CollabSession({ transport: deaf.transport, projectId: 'p1' });
+    expect(await session.syncClock()).toBeNull();
+    expect(deaf.asked(), 'it waited out every timeout for an answer that does not exist').toBe(2);
+  });
+
+  test('but a single lost packet is not a failure — the run continues', async () => {
+    let n = 0;
+    const flaky = deafTransport(() => (n += 1) === 2);
+    const session = new CollabSession({ transport: flaky.transport, projectId: 'p1' });
+    const sync = (await session.syncClock())!;
+    expect(sync).not.toBeNull();
+    expect(sync.samples, 'four of five landed').toBe(4);
+    expect(flaky.asked()).toBe(5);
   });
 });
 

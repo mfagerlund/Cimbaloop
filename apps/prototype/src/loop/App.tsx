@@ -407,10 +407,15 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
   const syncing = useRef({ engine, doc, song, transport, live, sync: collab.sync });
   syncing.current = { engine, doc, song, transport, live, sync: collab.sync };
 
-  const syncPhase = useCallback(async (): Promise<void> => {
+  const syncPhase = useCallback(async (): Promise<boolean> => {
     const clock = await syncing.current.sync();
     const now = syncing.current;
-    if (clock === null || now.engine === null) return;
+    // ❗Returns whether there is a measurement, because a press that silently changes nothing is
+    // indistinguishable from a broken button — this repo's oldest recurring defect. The caller says
+    // so on the button itself rather than in the shared banner: a clock that did not answer is
+    // transient and the fix is to press again, and a write-only reporter has no way to take a
+    // message back once the thing it described has recovered.
+    if (clock === null || now.engine === null) return false;
     // The transport's own length, for the case `period()` cannot answer. Shorter than the truth
     // aligns the grid and not the bar — a real degradation, and the honest one to fall back to.
     const fallback =
@@ -429,6 +434,7 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
       }),
     );
     setSynced({ toleranceMs: clock.toleranceMs, cps: now.song.cps });
+    return true;
   }, []);
 
   // ❗A tempo change is the one edit that invalidates a measured sync — see `sync.ts`. Dropping the

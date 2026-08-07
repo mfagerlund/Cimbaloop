@@ -18,8 +18,11 @@ import type { Collab } from './useCollab.ts';
 
 export interface RoomProps {
   collab: Collab;
-  /** R4.5 item 3 — measure the server's clock and shift this browser's phase onto it. */
-  onSync: () => Promise<void>;
+  /**
+   * R4.5 item 3 — measure the server's clock and shift this browser's phase onto it. Resolves false
+   * when there was no measurement to be had, which the button has to say rather than swallow.
+   */
+  onSync: () => Promise<boolean>;
   /** False while there is no engine to shift, i.e. before the first press of play. */
   canSync: boolean;
   /** The tolerance of the last sync in milliseconds, or `null` — cleared by a tempo change. */
@@ -57,6 +60,8 @@ export function roomState(collab: Collab): { text: string; tone: string; title: 
 export function Room({ collab, onSync, canSync, syncedMs }: RoomProps): JSX.Element | null {
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
+  /** The last press produced no measurement. Local, and cleared by the next press. */
+  const [noClock, setNoClock] = useState(false);
   if (!collab.enabled) return null;
   const { text, tone, title } = roomState(collab);
   return (
@@ -111,10 +116,23 @@ export function Room({ collab, onSync, canSync, syncedMs }: RoomProps): JSX.Elem
           }
           onClick={() => {
             setBusy(true);
-            void onSync().finally(() => setBusy(false));
+            setNoClock(false);
+            void onSync()
+              .then((ok) => setNoClock(!ok))
+              .finally(() => setBusy(false));
           }}
         >
-          {busy ? 'syncing…' : syncedMs === null ? 'sync' : `±${Math.round(syncedMs)} ms`}
+          {busy
+            ? 'syncing…'
+            : // ❗Said on the button, because a press that changed nothing and reported nothing is
+              // the failure this editor has shipped more than once. Not in the shared banner: this
+              // one is transient and the fix is to press again, and a write-only reporter cannot
+              // take a message back once the thing it described has recovered.
+              noClock
+              ? 'no clock'
+              : syncedMs === null
+                ? 'sync'
+                : `±${Math.round(syncedMs)} ms`}
         </button>
       )}
       {collab.status === 'failed' && (

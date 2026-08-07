@@ -275,15 +275,23 @@ export class CollabSession {
    *
    * ❗**A failed round trip is dropped, not fatal.** Timing is a measurement: fewer samples is a
    * worse measurement, not a broken one, and `ClockSync.samples` reports how many there were.
+   *
+   * ❗**But two in a row is not a lost packet, it is a server that is not answering** — an older
+   * build with no `time` handler is the case that actually happened, and there the ack never comes
+   * at all. Without this the caller waits out every remaining timeout for an answer that does not
+   * exist, and a button reads `syncing…` for as long as the arithmetic allows. Give up and report no
+   * measurement, which is what `null` means everywhere else here.
    */
   async syncClock(rounds = 5): Promise<ClockSync | null> {
     if (!this.connected) return null;
     const samples: TimeSample[] = [];
-    for (let i = 0; i < rounds; i += 1) {
+    let missed = 0;
+    for (let i = 0; i < rounds && missed < 2; i += 1) {
       try {
         samples.push(await this.transport.sample());
+        missed = 0;
       } catch {
-        // See above. The next one may well land.
+        missed += 1;
       }
     }
     return clockSync(samples);

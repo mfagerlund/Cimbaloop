@@ -1295,6 +1295,14 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
   - **A tempo change invalidates a sync and nothing else does**, because the canonical position is
     server-seconds × `cps` over a number around 1.8 × 10¹². The readout is dropped rather than left
     standing, since a number that has quietly stopped being true is worse than no number.
+  ❗**And a measurement needs its own deadline, which the browser found and the suite could not.**
+  Pointed at a relay built before the `time` handler existed, the emit had nothing to answer it, so
+  five rounds at the ten-second *command* timeout left the button reading `syncing…` for nearly a
+  minute; every test had a server that answers. **A timeout that is right for a command is wrong for
+  a measurement** — an edit that took eight seconds still wants to land, while a clock round trip
+  slower than two seconds reports a ±1 000 ms tolerance, which is not a sync, so waiting for it is
+  waiting for nothing. Second half of the fix: **two consecutive failures is not a lost packet, it is
+  a server that is not answering**, so give up rather than wait out the arithmetic.
 
 - **🛑 A PERIOD COMPUTED FROM STRUCTURE IS NOT A PERIOD OBSERVED IN THE OUTPUT, and a fixture built by
   repeating a row's own cells is the case where they differ.** The test for "does the shift reduce
