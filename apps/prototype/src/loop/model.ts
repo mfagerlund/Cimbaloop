@@ -1717,8 +1717,8 @@ export function repeatRow(loop: Loop, id: string, times: number): Loop {
  * allocation runs on the server. `repeatRow` already respected `MAX_LENGTH`; this did not.
  */
 export function setLength(loop: Loop, id: string, length: number): Loop {
-  const n = Math.max(1, Math.min(MAX_LENGTH, Math.floor(length)));
   if (!Number.isFinite(length)) return loop;
+  const n = Math.max(1, Math.min(MAX_LENGTH, Math.floor(length)));
   return mapRow(loop, id, (r) => ({
     ...r,
     // The spelling was `(hits, steps)`; changing `steps` makes it a claim about a different rhythm.

@@ -248,6 +248,14 @@ export class ProjectAuthority {
     return batch;
   }
 
+  /**
+   * ❗**`song` and `applied` must be read together, and behind a database that is a transaction.**
+   * In memory this expression is atomic for free. If R4 reads the document and the answered-command
+   * set separately, a command committed between the two reads lands in `applied` but not in `song`
+   * — and `recover` then drops it from `pending` while the snapshot does not contain it. The edit is
+   * gone, permanently, with nothing reporting anything. The `applied` docblock warns about
+   * *windowing*; this is the sharper half.
+   */
   snapshot(): Snapshot {
     return { sequence: this.seq, song: this.state, applied: [...this.seen.keys()] };
   }

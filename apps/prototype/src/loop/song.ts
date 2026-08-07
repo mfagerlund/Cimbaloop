@@ -127,9 +127,10 @@ export type TrackMix = Omit<Track, 'id' | 'orbit' | 'pitched' | 'sound' | 'varia
  * What a `track.update` patch may write, at run time.
  *
  * ❗**Typed as `keyof TrackMix`, so the compiler rejects an entry that is not a mix field**, and
- * asserted *complete* by `song.test.ts` against `Object.keys` of a track carrying every optional
- * field — which is the half a type cannot check. Both directions are needed and each catches what
- * the other cannot: a wrong entry is a compile error, a missing entry is a test failure by name.
+ * asserted *complete* two ways below — `MissingMixField` at compile time and
+ * `commands-cover.test.ts` at run time. Each catches what the other cannot: the type check cannot
+ * see a key wrongly excluded from `TrackMix` itself, and the runtime one cannot see an **optional**
+ * field the fixture happens not to carry.
  *
  * ❗It is a list rather than "every key except `NOT_MIX`", and the first version *was* the
  * subtraction — `Object.hasOwn(track, key)` to decide whether a key was real. That silently made
@@ -137,7 +138,12 @@ export type TrackMix = Omit<Track, 'id' | 'orbit' | 'pitched' | 'sound' | 'varia
  * A field's absence is not the same as its illegality, and a filter written as "skip what is not
  * already there" confuses the two.
  */
-export const MIX_FIELDS: readonly (keyof TrackMix)[] = [
+// ❗`as const satisfies`, not a `readonly (keyof TrackMix)[]` annotation. The annotation widens
+// `(typeof MIX_FIELDS)[number]` back to `keyof TrackMix`, so `MissingMixField` is `never` whatever
+// the list actually contains — the completeness check was inert until its negative control was run,
+// which is what negative controls are for. `satisfies` keeps the literal tuple *and* checks each
+// entry, which is the pair that makes both halves work.
+export const MIX_FIELDS = [
   'gain',
   'speed',
   'lpf',
@@ -151,10 +157,25 @@ export const MIX_FIELDS: readonly (keyof TrackMix)[] = [
   'muted',
   'soloed',
   'name',
-];
+] as const satisfies readonly (keyof TrackMix)[];
 
 /** The five keys `TrackMix` omits — what a patch may *not* write. Used by the completeness test. */
 export const NOT_MIX: readonly string[] = ['id', 'orbit', 'pitched', 'sound', 'variant'];
+
+/**
+ * ❗**Completeness, at compile time.** The runtime test beside this compares `MIX_FIELDS` against
+ * `Object.keys` of a fixture track — which cannot see an **optional** field the fixture happens not
+ * to carry, so a future `Track['tag']?: string` would be silently unsettable over the wire and the
+ * test would still pass. That is precisely the "a hand-written list rots as fast as the lists it
+ * tests" failure the list exists to avoid, one level up.
+ *
+ * This closes it: `Missing` is `never` when every `TrackMix` key is listed, and otherwise is the
+ * key itself — so the assignment fails to compile **naming the field**. Keep both; the type check
+ * cannot see a key that is in `Track` and wrongly excluded from `TrackMix`, and the runtime one can.
+ */
+type MissingMixField = Exclude<keyof TrackMix, (typeof MIX_FIELDS)[number]>;
+const _mixFieldsAreComplete: MissingMixField extends never ? true : MissingMixField = true;
+void _mixFieldsAreComplete;
 
 /** A pattern, belonging to exactly one track. */
 export interface Part {
@@ -1130,10 +1151,16 @@ export function applyEdit(song: Song, edit: SongEdit, ids: Ids = newId): Song {
     case 'section.remove':
       return removeSection(song, edit.sectionId, ids);
     case 'section.update': {
-      const patch =
-        edit.patch.bars === undefined
-          ? edit.patch
-          : { ...edit.patch, bars: Math.max(1, Math.min(MAX_BARS, Math.floor(edit.patch.bars))) };
+      // ❗The third erased `Pick`, filtered for the same reason as `MIX_FIELDS` and `ROW_FIELDS`:
+      // `Partial<Pick<Section, 'name' | 'bars'>>` is a compile-time promise and this arrives from a
+      // wire. `{parts: {}}` and `{id: …}` happen to be caught downstream by `checkSong`; `{hue}`
+      // and `{shelf}` were not caught by anything.
+      const patch: Partial<Pick<Section, 'name' | 'bars'>> = {};
+      if (typeof edit.patch.name === 'string') patch.name = edit.patch.name.slice(0, 60);
+      if (edit.patch.bars !== undefined && Number.isFinite(edit.patch.bars)) {
+        patch.bars = Math.max(1, Math.min(MAX_BARS, Math.floor(edit.patch.bars)));
+      }
+      if (Object.keys(patch).length === 0) return song;
       return {
         ...song,
         sections: song.sections.map((s) => (s.id === edit.sectionId ? { ...s, ...patch } : s)),
