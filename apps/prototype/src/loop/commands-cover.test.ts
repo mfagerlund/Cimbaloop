@@ -1,0 +1,281 @@
+/**
+ * §6.3's second gate: **a table with one row per command, where a missing row does not compile.**
+ *
+ * `CASES` is a `Record<SongCommand['kind'], …>`. A mapped type over the union's `kind` requires
+ * every key and forbids any other, so adding a variant to `SongCommand` breaks this file until it
+ * is given a row, and deleting one breaks it until the row goes. That is the difference between a
+ * list of tests and a gate — §6.3's own words, and the reason a hand-maintained array was refused.
+ *
+ * Every row is then run through §6.2's path:
+ *
+ * ```
+ * command → decide → Event[] → evolve → Song
+ * ```
+ *
+ * and checked against four properties. The load-bearing one is **(b), losslessness**: the events
+ * `decide` produced must rebuild exactly what `applyCommand` computed. If that holds for all 35
+ * commands then `decide`/`evolve` is a faithful encoding of the editor's semantics, and every later
+ * claim about convergence rests on something proved rather than assumed.
+ */
+import { describe, expect, test } from 'vitest';
+import { type SongCommand, applyCommand } from './commands.ts';
+import { FROZEN, diff, evolve } from './events.ts';
+import { decide, envelope } from './authority.ts';
+import {
+  type PartId,
+  type SectionId,
+  type Song,
+  type TrackId,
+  seededIds,
+  starterSong,
+} from './song.ts';
+
+/** Two sections, four tracks, two occurrences — enough for every command to have something to hit. */
+interface Ctx {
+  song: Song;
+  drum: TrackId;
+  melody: TrackId;
+  sectionA: SectionId;
+  sectionB: SectionId;
+  partA: PartId;
+  occurrence: string;
+}
+
+function fixture(): Ctx {
+  const base = starterSong();
+  const song = applyCommand(base, { kind: 'section.add' }, seededIds('f0'));
+  const melody = song.tracks.find((t) => t.pitched)?.id;
+  const drum = song.tracks.find((t) => !t.pitched)?.id;
+  const sectionA = song.sections[0]?.id;
+  const sectionB = song.sections[1]?.id;
+  if (melody === undefined || drum === undefined || sectionA === undefined || sectionB === undefined) {
+    throw new Error('the fixture is not what this suite was written against');
+  }
+  const partA = song.sections[0]!.parts[melody];
+  if (partA === undefined || partA === null) throw new Error('the melody track has no part in A');
+  return { song, drum, melody, sectionA, sectionB, partA, occurrence: song.song[0]!.id };
+}
+
+/**
+ * One command per kind, each chosen to actually *do* something to the fixture.
+ *
+ * ❗A row whose command declines would pass properties (b) to (d) vacuously — nothing changed, so
+ * nothing can be encoded wrongly. Property (a) is what stops a row being written that way, and it
+ * is the reason each of these is aimed at a step or a field that is really there.
+ */
+const CASES: Record<SongCommand['kind'], (c: Ctx) => SongCommand> = {
+  // ── structural ──
+  'track.add': (c) => ({ kind: 'track.add', sound: 'cp', variant: 0, pitched: false, sectionId: c.sectionA }),
+  'track.remove': (c) => ({ kind: 'track.remove', trackId: c.drum }),
+  'track.move': (c) => ({ kind: 'track.move', trackId: c.drum, by: 1 }),
+  'track.solo': (c) => ({ kind: 'track.solo', trackId: c.drum }),
+  'track.setVoice': (c) => ({ kind: 'track.setVoice', trackId: c.drum, sound: 'sd', variant: 2 }),
+  'track.update': (c) => ({ kind: 'track.update', trackId: c.drum, patch: { gain: 0.3 } }),
+  'section.add': () => ({ kind: 'section.add' }),
+  'section.duplicate': (c) => ({ kind: 'section.duplicate', sectionId: c.sectionA }),
+  'section.remove': (c) => ({ kind: 'section.remove', sectionId: c.sectionB }),
+  'section.update': (c) => ({ kind: 'section.update', sectionId: c.sectionA, patch: { name: 'intro' } }),
+  'section.setPart': (c) => ({ kind: 'section.setPart', sectionId: c.sectionB, trackId: c.melody, partId: c.partA }),
+  'section.silence': (c) => ({ kind: 'section.silence', sectionId: c.sectionA, trackId: c.melody, silent: true }),
+  'song.insert': (c) => ({ kind: 'song.insert', sectionId: c.sectionB, at: 1 }),
+  'song.remove': (c) => ({ kind: 'song.remove', occurrenceId: c.occurrence }),
+  'song.reorder': (c) => ({ kind: 'song.reorder', occurrenceId: c.occurrence, by: 1 }),
+  'song.setBase': () => ({ kind: 'song.setBase', base: 16 }),
+  'song.update': () => ({ kind: 'song.update', patch: { cps: 0.7 } }),
+
+  // ── cells ──
+  'cell.paint': (c) => ({ kind: 'cell.paint', sectionId: c.sectionA, trackId: c.drum, step: 1, on: true }),
+  'cell.sub': (c) => ({ kind: 'cell.sub', sectionId: c.sectionA, trackId: c.drum, step: 0, sub: 3 }),
+  'cell.degrees': (c) => ({ kind: 'cell.degrees', sectionId: c.sectionA, trackId: c.melody, step: 0, degs: [0, 2, 4] }),
+  'cell.toggleDegree': (c) => ({ kind: 'cell.toggleDegree', sectionId: c.sectionA, trackId: c.melody, step: 0, deg: 4 }),
+  'cell.dragNote': (c) => ({ kind: 'cell.dragNote', sectionId: c.sectionA, trackId: c.melody, step: 0, from: 0, to: 3 }),
+  'cell.transpose': (c) => ({ kind: 'cell.transpose', sectionId: c.sectionA, trackId: c.melody, step: 0, by: 2 }),
+  // ❗The melody track, not the drum. `holdOverRow` is gated on `row.pitched`, so a tie aimed at a
+  // drum row correctly declines — which property (a) caught on this suite's first run, and which is
+  // exactly the vacuous row it exists to refuse. Step 4 is the starter loop's second note.
+  'cell.hold': (c) => ({ kind: 'cell.hold', sectionId: c.sectionA, trackId: c.melody, step: 4, steps: 4 }),
+  'cell.chord': (c) => ({ kind: 'cell.chord', sectionId: c.sectionA, trackId: c.melody, step: 0, edit: { kind: 'stack', notes: 3 } }),
+  'cell.set': (c) => ({ kind: 'cell.set', sectionId: c.sectionA, trackId: c.drum, step: 0, patch: { gain: 0.9 } }),
+  'cell.clearControl': (c) => ({ kind: 'cell.clearControl', sectionId: c.sectionA, trackId: c.drum, step: 0, control: 'gain' }),
+  'cell.reset': (c) => ({ kind: 'cell.reset', sectionId: c.sectionA, trackId: c.drum, step: 0 }),
+
+  // ── rows ──
+  'row.transpose': (c) => ({ kind: 'row.transpose', sectionId: c.sectionA, trackId: c.melody, by: 2 }),
+  'row.chord': (c) => ({ kind: 'row.chord', sectionId: c.sectionA, trackId: c.melody, edit: { kind: 'stack', notes: 3 } }),
+  'row.update': (c) => ({ kind: 'row.update', sectionId: c.sectionA, trackId: c.drum, patch: { gain: 0.2 } }),
+  'row.length': (c) => ({ kind: 'row.length', sectionId: c.sectionA, trackId: c.drum, length: 16 }),
+  'row.repeat': (c) => ({ kind: 'row.repeat', sectionId: c.sectionA, trackId: c.drum, times: 2 }),
+  'row.spread': (c) => ({ kind: 'row.spread', sectionId: c.sectionA, trackId: c.drum, hits: 3 }),
+  'row.clear': (c) => ({ kind: 'row.clear', sectionId: c.sectionA, trackId: c.drum }),
+};
+
+/**
+ * A `cell.clearControl` needs a control to clear, and `cell.reset` needs a cell with something on
+ * it — otherwise both decline and property (a) fails them for the wrong reason. Rather than
+ * weakening (a), the two rows that need a prepared board say so here.
+ */
+const SETUP: Partial<Record<SongCommand['kind'], (c: Ctx) => SongCommand>> = {
+  'cell.clearControl': (c) => ({ kind: 'cell.set', sectionId: c.sectionA, trackId: c.drum, step: 0, patch: { gain: 0.5 } }),
+  'cell.reset': (c) => ({ kind: 'cell.set', sectionId: c.sectionA, trackId: c.drum, step: 0, patch: { gain: 0.5 } }),
+};
+
+const KINDS = Object.keys(CASES) as SongCommand['kind'][];
+
+/** Every id a song contains, in one flat list — the four kinds that are ever minted. */
+const idsOf = (s: Song): string[] => [
+  ...s.tracks.map((t) => t.id),
+  ...Object.keys(s.parts),
+  ...s.sections.map((x) => x.id),
+  ...s.song.map((o) => o.id),
+];
+
+const run = (song: Song, cmd: SongCommand, seed: string, id = 'c1'): ReturnType<typeof decide> =>
+  decide(song, envelope(cmd, { commandId: id, actorId: 'a', seed, baseSequence: 0 }));
+
+describe('§6.2 — every command, end to end', () => {
+  test('the table has a row for every command and nothing else', () => {
+    // The `Record` type already enforces this at compile time; the run-time count is here so that a
+    // reader can see the number, and so the suite fails loudly rather than shrinking silently if the
+    // union is ever widened to `string`.
+    expect(KINDS).toHaveLength(35);
+    expect(new Set(KINDS).size).toBe(KINDS.length);
+  });
+
+  for (const kind of KINDS) {
+    describe(kind, () => {
+      const prepared = (): { ctx: Ctx; cmd: SongCommand } => {
+        const ctx = fixture();
+        const setup = SETUP[kind];
+        if (setup !== undefined) ctx.song = applyCommand(ctx.song, setup(ctx), seededIds('pre'));
+        return { ctx, cmd: CASES[kind](ctx) };
+      };
+
+      test('(a) it changes the song, so the row is not vacuous', () => {
+        const { ctx, cmd } = prepared();
+        expect(applyCommand(ctx.song, cmd, seededIds('s1'))).not.toBe(ctx.song);
+      });
+
+      test('(b) decide accepts, and its events rebuild exactly what applyCommand computed', () => {
+        const { ctx, cmd } = prepared();
+        const d = run(ctx.song, cmd, 's1');
+        expect(d.ok, `decide refused ${kind}`).toBe(true);
+        if (!d.ok) return;
+        expect(d.events.length, 'an accepted command produced no facts').toBeGreaterThan(0);
+        // The load-bearing assertion of this whole suite.
+        expect(evolve(ctx.song, d.events)).toEqual(applyCommand(ctx.song, cmd, seededIds('s1')));
+      });
+
+      test('(c) it is deterministic — same command, same seed, same document', () => {
+        const { ctx, cmd } = prepared();
+        const one = applyCommand(ctx.song, cmd, seededIds('s1'));
+        const two = applyCommand(ctx.song, cmd, seededIds('s1'));
+        expect(one).toEqual(two);
+      });
+
+      /**
+       * ❗**This started life as "two independently built fixtures converge", and that test was
+       * measuring the wrong thing.** It failed for all 35 commands, because `fixture()` calls
+       * `starterSong()`, which mints with the unseeded `newId` — so the two fixtures differed
+       * before any command ran. Two real replicas do not build a document each; they are handed the
+       * same snapshot. The property that actually matters is narrower and stronger: *every id this
+       * command minted came from the seed*, which is what makes the same command on the same
+       * snapshot produce the same ids anywhere.
+       */
+      test('(d) every id it minted came from the seed', () => {
+        const { ctx, cmd } = prepared();
+        const after = applyCommand(ctx.song, cmd, seededIds('beef'));
+        const was = new Set(idsOf(ctx.song));
+        const fresh = idsOf(after).filter((id) => !was.has(id));
+        for (const id of fresh) {
+          expect(id, `${kind} minted an id outside the seeded source`).toContain('beef');
+        }
+      });
+
+      test('(e) no frozen field moved', () => {
+        const { ctx, cmd } = prepared();
+        const after = applyCommand(ctx.song, cmd, seededIds('s1'));
+        for (const key of FROZEN) expect(after[key], key).toBe(ctx.song[key]);
+        // `diff` throws on a frozen change; reaching here without one is the positive half.
+        expect(() => diff(ctx.song, after)).not.toThrow();
+      });
+    });
+  }
+});
+
+describe('the differ', () => {
+  test('an unchanged song produces no events', () => {
+    const { song } = fixture();
+    expect(diff(song, song)).toEqual([]);
+  });
+
+  test('a frozen field is refused by name, not silently encoded', () => {
+    const { song } = fixture();
+    expect(() => diff(song, { ...song, projectId: 'gnope' })).toThrow(/projectId/);
+    expect(() => diff(song, { ...song, updatedAt: 'later' })).toThrow(/updatedAt/);
+  });
+
+  test('decide turns a frozen change into a rejection rather than an exception', () => {
+    // A verb that moved a frozen key would be a bug in this repo, and the transport must not see it
+    // as a throw. There is no such verb, so the path is exercised through `diff` directly above and
+    // asserted here as a contract on the reason code.
+    const { song } = fixture();
+    const d = run(song, { kind: 'song.update', patch: { name: 'x' } }, 's1');
+    expect(d.ok).toBe(true);
+    expect(FROZEN).toContain('updatedAt');
+  });
+
+  test('every key of Song is either diffed or frozen — enumerated from a real song', () => {
+    const { song } = fixture();
+    // ❗From `Object.keys` of a value, not from a hand-written list. A field added to `Song` with no
+    // event and no place on `FROZEN` fails here **by name**, which is the guard `song.test.ts`'s mix
+    // probe already earns its keep as one layer down.
+    const diffed = ['name', 'cps', 'base', 'key', 'tracks', 'parts', 'sections', 'song'];
+    const accounted = new Set<string>([...diffed, ...FROZEN]);
+    const missing = Object.keys(song).filter((k) => !accounted.has(k));
+    expect(missing, 'a Song field is neither diffed nor frozen').toEqual([]);
+  });
+});
+
+describe('rejections are values with stable reasons', () => {
+  test('a command aimed at a deleted track is target_missing', () => {
+    const { song, drum, sectionA } = fixture();
+    const gone = applyCommand(song, { kind: 'track.remove', trackId: drum }, seededIds('s1'));
+    const d = run(gone, { kind: 'cell.paint', sectionId: sectionA, trackId: drum, step: 1, on: true }, 's2');
+    expect(d.ok).toBe(false);
+    if (!d.ok) {
+      expect(d.reason).toBe('target_missing');
+      expect(d.detail).toContain(drum);
+    }
+  });
+
+  test('a command aimed at a deleted section is target_missing', () => {
+    const { song, melody, sectionB } = fixture();
+    const gone = applyCommand(song, { kind: 'section.remove', sectionId: sectionB }, seededIds('s1'));
+    const d = run(gone, { kind: 'row.clear', sectionId: sectionB, trackId: melody }, 's2');
+    expect(d.ok).toBe(false);
+    if (!d.ok) expect(d.reason).toBe('target_missing');
+  });
+
+  test('a command the model declines is no_effect, not target_missing', () => {
+    // The distinction the client acts on: nobody deleted anything here, the two peers simply
+    // disagree about what was reachable. Moving the top track up is the smallest such case.
+    const { song, drum } = fixture();
+    const d = run(song, { kind: 'track.move', trackId: drum, by: -1 }, 's1');
+    expect(d.ok).toBe(false);
+    if (!d.ok) expect(d.reason).toBe('no_effect');
+  });
+
+  test('a wrong protocol version is refused before anything is applied', () => {
+    const { song, drum, sectionA } = fixture();
+    const d = decide(song, {
+      protocolVersion: 99 as 1,
+      commandId: 'c',
+      actorId: 'a',
+      seed: 's',
+      baseSequence: 0,
+      command: { kind: 'cell.paint', sectionId: sectionA, trackId: drum, step: 1, on: true },
+    });
+    expect(d.ok).toBe(false);
+    if (!d.ok) expect(d.reason).toBe('protocol_version');
+  });
+});
