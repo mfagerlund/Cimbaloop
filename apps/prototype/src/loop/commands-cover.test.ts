@@ -22,6 +22,8 @@ import { type SongCommand, applyCommand } from './commands.ts';
 import { FROZEN, type SongEvent, diff, evolve, invert } from './events.ts';
 import { decide, envelope } from './authority.ts';
 import {
+  MIX_FIELDS,
+  NOT_MIX,
   type PartId,
   type SectionId,
   type Song,
@@ -29,6 +31,7 @@ import {
   seededIds,
   starterSong,
 } from './song.ts';
+import { MAX_LENGTH } from './model.ts';
 
 /** Two sections, four tracks, two occurrences — enough for every command to have something to hit. */
 interface Ctx {
@@ -243,6 +246,25 @@ describe('§6.2 — every command, end to end', () => {
 });
 
 describe('the differ', () => {
+  /**
+   * ❗The half a type cannot check. `MIX_FIELDS` is `readonly (keyof TrackMix)[]`, so the compiler
+   * rejects a *wrong* entry — but nothing makes it complete, and an omission is silent: the field
+   * simply stops being editable over the wire while the panel still shows a control for it.
+   */
+  test('MIX_FIELDS lists every mix field and nothing else', () => {
+    const { song } = fixture();
+    // A track carrying its optional field, so `Object.keys` sees the whole shape. That optionality
+    // is exactly what broke the first version of the filter, which used `Object.hasOwn` on the
+    // *existing* track and so made `name` permanently unsettable.
+    const full = { ...song.tracks[0]!, name: 'anything' };
+    const expected = Object.keys(full)
+      .filter((k) => !NOT_MIX.includes(k))
+      .sort();
+    expect([...MIX_FIELDS].sort(), 'a field of Track is neither a mix field nor excluded').toEqual(
+      expected,
+    );
+  });
+
   test('an unchanged song produces no events', () => {
     const { song } = fixture();
     expect(diff(song, song)).toEqual([]);
@@ -320,6 +342,118 @@ describe('rejections are values with stable reasons', () => {
     const d = run(song, { kind: 'undo', undoing: 'x', expect: [], inverse: [] }, 's1');
     expect(d.ok).toBe(false);
     if (!d.ok) expect(d.reason).toBe('no_effect');
+  });
+
+  /**
+   * ❗**Six ways a command reached a document the model would never have built**, all found by an
+   * independent review of this phase's own code and all verified by running them. The unifying
+   * fault: `decide` checked that a command's *targets* existed and never that its *result* was
+   * legal. Four are closed by `checkSong` in `decide`, two by clamps — because they produce a
+   * perfectly legal document and `checkSong` has nothing to say about them.
+   */
+  describe('a command is untrusted input, and the result is what has to be legal', () => {
+    test('a forged undo cannot write an arbitrary document', () => {
+      // The sharpest of the six. `applyCommand` for `undo` is `evolve(song, cmd.inverse)`, and
+      // `inverse` is client-supplied — so before `checkSong` it bypassed every verb and clamp at
+      // once. A track id outside `validate.ts`'s IDENTIFIER charset is a deterministic
+      // `InvalidDocError` on every peer's next `evalDoc`: it converges perfectly, and everybody in
+      // the room is equally dead.
+      const { song, drum } = fixture();
+      const track = song.tracks.find((t) => t.id === drum)!;
+      const d = run(
+        song,
+        {
+          kind: 'undo',
+          undoing: 'x',
+          expect: [],
+          inverse: [{ kind: 'track.set', track: { ...track, id: 'not a legal id' } }],
+        },
+        's1',
+      );
+      expect(d.ok).toBe(false);
+      if (!d.ok) expect(d.reason).toBe('invalid_result');
+    });
+
+    test('a part cannot be assigned to a track it does not belong to', () => {
+      // `song.ts`'s own module docblock claims cross-track assignment is "not expressible here".
+      // `section.setPart` takes a `trackId` and a `partId` and validated neither, so it was.
+      const { song, melody, sectionB, partA } = fixture();
+      const d = run(song, { kind: 'section.setPart', sectionId: sectionB, trackId: melody, partId: partA }, 's1');
+      // `partA` *is* the melody track's part, so this one is legal — the illegal pairing is below.
+      expect(d.ok).toBe(true);
+
+      const { song: s2, drum, sectionA, partA: melodyPart } = fixture();
+      const bad = run(s2, { kind: 'section.setPart', sectionId: sectionA, trackId: drum, partId: melodyPart }, 's2');
+      expect(bad.ok).toBe(false);
+      if (!bad.ok) {
+        expect(bad.reason).toBe('invalid_result');
+        expect(bad.detail).toContain('wrong track');
+      }
+    });
+
+    test('a slot cannot be pointed at a part that does not exist', () => {
+      // It leaves the track silent with **no route back** — `unsilenceTrack` bails on a non-null
+      // slot, and the shelf is empty because nothing shelved anything.
+      const { song, drum, sectionA } = fixture();
+      const d = run(song, { kind: 'section.setPart', sectionId: sectionA, trackId: drum, partId: 'pGHOST' }, 's1');
+      expect(d.ok).toBe(false);
+      if (!d.ok) expect(d.reason).toBe('invalid_result');
+    });
+
+    test('track.update cannot write sound or pitched, which the type only forbids at compile time', () => {
+      const { song, drum } = fixture();
+      // `sound` is what `setTrackVoice`'s fan-out exists for: a per-cell `variant` valid for the old
+      // sound names a *different sample* under the new one, and superdough wraps rather than
+      // falling silent. `pitched` reinterprets every cell of every part the track owns.
+      for (const patch of [{ sound: 'cp' }, { pitched: true }]) {
+        const d = run(song, { kind: 'track.update', trackId: drum, patch: patch as never }, 's1');
+        expect(d.ok, `track.update accepted ${JSON.stringify(patch)}`).toBe(false);
+        if (!d.ok) expect(d.reason).toBe('no_effect');
+      }
+      // And a real mix field still lands, including the optional one — the case the first version
+      // of the filter silently made unsettable.
+      for (const patch of [{ gain: 0.3 }, { name: 'kick' }]) {
+        expect(run(song, { kind: 'track.update', trackId: drum, patch }, 's1').ok).toBe(true);
+      }
+    });
+
+    test('row.length is clamped, so a wire number cannot allocate a row', () => {
+      const { song, drum, sectionA } = fixture();
+      const len = (n: number): number => {
+        const after = applyCommand(song, { kind: 'row.length', sectionId: sectionA, trackId: drum, length: n }, seededIds('s'));
+        const part = Object.values(after.parts).find((p) => p.trackId === drum)!;
+        return part.cells.length;
+      };
+      expect(len(200)).toBe(MAX_LENGTH);
+      expect(len(5000)).toBe(MAX_LENGTH);
+      // `0` and `-5` used to empty the row outright, which `checkSong` has no rule against.
+      expect(len(0)).toBe(1);
+      expect(len(-5)).toBe(1);
+      expect(len(3.7)).toBe(3);
+    });
+
+    test('song.setBase only accepts a base the picker offers', () => {
+      // ❗Latent rather than immediate, which is why it needs the clamp: `base` is read by
+      // `blankPart`, so `4096` mints a 4 096-cell part the next time anybody paints into a silent
+      // slot — an allocation at a `cell.paint` that looks like nothing.
+      const { song } = fixture();
+      for (const base of [0, -4, 4096, 1.5, 7]) {
+        const d = run(song, { kind: 'song.setBase', base }, 's1');
+        expect(d.ok, `song.setBase accepted ${base}`).toBe(false);
+      }
+      expect(run(song, { kind: 'song.setBase', base: 16 }, 's1').ok).toBe(true);
+    });
+
+    test('a track-only edit does not rewrite the part', () => {
+      // ❗`splitRow` always builds a fresh `Part`, and `editPart` used to write it unconditionally —
+      // so a gain slider emitted a whole `part.set`, because `diff` decides by reference identity.
+      // The consequence was in undo: it made a mix change un-undoable the moment anybody else
+      // painted a cell on that track, while the reverse order undid fine.
+      const { song, drum, sectionA } = fixture();
+      const d = run(song, { kind: 'row.update', sectionId: sectionA, trackId: drum, patch: { gain: 0.2 } }, 's1');
+      expect(d.ok).toBe(true);
+      if (d.ok) expect(d.events.map((e) => e.kind)).toEqual(['track.set']);
+    });
   });
 
   test('a wrong protocol version is refused before anything is applied', () => {

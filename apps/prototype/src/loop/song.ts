@@ -46,6 +46,7 @@ import {
   type Filter,
   type Loop,
   type Row,
+  BASES,
   applySpread,
   cell,
   clampVariant,
@@ -119,6 +120,39 @@ export interface Track {
  * names a *different sample* in the new one and superdough modulo-wraps rather than falling silent.
  */
 export type TrackMix = Omit<Track, 'id' | 'orbit' | 'pitched' | 'sound' | 'variant'>;
+
+/**
+ * What a `track.update` patch may write, at run time.
+ *
+ * ❗**Typed as `keyof TrackMix`, so the compiler rejects an entry that is not a mix field**, and
+ * asserted *complete* by `song.test.ts` against `Object.keys` of a track carrying every optional
+ * field — which is the half a type cannot check. Both directions are needed and each catches what
+ * the other cannot: a wrong entry is a compile error, a missing entry is a test failure by name.
+ *
+ * ❗It is a list rather than "every key except `NOT_MIX`", and the first version *was* the
+ * subtraction — `Object.hasOwn(track, key)` to decide whether a key was real. That silently made
+ * **`name` unsettable**, because it is optional and a track without one does not have the property.
+ * A field's absence is not the same as its illegality, and a filter written as "skip what is not
+ * already there" confuses the two.
+ */
+export const MIX_FIELDS: readonly (keyof TrackMix)[] = [
+  'gain',
+  'speed',
+  'lpf',
+  'resonance',
+  'lpenv',
+  'lpattack',
+  'hpf',
+  'room',
+  'delay',
+  'octave',
+  'muted',
+  'soloed',
+  'name',
+];
+
+/** The five keys `TrackMix` omits — what a patch may *not* write. Used by the completeness test. */
+export const NOT_MIX: readonly string[] = ['id', 'orbit', 'pitched', 'sound', 'variant'];
 
 /** A pattern, belonging to exactly one track. */
 export interface Part {
@@ -918,7 +952,16 @@ export function editPart(
   return {
     ...song,
     tracks: unchangedTrack ? song.tracks : song.tracks.map((t) => (t.id === trackId ? nextTrack : t)),
-    parts: { ...song.parts, [nextPart.id]: nextPart },
+    // ❗**`unchangedPart` decides whether to write, not only whether to bail.** `splitRow` always
+    // constructs a fresh `Part`, so writing it unconditionally meant every *track*-only edit — a
+    // gain slider, a filter sweep — replaced the part object with a structurally identical one.
+    // Invisible until R3, and then not: `diff` decides an entity changed by **reference identity**,
+    // so a one-scalar mix change emitted a whole `part.set`, put every cell of the part on the wire,
+    // and — the part that bites — made the mix change **un-undoable** the moment anybody else
+    // painted a cell on that track, because `matches` then found the part it did not expect. The
+    // reverse order undid fine, which is the asymmetry that makes it a bug report rather than a
+    // rule. Found by review, with that pair of orderings as its negative control.
+    parts: unchangedPart ? song.parts : { ...song.parts, [nextPart.id]: nextPart },
     sections:
       existing === undefined
         ? song.sections.map((x) => {
@@ -1058,7 +1101,22 @@ export function applyEdit(song: Song, edit: SongEdit, ids: Ids = newId): Song {
     case 'track.update': {
       const track = song.tracks.find((t) => t.id === edit.trackId);
       if (track === undefined) return song;
-      const next = { ...track, ...edit.patch };
+      // ❗**`Partial<TrackMix>` is a compile-time promise and this arrives from a wire.** Measured
+      // before this filter: `{sound:'cp'}` was accepted, which is exactly the failure
+      // `setTrackVoice`'s fan-out exists to prevent — a per-cell `variant` valid for `bd` names a
+      // *different sample* under `cp`, and superdough modulo-wraps rather than falling silent. And
+      // `{pitched:true}` was accepted, flipping the flag `TrackMix`'s docblock calls immutable and
+      // reinterpreting every cell of every part the track owns.
+      //
+      // The excluded set is `TrackMix`'s own `Omit`, and the allowed set is enumerated from a real
+      // track at run time — a hand-written list of mix fields would rot exactly as fast as the
+      // hand-written lists `song.test.ts`'s probe already exists to replace.
+      const next: Track = { ...track };
+      const from = edit.patch as unknown as Record<string, unknown>;
+      for (const key of MIX_FIELDS) {
+        if (!Object.hasOwn(from, key)) continue;
+        (next as unknown as Record<string, unknown>)[key] = from[key];
+      }
       return sameTrack(track, next)
         ? song
         : { ...song, tracks: song.tracks.map((t) => (t.id === edit.trackId ? next : t)) };
@@ -1108,9 +1166,24 @@ export function applyEdit(song: Song, edit: SongEdit, ids: Ids = newId): Song {
       return { ...song, song: next };
     }
     case 'song.setBase':
+      // ❗Only a `BASES` value, and the guard is not cosmetic. `base` is read by `blankPart`, so a
+      // command carrying `4096` mints a 4 096-cell part the *next* time anybody paints into a silent
+      // slot — an allocation at a `cell.paint` that looks like nothing, in a command that has long
+      // since been accepted. `0`, `-4` and `1.5` were accepted too. Latent, which is why it needs a
+      // clamp here rather than trust in the picker.
+      if (!BASES.includes(edit.base)) return song;
       return song.base === edit.base ? song : { ...song, base: edit.base };
-    case 'song.update':
-      return { ...song, ...edit.patch };
+    case 'song.update': {
+      // ❗Filtered to the three fields the variant names. `Partial<Pick<…>>` is erased before the
+      // wire, so without this a `song.update` could write any key of `Song` — including the frozen
+      // ones, which `diff` would then refuse, turning a smuggled field into a rejected *command*
+      // rather than a rejected *field*.
+      const patch: Partial<Pick<Song, 'cps' | 'key' | 'name'>> = {};
+      if (edit.patch.cps !== undefined) patch.cps = edit.patch.cps;
+      if (edit.patch.key !== undefined) patch.key = edit.patch.key;
+      if (edit.patch.name !== undefined) patch.name = edit.patch.name;
+      return { ...song, ...patch };
+    }
   }
 }
 

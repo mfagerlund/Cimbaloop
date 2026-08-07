@@ -12,7 +12,7 @@
  */
 import { type SongCommand, applyCommand } from './commands.ts';
 import { type SongEvent, diff, evolve, matches } from './events.ts';
-import { type Ids, type SectionId, type Song, type TrackId, seededIds } from './song.ts';
+import { type Ids, type SectionId, type Song, type TrackId, checkSong, seededIds } from './song.ts';
 
 export const PROTOCOL_VERSION = 1;
 
@@ -52,7 +52,27 @@ export type RejectionReason =
   | 'protocol_version'
   | 'frozen_field'
   /** An undo whose target has been changed by somebody else since — see `UndoCommand.expect`. */
-  | 'stale_target';
+  | 'stale_target'
+  /**
+   * The command would leave the document in a state `checkSong` refuses.
+   *
+   * ❗**A command is untrusted input, and until this existed `decide` only checked that its
+   * *targets* existed — never that its *result* was legal.** Four ways through, all found by
+   * review and all verified by running them: `section.setPart` assigning a part that belongs to
+   * another track (a drum part on a pitched track is a well-formed document that plays a drone),
+   * `section.setPart` naming a part id that does not exist (the track goes silent with no route
+   * back — `unsilenceTrack` bails on a non-null slot), `track.update` writing `sound` or `pitched`
+   * because `Partial<TrackMix>` is erased before the wire, and `undo` carrying a forged `inverse`,
+   * which `evolve` applies wholesale and which bypasses **every** verb and clamp at once.
+   *
+   * That last one is the sharpest: a forged track id outside `validate.ts`'s IDENTIFIER charset is
+   * a deterministic `InvalidDocError` on every peer's next `evalDoc`. It converges perfectly, and
+   * everyone in the room is equally dead.
+   *
+   * This is D12's discipline one layer out — the authority is a trust boundary, and a boundary
+   * that validates the request but not the result is not one.
+   */
+  | 'invalid_result';
 
 export interface Rejection {
   commandId: string;
@@ -118,6 +138,12 @@ export function decide(song: Song, env: CommandEnvelope): Decision {
   const next = applyCommand(song, env.command, seededIds(env.seed));
   if (next === song) return no('no_effect', `${env.command.kind} changed nothing`);
 
+  // ❗Before the events, not after. `checkSong` is a linear structural walk — no evaluation, no
+  // engine — so it is affordable at gesture rate, and it is the only thing standing between a
+  // crafted command and a document every peer will refuse to play.
+  const problems = checkSong(next);
+  if (problems.length > 0) return no('invalid_result', problems.join('; '));
+
   try {
     const events = diff(song, next);
     // ❗**Identity is not enough to mean "nothing happened".** Two paths produce a *new* `Song`
@@ -135,10 +161,26 @@ export function decide(song: Song, env: CommandEnvelope): Decision {
   }
 }
 
-/** What a client needs to start: a document and the sequence it is current as of. */
+/**
+ * What a client needs to start: a document, the sequence it is current as of, and **which commands
+ * it already contains**.
+ *
+ * ❗`applied` is not bookkeeping. Recovery is triggered by a *gap*, and the gap may have swallowed
+ * the acknowledgement of this replica's own command — so the snapshot already contains it, and a
+ * `recover` that kept it pending would apply it a second time. With seeded ids that is worse than a
+ * duplicated edit: the second application produces the **same ids**, so `track.add` yields two
+ * tracks sharing an orbit (O8, the exact hazard P9 exists to prevent) and `song.insert` yields two
+ * occurrences with one id. Measured before the fix; `track.solo` simply toggled back off.
+ *
+ * It carries every command the authority has answered, accepted or rejected — a rejected command
+ * must be dropped from `pending` on recovery too. ❗Unbounded in this in-memory spike, and R4 owes
+ * it a window: the durable authority should return only ids at or after the snapshot's own
+ * retention horizon, since a replica cannot hold a pending command older than its own session.
+ */
 export interface Snapshot {
   sequence: number;
   song: Song;
+  applied: readonly string[];
 }
 
 /**
@@ -190,7 +232,7 @@ export class ProjectAuthority {
   }
 
   snapshot(): Snapshot {
-    return { sequence: this.seq, song: this.state };
+    return { sequence: this.seq, song: this.state, applied: [...this.seen.keys()] };
   }
 
   eventsAfter(sequence: number): readonly EventEnvelope[] {

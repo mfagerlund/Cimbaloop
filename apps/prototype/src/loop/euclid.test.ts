@@ -68,7 +68,13 @@ describe('euclidOnsets agrees with the engine', () => {
     }
     expect(checked, 'the sweep did not cover what it claims to').toBe(2144);
     expect(wrong.slice(0, 10), 'the grid would light steps the music does not play').toEqual([]);
-  });
+    // ❗**An explicit timeout, and the number is not the interesting part.** 2 144 `evalDoc`s plus
+    // 2 144 queries runs in about a second alone and tips over vitest's 5 s default under a full
+    // suite — so it passed every time it was run on its own and failed the first time it was run
+    // with everything else. Caught by `npm run check`, which `npx vitest run` had not reproduced.
+    // The fix is the timeout, never a smaller sweep: exhaustiveness is the entire claim, and a
+    // differential trimmed to fit a clock is the spot-check this file exists to replace.
+  }, 120_000);
 
   test('the four the old implementation was judged on', () => {
     // `(3,8)` and `(5,8)` divide evenly and agreed even when the old hand-written version was

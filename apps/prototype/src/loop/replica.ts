@@ -80,7 +80,16 @@ export function submit(r: Replica, env: CommandEnvelope): Replica {
  * rather than guessing — invariant 5, "a gap triggers recovery, never guesswork".
  */
 export function accept(r: Replica, batch: EventEnvelope): { replica: Replica; gap: boolean } {
-  if (batch.sequence <= r.confirmedSequence) return { replica: r, gap: false };
+  if (batch.sequence <= r.confirmedSequence) {
+    // ❗Already applied — but **still clear the command from `pending`**. A retry after a lost
+    // acknowledgement replays the *recorded* batch at its original sequence, so without this the
+    // command stays queued for ever and `visible` keeps applying it on top of a `confirmed` that
+    // already contains it. Nothing else ever removes it: only a matching accept or a rejection do,
+    // and the retry produces neither.
+    const pending = r.pending.filter((p) => p.commandId !== batch.commandId);
+    if (pending.length === r.pending.length) return { replica: r, gap: false };
+    return { replica: { ...r, pending, visible: project(r.confirmed, pending) }, gap: false };
+  }
   if (batch.sequence !== r.confirmedSequence + 1) return { replica: r, gap: true };
 
   const confirmed = evolve(r.confirmed, batch.events);
@@ -107,15 +116,30 @@ export function reject(r: Replica, rejection: Rejection): Replica {
 /**
  * Recover from a snapshot when the event tail could not cover the gap (§7).
  *
- * Pending commands survive: they have not been accepted, so they are still requests, and they are
- * re-previewed against whatever the snapshot says. That is the same rebase as everywhere else.
+ * ❗**Pending commands the snapshot already contains are dropped, and the first version of this got
+ * that wrong.** Its docblock said "pending commands survive: they have not been accepted" — which
+ * is false in precisely the situation recovery exists for. Recovery is triggered by a *gap*, and the
+ * gap may have swallowed the acknowledgement of this replica's own command; the snapshot then holds
+ * it, and re-previewing applies it twice.
+ *
+ * With seeded ids the second application is not a distinguishable second edit — it mints the **same
+ * ids**. Measured: `track.solo` toggled back off, `track.add` produced two tracks sharing an orbit
+ * (O8, the hazard P9 exists to prevent) and a duplicate track id, `song.insert` produced two
+ * occurrences with one id. And it was permanent: nothing else clears `pending`, so the replica sat
+ * on a corrupt `visible` for the rest of the session.
+ *
+ * What survives is what the snapshot has not answered — still requests, re-previewed against
+ * whatever it says, which is the same rebase as everywhere else.
  */
 export function recover(r: Replica, snapshot: Snapshot): Replica {
+  const answered = new Set(snapshot.applied);
+  const pending = r.pending.filter((p) => !answered.has(p.commandId));
   return {
     ...r,
     confirmed: snapshot.song,
     confirmedSequence: snapshot.sequence,
-    visible: project(snapshot.song, r.pending),
+    pending,
+    visible: project(snapshot.song, pending),
   };
 }
 

@@ -26,7 +26,7 @@ import {
 import { type SongCommand, applyCommand } from './commands.ts';
 import { type SongEvent, invert } from './events.ts';
 import { type Replica, accept, newReplica, recover, reject, submit } from './replica.ts';
-import { type SectionId, type Song, type TrackId, seededIds, songDoc, starterSong } from './song.ts';
+import { type SectionId, type Song, type TrackId, checkSong, seededIds, songDoc, starterSong } from './song.ts';
 
 // ── the musical comparison ──────────────────────────────────────────────────────────────────
 
@@ -368,6 +368,69 @@ describe('§11 — the collision script', () => {
 
     w.b = recover(w.b, w.authority.snapshot());
     w.flush('a');
+    settledAndIdentical(w);
+  });
+
+  /**
+   * ❗**Scenario 7 recovered a replica that had never submitted anything, and that is why it
+   * passed.** Recovery is triggered by a gap, and the gap may have swallowed the acknowledgement of
+   * *this* replica's own command — so the snapshot already contains it and re-previewing applies it
+   * twice. With seeded ids the second application mints the **same** ids, so it is not a duplicated
+   * edit but a duplicated *entity*: two tracks sharing an orbit (O8), two occurrences with one id.
+   * And it was permanent, because nothing else clears `pending`.
+   */
+  test('7b. recovery drops the pending commands the snapshot already contains', () => {
+    for (const cmd of [
+      { kind: 'track.solo', trackId: 'DRUM' },
+      { kind: 'track.add', sound: 'cp', variant: 0, pitched: false, sectionId: 'SECTION' },
+      { kind: 'song.insert', sectionId: 'SECTION', at: 1 },
+    ] as const) {
+      const c = ctx();
+      const w = new World(c.song);
+      const real = JSON.parse(
+        JSON.stringify(cmd).replace('DRUM', c.drum).replace(/SECTION/g, c.section),
+      ) as SongCommand;
+
+      // a's command is committed; its acknowledgement never arrives, and neither does anything
+      // else — so a gaps and has to recover from a snapshot that already holds its own edit.
+      const env = w.submitOnly('a', real);
+      w.run(env, ['b']);
+      w.send('b', paintAt(c, 5));
+      w.drop('a');
+      expect(w.a.pending, 'the premise of this test is a pending command').toHaveLength(1);
+
+      w.a = recover(w.a, w.authority.snapshot());
+      expect(w.a.pending, `${cmd.kind} stayed pending after the snapshot answered it`).toEqual([]);
+      w.flush('b');
+      settledAndIdentical(w);
+      expect(checkSong(w.a.visible), `${cmd.kind} was applied twice`).toEqual([]);
+    }
+  });
+
+  test('7c. a batch already applied still clears its command from pending', () => {
+    // The other half of the same defect. `accept` returns early for a batch below its sequence —
+    // and used to return the replica **untouched**, so a command that was somehow still queued
+    // when its own batch was replayed stayed queued for ever, with `visible` applying it on top of
+    // a `confirmed` that already contained it. Nothing else clears it: only a matching accept and a
+    // rejection do, and a replay produces neither.
+    const c = ctx();
+    const w = new World(c.song);
+    const env = w.submitOnly('a', paintAt(c, 1));
+    w.run(env);
+    w.both();
+    expect(w.a.pending).toEqual([]);
+
+    // The client retries an envelope it has already had answered — a duplicate submission after a
+    // reconnect it was not sure about. The authority replays the recorded batch at sequence 1.
+    w.a = submit(w.a, env);
+    expect(w.a.pending, 'the premise of this test is a queued duplicate').toHaveLength(1);
+    const again = w.retry(env) as EventEnvelope;
+    expect(again.sequence).toBe(1);
+
+    const { replica, gap } = accept(w.a, again);
+    expect(gap, 'a replay of an old batch is not a gap').toBe(false);
+    expect(replica.pending, 'the replayed command never left the queue').toEqual([]);
+    w.a = replica;
     settledAndIdentical(w);
   });
 

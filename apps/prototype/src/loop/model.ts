@@ -1698,12 +1698,22 @@ export function repeatRow(loop: Loop, id: string, times: number): Loop {
   });
 }
 
+/**
+ * ❗**Clamped, and it was not until R3.** The picker only ever offers a legal length, so nothing in
+ * the editor could reach a bad one — but a `row.length` command carries a number off a wire, and
+ * `Array.from({length}, …)` is the allocation. Measured before the clamp: `200` and `5000` were
+ * accepted and built that many cells, `0` and `-5` silently destroyed the row, and `3.7` truncated.
+ * None of it is caught by `checkSong`, which has no rule about part length, and in R4 the
+ * allocation runs on the server. `repeatRow` already respected `MAX_LENGTH`; this did not.
+ */
 export function setLength(loop: Loop, id: string, length: number): Loop {
+  const n = Math.max(1, Math.min(MAX_LENGTH, Math.floor(length)));
+  if (!Number.isFinite(length)) return loop;
   return mapRow(loop, id, (r) => ({
     ...r,
     // The spelling was `(hits, steps)`; changing `steps` makes it a claim about a different rhythm.
     euclid: null,
-    cells: Array.from({ length }, (_, i) => r.cells[i] ?? cell()),
+    cells: Array.from({ length: n }, (_, i) => r.cells[i] ?? cell()),
   }));
 }
 
