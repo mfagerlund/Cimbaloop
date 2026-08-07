@@ -267,6 +267,19 @@ answers "is this a song"; it cannot answer "is this a number anybody meant".** `
 clamped in `setLength`, `song.setBase` accepts only a `BASES` value — the latter because it is
 *latent*, `base` being read by `blankPart` the next time somebody paints into a silent slot.
 
+❗**Then the same hole one level down: a key filter says nothing about a value.** `gain: NaN`,
+`muted: 'yes'`, a sweep whose `shape` is not a signal, `cps: 0` and `slow: 0` were all accepted and
+then made `evalDoc` *throw*. `checkSong` gained `unplayable` for exactly that class, and the line it
+draws is **playable, not sensible** — `gain: -5` and `octave: 99` still go through, because a
+document that sounds wrong is somebody's problem to undo and one that will not load is everybody's.
+Both sides are pinned by test so the rule cannot drift into taste.
+
+❗Two conditions this rests on. Tightening `checkSong` is safe only because `shapeSong` clamps
+*before* `readSong` calls it, so no stored song can fail a check its values could not survive. And
+because `decide` now depends on `checkSong` passing, **a document that is already illegal refuses
+every command on it** — a lock-out rather than a decline. The starter song and all 18 presets are
+asserted to pass, by test.
+
 This is D12's discipline one layer out: we do not execute untrusted JavaScript, and we must not
 apply untrusted *events* either. The sharpest case is why — a forged track id outside `validate.ts`'s
 IDENTIFIER charset is a deterministic `InvalidDocError` on every peer's next `evalDoc`. It converges

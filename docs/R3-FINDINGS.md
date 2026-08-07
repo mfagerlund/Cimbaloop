@@ -363,7 +363,44 @@ half a type cannot check.
   filters, and fixed anyway, because "nothing else clears it" is exactly what made the first bug
   permanent.
 
-### 5.12 The negative controls
+### 5.12 ❗The fix had the same hole one level down: a key filter says nothing about a value
+
+Reviewing my own fixes turned up the next layer. `MIX_FIELDS` stops `sound` and `pitched` reaching a
+track; it has nothing to say about `gain: NaN`. Measured — five payloads accepted by `decide` and
+then **throwing** in `evalDoc`:
+
+| patch | what `evalDoc` does |
+|---|---|
+| `gain: NaN`, `gain: Infinity` | `InvalidDocError` — `validate.ts` requires finite literals |
+| `muted: 'yes'` | `InvalidDocError` — a layer flag that is not a boolean |
+| `lpf: {shape: 'evil', …}` | `VocabularyError` — the shape is emitted as a *function name* |
+| `cps: 0`, `cps: -1` | `InvalidDocError` |
+| `slow: 0` | a part that never comes round |
+
+Same kill-the-room shape as the forged track id, arriving through the value instead of the key.
+`checkSong` gained `unplayable`, and the line it draws is deliberate: **playable, not sensible.**
+`gain: -5` and `octave: 99` are still accepted, because a document that sounds wrong is somebody's
+problem to undo and a document that will not load is everybody's. Both sides are pinned, so
+`unplayable` cannot quietly grow into a taste police.
+
+A junk `key` went in with them — `{tonic:'ZZ'}` does not throw, it makes tonal refuse to resolve and
+**every pitched row falls silent**, which is the quieter half of the same failure and the thing the
+multi-word-`.scale()` bug already taught: a scale argument is checked by nothing downstream.
+
+❗**Tightening `checkSong` is only safe because `shapeSong` clamps *before* `readSong` calls it**, so
+no stored song can fail a check its values could not have survived. And because `decide` now depends
+on `checkSong` passing, a document that is *already* illegal would refuse every command on it — a
+lock-out, not a decline. Pinned: the starter song and all 18 presets pass, checked by test rather
+than assumed, because the cost of being wrong is a room nobody can edit.
+
+❗One consequence to carry to R5: **`decide` is now stricter than `applyCommand`**, and the editor
+calls `applyCommand` directly. Nothing diverges today — the app's controls cannot emit any of these
+values, and the two agree on every guard that matters (`song.remove` and `section.remove` both
+already refuse to empty the document, so they decline by identity rather than being caught here).
+But the day the editor is wired to the protocol, a gesture the app allows and the authority refuses
+becomes a visible rejection, and that pair has to be kept in step.
+
+### 5.13 The negative controls
 
 Every gate in this phase was broken deliberately and observed to fail by name, then restored:
 
