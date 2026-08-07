@@ -28,10 +28,13 @@ import {
   type SectionId,
   type Song,
   type TrackId,
+  checkSong,
   seededIds,
+  songFromLoop,
   starterSong,
 } from './song.ts';
 import { MAX_LENGTH } from './model.ts';
+import { PRESETS } from './presets.ts';
 
 /** Two sections, four tracks, two occurrences — enough for every command to have something to hit. */
 interface Ctx {
@@ -246,6 +249,23 @@ describe('§6.2 — every command, end to end', () => {
 });
 
 describe('the differ', () => {
+  /**
+   * ❗**`decide` now rejects a command whose result `checkSong` refuses — which means a document
+   * that is *already* illegal would refuse every command on it, for ever.** A lock-out, not a
+   * decline. `readSong` guards the load boundary and refuses a bad file, so the only remaining way
+   * in is a document this app itself produces, and those are the starter and the presets. Pinned
+   * here rather than assumed, because the cost of being wrong is a room nobody can edit.
+   */
+  test('every document the app can produce at rest passes checkSong', () => {
+    expect(checkSong(starterSong()), 'the starter song would lock the authority out').toEqual([]);
+    expect(PRESETS.length, 'the preset list is empty, so this test proves nothing').toBeGreaterThan(5);
+    for (const p of PRESETS) {
+      expect(checkSong(songFromLoop(p.loop, p.id)), `preset ${p.id} would lock the authority out`).toEqual(
+        [],
+      );
+    }
+  });
+
   /**
    * ❗The half a type cannot check. `MIX_FIELDS` is `readonly (keyof TrackMix)[]`, so the compiler
    * rejects a *wrong* entry — but nothing makes it complete, and an omission is silent: the field
