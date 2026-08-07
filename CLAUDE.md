@@ -398,6 +398,21 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
   ❗**Property tests were structurally unable to find any of these**, because each is a *valid*
   command sequence producing an *invalid* document, which is a question they were not asking. That
   is the argument for adversarial review as a separate act, not a nicer version of more tests.
+  ❗**A second review, of the fixes, found six more, and the fix rate is the real finding.** The
+  worst: `MIX_FIELDS` was put on `track.update`, which has **no non-test call site**, while
+  `row.update` — the door `onRow` actually sends — stayed unguarded and writes the same track fields
+  through `splitRow`. *A guard belongs on the path traffic takes, and which of two commands anything
+  reaches is a `grep`, not a judgement.* Also: `checkSong(next).length > 0` was a **lock-out**, since
+  a document with ≥2 pre-existing problems refuses every one-command repair (compare against the
+  base and reject only what the command *introduced* — `checkSong` is a *growing* validator, so
+  rooms opened under a looser one must not be sealed by a tighter one). And **shape first, then
+  check**: `key` was the one field `shapeSong` passed through untouched, so tightening `checkSong`
+  to reject an off-list mode made saved songs *unopenable* — via `loadSong`, i.e. the autosave, i.e.
+  the starter beat replacing somebody's work. **Two rounds, fourteen defects: writing a guard is
+  about as error-prone as writing the thing it guards.** One of the fixes' own compile-time
+  completeness checks was *inert* — `readonly (keyof T)[]` widens `(typeof X)[number]` straight back
+  to `keyof T`, so `Exclude<…>` is always `never`; `as const satisfies` is the form that works — and
+  only its negative control said so.
 
 - **🛑 STRUDEL IS AGPL-3.0-OR-LATER, AND A SERVER LINKING IT IS A DIFFERENT QUESTION FROM A BROWSER
   LOADING IT.** `@strudel/core`, `/mini`, `/tonal`, `/webaudio` and `superdough` all are — checked

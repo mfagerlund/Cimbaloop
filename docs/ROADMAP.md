@@ -586,7 +586,12 @@ signal, and `recover` re-applying commands the snapshot already held. The last m
 ids**, so `track.add` gave two tracks sharing an orbit — O8, the hazard P9 exists to prevent.
 `checkSong` now runs inside `decide`; the rest are clamps. **The property tests could not have found
 any of them**, because none was asking whether the model should have been asked, which is the
-argument for review as a separate act rather than more tests. `R3-FINDINGS.md` §§5.10–5.12.
+argument for review as a separate act rather than more tests.
+❗**A second review, of the fixes, found six more** — a filter applied to a command with no call
+sites while the door in use went unguarded, a validator that locked a room out for good, and a
+tightening that made a saved song unopenable through the autosave. **Two rounds, fourteen defects:
+writing a guard is about as error-prone as writing the thing it guards**, and one of the fixes' own
+compile-time checks was inert until its negative control was run. `R3-FINDINGS.md` §§5.10–5.13.
 
 **The three findings that were not on anyone's list**
 

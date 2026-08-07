@@ -400,7 +400,46 @@ already refuse to empty the document, so they decline by identity rather than be
 But the day the editor is wired to the protocol, a gesture the app allows and the authority refuses
 becomes a visible rejection, and that pair has to be kept in step.
 
-### 5.13 The negative controls
+### 5.13 ❗Round two: the fixes were reviewed, and six of them were wrong
+
+A second independent review, of the fixes rather than the code. All six verified by running them
+before anything changed.
+
+**The one that stings.** `MIX_FIELDS` was put on `track.update`, with a careful argument about
+`Partial<TrackMix>` being erased before the wire — and **`track.update` has no non-test call site.**
+`onRow` sends `row.update`, `splitRow` copies `row.sound`, `row.pitched`, `row.variant` and
+`row.cells` onto the track and the part, and `RowPatch` is erased identically. So every payload the
+filter was written to stop went straight through the door the editor actually uses: `{sound:'cp'}`
+turned a drum track into a clap with stale per-cell variants, `{pitched:true}` reinterpreted every
+cell as a degree, `{cells:[]}` produced a document `evalDoc` refuses.
+
+**A guard belongs on the path traffic takes**, and which of two commands anything reaches is a
+`grep`, not a judgement. (The filter now sits in `applyCommand`, not in `updateRow` — `updateRow` is
+a model verb that fixtures legitimately use to write `variant` and `cells`; the filter is a *wire*
+concern.)
+
+| | Before | Now |
+|---|---|---|
+| `row.update {sound}` / `{pitched}` / `{cells}` | accepted — the guarded door was the unused one | filtered |
+| **The lock-out was real** — `checkSong(next).length > 0` refuses **every** repair on a document with ≥2 pre-existing problems, because each repair leaves the others standing. One problem *was* repairable, which is what made it easy to miss | a room with 4 problems refused `section.setPart`, `track.remove`, `cell.paint`, `song.update` and `section.add` alike | `decide` rejects only what the command **introduced** |
+| `repeatRow(NaN)` | `NaN < 2` is false and `8*NaN > 64` is false, so it passed both guards; `Array.from({length: NaN})` is 0 cells | `Number.isInteger` first |
+| A forged `undo` | still wrote `base: 4096`, a 200 000-cell part, a 100 000-entry arrangement, and a bad track id *when paired with a matching `section.set`* — falsifying the docblock's own headline example | `checkSong` gained size, `BASES` and name rules |
+| `unplayable` never walked **cells** | `cell.set {gain: NaN}`, `{sound:'bad name!!'}` accepted and throwing | walked |
+| ❗**A validator I tightened made a saved song unopenable** | `key` was the one field `shapeSong` passed through untouched; `checkSong` learned it mattered, `readSong` calls `checkSong`, and `loadSong` routes the **autosave** through `readSong` — so one bad mode meant the starter beat replacing the player's work | `shapeSong` clamps `key`; a non-string key is now repaired rather than refusing the whole song |
+
+That last one is the rule worth carrying: **shape first, then check.** A validator may only be
+tightened for values the shaper can guarantee, or tightening it turns stored songs into unopenable
+ones. It is the same "growing validator" fact that makes the lock-out fix necessary, arriving from
+the other end.
+
+❗**And the completeness check I added for `MIX_FIELDS` was inert.** Declared
+`readonly (keyof TrackMix)[]`, the annotation widens `(typeof MIX_FIELDS)[number]` straight back to
+`keyof TrackMix`, so `Exclude<…>` is `never` whatever the list contains. Removing `'name'` compiled
+cleanly. `as const satisfies` keeps the literal tuple *and* checks each entry. Found by running the
+negative control — which is the entire argument for running them, since the guard read correctly and
+did nothing.
+
+### 5.14 The negative controls
 
 Every gate in this phase was broken deliberately and observed to fail by name, then restored:
 
@@ -414,6 +453,9 @@ Every gate in this phase was broken deliberately and observed to fail by name, t
 | Every Euclidean answer rotated one step | 120 of 120 pairs disagree |
 | `newSeed()` moved back inside the `setSong` updater | `commands.test.ts`, by file and reason |
 | `recover` keeping every pending command | Scenario 7b, by command kind |
+| `row.update`'s filter widened to every key | `row.update cannot write…`, by payload |
+| `decide` comparing against no baseline | `a room that is already broken…`, by command |
+| `'name'` removed from `MIX_FIELDS` | ❗**passed** until `as const satisfies` replaced the annotation |
 | `Layer['muted']` read as `'mute'` | The mute-on-a-silent-track control, by name |
 | The `track.order` event dropped from `diff` | **Neither convergence test**, by design — caught by `commands-cover` property (b). See §5.7 |
 | `filterKey(track.hpf)` out of `chainKey` / `sameTrack` | Each fails by name (re-run from R2) |
@@ -429,6 +471,13 @@ a question none of these tests were asking. The honest summary of this phase's t
 properties were good at proving the protocol does what the model does, and blind to whether the
 model should have been asked. Adversarial review found what property tests structurally could not,
 which is the argument for having run one.
+
+❗**A second review, of the fixes, found six more** (§5.13) — including a filter applied to a
+command with no call sites while the door in use went unguarded, a validator that could lock a room
+out for good, and a tightening that made a saved song unopenable. **Two rounds, fourteen defects,
+and the fix rate is the finding**: writing a guard is roughly as error-prone as writing the thing it
+guards, so a guard gets a negative control and a second reader, or it is decoration. One of the
+fixes' own guards was inert on its first run and only the control said so.
 
 ---
 
