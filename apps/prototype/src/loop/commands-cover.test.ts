@@ -464,6 +464,51 @@ describe('rejections are values with stable reasons', () => {
       expect(run(song, { kind: 'song.setBase', base: 16 }, 's1').ok).toBe(true);
     });
 
+    /**
+     * ❗**A key filter says nothing about a value, and this was the hole one level under the last
+     * one.** `MIX_FIELDS` stops `sound` and `pitched` reaching a track; it has nothing to say about
+     * `gain: NaN`. Measured before `unplayable`: five payloads were accepted and then made
+     * `evalDoc` **throw** — the same kill-the-room shape as the forged track id, arriving through
+     * the value instead of the key.
+     *
+     * The line is deliberately *playable*, not *sensible*: `gain: -5` and `octave: 99` are still
+     * accepted, because a document that sounds wrong is somebody's problem to undo and a document
+     * that will not load is everybody's.
+     */
+    test('a value that would make the document throw is refused', () => {
+      const { song, drum, melody, sectionA } = fixture();
+      const kills: [string, SongCommand][] = [
+        ['gain NaN', { kind: 'track.update', trackId: drum, patch: { gain: NaN } }],
+        ['gain Infinity', { kind: 'track.update', trackId: drum, patch: { gain: Infinity } }],
+        ['muted not a boolean', { kind: 'track.update', trackId: drum, patch: { muted: 'yes' as never } }],
+        [
+          'a sweep shape that is not a signal',
+          { kind: 'track.update', trackId: drum, patch: { lpf: { shape: 'evil' as never, from: 300, to: 3000, slow: 4 } } },
+        ],
+        ['slow 0', { kind: 'row.update', sectionId: sectionA, trackId: melody, patch: { slow: 0 } }],
+        ['cps 0', { kind: 'song.update', patch: { cps: 0 } }],
+        ['cps negative', { kind: 'song.update', patch: { cps: -1 } }],
+        ['a tonic that is not a note', { kind: 'song.update', patch: { key: { tonic: 'ZZ', mode: 'minor' } as never } }],
+        ['a mode that is not a scale', { kind: 'song.update', patch: { key: { tonic: 'C', mode: 'evil' } as never } }],
+      ];
+      for (const [label, cmd] of kills) {
+        const d = run(song, cmd, 's1');
+        expect(d.ok, `${label} was accepted`).toBe(false);
+        if (!d.ok) expect(d.reason).toBe('invalid_result');
+      }
+    });
+
+    test('but a value that merely sounds wrong is still allowed through', () => {
+      // The other side of the line, so that `unplayable` cannot quietly grow into a taste police.
+      const { song, drum, melody } = fixture();
+      const allowed: SongCommand[] = [
+        { kind: 'track.update', trackId: drum, patch: { gain: -5 } },
+        { kind: 'track.update', trackId: melody, patch: { octave: 99 } },
+        { kind: 'track.update', trackId: drum, patch: { lpf: 1e9 } },
+      ];
+      for (const cmd of allowed) expect(run(song, cmd, 's1').ok, JSON.stringify(cmd)).toBe(true);
+    });
+
     test('a track-only edit does not rewrite the part', () => {
       // ❗`splitRow` always builds a fresh `Part`, and `editPart` used to write it unconditionally —
       // so a gain slider emitted a whole `part.set`, because `diff` decides by reference identity.

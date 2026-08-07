@@ -40,13 +40,14 @@
 import type { Chain, Doc } from '@cimbaloop/loopgraph/ir';
 import { chain, doc, layer, lit, op, section, signal, call } from '@cimbaloop/loopgraph/build';
 import { validateDoc } from '@cimbaloop/loopgraph/validate';
-import type { Key } from './instruments.ts';
+import { type Key, MODES, TONICS } from './instruments.ts';
 import {
   type Cell,
   type Filter,
   type Loop,
   type Row,
   BASES,
+  SWEEP_SHAPES,
   applySpread,
   cell,
   clampVariant,
@@ -1631,6 +1632,86 @@ export function checkSong(song: Song): string[] {
   }
   if (song.song.length === 0) bad.push('the arrangement is empty — there is no song to play');
   if (song.tracks.length > MAX_TRACKS) bad.push(`${song.tracks.length} tracks`);
+  bad.push(...unplayable(song));
+  return bad;
+}
+
+/**
+ * Values that make the generated document **throw** rather than sound wrong.
+ *
+ * ❗**`checkSong` used to be entirely structural, and that is not the same as "this is a song".**
+ * R3 put it in `decide`'s path so a command could not build an illegal document — and a review of
+ * that fix found the hole one level down: a *key* filter says nothing about a *value*. Measured,
+ * five payloads were accepted and then killed the document for every peer at once:
+ *
+ * | patch | what `evalDoc` does |
+ * |---|---|
+ * | `gain: NaN`, `gain: Infinity` | `InvalidDocError` — `validate.ts` requires finite literals |
+ * | `muted: 'yes'` | `InvalidDocError` — a layer flag that is not a boolean |
+ * | `lpf: {shape: 'evil', …}` | `VocabularyError` — the shape is emitted as a function name |
+ * | `cps: 0`, `cps: -1` | `InvalidDocError` |
+ *
+ * Same shape as the forged track id: it converges perfectly and everybody in the room is equally
+ * dead. So this is deliberately **not** a re-implementation of `storage.ts`'s `shapeTrack` ranges —
+ * a `gain` of `-5` or an `octave` of `99` sounds wrong and is somebody's problem to undo, which is
+ * a different class from a document that will not load. The line is *playable*, not *sensible*.
+ *
+ * Safe to tighten `checkSong` this way because `shapeSong` clamps **before** `readSong` calls it,
+ * so no stored song can fail a check these values could not survive.
+ */
+function unplayable(song: Song): string[] {
+  const bad: string[] = [];
+  const finite = (n: number, what: string): void => {
+    if (!Number.isFinite(n)) bad.push(`${what} is ${String(n)}, which no document can carry`);
+  };
+  const flag = (v: unknown, what: string): void => {
+    if (typeof v !== 'boolean') bad.push(`${what} is not a boolean`);
+  };
+  const filter = (f: Filter, what: string): void => {
+    if (f === null) return;
+    if (typeof f === 'number') return finite(f, what);
+    if (!SWEEP_SHAPES.some((s) => s.id === f.shape)) {
+      bad.push(`${what} sweeps with ${String(f.shape)}, which is not a signal`);
+    }
+    finite(f.from, `${what} from`);
+    finite(f.to, `${what} to`);
+    finite(f.slow, `${what} rate`);
+  };
+
+  if (!Number.isFinite(song.cps) || song.cps <= 0) bad.push(`cps is ${song.cps}`);
+  if (!Number.isInteger(song.base) || song.base < 1) bad.push(`base is ${song.base}`);
+  // ❗Same class as the sweep shape: an enum arriving off a wire and emitted as *source*. A junk
+  // key does not throw — `.scale("ZZ3:evil")` builds fine — it makes tonal refuse to resolve and
+  // **every pitched row falls silent**, which is the quieter half of the same failure and is what
+  // the multi-word-scale bug already taught: a `.scale()` argument is not checked by anything
+  // downstream.
+  if (!TONICS.includes(song.key.tonic)) bad.push(`the key's tonic is ${String(song.key.tonic)}`);
+  if (!MODES.some((m) => m.name === song.key.mode)) bad.push(`the key's mode is ${String(song.key.mode)}`);
+  for (const t of song.tracks) {
+    for (const [key, v] of [
+      ['gain', t.gain],
+      ['speed', t.speed],
+      ['resonance', t.resonance],
+      ['lpenv', t.lpenv],
+      ['lpattack', t.lpattack],
+      ['room', t.room],
+      ['delay', t.delay],
+      ['octave', t.octave],
+    ] as const) {
+      finite(v, `track ${t.id} ${key}`);
+    }
+    filter(t.lpf, `track ${t.id} lpf`);
+    filter(t.hpf, `track ${t.id} hpf`);
+    flag(t.muted, `track ${t.id} muted`);
+    flag(t.soloed, `track ${t.id} soloed`);
+    flag(t.pitched, `track ${t.id} pitched`);
+  }
+  for (const p of Object.values(song.parts)) {
+    finite(p.slow, `part ${p.id} slow`);
+    finite(p.shift, `part ${p.id} shift`);
+    if (p.slow <= 0) bad.push(`part ${p.id} slow is ${p.slow}`);
+    flag(p.rev, `part ${p.id} rev`);
+  }
   return bad;
 }
 
