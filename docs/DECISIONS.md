@@ -1371,6 +1371,38 @@ tunes are older code; the editor emits `.lpf(`, which is current practice. Same 
 `lpq` 138 against `resonance` 18, where the editor deliberately emits the long name because a row's
 readout is a teaching surface. Also `$:` layer labels in **41 %** of sets.
 
+**The public well is dry, and the sample is 91 people.** Two follow-ups, 2026-08-07.
+
+**Concentration.** The 737 sets come from **91 distinct GitHub owners across 93 repositories**. Ten
+owners account for **54 %**; 33 contributed exactly one; the most prolific single person has **55**.
+So this is not a sample *of* the Strudel community, it is close to being the whole of its public
+output. Two consequences. A model trained here learns **ten people's habits**, not "how Strudel is
+written", and augmentation makes that worse rather than better — permuting one author's file into
+fifty samples does not produce a second author. And **one person using this editor twice a day for a
+month would out-produce the corpus's largest contributor**; about twelve such users would double it.
+❗Those songs would be *this editor's dialect* — degrees, a fixed track/part/section shape, ~40
+vocabulary entries against Strudel's hundreds — so they are in-distribution for an in-editor
+assistant and out-of-distribution for anything meant to read Strudel at large.
+
+**A second-opinion sweep for sources beyond GitHub code search found ~30–50 more sets in total**,
+against a hoped-for multiple. Probed and empty: Codeberg, sourcehut, Bitbucket, the strudel.cc
+Bakery (its DB load was removed before archival), the Showcase and ICLC/Algorave archives (video and
+papers, no source), Strudelmarket (10 seeded demo snippets), StrudelHub (self-described AI-written).
+`awesome-strudel`'s 18 featured tracks deduplicate to **zero** — they point at two repos already
+walked. The one real find is **[patterns.slab.org/swatch](https://patterns.slab.org/swatch/) — 18
+Patternuary daily patterns, all 18 novel** against `corpus/` and `wild/`, but **6.4 KB in total**,
+mean 364 B against the sets' 979: a **+0.4 % increment by bytes**. TidalCycles was evaluated and
+rejected as a *set* source — a `.tidal` file is Haskell, so it is `source`, and harvesting its
+mini-notation yields `minirepl`-shaped fragments stripped of layer relationships, controls and
+tempo. It could support a separate rhythm-grammar study; it must not be mixed into these numbers.
+
+❗**The reviewer reported the right count from an invented mechanism, which is the failure mode to
+expect from it.** It described the Swatch archive as a directory of `01.txt`…`17.txt` and gave fetch
+instructions parsing `^[0-9]+[a-z]*\.txt$`. Those files **404**; the page is 18 `./#<base64>` share
+links with the source in the URL fragment. A collector written to that spec would have silently
+returned nothing, and "18" — the one number that was right — is what made the rest read as checked.
+**Verify the mechanism, not just the total.**
+
 **Three method findings, and each is a repeat of a lesson already in this file.**
 
 **The sample contained the census.** **382 of the 4 621 entries** are byte-identical to a vendored
