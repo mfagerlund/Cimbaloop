@@ -66,8 +66,16 @@ function haps(d: Doc, from: number, to: number): Hap[] {
  */
 function music(song: Song, cycles = 4): string {
   const doc = songDoc(song);
+  // ❗`muted`/`soloed`, not `mute` — the field names are `Layer`'s in `ir.ts`. The first version of
+  // this read `l['mute']`, which is always `undefined`, so that quarter of the fingerprint compared
+  // nothing at all and the sensitivity control below still passed, because muting a *sounding*
+  // track changes its haps as well. The case that needs the metadata is muting a track that was
+  // already silent, and it is now in the control for exactly that reason.
   const layers = (doc as unknown as { layers: readonly Record<string, unknown>[] }).layers
-    .map((l) => `${String(l['id'])}/${String(l['name'])}/${String(l['orbit'])}/${String(l['mute'])}`)
+    .map(
+      (l) =>
+        `${String(l['id'])}/${String(l['name'])}/${String(l['orbit'])}/${String(l['muted'])}/${String(l['soloed'])}`,
+    )
     .sort()
     .join('|');
   const sound = haps(doc, 0, cycles)
@@ -777,5 +785,26 @@ describe('the encoding is lossless under concurrency, not only per command', () 
       music(applyCommand(base, { kind: 'track.update', trackId: c.drum, patch: { gain: 0.11 } }, seededIds('n3'))),
     ).not.toBe(music(base));
     expect(music(applyCommand(base, paintAt(c, 1), seededIds('n4')))).not.toBe(music(base));
+  });
+
+  test('it sees a mute that the music cannot — the reason layer metadata is in it at all', () => {
+    // ❗Clear the track first, so it is already silent. Muting it now changes **no hap**, and the
+    // only thing that differs is `Layer.muted`. That is the case the metadata exists for, and the
+    // case that caught this fingerprint reading a field name that does not exist.
+    const c = ctx();
+    const silent = applyCommand(
+      c.song,
+      { kind: 'row.clear', sectionId: c.section, trackId: c.drum },
+      seededIds('m1'),
+    );
+    const muted = applyCommand(
+      silent,
+      { kind: 'track.update', trackId: c.drum, patch: { muted: true } },
+      seededIds('m2'),
+    );
+    expect(muted).not.toEqual(silent);
+    expect(music(muted), 'a mute on an already-silent track is invisible to the fingerprint').not.toBe(
+      music(silent),
+    );
   });
 });

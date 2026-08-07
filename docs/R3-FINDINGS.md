@@ -293,7 +293,22 @@ runtime schemas for `CommandEnvelope` and `EventEnvelope` — the `readSong` dis
 trust boundary does not weaken because the bytes came from us. Recorded in the spec's §3.3 rather
 than left as a gap somebody notices later.
 
-### 5.9 The negative controls
+### 5.9 ❗The fingerprint read a field name that does not exist, and its own control did not notice
+
+`music()` compared `Layer['mute']`. The IR field is **`muted`** (`ir.ts:37`), so that quarter of the
+comparison was `undefined` on both sides of every assertion in this phase — comparing nothing.
+
+The sensitivity control passed anyway, and *why* is the transferable part: it muted a **sounding**
+track, which changes the haps as well, so the fingerprint discriminated for a reason that had
+nothing to do with the field being tested. The case that needs layer metadata is a mute on a track
+that is *already silent* — hap-identical, and different documents. That case is now in the control,
+and it fails by name when the field name is put back wrong.
+
+Same family as the R0 soak's `found: true` and the `:disabled` scan that read a comment: **a control
+that passes for a different reason than the one it names is not a control.** When a fingerprint has
+four components, each one needs a case that only it can catch.
+
+### 5.10 The negative controls
 
 Every gate in this phase was broken deliberately and observed to fail by name, then restored:
 
