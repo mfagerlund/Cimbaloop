@@ -88,6 +88,12 @@ export interface Track {
   lpenv: number;
   /** How long that envelope takes, in seconds. Emitted only when there is an envelope to shape. */
   lpattack: number;
+  /**
+   * A fixed high-pass cutoff, a `Sweep`, or off — the same `Filter` as `lpf`, compared through the
+   * same `filterKey`. **Independent of `lpf`**: superdough gates it separately, so it works alone.
+   * See `Row.hpf` for why it carries no resonance or envelope of its own.
+   */
+  hpf: Filter;
   /** Send into the orbit's reverb; `0` is dry and emits nothing. Per track only — §4.2, D16. */
   room: number;
   /** Send into the orbit's delay; `0` is dry and emits nothing. Per track only — §4.2, D16. */
@@ -304,6 +310,7 @@ export function rowOf(track: Track, part: Part): Row {
     resonance: track.resonance,
     lpenv: track.lpenv,
     lpattack: track.lpattack,
+    hpf: track.hpf,
     room: track.room,
     delay: track.delay,
     rev: part.rev,
@@ -327,6 +334,7 @@ export function splitRow(row: Row, track: Track, part: Part): { track: Track; pa
     resonance: row.resonance,
     lpenv: row.lpenv,
     lpattack: row.lpattack,
+    hpf: row.hpf,
     room: row.room,
     delay: row.delay,
     pitched: row.pitched,
@@ -537,6 +545,10 @@ function chainKey(track: Track, base: number, key: Key, bars: number | null): st
     track.resonance,
     track.lpenv,
     track.lpattack,
+    // ❗Through `filterKey` for the same reason as `lpf`, and this is the second field to need it —
+    // the rule is the type, not the name. Any `Filter` joined into this string raw is a memo that
+    // hands back the chain built for a *different* sweep.
+    filterKey(track.hpf),
     track.room,
     track.delay,
     track.pitched,
@@ -772,6 +784,7 @@ export function songFromLoop(loop: Loop, name = 'untitled', at = new Date().toIS
       resonance: r.resonance,
       lpenv: r.lpenv,
       lpattack: r.lpattack,
+      hpf: r.hpf,
       room: r.room,
       delay: r.delay,
       pitched: r.pitched,
@@ -916,6 +929,10 @@ const sameTrack = (a: Track, b: Track): boolean =>
   a.resonance === b.resonance &&
   a.lpenv === b.lpenv &&
   a.lpattack === b.lpattack &&
+  // ❗Not `===`. Two structurally equal sweeps are never the same object, so an identity comparison
+  // reports the track as changed on every render and re-parses its mini string on the scheduler's
+  // thread (P1).
+  filterKey(a.hpf) === filterKey(b.hpf) &&
   a.room === b.room &&
   a.delay === b.delay &&
   a.pitched === b.pitched &&
@@ -1053,6 +1070,7 @@ export function addTrack(song: Song, sound: string, pitched: boolean): { song: S
     resonance: proto.resonance,
     lpenv: proto.lpenv,
     lpattack: proto.lpattack,
+    hpf: proto.hpf,
     room: proto.room,
     delay: proto.delay,
     pitched,

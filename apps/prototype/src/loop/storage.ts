@@ -217,6 +217,9 @@ function shapeTrack(v: unknown): Track | null {
     resonance: num(v['resonance'], RESONANCE_DEFAULT, 0, RESONANCE_MAX),
     lpenv: num(v['lpenv'], 0, -LPENV_RANGE, LPENV_RANGE),
     lpattack: num(v['lpattack'], LPATTACK_DEFAULT, 0, LPATTACK_MAX),
+    // Absent shapes to `null`, so a song written before the high-pass existed reads back with none
+    // and `rowChain` emits no `hpf` op — the same D16 argument as `room`/`delay` one field along.
+    hpf: shapeFilter(v['hpf']),
     room: num(v['room'], 0, 0, 1),
     delay: num(v['delay'], 0, 0, 1),
     pitched: bool(v['pitched']),

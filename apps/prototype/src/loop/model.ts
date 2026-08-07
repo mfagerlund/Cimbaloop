@@ -195,6 +195,28 @@ export interface Row {
    */
   lpattack: number;
   /**
+   * A fixed high-pass cutoff in Hz, a `Sweep`, or `null` for none — everything *below* this pitch is
+   * removed. Same `Filter` union as `lpf`, and deliberately so: 150 of the wild sample's 681 `hpf`
+   * call sites take a pattern rather than a number, and most of those are already `sine.range(…)`.
+   *
+   * ❗**It has its own gate, so it needs no low-pass to work.** `superdough.mjs:696` is
+   * `if (fx.hcutoff !== undefined)`, a sibling of the `cutoff` block at :660 rather than a branch
+   * inside it — the two filters are independent nodes and either may be used alone. That is why this
+   * is a second `Filter` rather than a mode on the first, and why nothing here is disabled by `lpf`.
+   *
+   * ❗**No resonance and no envelope, and that is measured rather than deferred.** superdough
+   * registers `hpf` as `['hcutoff','hresonance','hpenv']` and both partners are whitelisted, so
+   * offering them would cost nothing procedurally — but of the 737 wild sets, `hresonance` and `hpq`
+   * appear in **zero** and `hpenv` in one. The low-pass earns three controls because the corpus uses
+   * three; the high-pass is used as a single number.
+   *
+   * Per track only. A per-cell high-pass is possible — unlike `room`/`delay` this is computed inside
+   * the voice, so it is not orbit-global — but the per-step lane is its own feature (`ROADMAP.md`
+   * §4.6.1, "last or never") and `lpf`'s per-cell override is inherited from the drum era, not a
+   * pattern to copy.
+   */
+  hpf: Filter;
+  /**
    * How much of this row goes to its orbit's reverb. `0` is dry and emits nothing.
    *
    * ❗**A send, not an effect** — and `0` emitting nothing is load-bearing rather than tidy:
@@ -294,6 +316,21 @@ export const BASES = [4, 8, 12, 16, 24, 32];
 export const MAX_SUB = 9;
 export const SPEEDS = [0.25, 0.5, 0.75, 1, 1.5, 2, 4];
 export const CUTOFFS = [200, 400, 800, 1500, 3000, 6000];
+
+/**
+ * The cutoffs a fixed **high**-pass may take. Not the same list as `CUTOFFS`, because the measured
+ * distribution is not the same shape.
+ *
+ * From the wild sample's 532 plain-number `hpf` calls: median **2000**, p10 300, p90 7000, and the
+ * histogram is broad rather than peaked — 18 below 100 Hz, 126 in 800–1600, and **106 above 6400**.
+ * Those two ends are two different jobs and both are common: the low one thins a part so it stops
+ * fighting the kick, the high one keeps nothing but air. A list ending at 6000 like `CUTOFFS` would
+ * have missed a fifth of real use, and one starting at 200 would have missed the rumble filter.
+ *
+ * 800 is the single commonest value (56 uses) and is what the `off → fixed` switch mints.
+ */
+export const HPF_CUTOFFS = [100, 200, 400, 800, 1500, 3000, 6000, 8000];
+export const HPF_DEFAULT = 800;
 
 /**
  * What a cell with no filter emits when a *sibling* cell has one.
@@ -552,6 +589,7 @@ export const emptyRow = (id: string, sound: string, length: number): Row => ({
   resonance: RESONANCE_DEFAULT,
   lpenv: LPENV_OFF,
   lpattack: LPATTACK_DEFAULT,
+  hpf: null,
   room: 0,
   delay: 0,
   rev: false,
@@ -1175,6 +1213,20 @@ export function rowChain(row: Row, base: number, key: Key): Chain {
       if (row.lpattack !== LPATTACK_DEFAULT) ops.push(op('lpattack', lit(row.lpattack)));
     }
   }
+  /**
+   * The high-pass — a sibling of the block above, not a clause inside it.
+   *
+   * ❗**`null` must emit nothing, and `0` is not a spelling of it.** `superdough.mjs:696` gates the
+   * whole high-pass on `hcutoff !== undefined`, so an unfiltered track has to stay *unmentioned*
+   * rather than say `.hpf(0)` — the same absent-is-not-zero rule that governs `room` and `delay`,
+   * arrived at from the filter side. A `.hpf(0)` would build a real biquad that happens to pass
+   * everything: inaudible here, and a lie in the readout.
+   *
+   * No per-step branch, so unlike `lpf` there is one shape of this op rather than two. `row.hpf`
+   * being the only authority is what makes that true — see `Row.hpf`.
+   */
+  if (isSweep(row.hpf)) ops.push(op('hpf', arg(sweepChain(row.hpf))));
+  else if (row.hpf !== null) ops.push(op('hpf', lit(row.hpf)));
   control('gain', cells.map((c) => cellGain(row, c)), row.gain);
 
   // The two orbit sends (§4.2). Scalars, so unlike the per-step controls above their position among

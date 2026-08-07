@@ -265,7 +265,30 @@ to be the wrong shape in the hand.
    beside `lpenv: 0` is a whole envelope from a control about timing. It is emitted only inside the
    `lpenv` branch and the panel disables it until there is an envelope — the same shape as `room`'s
    `0`-emits-nothing rule, and the generalisation is in D17.
-3. **A per-step lane** — last, and possibly never. The model already supports it; if it is built it
+3. ✅ **`hpf`** — **BUILT 2026-08-07**, and it was not on this list, which is the point of it.
+   Owner's call after the wild sample (D18) put the high-pass in **24% of 737 saved sets** — more
+   than the resonance shipped as item 2, and against **1 of 31** tunes in the census. `Track.hpf` is
+   the same `Filter` union as `lpf`, so sweeps came free; 150 of the 681 measured call sites are
+   already `sine.range(…)`.
+   ❗**It is gated on itself, not on `cutoff`.** `superdough.mjs:696` is
+   `if (fx.hcutoff !== undefined)`, a *sibling* of the `cutoff` block at :660 rather than a branch
+   inside it — two independent biquads, either usable alone. So this is a second `Filter` rather than
+   a mode on the first, nothing about it is disabled by `lpf`, and a track setting both hears only
+   what lies between them. Had the nesting gone the other way the whole shape would be different,
+   and the emitted source looks identical either way.
+   ❗**No resonance and no envelope beside it, measured rather than deferred.** `hpf` registers as
+   `['hcutoff','hresonance','hpenv']` and all three were already whitelisted, so offering them cost
+   nothing procedurally — but across the 737 sets `hresonance`/`hpq` occur **zero** times and `hpenv`
+   once. The low-pass earns three controls because it is used with three; this one is used as a
+   number. Cutoff list is measured too and is *not* `CUTOFFS`: the distribution is broad, not peaked
+   — median 2000, p10 300, p90 7000, with **106 of 532 above 6400 Hz** — because the low end thins a
+   part and the high end keeps only air, and those are two common jobs rather than one range.
+   ❗Free on the governance side, and only by luck of the fan-out rule: `hcutoff`, `hresonance` and
+   `hpenv` are all already in `equiv`'s whitelist, so unlike `lpattack` (D17) this cost **no
+   `equivVersion` bump and no re-run**. Both `song.test.ts` negative controls were run again — the
+   probe table failed by name on the missing field before the probe was added, then `chainKey` and
+   `sameTrack` each failed by name when broken deliberately.
+4. **A per-step lane** — last, and possibly never. The model already supports it; if it is built it
    should be because a graphical editor makes it worth doing, not because the corpus asked.
 
 ❗Item 2 is where §4.1's correction stops applying. A **per-note filter envelope makes each voice's

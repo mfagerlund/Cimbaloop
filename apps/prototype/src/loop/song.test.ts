@@ -887,6 +887,10 @@ describe('a memo keyed on a track', () => {
       // because emitting it alone would *create* one. Probing it against a flat envelope would
       // assert that a deliberately-declined control is declined.
       lpattack: { a: 0.005, b: 0.15 },
+      // ❗`null` against a cutoff, unlike `resonance`/`lpenv` above — the high-pass is gated on
+      // itself (`superdough.mjs:696`), not on `cutoff`, so "off" is a state it can actually be in
+      // and probing it that way tests the emitter's absent-is-not-zero branch rather than skipping it.
+      hpf: { a: null, b: 2000 },
       room: { a: 0, b: 0.4 },
       delay: { a: 0, b: 0.4 },
       octave: { a: 3, b: 5 },

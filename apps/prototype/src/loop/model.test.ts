@@ -35,6 +35,8 @@ import {
   CELL_NUDGES,
   LPATTACK_DEFAULT,
   RESONANCE_DEFAULT,
+  HPF_CUTOFFS,
+  HPF_DEFAULT,
   type Cell,
   DEFAULT_SWEEP,
   SWEEP_SHAPES,
@@ -2430,6 +2432,96 @@ describe('the filter’s resonance and envelope', () => {
     const text = rowText(filtered({ lpf: DEFAULT_SWEEP, resonance: 10 }), 4, KEY);
     expect(text).toContain('.lpf(sine.range(300, 4000).slow(8))');
     expect(text).toContain('.resonance(10)');
+  });
+});
+
+/**
+ * The high-pass — 24% of the 737 wild sets, which is more than the resonance control it sits beside.
+ *
+ * Everything here turns on one fact that is easy to assume the other way: **it is gated on itself**.
+ * `superdough.mjs:696` is `if (fx.hcutoff !== undefined)`, a *sibling* of the `cutoff` block at :660
+ * rather than a branch inside it, so the two filters are independent nodes and either works alone.
+ * Had it been nested, every test below would need an `lpf` in its bed and the panel would have to
+ * disable this whenever the low-pass was off.
+ */
+describe('the high-pass filter', () => {
+  const hp = (over: Partial<Row>): Row => ({
+    ...emptyRow('r1', 'bd', 4),
+    cells: Array.from({ length: 4 }, () => cell(true)),
+    ...over,
+  });
+  const solo = (row: Row): Loop => ({ cps: 0.5, base: 4, key: KEY, rows: [row] });
+
+  test('a fixed cutoff reaches the text and the hap, as hcutoff', () => {
+    // ❗The hap key is `hcutoff`, not `hpf`. `hpf` is registered as the array
+    // `['hcutoff','hresonance','hpenv']`, so the control renames itself on the way through — which
+    // is why this asserts the hap rather than trusting that the emitted string implies it.
+    expect(rowText(hp({ hpf: 2000 }), 4, KEY)).toContain('.hpf(2000)');
+    const haps = rowHaps(solo(hp({ hpf: 2000 })), 0);
+    expect(haps).toHaveLength(4);
+    expect(haps[0]!.value['hcutoff']).toBe(2000);
+  });
+
+  /**
+   * ❗**Off must emit nothing at all, and `0` is not a spelling of it.** The gate is
+   * `hcutoff !== undefined`, so `.hpf(0)` builds a real high-pass that happens to pass everything —
+   * a node that is not there when the track says it has no filter. Inaudible, and a lie in a readout
+   * whose whole promise is that it describes the sound. Same rule as `room`/`delay`, reached from
+   * the filter side rather than from the orbit's.
+   */
+  test('off emits no op — absent is not the same input as zero', () => {
+    const text = rowText(hp({ hpf: null }), 4, KEY);
+    expect(text).not.toContain('hpf');
+    const haps = rowHaps(solo(hp({ hpf: null })), 0);
+    expect(haps[0]!.value['hcutoff']).toBeUndefined();
+  });
+
+  test('a sweep drives it, the same Filter the low-pass takes', () => {
+    const text = rowText(hp({ hpf: { shape: 'saw', from: 200, to: 3000, slow: 4 } }), 4, KEY);
+    expect(text).toContain('.hpf(saw.range(200, 3000).slow(4))');
+    // ❗A signal is sampled at the hap's **onset**, not the middle of its span
+    // (`@strudel/core/signal.mjs:19`), so the first hit of a saw over 4 cycles reads its start.
+    const haps = rowHaps(solo(hp({ hpf: { shape: 'saw', from: 200, to: 3000, slow: 4 } })), 0);
+    expect(haps[0]!.value['hcutoff']).toBeCloseTo(200, 5);
+  });
+
+  /**
+   * ❗**The independence, asserted from both sides.** This is the fact the whole design rests on, and
+   * the plausible mistake — treating the high-pass as part of the filter block — is invisible in the
+   * emitted source: `.hpf(400)` looks identical whether or not superdough builds anything from it.
+   */
+  test('it needs no low-pass, and the low-pass’s partners do not attach to it', () => {
+    const alone = hp({ lpf: null, hpf: 400, resonance: 12, lpenv: -4 });
+    const text = rowText(alone, 4, KEY);
+    expect(text).toContain('.hpf(400)');
+    // `resonance`/`lpenv` are the LOW-pass's, and it is off — so they stay unemitted even though a
+    // filter is now present on the track. `hpf` fans out to `hresonance`/`hpenv`, which nothing here
+    // sets: those two occur zero and one time across 737 wild sets, so they are not offered.
+    expect(text).not.toContain('resonance');
+    expect(text).not.toContain('lpenv');
+    const haps = rowHaps(solo(alone), 0);
+    expect(haps[0]!.value['hcutoff']).toBe(400);
+    expect(haps[0]!.value['cutoff']).toBeUndefined();
+  });
+
+  test('and both filters at once are two cutoffs on one hap, not a fight over one', () => {
+    const both = hp({ lpf: 4000, hpf: 400 });
+    const text = rowText(both, 4, KEY);
+    expect(text).toContain('.hpf(400)');
+    expect(text).toContain('.lpf(4000)');
+    const haps = rowHaps(solo(both), 0);
+    expect(haps[0]!.value['cutoff']).toBe(4000);
+    expect(haps[0]!.value['hcutoff']).toBe(400);
+  });
+
+  test('every offered cutoff is inside the range the loader will accept', () => {
+    // `shapeFilter` clamps to 20..20000; an option outside it would round-trip to a different
+    // number than the one the panel showed, which is the `tieLengths` blank-select trap's cousin.
+    for (const v of HPF_CUTOFFS) {
+      expect(v).toBeGreaterThanOrEqual(20);
+      expect(v).toBeLessThanOrEqual(20000);
+    }
+    expect(HPF_CUTOFFS).toContain(HPF_DEFAULT);
   });
 });
 

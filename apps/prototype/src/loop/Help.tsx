@@ -196,9 +196,28 @@ export function FilterHelp(): JSX.Element {
         swell where the naive one is a snap.
       </p>
       <p className="modal__aside">
-        Both of those need a cutoff to act on: with the filter <kbd>off</kbd>, the sound engine
+        Both of those need a cutoff to act on: with the low-pass <kbd>off</kbd>, the sound engine
         discards them entirely, which is why they grey out rather than doing something you cannot
         hear. Their values are kept and come back with the filter.
+      </p>
+      <h3>The high-pass</h3>
+      <p>
+        <kbd>hpf</kbd> is the other end: it removes everything <em>below</em> its cutoff. It is a{' '}
+        <strong>separate filter, not a mode</strong> — it needs no low-pass and is unaffected by one,
+        so a track can have both, and then it hears only what is between them.
+      </p>
+      <p>
+        The tunes barely use it, but a wider sample of <strong>737 saved sets</strong> puts it in{' '}
+        <strong>24%</strong> — more than use the resonance control above. The values split into two
+        jobs. Low, around 100–400 Hz, it takes the rumble off something so it stops fighting the
+        kick; that is the everyday use and you mostly notice it by the space it leaves. High, above
+        6 kHz — and a fifth of real uses are up there — it throws away the body of a sound and keeps
+        only the air, which is an effect rather than a tidy-up.
+      </p>
+      <p className="modal__aside">
+        It carries no resonance or envelope of its own. The engine offers both, but across those 737
+        sets a high-pass resonance appears <em>zero</em> times and its envelope once, against 180
+        files setting the cutoff — so it is here as the one number people actually use.
       </p>
     </>
   );

@@ -32,6 +32,8 @@ import {
   CELL_NUDGES,
   CUTOFFS,
   DEFAULT_SWEEP,
+  HPF_CUTOFFS,
+  HPF_DEFAULT,
   type Cell,
   type CellControl,
   type ChordEdit,
@@ -122,6 +124,121 @@ function SweepDraw({ sweep }: { sweep: Sweep }): JSX.Element {
 }
 
 /**
+ * The three controls that describe a sweep, plus its drawing — shared by both filters.
+ *
+ * ❗**One component rather than one per filter**, and that is this file's own lesson applied before
+ * it could bite: two views deriving the same fact from `slotsOf` disagreed about a three-step tie,
+ * and the fix was to compute it once. A sweep is a `Sweep` whichever cutoff it drives, so the shape
+ * list, the ends, the rates and the drawing have no business being written twice — a second copy is
+ * a place for the high-pass to quietly offer a rate the low-pass does not.
+ */
+function SweepFields({ sweep, set }: { sweep: Sweep; set: (patch: Partial<Sweep>) => void }): JSX.Element {
+  return (
+    <>
+      <Field label="shape" hint="What the filter does over one pass.">
+        <select className="pick" value={sweep.shape} onChange={(e) => set({ shape: e.target.value as SweepShape })}>
+          {SWEEP_SHAPES.map((s) => (
+            <option key={s.id} value={s.id} title={s.hint}>
+              {s.label}
+            </option>
+          ))}
+        </select>
+      </Field>
+
+      <Field
+        label="range"
+        hint="The two ends of the travel. Putting the higher one first makes the sweep fall rather than rise — there is no separate shape for that."
+      >
+        <select className="pick pick--nar" value={sweep.from} onChange={(e) => set({ from: Number(e.target.value) })}>
+          {SWEEP_ENDS.map((v) => (
+            <option key={v} value={v}>
+              {hz(v)}
+            </option>
+          ))}
+        </select>
+        <span className="pop__to">→</span>
+        <select className="pick pick--nar" value={sweep.to} onChange={(e) => set({ to: Number(e.target.value) })}>
+          {SWEEP_ENDS.map((v) => (
+            <option key={v} value={v}>
+              {hz(v)}
+            </option>
+          ))}
+        </select>
+      </Field>
+
+      <Field
+        label="rate"
+        hint="Cycles per pass. One is a sweep every bar; eight is movement across a section, which is what the corpus mostly does."
+      >
+        <select className="pick" value={sweep.slow} onChange={(e) => set({ slow: Number(e.target.value) })}>
+          {SWEEP_RATES.map((n) => (
+            <option key={n} value={n}>
+              {n === 1 ? 'every cycle' : `over ${n} cycles`}
+            </option>
+          ))}
+        </select>
+      </Field>
+
+      <SweepDraw sweep={sweep} />
+    </>
+  );
+}
+
+/**
+ * A track's **high**-pass: off, a fixed cutoff, or a sweep. Everything below the cutoff is removed.
+ *
+ * ❗**Not disabled by the low-pass, and not a mode on it.** `superdough.mjs:696` gates the high-pass
+ * on `hcutoff !== undefined` in a block of its own, a sibling of the `cutoff` block at :660 — the two
+ * are separate biquads and either works alone. Reading the low-pass's `noFilter` gate here (which is
+ * what "it is a filter, the filter controls are gated" suggests) would disable a control that works.
+ *
+ * ❗**No resonance and no envelope beside it, which is a measurement rather than an omission.**
+ * `hpf` fans out to `['hcutoff','hresonance','hpenv']` and all three are already whitelisted, so
+ * offering them was free — but across the 737 wild sets `hresonance`/`hpq` occur **zero** times and
+ * `hpenv` once, against 180 files using the cutoff. The low-pass has three controls because it is
+ * used with three.
+ */
+function HighPassField({ hpf, onFilter }: { hpf: Filter; onFilter: (f: Filter) => void }): JSX.Element {
+  const sweep = isSweep(hpf) ? hpf : null;
+  const mode = sweep !== null ? 'sweep' : hpf === null ? 'off' : 'fixed';
+  const set = (patch: Partial<Sweep>): void => onFilter({ ...(sweep ?? DEFAULT_SWEEP), ...patch });
+  return (
+    <>
+      <Field
+        label="hpf"
+        hint="High-pass filter — removes everything below this pitch. Thins a part so it stops fighting the kick, or, set high, leaves nothing but air. Used in 24% of the sets sampled for this editor, which is more than the resonance control beside it."
+      >
+        <select
+          className="pick"
+          value={mode}
+          onChange={(e) => {
+            const next = e.target.value;
+            onFilter(next === 'off' ? null : next === 'sweep' ? DEFAULT_SWEEP : (cutoffNow(hpf) ?? HPF_DEFAULT));
+          }}
+        >
+          <option value="off">off</option>
+          <option value="fixed">fixed</option>
+          <option value="sweep">sweep</option>
+        </select>
+        {mode === 'fixed' && (
+          <select className="pick" value={hpf as number} onChange={(e) => onFilter(Number(e.target.value))}>
+            {HPF_CUTOFFS.map((v) => (
+              <option key={v} value={v}>
+                {hz(v)} Hz
+              </option>
+            ))}
+          </select>
+        )}
+        <Info title="The filters" wide>
+          <FilterHelp />
+        </Info>
+      </Field>
+      {sweep !== null && <SweepFields sweep={sweep} set={set} />}
+    </>
+  );
+}
+
+/**
  * A track's low-pass: off, a fixed cutoff, or a sweep.
  *
  * The mode is read off the value rather than stored beside it — `isSweep` *is* the mode — so there is
@@ -156,7 +273,10 @@ function FilterField({
    * A *fixed* cutoff and a sweep both count; only `off` is off.
    */
   const noFilter = lpf === null;
-  const needsFilter = 'Set the filter to fixed or sweep first — with no cutoff there is no filter for this to act on.';
+  // ❗Names the **low**-pass, since this panel now holds two filters and only one of them gates
+  // these: `resonance`/`lpenv`/`lpattack` are the low-pass's partners, and setting `hpf` does not
+  // switch them on. A message reading "set the filter first" would send you to the wrong control.
+  const needsFilter = 'Set the low-pass (lpf) to fixed or sweep first — with no cutoff there is no filter for this to act on.';
   const needsEnvelope = 'Give the envelope some depth first — with none, there is no travel for this to take time over.';
   return (
     <>
@@ -191,64 +311,15 @@ function FilterField({
             is what "why is my filter not doing what the tunes do" needs. The ⓘ is where the whole
             picture lives; the titles stay, because a tooltip is the affordance and this is the
             explanation. */}
-        <Info title="The low-pass filter" wide>
+        {/* Titled for both filters, because `FilterHelp` covers both — and there is a second ⓘ on
+            `hpf` opening this same modal. A player who has just met the high-pass and wants to know
+            what it is should not have to guess that the answer is behind the control above it. */}
+        <Info title="The filters" wide>
           <FilterHelp />
         </Info>
       </Field>
 
-      {sweep !== null && (
-        <>
-          <Field label="shape" hint="What the filter does over one pass.">
-            <select
-              className="pick"
-              value={sweep.shape}
-              onChange={(e) => set({ shape: e.target.value as SweepShape })}
-            >
-              {SWEEP_SHAPES.map((s) => (
-                <option key={s.id} value={s.id} title={s.hint}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
-          </Field>
-
-          <Field
-            label="range"
-            hint="The two ends of the travel. Putting the higher one first makes the sweep fall rather than rise — there is no separate shape for that."
-          >
-            <select className="pick pick--nar" value={sweep.from} onChange={(e) => set({ from: Number(e.target.value) })}>
-              {SWEEP_ENDS.map((v) => (
-                <option key={v} value={v}>
-                  {hz(v)}
-                </option>
-              ))}
-            </select>
-            <span className="pop__to">→</span>
-            <select className="pick pick--nar" value={sweep.to} onChange={(e) => set({ to: Number(e.target.value) })}>
-              {SWEEP_ENDS.map((v) => (
-                <option key={v} value={v}>
-                  {hz(v)}
-                </option>
-              ))}
-            </select>
-          </Field>
-
-          <Field
-            label="rate"
-            hint="Cycles per pass. One is a sweep every bar; eight is movement across a section, which is what the corpus mostly does."
-          >
-            <select className="pick" value={sweep.slow} onChange={(e) => set({ slow: Number(e.target.value) })}>
-              {SWEEP_RATES.map((n) => (
-                <option key={n} value={n}>
-                  {n === 1 ? 'every cycle' : `over ${n} cycles`}
-                </option>
-              ))}
-            </select>
-          </Field>
-
-          <SweepDraw sweep={sweep} />
-        </>
-      )}
+      {sweep !== null && <SweepFields sweep={sweep} set={set} />}
 
       {/* ❗The range is measured, and guessing it would have been wrong by an order of magnitude:
           superdough's default `q` is 1 and its *ladder* worklet clamps resonance to 0..1, but the
@@ -1158,6 +1229,7 @@ export function RowMenu({
           onFilter={(lpf) => onRow({ lpf })}
           onRow={onRow}
         />
+        <HighPassField hpf={row.hpf} onFilter={(hpf) => onRow({ hpf })} />
       </div>
       </div>
 
