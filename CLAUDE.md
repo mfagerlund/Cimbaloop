@@ -121,7 +121,8 @@ node tools/ingest/sound-census.mjs                        # → corpus/sound-cen
 | `docs/PLAN.md` | The game's phased build plan. The long one, and now history: the record of how LoopGraph and the sequencer arrived here |
 | `docs/R3-FINDINGS.md` | **R3's write-up** — the gap recounted, the three findings, what was measured, what was tried and rejected, and the five things R3 did not settle |
 | `docs/R4-FINDINGS.md` | **R4's write-up** — what the relay cost, where it left the spec (§11's `connect()` was a guess and wrong), what was rejected, the one defect only a browser could find, and the six things R4 did not settle |
-| `apps/server/` | The relay. `db.ts` is the schema (`project_head` = the materialised document, `project_event` = the tail), `room.ts` one authority per open project, `wire.ts` the envelope check, `io.ts` the socket, `http.ts` the library API, `core.ts` the **only** file naming `../../prototype/`. `README.md` covers running, configuring and deploying it |
+| `docs/LOAD.md` | **What the relay costs, measured** — per-command cost, capacity, the bounds that are not CPU, and the three ways the benchmark measured itself before it measured the server. Reproduce with `npm run bench` (`apps/server/bench.mts`) |
+| `apps/server/` | The relay. `db.ts` is the schema (`project_head` = the materialised document **as of its own `sequence`**, a checkpoint written about once a second; `project_event` = the tail, and the durable record), `room.ts` one authority per open project plus `checkpoint`, `wire.ts` the envelope check, `io.ts` the socket, `http.ts` the library API, `core.ts` the **only** file naming `../../prototype/`. `README.md` covers running, configuring and deploying it |
 | `docs/DECISIONS.md` | Settled (D1–D13), Verified (Strudel facts), Measured, Open |
 | `docs/specs/{equiv,period,security}.md` | The three pinned specs |
 | `docs/GLOSSARY.md` | Terms used precisely |
@@ -1315,6 +1316,33 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
   that a fixture for a periodicity claim has to be checked against the *rendered output*, because
   `period()` erring upward is a feature and it means a structurally 3-periodic pattern may be
   musically 1-periodic. Found only by running the control, which is the argument for running them.
+
+- **🛑 A BENCHMARK MEASURES ITS OWN GARBAGE UNLESS EACH MEASUREMENT GETS A PROCESS, and the damage
+  arrives looking like a result.** `ProjectAuthority` retains every batch it accepts (`room.ts` says
+  so: idle eviction is the only bound), so a phase that has just run 2 000 commands leaves the *next*
+  phase timed under its collection. The same medium song reported **0.54 ms, 1.02 ms and 2.01 ms** per
+  command across three versions of `bench.mts` that differed only in the order the phases ran —
+  whichever went first was fastest, and each ordering looked like a clean result. What exposed it was
+  arithmetic that could not be true: pricing the persist phase as `whole − parts` produced a
+  **negative** number, twice. Three rules fall out. **Fork per measurement**, so a phase never inherits
+  a heap. **Counterfactual, never subtraction** — to price a phase, remove it and re-run, which is why
+  `eager`/`defer` are two runs of the same loop rather than one run and a difference; `decide` and
+  `serial` are independent probes and are *documented as not summing* to a command. And **minimum, not
+  mean**, since cost is bounded below and unbounded above, so a mean reports the machine's mood (same
+  reasoning as `sync.ts` taking the quickest of five round trips). ❗Even so, **quote ratios, not
+  absolutes**: two runs minutes apart on one idle laptop differ by 2×, and the largest song's number is
+  I/O rather than CPU — it went 2.42 → 4.51 ms while both of its CPU phases got *faster*, which is how
+  the write-bandwidth problem was found. `docs/LOAD.md` is the write-up.
+
+- **A time bound converges and a count does not — which is why the head write is deferred by seconds,
+  not by commands.** "Checkpoint every N commands" leaves a room that stops at N−1 stale for ever, and
+  `heads()` is what the shelf lists, so its `name` and `updated_at` would be permanently wrong for
+  every song anybody edited and walked away from. A room that is dirty at a tick is always written at
+  that tick, and what the window buys is bounded by how many commands arrive inside it — which the
+  client's drag coalescing already caps at ~10/s per editor, so the two multiply. Generalises past this
+  case: **a threshold on an accumulating quantity needs a flush on the transitions**, or the last
+  partial batch never lands. Note the *durability* question is separate and was never the constraint —
+  the event tail is written per command, so the head being behind costs a replay and nothing else.
 
 ## Working on the docs
 

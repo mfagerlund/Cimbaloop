@@ -64,13 +64,28 @@ still a failure. Do not run two instances against one file, and do not reach for
 
 Two tables:
 
-- **`project_head`** — the materialised current document, plus the denormalised columns the library
-  list needs (`name`, `updated_at`, `bytes`), so listing songs never parses one.
-- **`project_event`** — the tail, for catching a reconnecting client up without sending the whole
-  song. `UNIQUE(project_id, command_id)` is what makes a duplicate command idempotent.
+- **`project_head`** — the materialised document *as of its own `sequence`*, plus the denormalised
+  columns the library list needs (`name`, `updated_at`, `bytes`), so listing songs never parses one.
+- **`project_event`** — the tail, and the durable record. `UNIQUE(project_id, command_id)` is what
+  makes a duplicate command idempotent.
 
-Note there is no `ProjectSnapshot` table, which spec §10 describes. The head *is* the snapshot;
-replaying from origin was never needed, and a table nobody reads is a schema everybody has to migrate.
+**The head row is a checkpoint and is normally about a second behind.** `Room.execute` appends the
+batch and nothing else; `Room.checkpoint` materialises the document on a one-second interval, when the
+last person leaves a room, at idle eviction and at shutdown. `Rooms.open` replays the events after the
+head to close the gap. What this buys is write bandwidth — the head is an in-place upsert of the whole
+song, so eagerly it cost 115 kB of writes per painted step on a large song — and it costs a replay on
+reopening and nothing else, since the tail is still written per command before anything is broadcast.
+
+Two consequences worth knowing before reading a row directly: a listing may be one checkpoint stale in
+`name`/`updated_at`/`bytes` for a song somebody has open right now, and `GET /api/projects/:id` avoids
+that by asking a live room via `Rooms.peek` rather than the row.
+
+Note there is no `ProjectSnapshot` table, which spec §10 describes. The head is a snapshot at a known
+sequence and the tail after it is short; a table nobody reads is a schema everybody has to migrate.
+
+**What this costs per command, measured:** `docs/LOAD.md`, reproducible with `npm run bench`. Short
+version — one core, ~600 commands a second at a sane utilisation, and the thing that generates load is
+slider drags rather than clicks.
 
 ## Deploying it on a VPS
 
