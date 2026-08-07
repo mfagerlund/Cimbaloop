@@ -646,11 +646,19 @@ compile-time checks was inert until its negative control was run. `R3-FINDINGS.m
       because a randomised test that generates nothing passes.
 - [x] The rewritten protocol spec matches what was built. Its §12 lists the 21 scenarios and its §13
       marks the two acceptance criteria that remain R4's (a real socket, and credentials).
+- [x] ❗**The wire is crossed, and this box is no longer blocked** (2026-08-07). Two genuinely
+      separate browsers, one relay, one song: *"edits come over immediately … playing the music on one
+      instance and editing on the other and my changes make it through without any delay."* — *Mattias.*
+      That configuration is the one worth having stumbled into: it puts a **remote edit against a
+      running scheduler**, which is the arrangement P1 is most exposed to, since an arriving event is
+      a `setSong` and therefore an `evalDoc` on the thread the cyclist wakes on. It held. ❗Not
+      measured: the console was not watched for `skip query: too late`, so "no perceptible delay" is
+      an ear, not a count — the soak's monitor has never been run with a peer feeding it.
 - [ ] **Countersigned:** two people, two browsers, one hacked relay, twenty minutes. Did it feel
-      faster than working alone? ❗A "no" here is a plan-level finding and stops R4/R5 until it is
-      understood — that is what this phase is for. **Blocked on R4**: there is no relay to hack yet,
-      the transport is deliberately unimplemented (spec §11), and the honest reading is that this box
-      cannot be ticked until something crosses a wire.
+      faster than working alone? ❗Still open, and the gap is **two people**, not two browsers: one
+      person driving both sides answers "does it arrive" and cannot answer "is this better than
+      working alone", which is the question this phase exists to falsify. A "no" is a plan-level
+      finding and stops R4/R5 until it is understood.
 
 *Estimate: 2–3 weeks, provisional, plus 1–2 weeks for §6 alone.*
 

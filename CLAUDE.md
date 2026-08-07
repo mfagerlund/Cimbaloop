@@ -29,8 +29,13 @@ Per-cell `room`/`delay` is refused by a test that names §4.2. No routing graph 
 item 4, the per-step lane, is last or never — the countersign says the sweep works in the hand, not
 that the lane was compared against it.
 
-**R4's relay is BUILT (2026-08-07), and R3's countersign is no longer blocked — it is waiting for a
-session.** `apps/server/` is one process, one SQLite file (`node:sqlite`, **synchronous**, which is
+**R4's relay is BUILT (2026-08-07), and it works in the hand** — driven live from two separate
+browsers, playback running on one while the other edits, *"my changes make it through without any
+delay"*. That configuration is the interesting one: an arriving event is a `setSong`, i.e. an
+`evalDoc` on the thread the cyclist wakes on, so a remote edit is a **scheduler** question before it
+is a transport one, and it held. R3's countersign is still open and the gap is now **two people**
+rather than two browsers — one person driving both sides cannot answer "is this faster than working
+alone", which is the question R3 exists to falsify. `apps/server/` is one process, one SQLite file (`node:sqlite`, **synchronous**, which is
 what keeps `decide → persist → broadcast` uninterruptible and why the accepted bound is one process),
 R3's `ProjectAuthority` per room, the HTTP library API and a Socket.IO relay. On the client
 `session.ts` and `transport.ts` hold the rules, `useSong.ts` is the seam — **offline the document is
