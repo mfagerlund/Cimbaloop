@@ -243,10 +243,34 @@ implementation of the semantics run in two places.
 | `stale_target` | an undo whose target somebody else has changed — §9 |
 | `protocol_version` | the envelope is not version 1 |
 | `frozen_field` | a verb moved a frozen key. A bug here, never a user's doing |
+| `invalid_result` | the command would leave a document `checkSong` refuses — §6.1 |
 
 ❗The existence check runs **before** applying, because `applyCommand` declines by identity and so
 cannot distinguish "there is nothing there" from "the model said no". Those are different rejections
 and the client treats them differently.
+
+### 6.1 The result is what has to be legal
+
+❗**A command is untrusted input, and checking that its targets exist is not checking that its result
+is a song.** Six ways through were found by adversarial review of R3's own code and verified by
+running them: a forged `undo` (whose `inverse` is client-supplied events that `evolve` applies
+wholesale, bypassing every verb and clamp at once), `section.setPart` assigning a part that belongs
+to another track or to nothing, `track.update` writing `sound` or `pitched` because
+`Partial<TrackMix>` is erased before the wire, and unclamped `row.length` and `song.setBase`.
+
+`decide` therefore runs **`checkSong` on the result** and rejects `invalid_result`. It is a linear
+structural walk — no evaluation, no engine — so it is affordable at gesture rate, and it generalises
+to commands nobody has written yet.
+
+The two number cases needed clamps instead, and the distinction is the useful part: **a validator
+answers "is this a song"; it cannot answer "is this a number anybody meant".** `row.length` is
+clamped in `setLength`, `song.setBase` accepts only a `BASES` value — the latter because it is
+*latent*, `base` being read by `blankPart` the next time somebody paints into a silent slot.
+
+This is D12's discipline one layer out: we do not execute untrusted JavaScript, and we must not
+apply untrusted *events* either. The sharpest case is why — a forged track id outside `validate.ts`'s
+IDENTIFIER charset is a deterministic `InvalidDocError` on every peer's next `evalDoc`. It converges
+perfectly, and everyone in the room is equally dead.
 
 ## 7. The optimistic replica
 
@@ -285,8 +309,17 @@ actually legal.
 
 Require `sequence === confirmedSequence + 1`, or signal a gap and recover. Apply every event to
 `confirmed` without exposing an intermediate render, advance the sequence, drop the pending command
-with the matching id, re-derive `visible` from what remains. A batch already applied is ignored, so
-a redelivery moves nothing.
+with the matching id, re-derive `visible` from what remains. A batch already applied moves the
+document nothing — but still **clears its command from `pending`**, because a replay is one of the
+few things that can reach a replica still holding it.
+
+❗**Recovery must drop the pending commands the snapshot already contains, and `Snapshot.applied`
+is what makes that possible.** Recovery is triggered by a *gap*, and the gap may have swallowed the
+acknowledgement of this replica's own command — so re-previewing `pending` over the snapshot applies
+it twice. With seeded ids (§4) that is not a duplicated edit but a duplicated **entity**: measured,
+`track.add` gave two tracks sharing an orbit — O8, the exact hazard P9 exists to prevent — and
+`song.insert` two occurrences with one id. `applied` is unbounded in the in-memory authority; the
+durable one owes it a retention window.
 
 ### 7.3 Rejection
 
@@ -413,9 +446,21 @@ not by structure. Tempo is not recoverable from a hap query and a muted layer ev
 so two documents differing only in `setcps` or only in a mute are hap-identical and are not the same
 song. The comparison has its own negative control.
 
+Plus **40 seeded runs of 24 randomly interleaved commands**, drawn against each replica's own
+*visible* document, all converging — ~960 accepted and >40 refused, counted, because a randomised
+test that generates nothing passes.
+
 Negative controls run and restored: removing the replica's rebase reddens 11 of 21; removing the
-authority's idempotence check reddens exactly the retry scenario; a command with no table row and a
-handler bypassing the command path each fail their gate by name.
+authority's idempotence check reddens exactly the retry scenario; removing `recover`'s filter
+reddens scenario 7b by command kind; a command with no table row and a handler bypassing the command
+path each fail their gate by name.
+
+❗**And what none of that caught.** An adversarial review of this phase's own code found eight
+further defects — §6.1's six, plus the two recovery bugs above — every one of which is a *valid*
+command sequence producing an *invalid* document. That is a question none of these properties were
+asking, and the honest summary is that they were good at proving the protocol does what the model
+does and blind to whether the model should have been asked. `R3-FINDINGS.md` §§5.10–5.11 has each
+one with its measurement.
 
 ## 13. Acceptance gate
 

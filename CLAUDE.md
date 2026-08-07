@@ -380,6 +380,25 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
   redundant fetch, being late costs a dropped hit — which is why `start()` may pass the click's
   voices without a ref.
 
+- **🛑 A COMMAND IS UNTRUSTED INPUT, AND CHECKING ITS TARGETS IS NOT CHECKING ITS RESULT.** R3's
+  `decide` verified that the section, track and occurrence a command named still existed, and never
+  that the document it produced was a song. Six ways through, all found by adversarial review *after*
+  1 400 tests were green, all verified by running them: a forged `undo` (its `inverse` is
+  client-supplied events that `evolve` applies wholesale, bypassing every verb and clamp at once),
+  `section.setPart` assigning a part belonging to another track or to nothing, `track.update` writing
+  `sound` or `pitched` because `Partial<TrackMix>` is erased before the wire, and unclamped
+  `row.length` (`5000` → 5 000 cells; `0` → the row destroyed) and `song.setBase` (`4096`, latent
+  until the next paint into a silent slot mints a 4 096-cell part). **`checkSong` on the result**
+  closes four in one line and generalises to commands nobody has written; the two numbers needed
+  clamps, and that split is the lesson — *a validator answers "is this a song"; it cannot answer "is
+  this a number anybody meant".* This is D12 one layer out: we do not execute untrusted JavaScript,
+  and we must not apply untrusted **events** either. Sharpest case: a forged track id outside
+  `validate.ts`'s IDENTIFIER charset is a deterministic `InvalidDocError` on every peer's next
+  `evalDoc` — it converges perfectly, and everyone in the room is equally dead.
+  ❗**Property tests were structurally unable to find any of these**, because each is a *valid*
+  command sequence producing an *invalid* document, which is a question they were not asking. That
+  is the argument for adversarial review as a separate act, not a nicer version of more tests.
+
 - **🛑 STRUDEL IS AGPL-3.0-OR-LATER, AND A SERVER LINKING IT IS A DIFFERENT QUESTION FROM A BROWSER
   LOADING IT.** `@strudel/core`, `/mini`, `/tonal`, `/webaudio` and `superdough` all are — checked
   against the installed `package.json` files, not assumed. D6 parks *licensing* for the PoC and that

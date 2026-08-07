@@ -308,7 +308,62 @@ Same family as the R0 soak's `found: true` and the `:disabled` scan that read a 
 that passes for a different reason than the one it names is not a control.** When a fingerprint has
 four components, each one needs a case that only it can catch.
 
-### 5.10 The negative controls
+### 5.10 ❗Six ways a command reached a document the model would never have built
+
+An independent adversarial review of this phase's own code, run after everything above was green,
+found six defects. Every one was re-verified here by executing it before anything was changed, and
+every one was real. **The unifying fault is one sentence: `decide` checked that a command's
+*targets* existed and never that its *result* was legal.**
+
+| | Measured before the fix | Now |
+|---|---|---|
+| A forged `undo` | `evolve(song, cmd.inverse)` applies **client-supplied events wholesale**. `expect: []` matches trivially, so a crafted `inverse` bypassed every verb and clamp at once — accepted at sequence 1, `checkSong`: `two tracks share orbit 1 — that is O8` | `invalid_result` |
+| `section.setPart` cross-track | Accepted. `checkSong`: `part … is on the wrong track in A` — a drum part on a pitched track, which plays a drone of tonics with no error | `invalid_result` |
+| `section.setPart` ghost id | Accepted. Track goes silent with **no route back**: `unsilenceTrack` bails on a non-null slot and the shelf is empty | `invalid_result` |
+| `track.update {sound}` / `{pitched}` | Accepted. `Partial<TrackMix>` is erased before the wire; `sound` leaves stale per-cell variants naming a *different sample*, `pitched` reinterprets every cell the track owns | filtered, `no_effect` |
+| `row.length` | `200` → 200 cells, `5000` → 5000, `0` and `-5` → the row destroyed, `3.7` → 3. `Array.from({length})` is the allocation, and in R4 it runs on the server | clamped to `[1, MAX_LENGTH]` |
+| `song.setBase` | `0`, `-4`, `4096`, `1.5` all accepted — and **latent**: `base` is read by `blankPart`, so `4096` mints a 4 096-cell part the *next* time anybody paints into a silent slot | only a `BASES` value |
+
+The sharpest is the first, and it is worth stating as a rule rather than a bug: **a forged track id
+outside `validate.ts`'s IDENTIFIER charset is a deterministic `InvalidDocError` on every peer's next
+`evalDoc`.** It converges perfectly, and everyone in the room is equally dead.
+
+Four are closed by one line — `checkSong` on the result, inside `decide`. It is a linear structural
+walk with no evaluation, so it is affordable at gesture rate, and it generalises: any future command
+that can build an illegal document is caught without anybody having to think of it. The other two
+produce a perfectly *legal* document and needed explicit clamps, which is the distinction worth
+keeping: **a validator answers "is this a song"; it cannot answer "is this a number anybody meant".**
+
+This is D12's discipline one layer out. We do not execute untrusted JavaScript; we were, until this,
+applying untrusted *events*.
+
+❗**One more, from the fix rather than the review.** The first version of the `track.update` filter
+skipped any key the current track did not already have (`Object.hasOwn`) — which silently made
+`name` unsettable, because it is optional and a track without one does not have the property.
+Caught by `song.test.ts`'s existing mix probe, by name. **A field's absence is not the same as its
+illegality**, and a filter written as "skip what is not already there" confuses the two. `MIX_FIELDS`
+is now an explicit list typed `keyof TrackMix` — so a *wrong* entry is a compile error — with a test
+asserting it *complete* against `Object.keys` of a track carrying every optional field, which is the
+half a type cannot check.
+
+### 5.11 ❗Two more from the same review, in the replica
+
+- **`recover()` re-applied pending commands the snapshot already contained.** Its docblock said
+  "pending commands survive: they have not been accepted" — false in exactly the situation recovery
+  exists for, since recovery is triggered by a *gap* and the gap may have swallowed this replica's
+  own acknowledgement. With seeded ids the second application is not a duplicated edit but a
+  duplicated **entity**: `track.add` gave two tracks sharing an orbit (O8) and a duplicate track id,
+  `song.insert` two occurrences with one id, `track.solo` simply toggled back off. And it was
+  permanent — nothing else clears `pending`. `Snapshot` now carries `applied`, the command ids it
+  answers, and `recover` drops them. ❗Unbounded in this spike; R4 owes it a retention window.
+  **Scenario 7 did not catch it because it recovered replica `b`, which had never submitted
+  anything** — a test of the mechanism with the interesting input left out.
+- **`accept` returned the replica untouched for a batch below its sequence**, so a replayed batch
+  never cleared its own command from `pending`. Defensive rather than reachable now that `recover`
+  filters, and fixed anyway, because "nothing else clears it" is exactly what made the first bug
+  permanent.
+
+### 5.12 The negative controls
 
 Every gate in this phase was broken deliberately and observed to fail by name, then restored:
 
@@ -321,15 +376,22 @@ Every gate in this phase was broken deliberately and observed to fail by name, t
 | An undo sent with an empty `expect` | Accepted, and silently reverts the other peer's edit |
 | Every Euclidean answer rotated one step | 120 of 120 pairs disagree |
 | `newSeed()` moved back inside the `setSong` updater | `commands.test.ts`, by file and reason |
+| `recover` keeping every pending command | Scenario 7b, by command kind |
 | `Layer['muted']` read as `'mute'` | The mute-on-a-silent-track control, by name |
 | The `track.order` event dropped from `diff` | **Neither convergence test**, by design — caught by `commands-cover` property (b). See §5.7 |
 | `filterKey(track.hpf)` out of `chainKey` / `sameTrack` | Each fails by name (re-run from R2) |
 
-Six of these found a real defect in something written during this phase, and three of the defects
+Seven of these found a real defect in something written during this phase, and three of the defects
 were in the *gates* rather than in the protocol: a gate that reads the wrong field name, a control
 that passes for the wrong reason, and a signoff line whose wording pointed at the weaker of two
-comparisons. That ratio is worth stating plainly — the protocol code was mostly right on the first
-pass and the things measuring it were not.
+comparisons.
+
+❗**And then a review found eight more that no gate here would ever have caught** (§§5.10–5.11),
+because every one of them is a *valid* command sequence producing an *invalid* document — which is
+a question none of these tests were asking. The honest summary of this phase's testing: the
+properties were good at proving the protocol does what the model does, and blind to whether the
+model should have been asked. Adversarial review found what property tests structurally could not,
+which is the argument for having run one.
 
 ---
 
