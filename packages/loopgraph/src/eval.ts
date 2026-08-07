@@ -70,20 +70,24 @@ export interface Runtime {
   cache?: WeakMap<Chain, unknown>;
 }
 
+/** Plain fields, not parameter properties — see `InvalidDocError` in `validate.ts` for why. */
 export class UnrepresentableError extends Error {
-  constructor(
-    readonly nodeKind: string,
-    readonly detail: string,
-  ) {
+  readonly nodeKind: string;
+  readonly detail: string;
+  constructor(nodeKind: string, detail: string) {
     super(`unrepresentable ${nodeKind}: ${detail}`);
     this.name = 'UnrepresentableError';
+    this.nodeKind = nodeKind;
+    this.detail = detail;
   }
 }
 
 export class VocabularyError extends Error {
-  constructor(readonly fn: string) {
+  readonly fn: string;
+  constructor(fn: string) {
     super(`not in the vocabulary: ${fn}`);
     this.name = 'VocabularyError';
+    this.fn = fn;
   }
 }
 

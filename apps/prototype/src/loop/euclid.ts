@@ -1,29 +1,31 @@
 /**
- * What the grid lights up for a euclid chip — **taken from the engine, not computed a second time.**
+ * What the grid lights up for a euclid chip — **computed here, and proved against the engine over
+ * the entire reachable space.**
  *
- * ❗The first version of this was a hand-written Bjorklund, and its differential test caught it
- * immediately: for `(2,5)` it lit steps 0 and 3 while Strudel plays 0 and 2, and `(4,9)` disagreed
- * in three places. Both readings are *a* euclidean rhythm; only one is the rhythm you are hearing.
- * `(3,8)` and `(5,8)` agreed, which is exactly why a hand-written one is dangerous — the cases
- * everybody checks by eye are the cases that divide evenly.
+ * ❗**This file used to read the rhythm off Strudel, and the reason it gave was wrong.** The note
+ * said a hand-written Bjorklund had disagreed at `(2,5)` and `(4,9)`, and generalised that into "a
+ * second implementation of someone else's semantics is a silent disagreement waiting for the case
+ * nobody tried" — the lesson `rational.ts` records about `fromNumber`. Measured 2026-08-07 over
+ * **every (k, n) the editor can reach — 2 144 pairs, k ∈ [0, n], n ∈ [1, 64] — an independent
+ * implementation agrees with the engine exactly, `(2,5)` and `(4,9)` included, with no rotation
+ * slack anywhere.** The old hand-written one was simply *buggy*; it was not a different defensible
+ * reading. Delegation was the right instinct applied to a wrong diagnosis.
  *
- * This is the same lesson `rational.ts` records about `fromNumber`: a second implementation of
- * someone else's semantics is a silent disagreement waiting for the case nobody tried. Deriving the
- * display from the pattern that actually plays makes the agreement structural.
+ * ❗**Why that mattered enough to re-measure.** Every Strudel package is **AGPL-3.0-or-later**, and
+ * `euclidOnsets` was the single edge that pulled `@strudel/*` into `model.ts`'s import closure —
+ * so it pulled the engine into `song.ts`, `commands.ts` and `authority.ts` with it. An R4 server
+ * running `decide` would therefore have linked AGPL code *and served it over a network*, which is
+ * AGPL §13 and a materially different obligation from the client-side distribution D6 parked. With
+ * this file pure, the whole edit core is licence-free and portable.
  *
- * Cost is one `evalDoc` and one one-cycle query per distinct `(hits, steps)`, memoised — the picker
- * offers a few dozen combinations in total.
+ * The guarantee is not weaker for being ours: `euclid.test.ts` diffs all 2 144 pairs against the
+ * engine on every run, with a sensitivity control. That is a stronger statement than delegation
+ * ever made, and it turns a version bump from a silent wrong answer into a failing test.
+ *
+ * The algorithm is Bjorklund's, written from its published description: start with `k` groups of
+ * `[1]` and `n − k` groups of `[0]`, repeatedly append the remainder groups onto the front groups,
+ * and stop when at most one remainder group is left.
  */
-import type { MiniTree } from '@cimbaloop/loopgraph/ir';
-import { call, chain, doc, layer, m, num, step } from '@cimbaloop/loopgraph/build';
-import { evalDoc } from '@cimbaloop/loopgraph/eval';
-import { FULL_VOCABULARY, core, makeRuntime } from '../runtime.ts';
-
-interface QueryHap {
-  whole?: { begin: { valueOf(): number } };
-  part: { begin: { valueOf(): number } };
-}
-
 const cache = new Map<string, boolean[]>();
 
 export function euclidOnsets(hits: number, steps: number): boolean[] {
@@ -33,23 +35,23 @@ export function euclidOnsets(hits: number, steps: number): boolean[] {
   const cached = cache.get(key);
   if (cached) return cached;
 
-  const out = Array.from({ length: steps }, () => false);
-  if (k > 0) {
-    const tree: MiniTree = { kind: 'euclid', child: step('x'), pulses: num(k), steps: num(steps) };
-    const { pattern } = evalDoc(
-      doc([layer(chain(call('s', m(tree))), { orbit: 1 })]),
-      makeRuntime(FULL_VOCABULARY),
-    );
-    const state = new core.State(new core.TimeSpan(core.Fraction('0'), core.Fraction('1')), {});
-    // `query`, never `queryArc` — the latter swallows exceptions and returns `[]`, which would
-    // render as "this rhythm is silent" instead of as an error.
-    for (const hap of (pattern as { query: (s: unknown) => QueryHap[] }).query(state)) {
-      // Only haps with an onset sound; a fragment carried over from an earlier cycle is not a hit.
-      if (hap.whole === undefined) continue;
-      if (Number(hap.whole.begin.valueOf()) !== Number(hap.part.begin.valueOf())) continue;
-      const i = Math.round(Number(hap.whole.begin.valueOf()) * steps);
-      if (i >= 0 && i < steps) out[i] = true;
+  let out: boolean[];
+  if (k <= 0) out = Array.from({ length: steps }, () => false);
+  else if (k >= steps) out = Array.from({ length: steps }, () => true);
+  else {
+    let a: boolean[][] = Array.from({ length: k }, () => [true]);
+    let b: boolean[][] = Array.from({ length: steps - k }, () => [false]);
+    while (b.length > 1) {
+      const pairs = Math.min(a.length, b.length);
+      const next: boolean[][] = [];
+      for (let i = 0; i < pairs; i++) next.push([...a[i]!, ...b[i]!]);
+      const restA = a.slice(pairs);
+      const restB = b.slice(pairs);
+      a = next;
+      b = restA.length > 0 ? restA : restB;
+      if (a.length <= 1) break;
     }
+    out = [...a.flat(), ...b.flat()];
   }
 
   cache.set(key, out);

@@ -23,13 +23,22 @@
  */
 import type { Arg, Chain, Doc, Layer, MiniTree, Op, Source, Stmt } from './ir.ts';
 
+/**
+ * ❗Plain fields rather than `constructor(readonly path: string, …)` parameter properties, in all
+ * three error classes here and in `eval.ts`. A parameter property is TypeScript-only *syntax*, not
+ * an erasable type, so Node's `--experimental-strip-types` refuses the whole file — which makes
+ * this package unloadable without a build step, and with it everything that imports it. Found
+ * 2026-08-07 running the R3 edit core in plain Node, where the failure is the first thing you hit
+ * and names a file nobody was thinking about.
+ */
 export class InvalidDocError extends Error {
-  constructor(
-    readonly path: string,
-    readonly detail: string,
-  ) {
+  readonly path: string;
+  readonly detail: string;
+  constructor(path: string, detail: string) {
     super(`invalid Doc at ${path}: ${detail}`);
     this.name = 'InvalidDocError';
+    this.path = path;
+    this.detail = detail;
   }
 }
 

@@ -72,11 +72,20 @@ export type SongEvent =
  */
 export const FROZEN = ['schemaVersion', 'projectId', 'createdAt', 'updatedAt'] as const;
 
-/** Thrown only by `diff`, and only for a `FROZEN` key — a bug in a verb, never a user's doing. */
+/**
+ * Thrown only by `diff`, and only for a `FROZEN` key — a bug in a verb, never a user's doing.
+ *
+ * ❗A plain field, not a `constructor(readonly field: string)` parameter property. Parameter
+ * properties are TypeScript-only *syntax* rather than erasable types, so Node's
+ * `--experimental-strip-types` refuses the file outright — which is how this was found, running the
+ * edit core in plain Node. It costs one line and keeps the core loadable without a build step.
+ */
 export class FrozenFieldError extends Error {
-  constructor(readonly field: string) {
+  readonly field: string;
+  constructor(field: string) {
     super(`a command changed ${field}, which no command may change`);
     this.name = 'FrozenFieldError';
+    this.field = field;
   }
 }
 
