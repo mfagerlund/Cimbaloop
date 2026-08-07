@@ -29,7 +29,20 @@ Per-cell `room`/`delay` is refused by a test that names §4.2. No routing graph 
 item 4, the per-step lane, is last or never — the countersign says the sweep works in the hand, not
 that the lane was compared against it.
 
-**R3 is BUILT (2026-08-07); its countersign is blocked on R4.** Every gesture is a serialisable
+**R4's relay is BUILT (2026-08-07), and R3's countersign is no longer blocked — it is waiting for a
+session.** `apps/server/` is one process, one SQLite file (`node:sqlite`, **synchronous**, which is
+what keeps `decide → persist → broadcast` uninterruptible and why the accepted bound is one process),
+R3's `ProjectAuthority` per room, the HTTP library API and a Socket.IO relay. On the client
+`session.ts` and `transport.ts` hold the rules, `useSong.ts` is the seam — **offline the document is
+`useHistory`, online it is `replica.visible`**, and nothing downstream knows which. Verified in two
+real browsers: join, peer count, an edit crossing each way, a project the server had never seen
+adopted and rejoined, undo enabled per actor. ❗**What was built is R4's second half plus R5's
+transport, and not R4's first half** — there are no accounts and no permission matrix; the model is a
+shared `CIMBALOOP_TOKEN` at the perimeter plus a 64-bit project id behaving like an unlisted link.
+Three of R4's four signoff boxes are open on purpose. Read `docs/R4-FINDINGS.md` and
+`apps/server/README.md`.
+
+**R3 is BUILT (2026-08-07).** Every gesture is a serialisable
 command — `SongCommand`, 36 variants — and the whole path exists: `commands.ts` (`applyCommand`),
 `events.ts` (`diff`/`evolve`/`invert`/`matches`), `authority.ts` (`decide`, `ProjectAuthority`),
 `replica.ts` (optimistic `confirmed`/`pending`/`visible`). **`decide` is apply-then-diff**, so there
@@ -101,6 +114,8 @@ node tools/ingest/sound-census.mjs                        # → corpus/sound-cen
 | `docs/COLLABORATIVE-SEQUENCER.md` | The product direction — a shared live sequencer, not a game. Its §12 phases are superseded as an *order* by `ROADMAP.md` and remain the record of what each contains |
 | `docs/PLAN.md` | The game's phased build plan. The long one, and now history: the record of how LoopGraph and the sequencer arrived here |
 | `docs/R3-FINDINGS.md` | **R3's write-up** — the gap recounted, the three findings, what was measured, what was tried and rejected, and the five things R3 did not settle |
+| `docs/R4-FINDINGS.md` | **R4's write-up** — what the relay cost, where it left the spec (§11's `connect()` was a guess and wrong), what was rejected, the one defect only a browser could find, and the six things R4 did not settle |
+| `apps/server/` | The relay. `db.ts` is the schema (`project_head` = the materialised document, `project_event` = the tail), `room.ts` one authority per open project, `wire.ts` the envelope check, `io.ts` the socket, `http.ts` the library API, `core.ts` the **only** file naming `../../prototype/`. `README.md` covers running, configuring and deploying it |
 | `docs/DECISIONS.md` | Settled (D1–D13), Verified (Strudel facts), Measured, Open |
 | `docs/specs/{equiv,period,security}.md` | The three pinned specs |
 | `docs/GLOSSARY.md` | Terms used precisely |
@@ -113,6 +128,7 @@ node tools/ingest/sound-census.mjs                        # → corpus/sound-cen
 | `apps/prototype/src/loop/` | The loop editor — the surface that replaced the board after the playtest. `model.ts` is the whole model (no React, no audio: rows in, `Doc` out); `samples.ts` is the curated drum half of the pack and `instruments.ts` the melodic half (oscillators + melodic samples + the key/mode/octave vocabulary). **A row is `pitched` or not**, and that one flag decides whether a cell is a hit or a scale degree. `Filter`/`Sweep`/`filterKey`/`shapeAt` are R2's moving low-pass (D15) |
 | `apps/prototype/src/loop/song.ts` | The song model — `Track`/`Part`/`Section`/`Occurrence`, `resolve`, `editRow`/`editPart`, `applyEdit`, `sectionDoc`/`songDoc`, `checkSong`, `songFits`. `Sections.tsx` is the two strips, `history.ts` undo, `storage.ts` the load boundary. `rebuild.test.ts` is the parse-count benchmark |
 | `apps/prototype/src/loop/commands.ts` | R3's protocol. `commands.ts` is the 36-variant `SongCommand` and `applyCommand`; `events.ts` the event union with `diff`/`evolve`/`invert`/`matches`; `authority.ts` `decide` and `ProjectAuthority`; `replica.ts` the optimistic replica. `commands.test.ts` and `commands-cover.test.ts` are §6.3's two gates, `collab.test.ts` the collision script, `node-probe.mts` the plain-Node proof |
+| `apps/prototype/src/loop/session.ts` | R4's client. `transport.ts` is Socket.IO (`onOpen` + `join`, because **joining recurs** on every reconnection), `session.ts` the replica driver, `useCollab.ts`/`useSong.ts` the React seam, `Room.tsx` the readout, `config.ts` whether there is a server at all, `httpStore.ts` a fourth `ProjectStore`. `store-contract.ts` is R1's contract run over all four |
 | `apps/prototype/src/loop/library.ts` | R1's library — the async `ProjectStore` (D14), `memoryStore`, the pure verbs and `migrate`. `idb.ts` is the IndexedDB adapter, `useLibrary.ts` the React side, `Library.tsx` the panel behind **songs N**. `library.test.ts` runs one contract suite over **both** adapters under `fake-indexeddb`, and holds the source scan proving `readSong` is the only door |
 | `apps/prototype/src/soak/` | `ROADMAP.md` R0's browser soak — `npm run soak`. Mounts the **real editor** and drives its real markup for a stated duration, counting `skip query: too late`. `workload.ts` splits the pure schedule from the DOM driving; the cache toggle is the control run, which is **expected to fail** |
 | `tools/ingest/` | `extract-corpus.mjs` (text only), `period-histogram.mjs` (executes patterns, hardened child), `strudel-node-resolver.mjs`, `extract-samples.mjs` (→ `sample-pack.ts`), `sound-census.mjs` (→ `sound-census.json`, what the corpus actually *plays*; tunes and docs counted apart) |

@@ -1,0 +1,136 @@
+# `@cimbaloop/server`
+
+The relay. One process, one SQLite file, and R3's authority behind a socket — so a song stops living
+in one browser and two browsers can edit one song.
+
+```
+npm start -w @cimbaloop/server          # 127.0.0.1:8787 by default in dev
+npm run dev -w @cimbaloop/server        # the same, with --watch
+npx vitest run apps/server              # its tests
+```
+
+Then open the editor pointed at it:
+
+```
+npm run prototype
+# http://localhost:5173/?server=http://127.0.0.1:8787
+```
+
+`?server=` is remembered in `localStorage`, so subsequent loads need only the bare URL. The **work
+offline** button in the room chip forgets it again — which is the only way back if the server is
+configured and unreachable, because the editor accepts no edits at all in that state.
+
+## Configuration
+
+All environment variables, all optional.
+
+| Variable | Default | What |
+|---|---|---|
+| `PORT` | `8787` | |
+| `HOST` | `0.0.0.0` | Bind address. Use `127.0.0.1` behind a reverse proxy. |
+| `CIMBALOOP_DB` | `cimbaloop.sqlite` | The database file. Created on first boot. |
+| `CIMBALOOP_TOKEN` | *unset* | The shared secret. **Unset means no authorisation at all**, and the boot banner says so. |
+| `CIMBALOOP_ORIGINS` | `*` | Comma-separated allowed origins for CORS and the socket handshake. |
+
+The client reads its token from `VITE_CIMBALOOP_TOKEN` at build time. It is deliberately **not**
+accepted from the URL: a token in a query string ends up in history, in referrers and in screen
+shares, and the one thing it guards is everybody's songs.
+
+## What the authorisation model actually is
+
+Two mechanisms, and neither is an account system:
+
+- **A token at the perimeter.** One shared secret for the whole server, compared timing-safely, on
+  both doors — the HTTP API and the socket handshake. It answers *may you talk to this server*.
+- **A project id is a capability.** `newId('g')` is 64 bits from `getRandomValues`, so a project is
+  reachable by anyone holding its id and by nobody else. The same posture as an unlisted link.
+
+There is no owner, no permission matrix and no way to make a project private *from* someone who is
+already past the token. `ROADMAP.md` R4's signoff asks for that matrix and this does not provide it —
+see the scope note there. For a handful of people who already share a secret, it is the right amount;
+for anything else it is not, and the fix is accounts rather than a tighter token.
+
+## Storage
+
+One SQLite file, through `node:sqlite`'s **synchronous** `DatabaseSync`, and the synchronicity is
+load-bearing rather than a convenience. R3's serialisation came free from a single-threaded authority;
+the moment persistence is `await`ed, two sockets can both `decide` against the same state and both
+believe they won. Keeping `decide → persist → broadcast` one uninterruptible block is what preserves
+it.
+
+**The accepted bound is one process.** A second one would interleave, and `UNIQUE(project_id,
+sequence)` turns that from silent divergence into a crash — which is the right failure, but it is
+still a failure. Do not run two instances against one file, and do not reach for a cluster module.
+
+Two tables:
+
+- **`project_head`** — the materialised current document, plus the denormalised columns the library
+  list needs (`name`, `updated_at`, `bytes`), so listing songs never parses one.
+- **`project_event`** — the tail, for catching a reconnecting client up without sending the whole
+  song. `UNIQUE(project_id, command_id)` is what makes a duplicate command idempotent.
+
+Note there is no `ProjectSnapshot` table, which spec §10 describes. The head *is* the snapshot;
+replaying from origin was never needed, and a table nobody reads is a schema everybody has to migrate.
+
+## Deploying it on a VPS
+
+Nothing here needs a container. Node 22.20+ (for `node:sqlite` without a flag), a directory, and:
+
+```bash
+git clone <repo> /srv/cimbaloop && cd /srv/cimbaloop && npm ci
+```
+
+```ini
+# /etc/systemd/system/cimbaloop.service
+[Unit]
+Description=Cimbaloop relay
+After=network.target
+
+[Service]
+Type=simple
+User=cimbaloop
+WorkingDirectory=/srv/cimbaloop
+Environment=HOST=127.0.0.1
+Environment=PORT=8787
+Environment=CIMBALOOP_DB=/var/lib/cimbaloop/cimbaloop.sqlite
+Environment=CIMBALOOP_ORIGINS=https://your.host
+EnvironmentFile=/etc/cimbaloop.env
+ExecStart=/usr/bin/node --disable-warning=ExperimentalWarning apps/server/src/main.ts
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+`/etc/cimbaloop.env` holds `CIMBALOOP_TOKEN=…` and nothing else, mode 600. Put nginx or Caddy in
+front for TLS; **the socket needs the WebSocket upgrade proxied**, since the client is configured
+`transports: ['websocket']` and will not fall back to polling.
+
+`GET /api/health` is unauthenticated and answers `{"ok":true,"protectedApi":true}` — the second field
+is how you check from outside that the token is actually set, without holding it.
+
+### Backups
+
+The database is in WAL mode, so copying the `.sqlite` file alone can capture a torn state. Use
+SQLite's own backup, which is safe against a running writer:
+
+```bash
+sqlite3 /var/lib/cimbaloop/cimbaloop.sqlite ".backup '/var/backups/cimbaloop-$(date +%F).sqlite'"
+```
+
+❗**`ROADMAP.md` R4's signoff asks for a restore *drill*, and this file is not one.** "A backup
+exists" is not an acceptance test; restoring one into a spare directory, booting a server against it
+and opening a song is. That box is unticked on purpose.
+
+## Licence
+
+The server links the edit core (`apps/prototype/src/loop/`) and **must not** link `@strudel/*` or
+`superdough`, all of which are AGPL-3.0-or-later. Client-side distribution is what D6 parked; a
+server engages §13's network clause, which is a different obligation and one D6 never considered.
+R3 removed the last such edge (`model.ts → euclid.ts → runtime.ts`) and `commands.test.ts` asserts
+its absence with a **transitive** import walk from the protocol roots. Adding an import here that
+reaches the engine — directly, or four hops down through something that looks like model code —
+changes the licensing position of the whole deployment.
+
+`src/core.ts` is the one file naming `../../prototype/`. The import direction is backwards and
+`packages/sequencer-model` is the deferred fix; when it happens, only that file changes.

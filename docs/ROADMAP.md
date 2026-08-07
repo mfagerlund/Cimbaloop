@@ -656,7 +656,41 @@ compile-time checks was inert until its negative control was run. `R3-FINDINGS.m
 
 ---
 
-### R4 — A thin server
+### R4 — A thin server ▸ PARTLY BUILT 2026-08-07, and the split matters
+
+❗**What was built is not this phase.** It is the *relay* — centralised storage, the Socket.IO
+transport on both ends, and the client wired to it — which is R4's second half plus the transport
+this document assigns to **R5**. What was **not** built is R4's first half: accounts, owners, and the
+permission matrix its signoff asks for. Both halves are recorded below rather than one being quietly
+folded into the other, because the signoff is a checklist and three of its four boxes are still open.
+
+The order was inverted deliberately and on a stated reason: **R3's countersign is blocked on a
+transport and on nothing else**, so building the relay unblocks a gate that has been waiting since
+2026-08-07, while accounts unblock nothing until somebody wants a project kept *from* someone. The
+cost of the inversion is that the authorisation model is a shared token plus an unguessable project
+id — an unlisted link — and that is the whole of it. See `apps/server/README.md`.
+
+Storage was also brought forward for a reason outside this document's logic: the songs lived only in
+the browser, which is not a place to keep the only copy of somebody's work.
+
+**Built**
+
+- `apps/server/` — one process, one SQLite file (`node:sqlite`, **synchronous**, which is what keeps
+  `decide → persist → broadcast` uninterruptible and is why the accepted bound is one process), R3's
+  `ProjectAuthority` per room, the HTTP library API, and the socket relay.
+- `transport.ts`, `session.ts`, `useCollab.ts`, `useSong.ts`, `Room.tsx`, `config.ts`, `httpStore.ts`
+  on the client. `useSong` is the seam: offline the document is `useHistory`, online it is
+  `replica.visible`, and nothing downstream knows which.
+- `store-contract.ts` — R1's `ProjectStore` contract now runs against **four** implementations:
+  memory, IndexedDB, SQLite and HTTP.
+- Verified in two real browsers 2026-08-07: join, peer count, an edit crossing in each direction,
+  a project the server had never seen adopted and rejoined, undo enabled per actor.
+
+**Not built, and still R4's**
+
+- Accounts, owners, sessions, and the permission matrix. `CIMBALOOP_TOKEN` is one shared secret for
+  the whole server and answers only *may you talk to this server*.
+- Export, and the restore drill.
 
 **Entry:** R3 signed off, so both the schema (R2) and the command vocabulary (R3) have stopped
 moving. That is the whole argument for this order.
@@ -690,11 +724,20 @@ after there is evidence anyone wants the room.
 **Signoff**
 
 - [ ] A permission matrix — owner, editor, viewer, visitor, unauthenticated — tested as rules, not
-      as hidden buttons.
-- [ ] A song round-trips through the server with hap equality **plus** `cps` plus layer
+      as hidden buttons. **Not started.** There is a token and a capability-shaped project id, which
+      is not a matrix and does not pretend to be.
+- [x] A song round-trips through the server with hap equality **plus** `cps` plus layer
       id/name/orbit/mute, the same gate `SONG-MODEL.md` Stage 1 used, for the same reason.
-- [ ] Backup **restore** drill run. "A backup exists" is not an acceptance test.
+      `protocol.test.ts` compares documents that way after every scenario; the HTTP round trip is
+      additionally byte-identical except `updatedAt`, which the server stamps with **its own clock**
+      — a shared store orders everybody's shelf by that field, so a client's clock must not decide
+      it. Named in `store-contract.ts` as `ContractOptions.clock` rather than smoothed away.
+- [ ] Backup **restore** drill run. "A backup exists" is not an acceptance test. `apps/server/README.md`
+      documents the backup command and says out loud that documenting it is not the drill.
 - [ ] **Countersigned:** two accounts share a private project asynchronously without either losing work.
+      Blocked on accounts. ❗**R3's countersign, which this phase existed to unblock, is not** — the
+      relay runs and two browsers converge, so it is now a human gate needing one person, two
+      browsers and a session.
 
 *Estimate: 4–6 weeks, provisional.*
 
