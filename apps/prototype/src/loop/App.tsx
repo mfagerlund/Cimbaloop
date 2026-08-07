@@ -231,9 +231,23 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
   useEffect(() => {
     if (library.error !== null) setError(library.error);
   }, [library.error]);
+  /**
+   * ❗**Every collaboration failure except the one this app answers by itself.**
+   *
+   * `session.ts` already says it — *"`'missing'` is not an error to show; it is a question with an
+   * obvious answer"* — and the effect below is that answer: create the project, rejoin. Bannering it
+   * anyway put a red **no such project** over a completely healthy first boot, because `setError` only
+   * ever sets and the successful rejoin that follows has nothing to clear it with. Found by opening
+   * the app, which is the only thing that could have found it: the join fails, recovers and reports
+   * `live` inside one frame, so the chip and the banner disagreed and the banner was the liar.
+   *
+   * `unreadable` stays reportable — the project is there and this client cannot read it, which no
+   * amount of retrying fixes. And an adopt that *fails* still reaches the banner through
+   * `library.error` above, so suppressing this one does not swallow the case that matters.
+   */
   useEffect(() => {
-    if (collab.error !== null) setError(collab.error);
-  }, [collab.error]);
+    if (collab.error !== null && collab.fault !== 'missing') setError(collab.error);
+  }, [collab.error, collab.fault]);
 
   /**
    * ❗**A room that does not exist yet is a question, not an error.**

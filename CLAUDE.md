@@ -609,6 +609,32 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
   does not miss. `gain` stays in the tile catalogue and out of every palette, because offering it
   would be offering a route to a 100% that sounds wrong.
 
+- **🛑 A FAILURE THE APP ANSWERS BY ITSELF MUST NOT ALSO BE REPORTED, AND `setError` ONLY EVER SETS.**
+  R4's first boot against a server: the browser holds a song the server has never seen, joins, is told
+  `missing`, writes the project, rejoins, and is live — two round trips, no user involvement, and
+  `session.ts` says so in as many words (*"`'missing'` is not an error to show; it is a question with
+  an obvious answer"*). `App` implemented that answer *and* pushed `collab.error` into the shared
+  banner in a one-line effect, so a completely healthy first boot came up with a red **no such
+  project** over it. The banner is one `useState` shared by the library, autosave, imports and the
+  Strudel log, so nothing clears it on recovery and nothing could: clearing it wholesale when
+  `collab.error` goes null would wipe an unrelated message. The fix is at the source — do not report
+  the one fault that has a recovery path, and keep reporting `unreadable`, which retrying cannot fix.
+  Three things worth carrying:
+  - **The suite could not see it.** The recovery works, the document is right, the socket is live, the
+    chip reads `just you`. Every assertion anyone would write about this path passes. It took opening
+    the page — the first time the React layer had ever run — and it was the *only* defect that first
+    run found, which is roughly the exchange rate this codebase keeps getting between a green suite
+    and a browser.
+  - **A write-only reporter needs a condition, not a clear.** Anything that pushes a transient
+    upstream failure into a persistent surface has to decide *at the push* whether the failure is
+    terminal, because by the time it is not, the message is somebody else's to erase.
+  - **The chip and the banner disagreed, and the banner was the liar.** Two surfaces derived from the
+    same session state at different moments — the `tieCells` lesson again, one layer out: the chip
+    reads the *current* status, the banner remembers a past one.
+  Guard: `library.test.ts`, "a project that does not exist yet is not reported as an error", a source
+  scan on a **comment-stripped** copy (the prose above the effect names every token it looks for), and
+  its negative control was run.
+
 - **🛑 `score()`'s deadline is checked AFTER the work is done, so it does not bound spending — it
   discards an answer already paid for. And a target-side failure carries no reason out at all.**
   Found 2026-08-07 when `revalidate.test.ts` failed under full-suite load and passed alone:

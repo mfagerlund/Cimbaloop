@@ -274,6 +274,36 @@ describe('there is one door', () => {
     expect(text, 'a session held in state would outlive the cleanup that kills it')
       .not.toMatch(/useState[^\n]*CollabSession/);
   });
+
+  /**
+   * ❗**The one rejection this app answers by itself must not also be reported as a failure.**
+   *
+   * A browser holding a song the server has never seen joins, is told `missing`, writes the project
+   * and rejoins — all inside a frame or two. `session.ts` says outright that `'missing'` is *"a
+   * question with an obvious answer"*, and `App` had a recovery effect that gave that answer. It also
+   * had a one-line effect pushing `collab.error` into the shared banner, and `setError` only ever
+   * sets: the rejoin succeeded, the chip read **just you**, and a red **no such project** sat over a
+   * perfectly healthy first boot with a dismiss button.
+   *
+   * Nothing in the suite could see it — the recovery works, the document is right, the socket is
+   * live. It took opening the page. So the guard is a source scan, and it checks the *condition*
+   * rather than the symptom: `unreadable` must still reach the banner, because retrying cannot fix a
+   * project this client is unable to read.
+   */
+  test('a project that does not exist yet is not reported as an error', () => {
+    // ❗Comments stripped first, per `css.test.ts`'s note: the prose above this effect discusses
+    // every token the scan looks for, and a guard that can match its own explanation is a guard
+    // that passes for any implementation. That exact false pass has already happened once here.
+    const text = readFileSync(join(SRC, 'App.tsx'), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/^\s*\/\/.*$/gm, '');
+    const effect = /if \(collab\.error !== null[^\n]*\)/.exec(text);
+    expect(effect, 'App no longer pushes collab.error into the banner in one line').not.toBeNull();
+    expect(effect![0], "the 'missing' fault is the app's own to answer, not to report").toContain(
+      "collab.fault !== 'missing'",
+    );
+    expect(effect![0], 'and only that one — unreadable is a real failure').not.toContain('unreadable');
+  });
 });
 
 /**
