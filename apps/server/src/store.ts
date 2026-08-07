@@ -31,7 +31,7 @@ import {
   stamp,
 } from './core.ts';
 import type { Db } from './db.ts';
-import type { Rooms } from './room.ts';
+import { type Rooms, materialise } from './room.ts';
 
 /**
  * One committed batch, as history rather than as state.
@@ -128,10 +128,24 @@ export function sqliteStore(db: Db, rooms: Rooms): ServerStore {
         // "what is on the shelf" and "what is in the room" the same answer, always.
         const open = rooms.peek(projectId);
         if (open !== null) return { ok: true, value: open.snapshot().song };
-        const head = db.head(projectId);
-        if (head === null) return { ok: true, value: null };
-        const found = readSong(head.document);
-        return found.ok ? { ok: true, value: found.song } : { ok: false, fault: 'failed', error: found.error };
+        // ❗**`materialise`, not `db.head` — the head is a checkpoint and reading it raw returns a
+        // stale document.** This read the row directly until the restore drill measured it: ten
+        // painted steps, none of them in a restarted server's `GET`, while the same database opened
+        // as a *room* had all ten. In ordinary running it is invisible, because `left` checkpoints
+        // when the last person leaves and `close` checkpoints at shutdown — so it is wrong exactly
+        // when the process stopped without reaching either, which is a crash or a mid-session
+        // backup. `materialise` is the same function `Rooms.open` uses, so the shelf and the room
+        // cannot disagree about what a song is.
+        //
+        // ❗Still not `rooms.open`: that would keep an authority in memory until idle eviction, so
+        // browsing a shelf of sixty songs would materialise sixty rooms. Reading must not open one.
+        const current = materialise(db, projectId);
+        if (!current.ok) {
+          return current.reason === 'missing'
+            ? { ok: true, value: null }
+            : { ok: false, fault: 'failed', error: current.detail };
+        }
+        return { ok: true, value: current.song };
       } catch (e) {
         return fail(e);
       }

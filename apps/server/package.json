@@ -6,7 +6,8 @@
   "description": "R4's authority: one Socket.IO room per project over the R3 protocol, with the document and its event tail in SQLite.",
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning src/main.ts",
-    "dev": "node --disable-warning=ExperimentalWarning --watch src/main.ts"
+    "dev": "node --disable-warning=ExperimentalWarning --watch src/main.ts",
+    "backup": "node --disable-warning=ExperimentalWarning src/backup.ts"
   },
   "dependencies": {
     "socket.io": "^4.8.3"

@@ -559,8 +559,18 @@ after there is evidence anyone wants the room.
       additionally byte-identical except `updatedAt`, which the server stamps with **its own clock**
       — a shared store orders everybody's shelf by that field, so a client's clock must not decide
       it. Named in `store-contract.ts` as `ContractOptions.clock` rather than smoothed away.
-- [ ] Backup **restore** drill run. "A backup exists" is not an acceptance test. `apps/server/README.md`
-      documents the backup command and says out loud that documenting it is not the drill.
+- [x] Backup **restore** drill run. ✅ **2026-08-08**, both ways: `restore.test.ts` runs it on every
+      `npm test` — back up a live server mid-session, restore into a spare directory, boot a second
+      server against it, open the song and compare structure — and it was run by hand against a real
+      `npm start` on two ports. ❗**It found a defect on its first run, which is the argument for
+      drills over documentation:** `GET /api/projects/:id` returned a *stale* document on a cold
+      server, because the head row is a checkpoint and `store.read` read it raw whenever no room was
+      open. Ten painted steps, none of them in the restored copy's `GET`, while the same database
+      opened as a room had all ten — invisible in ordinary running, wrong exactly after a crash or a
+      mid-session backup. Fixed by extracting `materialise` from `Rooms.open`, so the shelf and the
+      room cannot disagree. ❗**The documented backup command was also wrong**: it called `sqlite3`,
+      which is not installed on either development machine, so the procedure could not be run at all.
+      Replaced with `npm run backup` over `VACUUM INTO`.
 - [ ] **Countersigned:** two accounts share a private project asynchronously without either losing work.
       Blocked on accounts. ❗**R3's countersign, which this phase existed to unblock, is not** — the
       relay runs and two browsers converge live (2026-08-07), so what is left of it is a human gate

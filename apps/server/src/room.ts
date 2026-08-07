@@ -34,7 +34,7 @@ import {
   readSong,
   serialiseSong,
 } from './core.ts';
-import type { Db, EventRow } from './db.ts';
+import type { Db, EventRow, HeadRow } from './db.ts';
 
 /**
  * How many answered commands a reopened room re-learns from disk.
@@ -285,6 +285,70 @@ export type OpenResult =
   | { ok: true; room: Room }
   | { ok: false; reason: 'missing' | 'unreadable'; detail: string };
 
+/** What `materialise` hands back: the document, and where in the tail it now stands. */
+export type Materialised =
+  | { ok: true; song: Song; head: HeadRow; sequence: number; touched: string }
+  | { ok: false; reason: 'missing' | 'unreadable'; detail: string };
+
+/**
+ * The stored document, brought up to date — **the head row plus every event after it**.
+ *
+ * ❗**Extracted from `Rooms.open` because `store.read` was doing the first half and calling it done,
+ * and the restore drill is what found it.** `read` asks a live room when there is one and otherwise
+ * read the head row *raw* — but the head is a checkpoint that is normally behind (`db.ts`), so a
+ * project with no room open returned a stale document. In ordinary running that is invisible:
+ * `Rooms.left` checkpoints when the last person leaves and `close` checkpoints at shutdown, so a
+ * cold project's head is current. It is exactly and only wrong after **the process stopped without
+ * getting to either** — a crash, a `SIGKILL`, or a backup taken mid-session and restored later,
+ * which is the case a restore drill is for. Measured: ten painted steps, none of them in the
+ * restored copy's `GET`, while the same database opened as a *room* had all ten.
+ *
+ * ❗**One function, two callers, because deriving one fact twice is what lets two readers
+ * disagree.** That is the `tieCells` lesson, and here the disagreement was between "what the shelf
+ * shows" and "what the room plays" — the same document, read two ways, silently differing by
+ * whatever the last checkpoint missed.
+ */
+export function materialise(db: Db, projectId: ProjectId): Materialised {
+  const head = db.head(projectId);
+  if (head === null) return { ok: false, reason: 'missing', detail: 'no such project' };
+  // ❗`readSong`, exactly as a file is read. §10: the trust boundary does not weaken because the
+  // bytes came from us — they were written by an older build, or by a hand with a sqlite3 shell.
+  const found = readSong(head.document);
+  if (!found.ok) return { ok: false, reason: 'unreadable', detail: found.error };
+
+  // ❗**The head is a checkpoint, not the present.** Everything committed after it is in the tail,
+  // and replaying it here is what lets `Room.execute` skip the head write. Normally this is a
+  // second or two of edits; after a crash it is whatever the last checkpoint missed.
+  const ahead = db.eventsAfter(projectId, head.sequence);
+  let song = found.song;
+  // ❗**Guarded, because `JSON.parse` throws and so does `evolve`.** An unguarded replay turns one
+  // unparseable row into an exception out of the caller — which reaches a socket handler, where the
+  // room is refused for a reason nobody can read and the project is unopenable rather than
+  // reported. `unreadable` is already the answer for a head that will not parse; a tail that will
+  // not parse is the same answer.
+  try {
+    for (const row of ahead) song = evolve(song, JSON.parse(row.events) as SongEvent[]);
+  } catch (e) {
+    return { ok: false, reason: 'unreadable', detail: `replaying the tail: ${(e as Error).message}` };
+  }
+  const last = ahead.length === 0 ? null : ahead[ahead.length - 1]!;
+
+  // ❗**Checked, not trusted** — the same rule `readSong` is here for, and stronger. R3's finding
+  // was that applying events wholesale bypasses every verb and clamp at once, so a replay is
+  // exactly the shape that must not be taken on faith; these rows have been sitting on disk where
+  // an older build or a `sqlite3` shell could reach them.
+  const wrong = checkSong(song);
+  if (wrong.length > 0) return { ok: false, reason: 'unreadable', detail: `replaying the tail: ${wrong.join('; ')}` };
+
+  return {
+    ok: true,
+    song,
+    head,
+    sequence: last === null ? head.sequence : last.sequence,
+    touched: last === null ? head.updatedAt : last.committedAt,
+  };
+}
+
 /**
  * The live rooms, and the two things that bound them.
  *
@@ -309,44 +373,16 @@ export class Rooms {
     const existing = this.live.get(projectId);
     if (existing !== undefined && !existing.failed) return { ok: true, room: existing };
 
-    const head = this.db.head(projectId);
-    if (head === null) return { ok: false, reason: 'missing', detail: 'no such project' };
-    // ❗`readSong`, exactly as a file is read. §10: the trust boundary does not weaken because the
-    // bytes came from us — they were written by an older build, or by a hand with a sqlite3 shell.
-    const found = readSong(head.document);
-    if (!found.ok) return { ok: false, reason: 'unreadable', detail: found.error };
-
-    // ❗**The head is a checkpoint, not the present.** Everything committed after it is in the tail,
-    // and replaying it here is what lets `Room.execute` skip the head write. Normally this is a
-    // second or two of edits; after a crash it is whatever the last checkpoint missed.
-    const ahead = this.db.eventsAfter(projectId, head.sequence);
-    let song = found.song;
-    // ❗**Guarded, because `JSON.parse` throws and so does `evolve`.** An unguarded replay turns one
-    // unparseable row into an exception out of `open` — which reaches a socket handler, where the
-    // room is refused for a reason nobody can read and the project is unopenable rather than
-    // reported. `unreadable` is already the answer for a head that will not parse; a tail that will
-    // not parse is the same answer.
-    try {
-      for (const row of ahead) song = evolve(song, JSON.parse(row.events) as SongEvent[]);
-    } catch (e) {
-      return { ok: false, reason: 'unreadable', detail: `replaying the tail: ${(e as Error).message}` };
-    }
-    const last = ahead.length === 0 ? null : ahead[ahead.length - 1]!;
-
-    // ❗**Checked, not trusted** — the same rule `readSong` is here for, and stronger. R3's finding
-    // was that applying events wholesale bypasses every verb and clamp at once, so a replay is
-    // exactly the shape that must not be taken on faith; these rows have been sitting on disk where
-    // an older build or a `sqlite3` shell could reach them.
-    const wrong = checkSong(song);
-    if (wrong.length > 0) return { ok: false, reason: 'unreadable', detail: `replaying the tail: ${wrong.join('; ')}` };
+    const current = materialise(this.db, projectId);
+    if (!current.ok) return current;
 
     const room = new Room(
       projectId,
       this.db,
-      song,
-      last === null ? head.sequence : last.sequence,
+      current.song,
+      current.sequence,
       this.db.recentEvents(projectId, RELEARN),
-      { sequence: head.sequence, touched: last === null ? head.updatedAt : last.committedAt },
+      { sequence: current.head.sequence, touched: current.touched },
     );
     this.live.set(projectId, room);
     this.idleSince.delete(projectId);

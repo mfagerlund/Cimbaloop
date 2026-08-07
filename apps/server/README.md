@@ -237,18 +237,42 @@ front for TLS; **the socket needs the WebSocket upgrade proxied**, since the cli
 `GET /api/health` is unauthenticated and answers `{"ok":true,"protectedApi":true}` — the second field
 is how you check from outside that the token is actually set, without holding it.
 
-### Backups
+### Backups, and the restore drill
 
-The database is in WAL mode, so copying the `.sqlite` file alone can capture a torn state. Use
-SQLite's own backup, which is safe against a running writer:
+The database is in WAL mode, so copying the `.sqlite` file alone can capture a torn state: at any
+moment the committed state is spread across the main file and `-wal`, and `cp` catches one of them
+mid-write. Take a backup with SQLite's own transactionally-consistent copy, which is safe against a
+running writer:
 
 ```bash
-sqlite3 /var/lib/cimbaloop/cimbaloop.sqlite ".backup '/var/backups/cimbaloop-$(date +%F).sqlite'"
+npm run backup -w @cimbaloop/server -- /var/lib/cimbaloop/cimbaloop.sqlite /var/backups/cimbaloop-$(date +%F).sqlite
 ```
 
-❗**`ROADMAP.md` R4's signoff asks for a restore *drill*, and this file is not one.** "A backup
-exists" is not an acceptance test; restoring one into a spare directory, booting a server against it
-and opening a song is. That box is unticked on purpose.
+❗**This file used to recommend `sqlite3 … ".backup"`, and running the drill is what found that
+wrong.** `sqlite3` is a separate package and is not installed on either machine this project is
+developed on, so the documented procedure could not be executed — which is exactly what "a backup
+exists is not an acceptance test" is about. `src/backup.ts` uses `VACUUM INTO` instead: SQLite's own
+consistent copy, needing nothing that is not already a dependency, opened **read-only** so a backup
+tool cannot corrupt the thing it protects, and refusing an existing destination because a backup that
+silently replaced yesterday's is one bad cron expression away from being the only copy of a mistake.
+
+**The drill** — restore into a spare directory, boot a server against it, open a song — runs as
+`src/restore.test.ts` on every `npm test`, and was also run by hand against a real `npm start` on
+2026-08-08. It found a real defect the first time:
+
+❗**`GET /api/projects/:id` returned a stale document on a cold server.** The head row is a checkpoint
+that is normally behind its tail; `store.read` asked a live room when there was one and otherwise read
+the row *raw*, so a restored database answered with whatever the last checkpoint had missed — ten
+painted steps, none of them present, while the same file opened as a *room* had all ten. Invisible in
+ordinary running, because `left` checkpoints when the last person leaves and `close` checkpoints at
+shutdown; wrong exactly when the process stopped without reaching either, which is a crash or a
+mid-session backup. Fixed by extracting `materialise` from `Rooms.open` so the shelf and the room
+cannot disagree about what a song is.
+
+The drill also pins that the **log** survives a restore (the tail is the durable record, so a restore
+that kept the song and lost the log would be one nobody could audit) and that **access** does
+(`owner_id`, `visibility` and `project_grant` are the newest columns; a backup that captured the
+document but not the permissions would restore a private song as everybody's).
 
 ## Licence
 

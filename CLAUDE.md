@@ -122,7 +122,7 @@ node tools/ingest/sound-census.mjs                        # → corpus/sound-cen
 | `docs/R3-FINDINGS.md` | **R3's write-up** — the gap recounted, the three findings, what was measured, what was tried and rejected, and the five things R3 did not settle |
 | `docs/R4-FINDINGS.md` | **R4's write-up** — what the relay cost, where it left the spec (§11's `connect()` was a guess and wrong), what was rejected, the one defect only a browser could find, and the six things R4 did not settle |
 | `docs/LOAD.md` | **What the relay costs, measured** — per-command cost, capacity, the bounds that are not CPU, and the three ways the benchmark measured itself before it measured the server. Reproduce with `npm run bench` (`apps/server/bench.mts`) |
-| `apps/server/` | The relay. `db.ts` is the schema (`project_head` = the materialised document **as of its own `sequence`**, a checkpoint written about once a second; `project_event` = the tail, and the durable record), `room.ts` one authority per open project plus `checkpoint` and `prune` (`RELEARN` rows on reopen, `REMEMBER_MS` of residency while live), `wire.ts` the envelope check, `io.ts` the socket, `http.ts` the library API, `core.ts` the **only** file naming `../../prototype/`, `actor.ts` R4's identity (a secret in, an actor id out, no table), `access.ts` R4's **permission matrix** — a literal table, no database or request in it, called by both doors. `README.md` covers running, configuring and deploying it |
+| `apps/server/` | The relay. `db.ts` is the schema (`project_head` = the materialised document **as of its own `sequence`**, a checkpoint written about once a second; `project_event` = the tail, and the durable record), `room.ts` one authority per open project plus `checkpoint` and `prune` (`RELEARN` rows on reopen, `REMEMBER_MS` of residency while live), `wire.ts` the envelope check, `io.ts` the socket, `http.ts` the library API, `core.ts` the **only** file naming `../../prototype/`, `actor.ts` R4's identity (a secret in, an actor id out, no table), `access.ts` R4's **permission matrix** — a literal table, no database or request in it, called by both doors — and `backup.ts` (`VACUUM INTO`, read-only) with `restore.test.ts`, the restore drill that runs on every `npm test`. `README.md` covers running, configuring and deploying it |
 | `docs/DECISIONS.md` | Settled (D1–D13), Verified (Strudel facts), Measured, Open |
 | `docs/specs/{equiv,period,security}.md` | The three pinned specs |
 | `docs/GLOSSARY.md` | Terms used precisely |
@@ -1500,6 +1500,28 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
   unlisted, so it should not appear on your shelf" is coherent and makes a song somebody sent you
   reachable only from the URL they sent — closing the tab loses it. Turning it off is one line and
   eight failing tests, which is the right amount of friction for a change that empties every shelf.
+
+- **🛑 A CHECKPOINT READ RAW IS A STALE ANSWER, AND THE ONLY THING THAT HID IT WAS THE HAPPY PATH
+  WRITING THE CHECKPOINT ON THE WAY OUT.** `project_head` is a materialised view about a second
+  behind its tail, by design. `Rooms.open` replays the events after it; `store.read` — i.e.
+  `GET /api/projects/:id`, i.e. the shelf — asked a live room when there was one and otherwise read
+  the row **raw**. Ordinary running never showed it, because `left` checkpoints when the last person
+  leaves and `close` checkpoints at shutdown, so a cold project's head is current. It is wrong
+  exactly when the process stopped without reaching either: a crash, a `SIGKILL`, or a backup taken
+  mid-session and restored later. Measured by the restore drill on its **first run** — ten painted
+  steps, none of them in the restored copy's `GET`, while the same file opened as a *room* had all
+  ten. Fixed by extracting `materialise` from `Rooms.open` so both callers share it: **deriving one
+  fact twice is what lets two readers disagree**, and here the disagreement was between what the
+  shelf shows and what the room plays, differing silently by whatever the last checkpoint missed.
+  ❗**The drill is the lesson, not the bug.** `ROADMAP.md` had said out loud that "a backup exists"
+  is not an acceptance test and that documenting the command is not the drill — and the documented
+  command turned out to call `sqlite3`, which is **not installed on either development machine**, so
+  the written procedure could not be executed at all. Two defects, both found by running the thing
+  once. Now `restore.test.ts`, on every `npm test`, because an obligation discharged by remembering
+  to is what a signoff box exists to prevent.
+  Smaller, and it cost fifteen minutes: **a test whose failure prints two 2 000-character JSON
+  strings tells you nothing** — vitest truncates the middle, which is where the difference was.
+  Compare *values* with `toEqual`, not `JSON.stringify` with `toBe`.
 
 ## Working on the docs
 
