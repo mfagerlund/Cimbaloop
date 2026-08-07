@@ -57,7 +57,7 @@ export function Popover({
   actions,
   onClose,
   children,
-  wide = false,
+  width,
 }: {
   anchor: Anchor;
   title: ReactNode;
@@ -77,8 +77,18 @@ export function Popover({
   actions?: ReactNode;
   onClose: () => void;
   children: ReactNode;
-  /** The sound browser is a two-column list of 52 samples and does not fit the default 21rem. */
-  wide?: boolean;
+  /**
+   * How many columns of fields this panel holds — the default 21rem is one.
+   *
+   * ❗**Named for the column count rather than for a size**, because the two users want different
+   * numbers and `wide` was already shared between them: the sound browser is a two-column list of
+   * 52 samples, and the track panel became three when the high-pass arrived. Widening the one class
+   * they shared would have grown the browser for a reason that has nothing to do with it.
+   * `.pop__cols` is `auto-fit`, so this width is what *permits* the columns; below it — including
+   * via `.pop`'s own `max-width: calc(100vw - 1rem)` — they stack rather than squeeze, which is the
+   * correct failure and the same rule the row head learned: fail by growing, never by overlapping.
+   */
+  width?: 'wide' | 'wide3';
 }): JSX.Element {
   const panel = useRef<HTMLDivElement>(null);
   // Rendered at the anchor first, then nudged back inside the viewport once its size is known.
@@ -135,7 +145,7 @@ export function Popover({
       <div className="pop__scrim" onPointerDown={onClose} onContextMenu={(e) => e.preventDefault()} />
       <div
         ref={panel}
-        className={`pop ${wide ? 'pop--wide' : ''}`}
+        className={`pop ${width === undefined ? '' : `pop--${width}`}`}
         role="dialog"
         aria-label={label ?? (typeof title === 'string' ? title : 'options')}
         style={{ left: pos.x, top: pos.y }}

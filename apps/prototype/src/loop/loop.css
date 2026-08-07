@@ -1998,6 +1998,15 @@ kbd {
   width: 34rem;
 }
 
+/* Three field columns. `.pop__cols`'s floor is 14rem a column, so three plus two 0.9rem gaps plus
+ * `.pop`'s 0.85rem padding either side needs ~45.5rem; 47 leaves the columns a little air rather
+ * than sitting exactly on the floor, where a rounding difference decides whether the third column
+ * appears at all. Narrower than that — a small window, or `.pop`'s own `max-width` — and `auto-fit`
+ * drops to two columns and then to one, which is the panel as it was. */
+.pop--wide3 {
+  width: 47rem;
+}
+
 .pop__title {
   display: flex;
   align-items: baseline;

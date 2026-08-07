@@ -308,7 +308,7 @@ export function SoundMenu({
   return (
     <Popover
       anchor={anchor}
-      wide
+      width="wide"
       /* ❗The title is the only thing on screen that says which mode this is, and the two do
          different things with the same click. `sound` is a track's voice — clicking changes it.
          `browsing` is attached to nothing. Saying so beats letting the player find out by

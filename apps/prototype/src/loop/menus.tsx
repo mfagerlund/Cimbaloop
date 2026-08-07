@@ -958,7 +958,7 @@ export function RowMenu({
 
   return (
     /**
-     * ❗**Two columns, and the panel is `wide` to hold them.** This is the tallest panel in the
+     * ❗**Three columns, and the panel is `wide3` to hold them.** This is the tallest panel in the
      * editor — eight fields before the filter on a pitched track — and the sweep added four more and
      * a drawing, which put its foot off the bottom of the window. Re-placing it cannot help a panel
      * taller than the viewport; only being shorter can. Reported twice, the second time with a
@@ -975,12 +975,21 @@ export function RowMenu({
      * left column had three. Reported as *"the right is SUPER tall under a sweep"*. The two columns
      * exist to halve the height of the tallest panel in the editor, so the thing they have to be
      * organised by is **which control can grow**, and there is exactly one.
+     *
+     * ❗**The high-pass made it two, so it took the third column** — 2026-08-07. The rule above says
+     * to split by which control can grow, and there are now two that do: each filter unfolds four
+     * fields and a drawing under a sweep, so both sweeping in one column is eleven rows again and
+     * the split has bought nothing. It is also the reading fix, and that is the half that was
+     * reported: in one column the low-pass's `resonance`/`envelope`/`attack` sit *between* `lpf` and
+     * `hpf`, and each filter's `shape`/`range`/`rate` are spelled identically to the other's — so
+     * which filter a control belongs to was legible only by knowing the order it was written in. A
+     * column boundary says it with no label text.
      */
     <Popover
       anchor={anchor}
       title={`track — ${row.sound}`}
       onClose={onClose}
-      wide
+      width="wide3"
       /**
        * ❗**The two verbs that destroy something, and they moved *towards* the × rather than away
        * from it.** They sat in a footer, and the docblock there argued that a panel's foot is the one
@@ -1229,6 +1238,18 @@ export function RowMenu({
           onFilter={(lpf) => onRow({ lpf })}
           onRow={onRow}
         />
+      </div>
+
+      {/* ❗**Its own column, because a control's owner is read off what it sits under.** These two
+          filters have a `shape`, a `range` and a `rate` each, spelled identically, and the low-pass
+          additionally owns `resonance`, `envelope` and `attack`. In one column that reads
+          `lpf … resonance envelope attack hpf … ` — so the three that belong to the low-pass appear
+          *between* the two filters and look like they might belong to either, which is exactly how
+          it was reported. A column boundary is the cheapest thing that says which filter a `shape`
+          is the shape of, and it costs no label text.
+          `.pop__cols` is `auto-fit`, so on a narrow window this stacks back into the reading it had
+          — worse than three columns, no worse than before, and never overlapping. */}
+      <div className="pop__col">
         <HighPassField hpf={row.hpf} onFilter={(hpf) => onRow({ hpf })} />
       </div>
       </div>
