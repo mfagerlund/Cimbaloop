@@ -509,6 +509,103 @@ describe('rejections are values with stable reasons', () => {
       for (const cmd of allowed) expect(run(song, cmd, 's1').ok, JSON.stringify(cmd)).toBe(true);
     });
 
+    /**
+     * ❗**`row.update` is the door the editor uses, and the first filter went on the other one.**
+     * `track.update` got `MIX_FIELDS` with a careful argument about erased types — and has **no
+     * non-test call site**. `onRow` sends `row.update`, and `splitRow` copies `sound`, `pitched`,
+     * `variant` and `cells` from the row onto the track and the part, so every payload the first
+     * filter was written to stop went straight through the one in use.
+     *
+     * A guard belongs on the path traffic takes, and which of two commands anything reaches is a
+     * `grep` rather than a judgement.
+     */
+    test('row.update cannot write the fields row.update is not for', () => {
+      const { song, drum, sectionA } = fixture();
+      const at = (patch: unknown): SongCommand =>
+        ({ kind: 'row.update', sectionId: sectionA, trackId: drum, patch }) as SongCommand;
+      for (const patch of [{ sound: 'cp' }, { pitched: true }, { variant: 3 }, { cells: [] }, { euclid: null }]) {
+        const d = run(song, at(patch), 's1');
+        expect(d.ok, `row.update accepted ${JSON.stringify(patch)}`).toBe(false);
+      }
+      // The fields it *is* for still land, on both sides of the track/part split.
+      expect(run(song, at({ gain: 0.3 }), 's1').ok).toBe(true);
+      expect(run(song, at({ slow: 2 }), 's1').ok).toBe(true);
+    });
+
+    test('row.repeat refuses a non-integer, which used to empty the row', () => {
+      // ❗`NaN < 2` is false and `8 * NaN > 64` is false, so a guard written as comparisons admitted
+      // it — and `Array.from({length: NaN})` is zero cells, i.e. a document `evalDoc` refuses. A
+      // range guard written as comparisons has a hole shaped exactly like `NaN`.
+      const { song, drum, sectionA } = fixture();
+      for (const times of [NaN, Infinity, 2.5, -1]) {
+        const d = run(song, { kind: 'row.repeat', sectionId: sectionA, trackId: drum, times }, 's1');
+        expect(d.ok, `row.repeat accepted ${times}`).toBe(false);
+      }
+      expect(run(song, { kind: 'row.repeat', sectionId: sectionA, trackId: drum, times: 2 }, 's1').ok).toBe(true);
+    });
+
+    test('a forged undo cannot write a base, a part size or an arrangement past their limits', () => {
+      // Every clamp added to a *command* is bypassed by `undo`, which carries events. So the rules
+      // have to live in `checkSong`, where every door passes.
+      const { song, drum, sectionA } = fixture();
+      const part = song.parts[song.sections.find((s) => s.id === sectionA)!.parts[drum]!]!;
+      const forged = (inverse: unknown): SongCommand =>
+        ({ kind: 'undo', undoing: 'x', expect: [], inverse }) as SongCommand;
+      const cases: [string, unknown][] = [
+        ['base 4096', [{ kind: 'fields.set', patch: { base: 4096 } }]],
+        [
+          'a part of 200 000 steps',
+          [{ kind: 'part.set', part: { ...part, cells: Array.from({ length: 200_000 }, () => ({ on: false, sub: 1 })) } }],
+        ],
+        ['an empty part', [{ kind: 'part.set', part: { ...part, cells: [] } }]],
+        [
+          'a track whose sound is not a name',
+          [{ kind: 'track.set', track: { ...song.tracks.find((t) => t.id === drum)!, sound: 'bad name!!' } }],
+        ],
+      ];
+      for (const [label, inverse] of cases) {
+        const d = run(song, forged(inverse), 's1');
+        expect(d.ok, `a forged undo wrote ${label}`).toBe(false);
+        if (!d.ok) expect(d.reason).toBe('invalid_result');
+      }
+    });
+
+    test('a cell value that would make the document throw is refused', () => {
+      // `unplayable` walked tracks and part scalars and stopped. Every per-step override becomes
+      // mini source or a control pattern, so the same class lives one nesting level down.
+      const { song, drum, sectionA } = fixture();
+      for (const patch of [{ gain: NaN }, { speed: Infinity }, { lpf: NaN }, { sound: 'bad name!!' }]) {
+        const d = run(song, { kind: 'cell.set', sectionId: sectionA, trackId: drum, step: 0, patch: patch as never }, 's1');
+        expect(d.ok, `cell.set accepted ${JSON.stringify(patch)}`).toBe(false);
+      }
+    });
+
+    /**
+     * ❗**The lock-out my first pin did not cover.** Rejecting on `checkSong(next).length > 0` means
+     * a document with **two or more** pre-existing problems can never be repaired: every
+     * one-command repair leaves the others standing and is itself refused. One problem *was*
+     * repairable, which is exactly what makes the shape easy to miss — and pinning that today's
+     * producers are clean does not help a room that was opened before a rule was added.
+     * `checkSong` is a growing validator, so `decide` compares against the base and rejects only
+     * what the command *introduced*.
+     */
+    test('a room that is already broken can still be repaired', () => {
+      const { song, drum, sectionA } = fixture();
+      const broken: Song = { ...song, sections: song.sections.map((s) => ({ ...s, parts: {} })) };
+      expect(checkSong(broken).length, 'the premise is several problems at once').toBeGreaterThan(1);
+      for (const cmd of [
+        { kind: 'section.setPart', sectionId: sectionA, trackId: drum, partId: null },
+        { kind: 'track.remove', trackId: drum },
+        { kind: 'song.update', patch: { cps: 0.6 } },
+      ] as SongCommand[]) {
+        expect(run(broken, cmd, 's1').ok, `${cmd.kind} was refused on an already-broken room`).toBe(true);
+      }
+      // And a command that makes it *worse* is still refused, so the comparison is not a blanket pass.
+      const worse = run(broken, { kind: 'song.update', patch: { cps: 0 } }, 's2');
+      expect(worse.ok).toBe(false);
+      if (!worse.ok) expect(worse.reason).toBe('invalid_result');
+    });
+
     test('a track-only edit does not rewrite the part', () => {
       // ❗`splitRow` always builds a fresh `Part`, and `editPart` used to write it unconditionally —
       // so a gain slider emitted a whole `part.set`, because `diff` decides by reference identity.

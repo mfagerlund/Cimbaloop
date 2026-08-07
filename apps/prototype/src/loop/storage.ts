@@ -37,6 +37,7 @@ import {
   SWEEP_SHAPES,
   type SweepShape,
 } from './model.ts';
+import { MODES, TONICS } from './instruments.ts';
 import {
   MAX_BARS,
   MAX_TRACKS,
@@ -333,9 +334,13 @@ function stamps(v: Record<string, unknown>, savedAt: string | undefined): {
 }
 
 function shapeSong(v: Record<string, unknown>, savedAt: string | undefined): Song | null {
-  const key = v['key'];
+  // ❗The key is **repaired, not required**. It used to refuse the whole song unless both halves
+  // were strings — which puts a whole piece of music behind a field that has an obvious default,
+  // and `loadSong` routes the autosave through here, so refusing is how the starter beat ends up
+  // replacing somebody's work. The collections below are different: without `tracks` or `sections`
+  // there is no song to repair *into*.
+  const key = isRecord(v['key']) ? v['key'] : {};
   if (!Array.isArray(v['tracks']) || !Array.isArray(v['sections']) || !Array.isArray(v['song'])) return null;
-  if (!isRecord(key) || typeof key['tonic'] !== 'string' || typeof key['mode'] !== 'string') return null;
   if (!isRecord(v['parts'])) return null;
 
   const tracks: Track[] = [];
@@ -371,7 +376,20 @@ function shapeSong(v: Record<string, unknown>, savedAt: string | undefined): Son
     name: typeof v['name'] === 'string' ? v['name'].slice(0, 60) : 'untitled',
     cps: num(v['cps'], 0.5, 0.05, 4),
     base: int(v['base'], 8, 1, 64),
-    key: { tonic: key['tonic'], mode: key['mode'] } as Loop['key'],
+    // ❗**Clamped to the vocabulary, like every other field here — and it was the one that was
+    // not.** It used to pass whatever strings it found straight through, which was harmless while
+    // nothing checked them and became a **load refusal** the moment `checkSong` learned that an
+    // off-list tonic silences every pitched row. `readSong` calls `checkSong`, and `loadSong`
+    // routes the *autosave* through `readSong` — so one bad mode meant the starter beat replacing
+    // the player's work on the next reload.
+    //
+    // The general rule this file already follows everywhere else: **shape first, then check.** A
+    // validator may only be tightened for values the shaper can guarantee, or tightening it turns
+    // stored songs into unopenable ones.
+    key: {
+      tonic: TONICS.includes(String(key['tonic'])) ? String(key['tonic']) : 'C',
+      mode: MODES.some((m) => m.name === key['mode']) ? String(key['mode']) : 'minor',
+    } as Loop['key'],
     tracks,
     parts,
     sections,

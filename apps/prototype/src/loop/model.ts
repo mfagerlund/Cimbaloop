@@ -1685,6 +1685,16 @@ export function clearCell(loop: Loop, id: string, index: number): Loop {
  */
 export function repeatRow(loop: Loop, id: string, times: number): Loop {
   return mapRow(loop, id, (r) => {
+    // ❗**`NaN` passed both of the guards below and emptied the row.** `NaN < 2` is `false` and
+    // `8 * NaN > 64` is `false`, so a comparison-only guard admits it — and
+    // `Array.from({length: NaN})` is `ToLength(NaN) = 0`, so the row came back with no cells and a
+    // document `evalDoc` refuses (`poly … needs at least 1 child`). `2.5` got through the same way
+    // and silently truncated. `setLength`'s docblock says "`repeatRow` already respected
+    // `MAX_LENGTH`", which was true of the ceiling and false of this class.
+    //
+    // The generalisation: **a range guard written as comparisons has a hole shaped exactly like
+    // `NaN`**, because every comparison against it is false. Test the type first, then the range.
+    if (!Number.isInteger(times)) return r;
     if (r.cells.length === 0 || times < 2 || r.cells.length * times > MAX_LENGTH) return r;
     return {
       ...r,
@@ -1716,6 +1726,42 @@ export function setLength(loop: Loop, id: string, length: number): Loop {
     cells: Array.from({ length: n }, (_, i) => r.cells[i] ?? cell()),
   }));
 }
+
+/**
+ * The fields a `row.update` patch may write — the mix, plus the three that belong to the part.
+ *
+ * ❗**This is the door the editor actually uses, and the first version of the wire filter guarded
+ * the other one.** `track.update` got a `MIX_FIELDS` filter with a careful argument about
+ * `Partial<TrackMix>` being erased before the wire — and `track.update` has **no non-test call
+ * site**. `onRow` sends `row.update`, `splitRow` copies `row.sound`, `row.pitched`, `row.variant`
+ * and `row.cells` onto the track and the part, and `RowPatch` is erased exactly the same way. So
+ * every payload the other filter was written to stop went straight through the one in use:
+ * `{sound:'cp'}` turned a drum track into a clap with stale per-cell variants, `{pitched:true}`
+ * reinterpreted every cell as a degree, and `{cells:[]}` produced a document `evalDoc` refuses.
+ *
+ * The transferable half is not about this list: **a guard belongs on the path traffic takes**, and
+ * "which of these two commands does anything reach" is a `grep`, not a judgement.
+ *
+ * ❗Applied in `applyCommand`, not in `updateRow`. `updateRow` is a model verb that in-process code
+ * and fixtures legitimately use to write `variant` and `cells`; the filter is a *wire* concern and
+ * belongs at the boundary, exactly as `MIX_FIELDS` sits in `applyEdit` rather than inside a verb.
+ */
+export const ROW_FIELDS = [
+  'gain',
+  'speed',
+  'lpf',
+  'resonance',
+  'lpenv',
+  'lpattack',
+  'hpf',
+  'room',
+  'delay',
+  'octave',
+  'muted',
+  'rev',
+  'slow',
+  'shift',
+] as const satisfies readonly (keyof Row)[];
 
 export function updateRow(loop: Loop, id: string, patch: Partial<Row>): Loop {
   return mapRow(loop, id, (r) => ({ ...r, ...patch }));

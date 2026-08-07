@@ -209,6 +209,32 @@ describe('what it repairs rather than refusing', () => {
    * but they arrive intact from a hand-edited file, and `validate.ts` rejects a non-finite literal at
    * the IR boundary, which is far too late to say anything useful about a file.
    */
+  /**
+   * ❗**The key was the one field this file passed straight through, and it became a load refusal.**
+   * `checkSong` learned in R3 that an off-list tonic silences every pitched row — and `readSong`
+   * calls `checkSong`, while `loadSong` routes the **autosave** through `readSong`. So one bad mode
+   * meant the starter beat replacing the player's work on the next reload.
+   *
+   * The rule this file already follows everywhere else, stated because it was broken once: **shape
+   * first, then check.** A validator may only be tightened for values the shaper can guarantee.
+   */
+  test('a key that is not in the vocabulary is repaired, never refused', () => {
+    expect(shaped((s) => (s['key'] = { tonic: 'H', mode: 'lydian' })).key).toEqual({
+      tonic: 'C',
+      mode: 'minor',
+    });
+    expect(shaped((s) => (s['key'] = { tonic: 'C', mode: 'evil' })).key.mode).toBe('minor');
+    expect(shaped((s) => (s['key'] = { tonic: 99, mode: null })).key).toEqual({
+      tonic: 'C',
+      mode: 'minor',
+    });
+    // A real key survives untouched — otherwise this test would pass on a shaper that ignores it.
+    expect(shaped((s) => (s['key'] = { tonic: 'Bb', mode: 'dorian' })).key).toEqual({
+      tonic: 'Bb',
+      mode: 'dorian',
+    });
+  });
+
   test('a tempo that is not a number', () => {
     expect(shaped((s) => (s['cps'] = 'fast')).cps).toBe(0.5);
     expect(shaped((s) => (s['cps'] = null)).cps).toBe(0.5);

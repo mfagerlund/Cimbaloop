@@ -47,6 +47,7 @@ import {
   type Loop,
   type Row,
   BASES,
+  MAX_LENGTH,
   SWEEP_SHAPES,
   applySpread,
   cell,
@@ -1679,7 +1680,11 @@ function unplayable(song: Song): string[] {
   };
 
   if (!Number.isFinite(song.cps) || song.cps <= 0) bad.push(`cps is ${song.cps}`);
-  if (!Number.isInteger(song.base) || song.base < 1) bad.push(`base is ${song.base}`);
+  // ❗`BASES`, not merely "an integer ≥ 1". The `song.setBase` command clamps to `BASES`, but a
+  // forged `undo` carries a `fields.set` straight past it — measured, `base: 4096` was accepted and
+  // then minted a 4 096-cell part on the next paint into a silent slot. A clamp on one door is not
+  // a rule; the rule has to live where every door passes.
+  if (!BASES.includes(song.base)) bad.push(`base is ${song.base}`);
   // ❗Same class as the sweep shape: an enum arriving off a wire and emitted as *source*. A junk
   // key does not throw — `.scale("ZZ3:evil")` builds fine — it makes tonal refuse to resolve and
   // **every pitched row falls silent**, which is the quieter half of the same failure and is what
@@ -1711,9 +1716,49 @@ function unplayable(song: Song): string[] {
     finite(p.shift, `part ${p.id} shift`);
     if (p.slow <= 0) bad.push(`part ${p.id} slow is ${p.slow}`);
     flag(p.rev, `part ${p.id} rev`);
+    // ❗Size, because a `part.set` on a forged `undo` bypasses every clamp `setLength` and
+    // `repeatRow` apply. Measured: 200 000 cells reached `songFits` as `Maximum call stack size
+    // exceeded`, and an empty part is `poly … needs at least 1 child`.
+    if (p.cells.length < 1 || p.cells.length > MAX_LENGTH) {
+      bad.push(`part ${p.id} has ${p.cells.length} steps`);
+    }
+    // ❗**Cells, which `unplayable` did not walk at all.** Every per-step override becomes mini
+    // source or a control pattern, so the same non-finite and bad-name classes live one nesting
+    // level down — `cell.set {gain: NaN}` and `{sound: 'bad name!!'}` were both accepted and both
+    // made the document throw. `CellPatch` is erased on the wire exactly as `RowPatch` is.
+    for (const [i, c] of p.cells.entries()) {
+      const at = `part ${p.id} step ${i}`;
+      flag(c.on, `${at} on`);
+      finite(c.sub, `${at} sub`);
+      for (const [key, v] of [
+        ['gain', c.gain],
+        ['speed', c.speed],
+        ['lpf', c.lpf],
+        ['nudge', c.nudge],
+        ['variant', c.variant],
+      ] as const) {
+        if (v !== undefined && v !== null) finite(v, `${at} ${key}`);
+      }
+      if (c.sound !== undefined && !isName(c.sound)) bad.push(`${at} names ${c.sound}`);
+      if (c.hold !== undefined) finite(c.hold, `${at} hold`);
+      for (const d of c.degs ?? []) finite(d, `${at} degree`);
+    }
   }
+  for (const t of song.tracks) if (!isName(t.sound)) bad.push(`track ${t.id} names ${t.sound}`);
+  // A whole-arrangement `undo` bypasses `song.insert`'s `MAX_OCCURRENCES` the same way.
+  if (song.song.length > MAX_OCCURRENCES) bad.push(`${song.song.length} occurrences`);
+  if (song.sections.length > MAX_SECTIONS) bad.push(`${song.sections.length} sections`);
   return bad;
 }
+
+/**
+ * A sound name that `emitMini` can write **verbatim into mini source**.
+ *
+ * ❗Deliberately the narrow charset `validate.ts` enforces, and for the reason its own docblock
+ * gives: a step name goes into the string unquoted, so `'bd*999999999'` is a hap bomb needing no
+ * operator and no vocabulary. Widening it is a decision, not a tweak.
+ */
+const isName = (s: unknown): boolean => typeof s === 'string' && /^[A-Za-z_][A-Za-z0-9_.#-]*$/.test(s);
 
 /**
  * Would this song's generated document still evaluate? `null` if so, the reason if not.

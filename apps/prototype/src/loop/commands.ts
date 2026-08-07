@@ -47,6 +47,7 @@ import {
   newId,
 } from './song.ts';
 import {
+  ROW_FIELDS,
   applySpread,
   chordRow,
   chordStep,
@@ -238,8 +239,16 @@ export function applyCommand(song: Song, cmd: SongCommand, ids: Ids = newId): So
       return at((l, r) => transposeRow(l, r, cmd.by));
     case 'row.chord':
       return at((l, r) => chordRow(l, r, cmd.edit));
-    case 'row.update':
-      return at((l, r) => updateRow(l, r, cmd.patch));
+    case 'row.update': {
+      // ❗The wire filter. `RowPatch` is erased before this arrives, and `splitRow` copies
+      // `row.sound`, `row.pitched`, `row.variant` and `row.cells` onto the track and the part — so
+      // unfiltered, this door writes everything `MIX_FIELDS` was added to stop, and it is the door
+      // the editor actually uses. See `ROW_FIELDS`.
+      const from = cmd.patch as Record<string, unknown>;
+      const clean: Record<string, unknown> = {};
+      for (const key of ROW_FIELDS) if (Object.hasOwn(from, key)) clean[key] = from[key];
+      return at((l, r) => updateRow(l, r, clean));
+    }
     case 'row.length':
       return at((l, r) => setLength(l, r, cmd.length));
     case 'row.repeat':

@@ -138,11 +138,28 @@ export function decide(song: Song, env: CommandEnvelope): Decision {
   const next = applyCommand(song, env.command, seededIds(env.seed));
   if (next === song) return no('no_effect', `${env.command.kind} changed nothing`);
 
-  // ❗Before the events, not after. `checkSong` is a linear structural walk — no evaluation, no
-  // engine — so it is affordable at gesture rate, and it is the only thing standing between a
-  // crafted command and a document every peer will refuse to play.
-  const problems = checkSong(next);
-  if (problems.length > 0) return no('invalid_result', problems.join('; '));
+  // ❗**Only problems this command *introduced*.** The first version rejected on
+  // `checkSong(next).length > 0`, which is a **lock-out** rather than a decline: a document with two
+  // or more pre-existing problems can never be repaired, because every one-command repair leaves
+  // the others standing and is itself refused. Measured — a song whose sections had lost their
+  // slots refused `section.setPart`, `track.remove`, `cell.paint`, `song.update` and `section.add`
+  // alike, and `projectId: ''` alone refused everything for ever. A single problem *was* repairable,
+  // which is exactly what makes the shape easy to miss.
+  //
+  // It also stopped the `detail` naming entities the command never touched — "your command is bad"
+  // and "this room was already broken" are different sentences and the client shows them
+  // differently.
+  //
+  // ❗And it is not merely kinder: `checkSong` is a **growing** validator (`unplayable` was added
+  // to it a commit after this check first appeared), so the set of documents that pass shrinks with
+  // each build while a stored song does not get re-shaped. Comparing against the base is what keeps
+  // a tightened rule from locking out rooms that were opened under the looser one.
+  //
+  // `checkSong` is a linear structural walk — no evaluation, no engine — so running it twice is
+  // still affordable at gesture rate.
+  const before = new Set(checkSong(song));
+  const introduced = checkSong(next).filter((p) => !before.has(p));
+  if (introduced.length > 0) return no('invalid_result', introduced.join('; '));
 
   try {
     const events = diff(song, next);
