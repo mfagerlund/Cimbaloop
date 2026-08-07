@@ -574,8 +574,17 @@ four other documents.
    ❗**Storing a command must not create a second way to run one.** What is stored has already passed
    `decide`, so it is validated input; reading it back for display is a *rendering* question. Nothing
    may re-apply a stored command. That is D12 one layer out and it is the R3 lesson verbatim.
-2. ▸ **BUILT 2026-08-07, and not yet seen in a browser** — which is the gap that matters here, since
-   the last two defects in this area were both browser-only against a green suite. `presence.ts` is
+2. ▸ **BUILT 2026-08-07 and SEEN, 2026-08-07.** Two tabs in one room via `?song=`, one editing and
+   one watching: the watcher's row takes a magenta 2 px outline and a tint at the peer's hue (289,
+   from `actorHue`), `animation-name: row-flash`, 900 ms; a second remote edit on another track
+   mounts a second one, i.e. the keyed remount restarts as designed; and **its own edit produced no
+   flash**, which is the claim that a source scan can only approximate.
+   ▸ ❗**Two tabs *is* two actors here, and that is not the trap `CLAUDE.md` records.** That lesson —
+   two tabs is not two browsers — is about `localStorage`, which decided the *room*; `?song=` now
+   does, and `actorId` is `newId('a')` per `CollabSession`, minted in memory and never persisted. So
+   the one thing being tested is genuinely not shared. What two tabs still cannot test is the
+   *scheduler* under a remote edit, since they share a main thread — that is the soak, still open.
+   `presence.ts` is
    the pure half (`targetsOf`, `touch`, `actorHue`), `session.ts` accumulates on
    `batch.actorId !== this.actorId`, and `Grid.tsx` renders a keyed `.row__flash`. Track granularity:
    `part.set` carries its `trackId`, so every painted cell reduces to a row. An **ordering event names
@@ -657,7 +666,9 @@ four other documents.
 - [ ] A batch's command is stored, and a room's history is readable as "who did what, when" rather
       than as a diff. ❗Plus a test that nothing re-applies a stored command.
 - [ ] **A remote edit is noticed by someone who was not told one was coming.** That is the gate —
-      not "an animation plays", which is a claim about the stylesheet.
+      not "an animation plays", which is a claim about the stylesheet. ▸ The *mechanism* is confirmed
+      in a browser (see item 2); what is open is the word **noticed**, and that needs a person who
+      was not expecting it.
 - [ ] The flash costs no dropped ticks: R0's soak run **with a peer feeding it**. ❗The monitor has
       never run with a second browser attached, so this is also the first measurement of a remote
       edit against a running scheduler — currently an ear, not a count.
