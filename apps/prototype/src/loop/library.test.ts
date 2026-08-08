@@ -216,14 +216,32 @@ describe('there is one door', () => {
     }
   });
 
+  /**
+   * ❗**Two files may call `JSON.parse`, and the second one is not a loosening.** `storage.ts` parses
+   * a *song*; `bundle.ts` parses a **container** — `{format, songs: [...]}` — and hands every element
+   * to `readSong` as text. Exempting it without saying more would be the beginning of a list, so the
+   * exemption is **paired**: the test below proves `bundle.ts` delegates and never mints a `Song` of
+   * its own. An exemption with a condition on it is a rule; an exemption on its own is a hole.
+   */
+  const PARSERS = ['storage.ts', 'bundle.ts'];
+
   test('only readSong parses a stored song', () => {
     const guilty = sources()
       // Comments name `JSON.parse` while explaining why nothing calls it — the same trap that made
       // `css.test.ts` pass its own negative control by reading a comment as a rule.
       .map((s) => ({ ...s, text: s.text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '') }))
-      .filter((s) => s.text.includes('JSON.parse') && s.file !== 'storage.ts')
+      .filter((s) => s.text.includes('JSON.parse') && !PARSERS.includes(s.file))
       .map((s) => s.file);
     expect(guilty, 'a second path into the editor that never met checkSong').toEqual([]);
+  });
+
+  test('the bundle reader parses a container and delegates every song', () => {
+    const text = model('bundle.ts').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '');
+    expect(text, 'bundle.ts does not reach readSong at all').toContain('readSong(');
+    // ❗A cast is how a parsed object becomes a `Song` without meeting `checkSong` — the exact lie
+    // `storage.ts`'s opening paragraph is about. If one ever appears here, this exemption has to be
+    // re-argued rather than kept.
+    expect(text, 'bundle.ts casts its way to a Song instead of reading one').not.toMatch(/as\s+Song\b/);
   });
 
   test('checkSong is what readSong ends with', () => {

@@ -537,7 +537,19 @@ everything built here sits on it.
   rewritten in full by every checkpoint and every whole-document write, and access would then be a
   field those paths had to remember to carry). Migration is additive and defaults to the value that
   preserves today: unowned, link-visible.
-- Account auth, project list, validated cloud heads, export.
+- Account auth, project list, validated cloud heads. ~~export~~ ✅ **2026-08-08** — `bundle.ts` in the
+  model package, `GET /api/export` on the server, and *save all to a file* / *open a file…* on the
+  shelf. Three things it is worth having decided rather than assumed. **Every song in a bundle goes
+  through `readSong`**, so a file we wrote is checked exactly as hard as a file somebody sends —
+  the same rule as the server JSON above, and the reason `bundle.ts` had to earn its `JSON.parse`
+  exemption with a test rather than a listing. **An import mints new project ids** (`importedProject`),
+  so a stale export cannot overwrite newer work through the button people press when they are already
+  afraid of losing something. And **the acceptance test is a round trip, not a button**: export a
+  shelf, read it into a *different* one, compare haps — `ROADMAP.md` said "a backup exists" is not an
+  acceptance test and the restore drill proved it by finding a real defect, so export got the same
+  treatment. The generic walk (`exportLibrary` over any `ProjectStore`) is what the offline shelf uses
+  and what the server route is differentially tested against, so there are not two exports that can
+  drift.
 - Reuse R1's `ProjectStore` boundary. `readSong` validates server JSON exactly as it validates a
   file — **the trust boundary does not weaken because the bytes came from us**.
 - Durable compare-and-commit, which R5 needs.

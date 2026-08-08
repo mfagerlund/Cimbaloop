@@ -30,6 +30,15 @@ export { type SongEvent, evolve } from '@cimbaloop/sequencer-model/events';
 export { type ProjectId, type Song, checkSong, newId, starterSong } from '@cimbaloop/sequencer-model/song';
 export { type ReadResult, readSong, serialiseSong } from '@cimbaloop/sequencer-model/storage';
 export {
+  type BundleResult,
+  MAX_BUNDLE,
+  bundleNameFor,
+  exportLibrary,
+  importBundle,
+  readBundle,
+  serialiseBundle,
+} from '@cimbaloop/sequencer-model/bundle';
+export {
   type Outcome,
   type ProjectStore,
   type SongSummary,

@@ -27,6 +27,7 @@
  * costs the flash-free restore that is the whole reason the mirror exists.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { type Exported, type Imported, exportLibrary, importBundle } from '@cimbaloop/sequencer-model/bundle';
 import { type ProjectId, type Song } from '@cimbaloop/sequencer-model/song';
 import { loadSong, saveSong } from '@cimbaloop/sequencer-model/storage';
 import {
@@ -52,6 +53,10 @@ export interface Library {
   save: (song: Song, at: string) => Promise<Song | null>;
   duplicate: (song: Song, at: string, name?: string) => Promise<Song | null>;
   remove: (projectId: ProjectId) => Promise<void>;
+  /** Every song on the shelf as one file's text, or `null` if the store could not answer. */
+  exportAll: () => Promise<Exported | null>;
+  /** A bundle's text onto the shelf. Leaves the open song alone — see the implementation. */
+  restore: (text: string) => Promise<Imported>;
   /**
    * What the *origin* is entitled to — whether the browser has agreed to keep this data, and how
    * much room there is. See `quota.ts`; nothing here is gated on it, it decides what the library
@@ -262,10 +267,46 @@ export function useLibrary({
     [store, report, refresh],
   );
 
+  /**
+   * The whole shelf, as one file's worth of text.
+   *
+   * ❗**Through the hook rather than by handing out `store`**, for the same reason `save` and
+   * `remove` are: this hook owns the store's lifetime and its error reporting, and a caller holding
+   * the raw store is a caller who can read it after `close`, or fail without the banner ever knowing.
+   * `exportLibrary` takes any `ProjectStore`, so what is added here is the wiring, not the walk.
+   */
+  // ❗`hooks.current.now`, not `now` — `now` is a default parameter, so it is a fresh function every
+  // render and naming it in the deps would give these two a new identity on every one. The ref is
+  // this file's existing answer to that, and it is also the "read it from a live source after an
+  // await" rule: the timestamp is taken when the walk starts, not when the callback was built.
+  const exportAll = useCallback(async (): Promise<Exported | null> => {
+    const out = await exportLibrary(store, hooks.current.now());
+    return report(out) ? out.value : null;
+  }, [store, report]);
+
+  /**
+   * A bundle in, songs onto the shelf.
+   *
+   * ❗**It does not touch what is on screen**, and that is the difference from importing a single
+   * song. One song is "open this"; forty is "put these back", and replacing the open document with an
+   * arbitrary one of forty would be a gesture nobody asked for at the moment they are recovering
+   * work. The list refreshes and the player chooses.
+   */
+  const restore = useCallback(
+    async (text: string): Promise<Imported> => {
+      const out = await importBundle(store, text, hooks.current.now());
+      if (out.restored.length > 0) refresh();
+      return out;
+    },
+    [store, refresh],
+  );
+
   return {
     rows,
     ready,
     error,
+    exportAll,
+    restore,
     dismiss: () => setError(null),
     refresh,
     read,

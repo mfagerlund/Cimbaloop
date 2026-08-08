@@ -33,7 +33,7 @@ import {
   roleOf,
 } from './access.ts';
 import { deriveActor, isActorId } from './actor.ts';
-import { type ProjectId, readSong } from './core.ts';
+import { type ProjectId, MAX_BUNDLE, bundleNameFor, readSong, serialiseBundle } from './core.ts';
 import type { Db } from './db.ts';
 import type { ServerStore } from './store.ts';
 import { isProjectId } from './wire.ts';
@@ -84,6 +84,26 @@ export const ACTOR_HEADER = 'x-cimbaloop-actor';
 const send = (res: ServerResponse, status: number, body: unknown): void => {
   const text = JSON.stringify(body);
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
+  res.end(text);
+};
+
+/**
+ * Text that is already JSON, with a filename on it.
+ *
+ * ❗Separate from `send` because a bundle is **serialised by the model**, and re-encoding it through
+ * `JSON.stringify` would drop the sorted-key ordering `serialiseBundle` exists to guarantee — so the
+ * same library would export to different bytes depending on which door it left by.
+ *
+ * `content-disposition` is what makes a browser's own "save as" name the file rather than calling it
+ * `export`. The name is built here from a timestamp and never from user input, so there is nothing to
+ * escape — which is worth stating, since a filename from a song title is exactly where a header
+ * injection would live.
+ */
+const sendText = (res: ServerResponse, status: number, text: string, filename: string): void => {
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'content-disposition': `attachment; filename="${filename}"`,
+  });
   res.end(text);
 };
 
@@ -289,6 +309,46 @@ export function httpApi(opts: HttpOptions) {
         return a !== undefined && may(roleOf(asker, a), 'list');
       });
       send(res, 200, { songs });
+      return true;
+    }
+
+    /**
+     * Everything you can see, as one file.
+     *
+     * ❗**It grants nothing that `N` single reads do not.** Every song here is one the caller may
+     * already `GET` one at a time — the filter is the same matrix, re-read per request — so this is a
+     * convenience over an existing permission and not a new one. Worth saying out loud, because
+     * "export everything" *reads* like it ought to need more than reading one thing does, and the
+     * temptation is to invent a permission for the feeling rather than for the access.
+     *
+     * ❗**Through `store.read`, never `db.heads()`.** The head row is a checkpoint and can be a second
+     * of edits behind; the restore drill found exactly that defect in the shelf. An export that
+     * silently dropped the last gesture of every open song would be the same bug wearing a worse
+     * consequence, because the file is what somebody keeps.
+     */
+    if (url.pathname === '/api/export' && req.method === 'GET') {
+      const listed = await store.list();
+      if (!listed.ok) {
+        send(res, 500, { error: listed.error });
+        return true;
+      }
+      const access = db.allAccess();
+      const mine = listed.value.filter((s) => {
+        const a = access.get(s.projectId);
+        return a !== undefined && may(roleOf(asker, a), 'read');
+      });
+      const songs = [];
+      for (const summary of mine.slice(0, MAX_BUNDLE)) {
+        const found = await store.read(summary.projectId);
+        // ❗A song that vanished between the listing and the read is **skipped, not fatal**. An export
+        // is a rescue operation and one missing entry is not a reason to hand back nothing — the same
+        // distinction `readBundle` draws on the way back in.
+        if (found.ok && found.value !== null) songs.push(found.value);
+      }
+      // ❗`mine.length`, not `songs.length`, so `truncated` counts what the *caller could have had* —
+      // a cap that reported itself relative to what it already dropped would always report none.
+      const at = now();
+      sendText(res, 200, serialiseBundle(songs, at, mine.length), bundleNameFor(at));
       return true;
     }
 

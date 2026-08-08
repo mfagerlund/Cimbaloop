@@ -38,6 +38,19 @@ export interface LibraryProps {
   storage: StorageState;
   /** Ask it to keep this origin's data. Offered only when it has said it might not. */
   onPersist: () => void;
+  /** Every song on the shelf, into one file the player keeps. */
+  onExportAll: () => void;
+  /** A file back onto the shelf — one song or a whole bundle; `readBundle` decides which. */
+  onRestore: (file: File) => void;
+  /**
+   * What the last export or restore did, or `null`. A sentence, built by `App`.
+   *
+   * ❗**Shown here rather than in the shared error banner**, and the distinction is the one
+   * `session.ts` had to learn: the banner is write-only and nothing clears it, so a *successful*
+   * "restored 12 songs" would sit there for the rest of the session. This is the panel the action was
+   * taken in, it closes, and the message goes with it.
+   */
+  transfer: string | null;
 }
 
 /** What one row is doing. Never two at once — a list with two open editors is a list you misread. */
@@ -73,6 +86,9 @@ export function Library({
   onClose,
   storage,
   onPersist,
+  onExportAll,
+  onRestore,
+  transfer,
 }: LibraryProps): JSX.Element {
   const [mode, setMode] = useState<RowMode>(null);
   const [draft, setDraft] = useState('');
@@ -116,9 +132,50 @@ export function Library({
       <div>
         <p className="lib__where">
           Saved in <strong>this browser</strong>, on this machine — not to an account, and not
-          anywhere you could reach from another computer. Export a song to a file to move it or to
+          anywhere you could reach from another computer. Save them all to a file to move them, or to
           keep a copy that outlives the browser’s storage.
         </p>
+
+        {/* ❗**The rescue path, and it is a pair.** An export nobody can read back is a file rather
+            than a safeguard, so the button that writes one sits next to the button that reads one —
+            the same argument the restore drill makes about backups, at the size a person can see.
+            The file it writes opens here, and one song out of it opens by itself. */}
+        <div className="lib__tools">
+          <button
+            type="button"
+            className="toggle"
+            onClick={onExportAll}
+            disabled={rows.length === 0}
+            title={
+              rows.length === 0
+                ? 'There is nothing saved yet to write out.'
+                : `Write all ${rows.length} songs into one file. Keep it somewhere the browser cannot clear — it is the only copy that survives a wiped profile, and it opens again with the button beside this one.`
+            }
+          >
+            save all to a file
+          </button>
+          <label
+            className="toggle"
+            title="Read a file back onto this shelf. A file with one song in it opens that song; a file with several puts them all here as new entries, and leaves what you have open alone."
+          >
+            open a file…
+            <input
+              type="file"
+              accept="application/json,.json"
+              className="hidden__file"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                // ❗Cleared, so choosing the *same* file twice fires twice. A file input keeps its
+                // value, and `change` does not fire when it does not change — so a failed restore
+                // that the player fixes and retries would silently do nothing.
+                e.target.value = '';
+                if (file !== undefined) onRestore(file);
+              }}
+            />
+          </label>
+          <span className="spacer" />
+        </div>
+        {transfer !== null && <p className="lib__why">{transfer}</p>}
 
         {/* ❗**The one line that is allowed to change what the sentence above promises**, and the
             button beside it is the only permission this app ever asks for. See `quota.ts`: the grant

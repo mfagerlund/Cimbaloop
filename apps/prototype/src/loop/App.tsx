@@ -51,6 +51,7 @@ import {
 import { periodOf, phaseShift, syncStale } from './sync.ts';
 import { type PartEdit, type SongCommand, addedSection, addedTrack } from '@cimbaloop/sequencer-model/commands';
 import { fileNameFor, loadSong, readSong, saveSong, serialiseSong } from '@cimbaloop/sequencer-model/storage';
+import { type Imported, bundleNameFor, readBundle } from '@cimbaloop/sequencer-model/bundle';
 import { importedProject, renameProject } from '@cimbaloop/sequencer-model/library';
 import { useLibrary } from './useLibrary.ts';
 import { Library } from './Library.tsx';
@@ -218,6 +219,16 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
   const [shelf, setShelf] = useState(false);
   /** The log modal — R4.5 item 1. Also what gates the fetch: shut, nothing is asked for. */
   const [log, setLog] = useState(false);
+  /**
+   * What the last save-to-file or open-a-file did.
+   *
+   * ❗**Its own state, not `error`.** The banner is write-only — `setError` only ever sets, and
+   * nothing clears it — which is right for a fault and wrong for an outcome: "saved 12 songs to a
+   * file" would then sit over the editor for the rest of the session. This lives with the panel the
+   * action was taken in and goes when it closes. Same lesson as `session.ts`'s `missing` join, from
+   * the success side rather than the failure one.
+   */
+  const [transfer, setTransfer] = useState<string | null>(null);
   /**
    * The songs this browser is holding — `useLibrary` owns the store and this owns the document.
    *
@@ -777,43 +788,69 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
    * keeps every version of the song in memory. It is revoked on a timeout rather than immediately
    * because Safari has historically cancelled the download when the URL went away in the same tick.
    */
-  const exportSong = () => {
-    const blob = new Blob([serialiseSong(song, new Date().toISOString())], {
-      type: 'application/json',
-    });
+  const download = (text: string, filename: string): void => {
+    const blob = new Blob([text], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = fileNameFor(song);
+    a.download = filename;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
   };
 
+  const exportSong = () => download(serialiseSong(song, new Date().toISOString()), fileNameFor(song));
+
   /**
-   * Read one back.
+   * The whole shelf, into one file.
    *
-   * ❗`resetSong`, not `setSong`: an import **replaces** the document, and leaving the old song one
-   * ctrl+Z away would mean undo silently crossing between two different pieces of music — every
-   * later redo landing in whichever one the pointer happened to be in. A file is a new session.
-   *
-   * ❗And `readSong` decides, not `JSON.parse`. This is the trust boundary — see `storage.ts` for
-   * the four silent failures a `as Song` would let through.
+   * ❗**Not the same act as exporting the open song, and it is worth keeping both.** One song is
+   * "give me this to send to someone"; the shelf is "give me my work before anything happens to this
+   * browser" — and under R4's anonymous identity, a `sessionStorage` secret that ends with the tab,
+   * that file is the only durable claim anybody has on what they have made.
    */
-  const importSong = (file: File) => {
+  const exportAll = () => {
+    void library.exportAll().then((out) => {
+      if (out === null) return;
+      download(out.text, bundleNameFor(new Date().toISOString()));
+      setTransfer(
+        out.truncated === 0
+          ? `Saved ${out.count} ${out.count === 1 ? 'song' : 'songs'} to a file.`
+          : // ❗Said out loud, and the file says it too. A short export looks exactly like a whole
+            // one, and the person who needed the missing songs finds out much later.
+            `Saved ${out.count} songs — ${out.truncated} more did not fit in one file.`,
+      );
+    });
+  };
+
+  /**
+   * A file back, whatever is in it.
+   *
+   * ❗**One gesture for both shapes**, because the player has one "open a file" and cannot be
+   * expected to know which of two things they are holding. `readBundle` decides: a single song
+   * *opens*, which is what importing a song has always meant, and several land on the shelf without
+   * touching what is on screen — replacing the open document with an arbitrary one of forty is not
+   * something anybody asked for at the moment they are recovering work.
+   */
+  const restoreFile = (file: File) => {
     file
       .text()
-      .then((text) => {
-        const found = readSong(text);
-        if (!found.ok) {
-          setError(`${file.name}: ${found.error}`);
+      .then(async (text) => {
+        const read = readBundle(text);
+        if (read.error !== undefined) {
+          setTransfer(`${file.name}: ${read.error}`);
           return;
         }
-        // ❗A new project, never the one the file was exported from — `importedProject` states the
-        // case. Keeping the id would let an older export silently overwrite newer work, through the
-        // button people press when they are already afraid of losing something.
-        openSong(importedProject(found.song, new Date().toISOString()));
+        if (read.songs.length === 1 && read.refused.length === 0) {
+          // ❗A new project, never the one the file was exported from — `importedProject` states the
+          // case. Keeping the id would let an older export silently overwrite newer work.
+          openSong(importedProject(read.songs[0]!, new Date().toISOString()));
+          setTransfer(`Opened “${read.songs[0]!.name}”.`);
+          return;
+        }
+        const out = await library.restore(text);
+        setTransfer(describeRestore(out));
       })
-      .catch((err: unknown) => setError(`could not read ${file.name}: ${(err as Error).message}`));
+      .catch((err: unknown) => setTransfer(`could not read ${file.name}: ${(err as Error).message}`));
   };
 
   /**
@@ -1288,7 +1325,7 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
           onName={(name) => command({ kind: 'song.update', patch: { name } })}
           saved={saved}
           onExport={exportSong}
-          onImport={importSong}
+          onImport={restoreFile}
         />
       )}
 
@@ -1300,7 +1337,11 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
           saved={saved}
           storage={library.storage}
           onPersist={library.persist}
-          onClose={() => setShelf(false)}
+          onClose={() => {
+            setShelf(false);
+            // The message belongs to the panel it was produced in — see `transfer`.
+            setTransfer(null);
+          }}
           onOpen={(id) => {
             void library.read(id).then((found) => found !== null && openSong(found));
           }}
@@ -1325,6 +1366,9 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
             }
           }}
           onRemove={(id) => void library.remove(id)}
+          onExportAll={exportAll}
+          onRestore={restoreFile}
+          transfer={transfer}
         />
       )}
 
@@ -1355,6 +1399,31 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
       )}
     </div>
   );
+}
+
+/**
+ * What a restore did, in a sentence.
+ *
+ * ❗**The three outcomes stay apart, and that is the whole reason this is a function rather than a
+ * template string.** A song that landed, a song this build cannot read, and a song the shelf refused
+ * are different facts with different remedies — and only the middle one means the work is actually
+ * gone. "42 of 50 imported" tells nobody which eight or why, which is the same collapse
+ * `chronicle.ts` refuses when it keeps three kinds of missing description apart.
+ *
+ * Exported so it can be tested without a DOM, since it is the only place the counts become words.
+ */
+export function describeRestore(out: Imported): string {
+  const n = out.restored.length;
+  const parts = [n === 0 ? 'Nothing was put back' : `Put back ${n} ${n === 1 ? 'song' : 'songs'}`];
+  if (out.refused.length > 0) {
+    // Named, not counted: the file is still on disk and the names are how you go and look.
+    parts.push(`${out.refused.length} could not be read (${out.refused.map((r) => r.name).join(', ')})`);
+  }
+  if (out.failed.length > 0) {
+    // A different remedy — make room and try again — so it says so rather than joining the count above.
+    parts.push(`${out.failed.length} would not fit in this browser’s storage`);
+  }
+  return `${parts.join(' · ')}.`;
 }
 
 /**
