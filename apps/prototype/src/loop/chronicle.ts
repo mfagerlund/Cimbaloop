@@ -40,8 +40,9 @@ import type { SongCommand } from '@cimbaloop/sequencer-model/commands';
 /**
  * One committed batch, as the client sees it.
  *
- * A mirror of the server's `HistoryEntry` rather than an import: `apps/server/src/core.ts` is the
- * one file allowed to name `../../prototype/`, so the dependency runs that way and only that way.
+ * A mirror of the server's `HistoryEntry` rather than an import: the app must not depend on the
+ * server, so the dependency runs the other way and only that way — `apps/server/src/core.ts` is the
+ * one door the shared half comes through, and it comes from `@cimbaloop/sequencer-model`.
  * `command` is `unknown` here for the same reason it is `unknown` there — it is the type that makes
  * a future call site write a visible cast before it can do anything dangerous with one.
  */

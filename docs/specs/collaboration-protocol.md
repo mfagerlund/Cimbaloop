@@ -400,7 +400,14 @@ brief sanctions — "before live collaboration, a conventional bounded command h
 — and it is correct for one editor. Wiring the editor to this mechanism is R5's job, because a
 snapshot undo only becomes wrong once somebody else's edits are in the stack.
 
-## 10. Persistence and recovery — **R4, not built**
+## 10. Persistence and recovery — ✅ **BUILT, R4 2026-08-07**
+
+▸ `apps/server/src/db.ts` implements this, with two deviations worth naming. **`ProjectSnapshot` was
+never built** — `project_head` *is* the snapshot, written about once a second, and a second snapshot
+table would be a third place a document can be stale. And **the head is a checkpoint, so it must not
+be read raw**: `materialise` replays the tail past it, which the restore drill found by catching
+`GET /api/projects/:id` serving a stale document on a cold server. `project_grant` and
+`project_event.command` were added later, by R4's access half and R4.5's history respectively.
 
 A materialised current document plus an event tail, not replay-from-origin event sourcing:
 
@@ -421,11 +428,17 @@ subscription. Socket.IO rooms are transport channels, not durable records
 serialisation is what the entire conflict policy rests on, so R4 has to buy it back with a lock or a
 compare-and-swap on the project head — two server processes must not both accept the same next
 sequence.
+▸ **Settled 2026-08-08 as the lock**, and the choice is not arbitrary: a CAS would let two processes
+*share* a database, which three other things do not survive — the in-memory authority per room, the
+process-local room cache behind `store.writeUnlessLive`, and `putHead`, which lets a lagging process
+move a head backwards. Half a CAS would imply that capability while providing none of it. `server_lock`
+is one row taken at boot, heartbeat once a second, and **`beatLock` returning `false` fences the
+database permanently rather than retrying** — a retry would take the lock back and leave two writers.
 
 ❗`readSong` validates server JSON exactly as it validates a file. The trust boundary does not weaken
 because the bytes came from us.
 
-## 11. Framework boundary — **R4, deliberately not built**
+## 11. Framework boundary — ✅ **BUILT, R4 2026-08-07 — and the sketch below was wrong**
 
 ```ts
 interface CollaborationTransport {
@@ -437,12 +450,26 @@ interface CollaborationTransport {
 }
 ```
 
-❗**Specified and not implemented, on purpose.** Its only job is to let R4 swap Socket.IO in, and an
-interface written before its second implementation exists is a guess. R3's harness (`collab.test.ts`)
-is the loopback in substance: it holds batches until a scenario asks for them, which is what makes
-"B's edit is accepted before A's acknowledgement reaches A" a line of test rather than a sleep. The
-replica already takes its input as plain function calls, so the seam exists; naming it can wait for
-the thing on the other side.
+❗**Specified and not implemented, on purpose** — that was the decision, and the reason given was
+that an interface written before its second implementation exists is a guess. ▸ **It was a guess, and
+it was wrong**, which is the most useful thing this section now records.
+
+`transport.ts` is the real one, and it differs in four ways:
+
+- **`connect` split into `onOpen` + `join`.** The sketch models joining as something that happens
+  once. It is not: Socket.IO reconnects on its own, and **a reconnection must re-join or the client
+  is attached to a socket that is in no room** — silently, with the document simply never updating
+  again. `onOpen` fires on the first connection *and* every reconnection, and the session joins from
+  there. A `Promise` cannot express a thing that recurs.
+- **`onClose`**, because a session that cannot see it went away cannot report it.
+- **`onPeers`**, a count and never a roster — invariant 10.
+- **`sample`**, R4.5's clock round trip, which deliberately needs no room: a clock is not project
+  state, and requiring a join would make "what time is it" fail for reasons that have nothing to do
+  with time.
+
+The rest held. The replica does take its input as plain function calls, and R3's harness was the
+loopback in substance: it holds batches until a scenario asks for them, which is what makes "B's edit
+is accepted before A's acknowledgement reaches A" a line of test rather than a sleep.
 
 Colyseus remains a considered alternative and is still not selected: Cimbaloop has an immutable
 document and needs a durable command/event history and optimistic rebase, so adopting its mutable

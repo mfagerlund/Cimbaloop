@@ -1,14 +1,19 @@
 # Cimbaloop — Build Plan
 
-> **Historical plan.** The game direction is no longer the intended product. The active product
-> proposal is the [Collaborative Sequencer Plan](COLLABORATIVE-SEQUENCER.md). This document remains
-> valuable as the record of LoopGraph, security and prototype decisions that produced the current
-> editor.
+> **Historical plan.** The game direction is no longer the intended product. The product is the
+> [Collaborative Sequencer](COLLABORATIVE-SEQUENCER.md), and the build order is
+> [`ROADMAP.md`](ROADMAP.md). This document remains valuable as the record of LoopGraph, security and
+> prototype decisions that produced the current editor.
 
-Status: **Phase 0, nearly complete.** `packages/loopgraph/` is real code — IR, builder, period,
-sandbox filter, `eval.ts` and `equiv/` — with 376 tests green. Every Phase 0 gate is answered except the
-vertical prototype. Plan revised 2026-08-02 after two independent reviews; evidence folded in
-through 2026-08-03.
+Status: **Phase 0 complete, 2026-08-04**, on its stated exit criterion — a playtest with somebody who
+is not us. Its phase numbering is history; §2's load-bearing invariants **P1–P9 are not**, and are
+cited by name from the source and from every document since.
+
+The status line here used to read "Phase 0, nearly complete… 376 tests green", which was true when it
+was written and is the kind of number that ages badly. Counts live in `CLAUDE.md`, which is read every
+session; this document is kept for its reasoning.
+
+Plan revised 2026-08-02 after two independent reviews; evidence folded in through 2026-08-03.
 Companion docs: [`DECISIONS.md`](DECISIONS.md) (settled + open decisions), [`../README.md`](../README.md) (pitch).
 
 > **Scope: closed-source proof of concept.** Licensing is out of scope (D6) — any corpus will

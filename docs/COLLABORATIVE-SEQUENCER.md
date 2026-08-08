@@ -1,10 +1,15 @@
 # Cimbaloop — Collaborative Sequencer Plan
 
-Status: **product direction proposed, implementation not started.**  
-Written 2026-08-05. This plan supersedes the game as Cimbaloop's intended product direction; the
-existing game plan remains a record of how LoopGraph and the sequencer prototype arrived here.
-Technical rationale and verified provider findings:
-[`notes/collaboration.md`](notes/collaboration.md).
+Status: **the product direction, and it is being built.**  
+Written 2026-08-05, when implementation had not started. As of 2026-08-08 R0–R4.5 are built: the
+library, the mixer, the command protocol, a relay with durable storage, anonymous identity and a
+permission matrix. ❗**§12's phases are superseded as an *order* by [`ROADMAP.md`](ROADMAP.md)** —
+that document is the build order and carries the signoffs; this one remains the statement of what
+each phase is *for*, and the product argument the roadmap implements.
+
+This plan supersedes the game as Cimbaloop's intended product direction; the existing game plan
+remains a record of how LoopGraph and the sequencer prototype arrived here. Technical rationale and
+verified provider findings: [`notes/collaboration.md`](notes/collaboration.md).
 
 ## 1. Product
 

@@ -120,19 +120,43 @@ Guarded by a source scan on a comment-stripped copy, negative control run.
 
 ## 6. What R4 did not settle
 
+*Written 2026-08-07. Four of the six closed over the following day and are annotated in place rather
+than deleted — what a phase left open is part of its record, and so is how long each one lasted.*
+
 1. **Accounts, owners and the permission matrix.** `ROADMAP.md` R4's first signoff box is untouched.
    The model today is a shared token at the perimeter plus a 64-bit project id behaving like an
    unlisted link. That is the right amount for a few people who already share a secret and is not an
    authorisation system.
+   ▸ **Half closed 2026-08-08.** `access.ts` is the matrix, ownership is three new columns, and
+   identity is derived rather than asserted. **Accounts are not**, and that is now the whole of what
+   is missing: an actor is a tab-session, so an `owner_id` persists while the ability to *be* that
+   owner does not.
 2. **The restore drill.** The backup command is documented; running it, restoring into a spare
    directory and opening a song is not the same act and has not been done.
+   ▸ ✅ **Closed 2026-08-08, and it earned its keep on the first run** — `GET /api/projects/:id`
+   served a stale document on a cold server, because the head is a checkpoint and `store.read` read
+   it raw. The documented command was *also* wrong: it called `sqlite3`, which is installed on
+   neither development machine, so the written procedure could not be executed at all. Two defects,
+   both found by doing the thing once. `restore.test.ts` now runs it on every `npm test`.
 3. **`packages/sequencer-model`.** Still deferred, still with its enabler proved. `apps/server/src/core.ts`
    is the single file naming `../../prototype/`; the import direction is backwards and only that file
    changes when it is fixed.
+   ▸ ✅ **Closed 2026-08-08 as D21, and the prediction held exactly** — only `core.ts` changed. The
+   measured surprise was elsewhere: a workspace `package.json` is **not** a link boundary, since npm
+   hoists and `@strudel/core` resolves from inside `packages/loopgraph`, which does not depend on it.
+   The guarantee is the scan plus the plain-Node probe; what the move bought is that the scan now
+   enumerates a directory instead of traversing from four roots.
 4. **Offline as a real mode.** The local IndexedDB store is not a write-through cache — with a server
    configured, it is bypassed rather than kept in step. The user's own framing is the right one: local
    storage becomes interesting for a PWA and for taking load off the server, and neither is now.
+   ▸ Still open, still deliberately.
 5. **More than one process.** Accepted and documented rather than solved.
+   ▸ ✅ **Closed 2026-08-08 — as an enforced bound, not as a capability.** `server_lock` makes "one
+   process, one database" a rule rather than a docblock, because a bound that is only stated is not a
+   bound: the failure it permitted was a `RoomFailed` per room reporting a duplicate sequence, which
+   names the collision rather than the two servers. Sharing a database is still not possible and is
+   R5's, and §4's note on why half a CAS is worse than none is the reasoning.
 6. **What happens when two people edit the *same cell* within one round trip.** The protocol resolves
    it — last writer wins, and both clients converge — but nobody has watched a human react to their
    note moving under them. That is R3's countersign and it is now merely waiting for a session.
+   ▸ Still open. It needs two people and twenty minutes, and no amount of code shortens it.

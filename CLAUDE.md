@@ -36,16 +36,25 @@ delay"*. That configuration is the interesting one: an arriving event is a `setS
 is a transport one, and it held. R3's countersign is still open and the gap is now **two people**
 rather than two browsers — one person driving both sides cannot answer "is this faster than working
 alone", which is the question R3 exists to falsify. `apps/server/` is one process, one SQLite file (`node:sqlite`, **synchronous**, which is
-what keeps `decide → persist → broadcast` uninterruptible and why the accepted bound is one process),
+what keeps `decide → persist → broadcast` uninterruptible and why the accepted bound is one process —
+`server_lock` now **enforces** that bound rather than stating it),
 R3's `ProjectAuthority` per room, the HTTP library API and a Socket.IO relay. On the client
 `session.ts` and `transport.ts` hold the rules, `useSong.ts` is the seam — **offline the document is
 `useHistory`, online it is `replica.visible`**, and nothing downstream knows which. Verified in two
 real browsers: join, peer count, an edit crossing each way, a project the server had never seen
-adopted and rejoined, undo enabled per actor. ❗**What was built is R4's second half plus R5's
-transport, and not R4's first half** — there are no accounts and no permission matrix; the model is a
-shared `CIMBALOOP_TOKEN` at the perimeter plus a 64-bit project id behaving like an unlisted link.
-Three of R4's four signoff boxes are open on purpose. Read `docs/R4-FINDINGS.md` and
-`apps/server/README.md`.
+adopted and rejoined, undo enabled per actor. ❗**What was built first was R4's second half plus R5's
+transport**; R4's own first half followed on 2026-08-08 — anonymous identity, ownership and the
+permission matrix, export, the restore drill and the writer lock. **What is still missing is
+accounts**: `CIMBALOOP_TOKEN` remains one shared secret at the perimeter answering only *may you talk
+to this server*, and the matrix sits behind it keyed on a derived anonymous `actor_id`. Three of R4's
+four signoff boxes are now ticked; the fourth asks two *accounts* to share a private project and is
+blocked on the named half of identity. Read `docs/R4-FINDINGS.md` and `apps/server/README.md`.
+
+**R4.5 is BUILT (2026-08-08)** — all three items: the command in the log with `chronicle.ts` reading
+it back, the peer-edit flash, and the sync button (`±2 ms` in a browser against the real relay). Of
+its five signoff boxes one is ticked and four are human: a remote edit *noticed* by somebody not
+expecting one, the peer-fed soak **run** (the harness is built, the run needs a person at a browser),
+two instances synced on two real *machines*, and the countersign on a call.
 
 **R3 is BUILT (2026-08-07).** Every gesture is a serialisable
 command — `SongCommand`, 36 variants — and the whole path exists: `commands.ts` (`applyCommand`),
@@ -99,7 +108,7 @@ community during the PoC) is what it enforces, and the vendored `corpus/` makes 
 
 ```
 npm install                          # npm workspaces: packages/*, apps/*, spikes
-npm test                             # vitest, whole workspace (~1 385 as of 2026-08-07)
+npm test                             # vitest, whole workspace (~1 743 as of 2026-08-08)
 npm run typecheck                    # tsc --noEmit over everything
 npm run check                        # typecheck + test
 npx vitest run packages/loopgraph    # one package
@@ -123,7 +132,7 @@ node tools/ingest/sound-census.mjs                        # → corpus/sound-cen
 | `docs/R4-FINDINGS.md` | **R4's write-up** — what the relay cost, where it left the spec (§11's `connect()` was a guess and wrong), what was rejected, the one defect only a browser could find, and the six things R4 did not settle |
 | `docs/LOAD.md` | **What the relay costs, measured** — per-command cost, capacity, the bounds that are not CPU, and the three ways the benchmark measured itself before it measured the server. Reproduce with `npm run bench` (`apps/server/bench.mts`) |
 | `apps/server/` | The relay. `db.ts` is the schema (`project_head` = the materialised document **as of its own `sequence`**, a checkpoint written about once a second; `project_event` = the tail, and the durable record; `server_lock` = the writer lock, one row, plus the `fence`), `room.ts` one authority per open project plus `checkpoint` and `prune` (`RELEARN` rows on reopen, `REMEMBER_MS` of residency while live), `wire.ts` the envelope check, `io.ts` the socket, `http.ts` the library API, `core.ts` the **only** file naming `@cimbaloop/sequencer-model`, `actor.ts` R4's identity (a secret in, an actor id out, no table), `access.ts` R4's **permission matrix** — a literal table, no database or request in it, called by both doors — `backup.ts` (`VACUUM INTO`, read-only against the source) with `restore.test.ts`, the restore drill that runs on every `npm test`, and `lock.test.ts`, which is what makes "one process" a rule rather than a request. `README.md` covers running, configuring and deploying it |
-| `docs/DECISIONS.md` | Settled (D1–D13), Verified (Strudel facts), Measured, Open |
+| `docs/DECISIONS.md` | Settled (D1–D21), Verified (Strudel facts), Measured, Open. **Append-only** |
 | `docs/specs/{equiv,period,security}.md` | The three pinned specs |
 | `docs/GLOSSARY.md` | Terms used precisely |
 | `packages/loopgraph/src/` | `ir.ts` `build.ts` `rational.ts` `period.ts` `eval.ts` `validate.ts` `equiv/` `sandbox/` — the only code with a future. `eval.ts` is D12's keystone; `equiv/` is the one relation that does all four jobs below |
@@ -174,7 +183,9 @@ so levels are **authored** · ~~D10 three execution tiers~~
 **largely superseded by D12**, though the URL format can still only carry bundle-resolvable
 samples · D11 parse raw source with acorn,
 never transpiler output · **D12 we do not execute untrusted JavaScript; LoopGraph is the
-execution format and `Opaque` is a rejection.**
+execution format and `Opaque` is a rejection** · **D20 the edit core does not link Strudel, and that
+is a licence boundary rather than a preference** · **D21 the vocabulary belongs to the HOST, and the
+boundary is a directory with a scan on it rather than a `package.json`.**
 
 ## What this is
 
@@ -184,8 +195,9 @@ operator tiles while the music keeps running. Three artefacts in dependency orde
 (the IR: Strudel source ↔ editable graph), **Studio** (visual editor built on it, doubles as the
 level-curation tool), **Game** (Phases 1→3→4→5).
 
-Planned layout, per `README.md`: `packages/loopgraph/`, `apps/studio/`, `apps/game/`, `corpus/`,
-plus `spikes/` and `tools/ingest`.
+❗**`apps/studio/` and `apps/game/` were the planned layout and were never built.** The prototype's
+board is as far as the game got, and the sequencer took the tree instead: `packages/loopgraph/`,
+`packages/sequencer-model/`, `apps/prototype/`, `apps/server/`, `corpus/`, `spikes/`, `tools/ingest`.
 
 ## The core mechanism
 

@@ -1,8 +1,11 @@
 # Collaboration findings
 
-Status: **authoritative TypeScript command/event service selected for the Phase 4 spike.**
-Recorded 2026-08-05. Companion roadmap:
-[`COLLABORATIVE-SEQUENCER.md`](../COLLABORATIVE-SEQUENCER.md).
+Status: **selected, and since built.** An authoritative TypeScript command/event service was chosen
+here on 2026-08-05 for what this note calls the Phase 4 spike; that spike is **R3** in
+[`ROADMAP.md`](../ROADMAP.md), which supersedes the phase numbering used below, and it plus its
+server (R4) are built. What this note is for now is the *reasoning* behind the choice and the
+provider findings behind it — read `R3-FINDINGS.md` and `R4-FINDINGS.md` for what the build then
+falsified. Companion roadmap: [`COLLABORATIVE-SEQUENCER.md`](../COLLABORATIVE-SEQUENCER.md).
 
 This note records the reasoning behind Cimbaloop's collaborative direction. It separates facts
 verified from current product documentation, product requirements we have chosen, the architecture

@@ -6,10 +6,10 @@
  * npm run bench
  * ```
  *
- * ❗**It imports through `core.ts`**, like everything else on this side of the tree, so the claim in
- * that file's docblock — that it is the only place naming `../../prototype/` — stays true. Growing a
- * song therefore happens by *executing commands* against a `ProjectAuthority` rather than by calling
- * `applyEdit`, which is closer to how a song really gets big anyway.
+ * ❗**It imports through `core.ts`**, like everything else on this side of the tree, so the edit core
+ * still reaches this app through exactly one door and a benchmark cannot be the thing that widens it.
+ * Growing a song therefore happens by *executing commands* against a `ProjectAuthority` rather than
+ * by calling `applyEdit`, which is closer to how a song really gets big anyway.
  *
  * ## Why every measurement gets its own process
  *

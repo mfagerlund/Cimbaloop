@@ -441,13 +441,18 @@ every id in a result which was not in the base must contain it.
 
 ---
 
-### R4 — A thin server ▸ PARTLY BUILT 2026-08-07, and the split matters
+### R4 — A thin server ▸ BUILT except accounts, 2026-08-08
 
-❗**What was built is not this phase.** It is the *relay* — centralised storage, the Socket.IO
-transport on both ends, and the client wired to it — which is R4's second half plus the transport
-this document assigns to **R5**. What was **not** built is R4's first half: accounts, owners, and the
-permission matrix its signoff asks for. Both halves are recorded below rather than one being quietly
-folded into the other, because the signoff is a checklist and three of its four boxes are still open.
+❗**What was built first was not this phase.** It was the *relay* — centralised storage, the
+Socket.IO transport on both ends, and the client wired to it — which is R4's second half plus the
+transport this document assigns to **R5**. R4's own first half followed over the next day: anonymous
+identity, ownership, the permission matrix, export and the restore drill. Both halves are recorded
+below rather than one being folded into the other, because the order they arrived in is the reason
+the authorisation model spent a day being a shared token.
+
+▸ **What is left is accounts and one countersign.** Three of the four signoff boxes are ticked; the
+fourth asks two *accounts* to share a private project, so it is blocked on the named half of
+identity and on nothing else.
 
 The order was inverted deliberately and on a stated reason: **R3's countersign is blocked on a
 transport and on nothing else**, so building the relay unblocks a gate that has been waiting since
@@ -471,11 +476,14 @@ the browser, which is not a place to keep the only copy of somebody's work.
 - Verified in two real browsers 2026-08-07: join, peer count, an edit crossing in each direction,
   a project the server had never seen adopted and rejoined, undo enabled per actor.
 
-**Not built, and still R4's**
+**Built since, 2026-08-08** — anonymous identity, ownership and the permission matrix, export, the
+restore drill, and the writer lock. Each is recorded against the work item it discharges below.
 
-- Accounts, owners, sessions, and the permission matrix. `CIMBALOOP_TOKEN` is one shared secret for
-  the whole server and answers only *may you talk to this server*.
-- Export, and the restore drill.
+**Still not built, and still R4's**
+
+- **Accounts and sessions.** `CIMBALOOP_TOKEN` remains one shared secret for the whole server and
+  answers only *may you talk to this server*; the permission matrix now sits behind it, keyed on a
+  derived anonymous `actor_id`, so what accounts add is a durable identity rather than the rules.
 
 **Entry:** R3 signed off, so both the schema (R2) and the command vocabulary (R3) have stopped
 moving. That is the whole argument for this order.
@@ -656,10 +664,13 @@ four other documents.
    **the two commands that change the thing the name is read from — `track.setVoice` and
    `section.update`'s rename — deliberately do not use the lookup**, because the current name is the
    value that command wrote and the sentence would be a tautology about itself.
-   ▸ **An actor is a session, not a person**, and the panel leads with that: `CollabSession` mints
-   `actorId` per page load and R4 has no accounts, so two visits by one human are two colours. The
-   colour is `actorHue`, the same one the grid flashes (item 2), so one session reads the same on
-   both surfaces.
+   ▸ **An actor is a session, not a person**, and the panel leads with that: the secret behind an
+   `actor_id` lives in `sessionStorage`, so it is per tab and does not outlive one, and R4 has no
+   accounts — two visits by one human are two colours. The colour is `actorHue`, the same one the
+   grid flashes (item 2), so one session reads the same on both surfaces. ▸ Written before R4's
+   identity half, this line said `CollabSession` mints `actorId` per page load; it no longer does —
+   the id is **derived on the server** from that secret and arrives on the join ack. The conclusion
+   is unchanged, which is why the panel's wording did not have to move.
    ❗**The event log has to record what was *done*, not only what changed — and this one is first.**
    `project_event` already stores `actor_id`, `command_id`, `events` and `committed_at` per sequence,
    in the same transaction as the head, so **authorship is already durable**. What is missing is the
@@ -679,8 +690,9 @@ four other documents.
    flash**, which is the claim that a source scan can only approximate.
    ▸ ❗**Two tabs *is* two actors here, and that is not the trap `CLAUDE.md` records.** That lesson —
    two tabs is not two browsers — is about `localStorage`, which decided the *room*; `?song=` now
-   does, and `actorId` is `newId('a')` per `CollabSession`, minted in memory and never persisted. So
-   the one thing being tested is genuinely not shared. What two tabs still cannot test is the
+   does, and the secret an `actor_id` is derived from lives in **`sessionStorage`**, which two tabs
+   do not share. So the one thing being tested is genuinely not shared, and since R4 it is
+   deliberately stored where that stays true. What two tabs still cannot test is the
    *scheduler* under a remote edit, since they share a main thread — that is the soak, still open.
    `presence.ts` is
    the pure half (`targetsOf`, `touch`, `actorHue`), `session.ts` accumulates on

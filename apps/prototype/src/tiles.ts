@@ -81,7 +81,8 @@ export const TILES = new Map<string, TileDef>([
 
 /** What a step in the step view can hold. `~` is a rest. */
 // ❗Real dirt-samples names only — `rim` and `oh` are not in the pack and play nothing, silently.
-// The pack spells them `rs` and `ho`. Enumerated in `loop/samples.ts`, asserted by test.
+// The pack spells them `rs` and `ho`. Enumerated in `@cimbaloop/sequencer-model/samples`, asserted
+// by test.
 export const SOUNDS = ['bd', 'sd', 'hh', 'ho', 'rs', 'cp'] as const;
 export const REST = '~';
 export type StepValue = (typeof SOUNDS)[number] | typeof REST;

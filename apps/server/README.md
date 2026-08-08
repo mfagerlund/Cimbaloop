@@ -38,7 +38,7 @@ shares, and the one thing it guards is everybody's songs.
 
 ## What the authorisation model actually is
 
-Three mechanisms, and none of them is an account system:
+Four mechanisms, and none of them is an account system:
 
 - **A token at the perimeter.** One shared secret for the whole server, compared timing-safely, on
   both doors — the HTTP API and the socket handshake. It answers *may you talk to this server*.
@@ -46,11 +46,17 @@ Three mechanisms, and none of them is an account system:
   reachable by anyone holding its id and by nobody else. The same posture as an unlisted link.
 - **An actor id is derived, not asserted.** See below. It answers *who are you*, which is a different
   question from either of the first two and is checked whether or not a token is set.
+- **A permission matrix over that actor.** `access.ts`, below — owner, custodian, editor, viewer,
+  visitor, stranger, unauthenticated. It answers *may you do this to this project*.
 
-There is no owner, no permission matrix and no way to make a project private *from* someone who is
-already past the token. `ROADMAP.md` R4's signoff asks for that matrix and this does not provide it —
-see the scope note there. For a handful of people who already share a secret, it is the right amount;
-for anything else it is not, and the fix is accounts rather than a tighter token.
+❗**What is missing is accounts, and only accounts.** An actor is a tab-session, so while the
+`owner_id` row and every grant persist perfectly well, **nobody can be that actor again** once the
+tab closes — the matrix is real and enforced, and the identity it keys on is not durable. There is
+no way to say *this project is mine tomorrow as well*, and an owner who closes their tab leaves a
+private project nobody can grant on. That is
+the named half of R4's identity item and the one open box on its signoff. Until it lands, a private
+project is private from other people **in this session's sense**, which is the right amount for a
+handful of people who already share a secret and is not an access-control system for anything wider.
 
 ## Identity — anonymous, and it is the default on purpose
 
@@ -304,13 +310,23 @@ document but not the permissions would restore a private song as everybody's).
 
 ## Licence
 
-The server links the edit core (`apps/prototype/src/loop/`) and **must not** link `@strudel/*` or
+The server links the edit core (`@cimbaloop/sequencer-model`) and **must not** link `@strudel/*` or
 `superdough`, all of which are AGPL-3.0-or-later. Client-side distribution is what D6 parked; a
 server engages §13's network clause, which is a different obligation and one D6 never considered.
-R3 removed the last such edge (`model.ts → euclid.ts → runtime.ts`) and `commands.test.ts` asserts
-its absence with a **transitive** import walk from the protocol roots. Adding an import here that
-reaches the engine — directly, or four hops down through something that looks like model code —
-changes the licensing position of the whole deployment.
+R3 removed the last such edge (`model.ts → euclid.ts → runtime.ts`) and **D21 turned the guarantee
+from a traversal into an enumeration**: `boundary.test.ts` walks every file in the package and
+rejects any import outside it but `@cimbaloop/loopgraph`, then spawns a real `node` to prove the
+graph loads without an engine present. Adding an import here that reaches the engine — directly, or
+four hops down through something that looks like model code — changes the licensing position of the
+whole deployment.
 
-`src/core.ts` is the one file naming `../../prototype/`. The import direction is backwards and
-`packages/sequencer-model` is the deferred fix; when it happens, only that file changes.
+❗**A `package.json` does not enforce this**, and the measurement is in D21: npm hoists, so
+`require.resolve('@strudel/core')` from inside `packages/loopgraph` returns the root copy even
+though nothing there declares it. The scan and the plain-Node probe are the guarantee; the manifest
+is documentation.
+
+`src/core.ts` is the one file naming `@cimbaloop/sequencer-model`, so the model's surface reaches
+this app through one door. ▸ Before D21 this said `../../prototype/` and called the direction
+backwards — that fix has happened, and what remains pointing at the app is a handful of **tests**
+importing the client half (`identity.ts`, `session.ts`, `transport.ts`, `httpStore.ts`) to drive
+both ends of the protocol against each other, which is the point of them.

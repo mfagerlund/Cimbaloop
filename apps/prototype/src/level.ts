@@ -193,7 +193,7 @@ const euclidLevel: Level = {
   cps: 0.5,
   reference: KICK_HATS,
   // ❗`rs`, not `rim` — `rim` is not a name in dirt-samples and plays nothing at all, silently.
-  // See `loop/samples.ts`; the whole level was mute and no test could tell.
+  // See `@cimbaloop/sequencer-model/samples`; the whole level was mute and no test could tell.
   target: { name: 'clave', chain: ctlChain('s', 'rs', op('euclid', lit(3), lit(8))) },
   palette: ['s', 'fast', 'lpf', 'euclid'],
   maxSteps: 4,
