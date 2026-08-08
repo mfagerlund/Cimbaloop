@@ -103,7 +103,11 @@ export function About({ server }: { server: string | null }): JSX.Element {
         anybody text. Two visits by the same person are two strangers. What the server does keep is
         the music itself, the times it was saved, and a log of which anonymous id made which edit —
         which is what lets the history panel say what happened and what lets undo know whose edit was
-        whose.
+        whose. The full account is on the{' '}
+        <a href="/privacy.html" target="_blank" rel="noreferrer noopener">
+          privacy page
+        </a>
+        .
       </p>
 
       <h3>Built on</h3>

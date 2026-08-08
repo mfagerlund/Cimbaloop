@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Cimbaloop — privacy</title>
+    <meta
+      name="description"
+      content="What Cimbaloop stores, what it does not, and who can see your songs."
+    />
+    <!--
+      ❗**No JavaScript, no imported stylesheet, no font, no build-time substitution.**
+
+      This page is the one Google is given as the app's privacy policy, and it is also the page
+      somebody reads when they are deciding whether to trust the tool. Both readings want the same
+      property: it must render when the app does not. A React entry would put the policy behind the
+      bundle, so a build that breaks the editor would take the policy down with it, and the thing
+      that says "here is what we do with your data" would 404 at exactly the moment somebody was
+      looking for it.
+
+      It is therefore a *duplicate* of claims the About modal also makes, which is this codebase's
+      recurring defect — a fact stated twice by two surfaces that then disagree. The mitigation is
+      not to share code (see above) but to make the drift *fail a test*: `privacy.test.ts` reads
+      this file as text and checks each load-bearing claim against the code that makes it true —
+      `sessionStorage` in `identity.ts`, the absence of any personal column in `db.ts`'s schema, the
+      sample host in `audio.ts`. A claim here that the code stops honouring is a red suite, not a
+      lie on a public page.
+    -->
+    <style>
+      :root {
+        color-scheme: light dark;
+        --ink: #16202a;
+        --dim: #55636f;
+        --bg: #f6f8fa;
+        --panel: #ffffff;
+        --rule: #dbe3ea;
+        --link: #17607f;
+        --flag-bg: #fff6e0;
+        --flag-rule: #e0c076;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --ink: #dfe7ee;
+          --dim: #93a3b1;
+          --bg: #10161c;
+          --panel: #182028;
+          --rule: #2a3742;
+          --link: #6fb2d8;
+          --flag-bg: #2a2313;
+          --flag-rule: #6b5824;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 2.5rem 1.25rem 5rem;
+        background: var(--bg);
+        color: var(--ink);
+        font: 16px/1.65 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      }
+      main {
+        max-width: 44rem;
+        margin: 0 auto;
+      }
+      h1 {
+        font-size: 1.9rem;
+        line-height: 1.2;
+        margin: 0 0 0.25rem;
+      }
+      h2 {
+        font-size: 1.15rem;
+        margin: 2.5rem 0 0.6rem;
+        padding-top: 1.25rem;
+        border-top: 1px solid var(--rule);
+      }
+      h3 {
+        font-size: 1rem;
+        margin: 1.5rem 0 0.4rem;
+      }
+      p,
+      li {
+        margin: 0.7rem 0;
+      }
+      .lede {
+        font-size: 1.05rem;
+        color: var(--dim);
+        margin-bottom: 2rem;
+      }
+      a {
+        color: var(--link);
+      }
+      a:hover,
+      a:focus-visible {
+        text-decoration-thickness: 2px;
+      }
+      code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.9em;
+        background: var(--panel);
+        border: 1px solid var(--rule);
+        border-radius: 3px;
+        padding: 0.05em 0.35em;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin: 1rem 0;
+        font-size: 0.95rem;
+      }
+      th,
+      td {
+        text-align: left;
+        vertical-align: top;
+        padding: 0.55rem 0.7rem;
+        border-bottom: 1px solid var(--rule);
+      }
+      th {
+        color: var(--dim);
+        font-weight: 600;
+      }
+      .wrap {
+        overflow-x: auto;
+      }
+      .flag {
+        background: var(--flag-bg);
+        border: 1px solid var(--flag-rule);
+        border-radius: 6px;
+        padding: 0.9rem 1.1rem;
+        margin: 1.25rem 0;
+      }
+      .flag p:first-child {
+        margin-top: 0;
+      }
+      .flag p:last-child {
+        margin-bottom: 0;
+      }
+      footer {
+        margin-top: 3rem;
+        padding-top: 1.25rem;
+        border-top: 1px solid var(--rule);
+        color: var(--dim);
+        font-size: 0.9rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Privacy</h1>
+      <p class="lede">
+        What Cimbaloop stores, what it does not, and who can see your songs.
+        <br />
+        Last updated 8 August 2026.
+      </p>
+
+      <h2>The short version</h2>
+      <p>
+        <strong>Cimbaloop does not ask who you are and does not have accounts.</strong> There is no
+        email address, no name, no profile and no password anywhere in it. What the server keeps is
+        the music you make, the times it was saved, and a random id that says which anonymous
+        participant made which edit.
+      </p>
+      <p>
+        The one thing that genuinely matters and is easy to miss:
+        <strong>a link to a song is permission to open and edit it.</strong> Songs are not password
+        protected. Anyone you send a link to can change the music, and so can anyone they send it
+        to.
+      </p>
+
+      <h2>Who you are, as far as this site is concerned</h2>
+      <p>
+        When your browser first talks to the server, the tab you have open makes up a random
+        128-bit number and keeps it in that tab's <code>sessionStorage</code>. It sends that number
+        to the server, and the server turns it into a short id by hashing it. The id is what gets
+        written next to your edits.
+      </p>
+      <p>Three consequences worth being clear about:</p>
+      <ul>
+        <li>
+          <strong>It is gone when you close the tab.</strong> Not when you clear your history, not
+          after thirty days — when the tab closes. Your next visit is a different participant and
+          nothing connects the two.
+        </li>
+        <li>
+          <strong>It cannot be turned back into anything about you</strong>, because it is a hash and
+          because the thing it is a hash of was a random number that never meant anything in the
+          first place.
+        </li>
+        <li>
+          <strong>The name other people see is generated, not chosen.</strong>
+          <em>Zesty otter</em>, <em>brave heron</em> — computed from the id by every participant's
+          own browser. There is no nickname field, and there is no way to send anybody text through
+          this site.
+        </li>
+      </ul>
+
+      <h2>What is stored on the server</h2>
+      <div class="wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>What</th>
+              <th>Why it is there</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>The song itself — the notes, sounds, and settings</td>
+              <td>It is the thing you are making.</td>
+            </tr>
+            <tr>
+              <td>Its name, and when it was created and last changed</td>
+              <td>So a list of songs can be shown and sorted.</td>
+            </tr>
+            <tr>
+              <td>
+                A log of every edit: what changed, when, and the anonymous id that made it
+              </td>
+              <td>
+                It is what lets the history panel say what happened, what lets undo know whose edit
+                was whose, and what makes the song recoverable if the server stops unexpectedly.
+              </td>
+            </tr>
+            <tr>
+              <td>Whether a song is private, and which ids have been given access to it</td>
+              <td>So permissions can be enforced.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        That is the whole database. There is no table of people, because there are no people in it —
+        only songs, edits and ids.
+      </p>
+
+      <h3>What is not stored</h3>
+      <p>
+        No email addresses. No names. No passwords. No IP address logs kept as a record of who
+        visited. No analytics, no advertising identifiers, no tracking pixels, no third-party
+        analytics service of any kind. Nothing is sold, shared or sent to anyone, because there is
+        nothing of the sort to send.
+      </p>
+
+      <h2>What is stored in your own browser</h2>
+      <p>
+        <strong>This site sets no cookies.</strong> It does use your browser's own storage, which
+        never leaves your machine:
+      </p>
+      <ul>
+        <li>
+          <code>sessionStorage</code> — the random number described above. Dies with the tab.
+        </li>
+        <li>
+          <code>localStorage</code> — which server you are connected to, and a copy of the song you
+          currently have open so it comes back instantly when you return.
+        </li>
+        <li>
+          <strong>IndexedDB</strong> — your local library of songs, for working offline.
+        </li>
+      </ul>
+      <p>
+        Clearing site data for this site removes all three. That will also remove any song that only
+        ever existed in your browser, so export anything you want to keep first.
+      </p>
+
+      <h2>Who can see your songs</h2>
+      <p>
+        Every song has an unguessable 64-bit address. Nobody can find one by trying, and songs are
+        not listed anywhere public.
+      </p>
+      <div class="flag">
+        <p>
+          <strong>But an address is a key.</strong> Anyone who has a song's link can open it, edit
+          it, and pass the link on. That is deliberate — it is what makes it possible to say "join
+          me on this" by sending one URL — and it means a link is worth about as much care as the
+          song is.
+        </p>
+        <p>
+          Treat this site as somewhere to make music with people you have chosen to share a link
+          with, not as somewhere to keep something confidential.
+        </p>
+      </div>
+
+      <h2>Other services your browser contacts</h2>
+      <p>
+        The drum and instrument samples are not hosted here. They are the
+        <strong>Dirt-Samples</strong> collection, fetched by your browser from
+        <strong>GitHub</strong> (<code>raw.githubusercontent.com</code>) the first time each sound
+        plays. That request necessarily tells GitHub your IP address and that you asked for that
+        file, and it is governed by
+        <a href="https://docs.github.com/en/site-policy/privacy-policies/github-privacy-statement"
+          >GitHub's privacy statement</a
+        >, not by this one.
+      </p>
+      <p>
+        Nothing else is contacted. There is no CDN, no font service, no embedded video or social
+        widget, and no analytics endpoint.
+      </p>
+
+      <h2>Signing in</h2>
+      <div class="flag">
+        <p>
+          <strong>Not available yet.</strong> There is currently no way to sign in to Cimbaloop, and
+          this section describes what will happen when there is. It is written down in advance so
+          that the design is on the record before the code exists rather than after.
+        </p>
+      </div>
+      <p>
+        Signing in with Google will buy exactly one thing: <strong>your songs stay yours</strong>
+        beyond the life of a browser tab, so you can come back tomorrow and still own what you made.
+        It will not add a profile, an avatar or a chosen name — the generated two-word name stays.
+      </p>
+      <p>When it arrives, the intended design is:</p>
+      <ul>
+        <li>
+          Google confirms to this site that you are the same person as last time, and provides your
+          Google account's internal identifier, your email address and your name.
+        </li>
+        <li>
+          <strong>Only the internal identifier is used, and it is hashed before it is stored.</strong>
+          Your email address and your name are discarded and never written down. What ends up in the
+          database is a short id of exactly the same shape as an anonymous one.
+        </li>
+        <li>
+          The consequence, which is a real limitation and not a detail: because no email address is
+          kept, <strong>you cannot invite somebody by typing their email address.</strong>
+          Invitations will be links you send.
+        </li>
+      </ul>
+      <p>
+        Signing out, or never signing in, will remain a fully supported way to use the site rather
+        than a degraded one.
+      </p>
+
+      <h2>Keeping and deleting things</h2>
+      <p>
+        Songs are kept until somebody deletes them. Deleting a song removes it and its permissions;
+        its edit log goes with it.
+      </p>
+      <p>
+        Backups of the database are taken daily and kept for thirty days, so a deleted song may
+        persist in a backup for up to that long before ageing out.
+      </p>
+      <p>
+        Because there is no account, there is no "delete my data" that could be honoured by
+        identifying you — there is nothing filed under you to find. What you can do is delete the
+        songs, which is the data.
+      </p>
+
+      <h2>Children</h2>
+      <p>
+        Cimbaloop collects no personal information, so it can be used without an account and without
+        anybody providing any. If sign-in is added, it will remain optional for exactly this reason:
+        the anonymous mode is the default, not the fallback.
+      </p>
+
+      <h2>Where this runs</h2>
+      <p>
+        On a single server rented from a hosting provider, operated privately. It is not a company
+        product, there is no team, and there are no third-party processors beyond the host itself
+        and the GitHub request described above.
+      </p>
+
+      <h2>Changes</h2>
+      <p>
+        If what is collected changes, this page changes with it and the date at the top moves. The
+        page is generated from the same source tree as the site itself, and the claims on it are
+        checked against the code by the project's test suite, so it cannot quietly fall out of date
+        while the software moves on.
+      </p>
+
+      <h2>Contact</h2>
+      <p>
+        Questions about any of this: <a href="mailto:privacy@cimbaloop.com">privacy@cimbaloop.com</a>.
+      </p>
+
+      <footer>
+        <p><a href="/">← Back to Cimbaloop</a></p>
+      </footer>
+    </main>
+  </body>
+</html>

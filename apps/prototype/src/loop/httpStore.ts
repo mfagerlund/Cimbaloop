@@ -154,6 +154,103 @@ export async function serverHistory(
   }
 }
 
+/**
+ * Who may do what to one project — `GET`/`PUT /api/projects/:id/access`.
+ *
+ * ❗**Not a `ProjectStore` method, for the same reason `serverHistory` is not**: `store-contract.ts`
+ * runs one suite over four adapters and three of them have no notion of an actor, let alone a
+ * permission. R1's boundary is *documents*; this is the relay's own surface.
+ */
+export type AccessRole = 'owner' | 'custodian' | 'editor' | 'viewer' | 'visitor' | 'stranger' | 'unauthenticated';
+export type AccessAction = 'read' | 'edit' | 'write' | 'delete' | 'grant' | 'list';
+export type AccessGrant = 'editor' | 'viewer';
+
+export interface AccessState {
+  role: AccessRole;
+  visibility: 'link' | 'private';
+  /** Whether anybody owns it. A song from before ownership existed is nobody's — see `access.ts`. */
+  owned: boolean;
+  /**
+   * ❗**The caller's row of the matrix, as the server evaluated it.** Never recomputed here. A second
+   * copy of the matrix in the client is one nobody re-runs `access.test.ts` against, and it would be
+   * the copy deciding which buttons a person sees.
+   */
+  can: Record<AccessAction, boolean>;
+  /** Actor id → role. **Absent unless the caller may `grant`** — it is a roster, not a status. */
+  grants: Record<string, AccessGrant> | null;
+}
+
+const ROLES = new Set<string>([
+  'owner', 'custodian', 'editor', 'viewer', 'visitor', 'stranger', 'unauthenticated',
+]);
+const ACTIONS: readonly AccessAction[] = ['read', 'edit', 'write', 'delete', 'grant', 'list'];
+
+/**
+ * ❗Shaped, not trusted — `storage.ts`'s opening paragraph applies to a permission answer more than
+ * to anything else here. An unreadable field becomes the **closed** value (`can: false`,
+ * `private`), because the failure mode of guessing generously is a control drawn as available over
+ * an action the server will refuse.
+ */
+function shapeAccess(body: unknown): AccessState {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const raw = (b['can'] ?? {}) as Record<string, unknown>;
+  const can = Object.fromEntries(ACTIONS.map((a) => [a, raw[a] === true])) as Record<AccessAction, boolean>;
+  const grants: Record<string, AccessGrant> = {};
+  const given = b['grants'];
+  if (typeof given === 'object' && given !== null && !Array.isArray(given)) {
+    for (const [id, role] of Object.entries(given as Record<string, unknown>)) {
+      if (role === 'editor' || role === 'viewer') grants[id] = role;
+    }
+  }
+  return {
+    role: ROLES.has(b['role'] as string) ? (b['role'] as AccessRole) : 'stranger',
+    visibility: b['visibility'] === 'link' ? 'link' : 'private',
+    owned: b['owned'] === true,
+    can,
+    grants: given === undefined ? null : grants,
+  };
+}
+
+export async function serverAccess(opts: HttpStoreOptions, projectId: string): Promise<Outcome<AccessState>> {
+  const { call, headers, failed, unreachable } = requester(opts);
+  try {
+    const res = await call(`/api/projects/${encodeURIComponent(projectId)}/access`, { headers: headers() });
+    if (!res.ok) return failed(res);
+    return { ok: true, value: shapeAccess(await res.json()) };
+  } catch (e) {
+    return unreachable(e);
+  }
+}
+
+/**
+ * Change visibility, or hand out and take back roles.
+ *
+ * ❗**A revocation is `null`, not an omission.** Sending the grants you want to *keep* would make
+ * every change a whole-roster replacement, so two people revoking different actors at once would
+ * each undo the other's — and the one who lost would have no way to tell. A patch of the entries
+ * that changed says exactly what was meant.
+ */
+export async function changeAccess(
+  opts: HttpStoreOptions,
+  projectId: string,
+  patch: { visibility?: 'link' | 'private'; grants?: Record<string, AccessGrant | null> },
+): Promise<Outcome<AccessState>> {
+  const { call, headers, failed, unreachable } = requester(opts);
+  try {
+    const res = await call(`/api/projects/${encodeURIComponent(projectId)}/access`, {
+      method: 'PUT',
+      headers: headers({ 'content-type': 'application/json' }),
+      body: JSON.stringify(patch),
+    });
+    if (!res.ok) return failed(res);
+    // ❗The `PUT` answers only `{visibility, grants}` — it does not re-evaluate the caller's role, and
+    // it must not be read as if it had. Shaping it alone would silently report `can` as all-false.
+    return serverAccess(opts, projectId);
+  } catch (e) {
+    return unreachable(e);
+  }
+}
+
 export function httpStore(opts: HttpStoreOptions): ProjectStore {
   const { call, headers, failed, unreachable } = requester(opts);
   let closed = false;

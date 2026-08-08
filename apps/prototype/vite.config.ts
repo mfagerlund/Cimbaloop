@@ -69,6 +69,12 @@ export default defineConfig({
         index: resolve(here, 'index.html'),
         board: resolve(here, 'board.html'),
         soak: resolve(here, 'soak.html'),
+        // ❗**A policy page is a build input or it is a promise nobody serves.** Google requires the
+        // privacy policy at a real URL reachable from the home page, so it has to survive `vite
+        // build` — left out of this list it exists in the repo, renders in dev, and is simply absent
+        // from the deployed site. It carries no script and imports nothing, which is deliberate:
+        // see the comment at the top of the file.
+        privacy: resolve(here, 'privacy.html'),
       },
     },
   },

@@ -1,0 +1,11 @@
+# Reachable by address, not advertised — the same posture the app takes toward songs.
+#
+# The scope guardrail is about outside *contributions*, which a website does not create, so
+# deploying is not a breach of it. What a public address does create is attention, and the
+# proportionate answer is to not be indexed rather than to not exist.
+#
+# Note this is a request, honoured by well-behaved crawlers and by nothing else. It is not
+# access control and is not doing the work of any.
+
+User-agent: *
+Disallow: /
