@@ -114,3 +114,48 @@ describe('who is allowed to ask', () => {
     expect(h['vary']).toBe('Origin');
   });
 });
+
+/**
+ * The other thing a browser found that the suite could not — reported from a running editor as
+ * *"somebody is editing this song — send commands, not documents"*, with no way forward.
+ *
+ * ❗**Two browsers booting into the same unwritten project both try to create it.** A join for a
+ * project the server has never seen answers `missing`, and `App` answers that by writing the song and
+ * rejoining. Run twice at once, the first write wins and **opens a room**; the second is refused by
+ * `writeUnlessLive` with a 409 — refused *because the thing it wanted has happened*. Classified as
+ * `failed` it became a permanent banner (`setError` only ever sets) describing a race nobody ran.
+ *
+ * So the 409 is its own `StoreFault`, and this pins the wire fact the client's recovery rests on:
+ * the refusal is a 409, and it arrives only once a room is actually live.
+ */
+describe('a whole-document write against a live room', () => {
+  test('🛑 is a 409, so a client can tell it from a real failure', async () => {
+    const { httpStore } = await import('../../prototype/src/loop/httpStore.ts');
+    const { starterSong } = await import('./core.ts');
+    const { io } = await import('socket.io-client');
+    const url = await serve();
+    const store = httpStore({ url, timeoutMs: 4_000 });
+
+    const song = { ...starterSong(), name: 'contested' };
+    // Nobody is in the room yet, so the creating write is the one that succeeds.
+    expect((await store.write(song, '2026-08-08T10:00:00.000Z')).ok).toBe(true);
+
+    // Somebody joins, which is what makes the room live.
+    const socket = io(url, { transports: ['websocket'], forceNew: true, auth: { actor: 'a'.repeat(32) } });
+    await new Promise<void>((resolve, reject) => {
+      socket.on('connect_error', reject);
+      socket.emit('join', { projectId: song.projectId, afterSequence: 0 }, () => resolve());
+    });
+
+    try {
+      const again = await store.write({ ...song, name: 'clobbered' }, '2026-08-08T10:00:01.000Z');
+      expect(again.ok, 'a document write must not land underneath a live room').toBe(false);
+      expect(
+        again.ok ? null : again.fault,
+        'the adoption path keys its retry on this fault — see App.tsx and StoreFault',
+      ).toBe('live');
+    } finally {
+      socket.close();
+    }
+  });
+});

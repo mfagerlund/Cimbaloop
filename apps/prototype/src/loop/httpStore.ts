@@ -106,6 +106,12 @@ function requester(opts: HttpStoreOptions) {
       // this song is too big for where it is going.
       return { ok: false, fault: 'quota', error: said ?? 'that song is too large to store' };
     }
+    if (res.status === 409) {
+      // ❗**A room is open on this project, so a whole-document write is refused** — `writeUnlessLive`.
+      // Its own fault, because the caller that meets it most is the adoption path, and there it means
+      // the project exists now: the goal, reached by somebody else. See `StoreFault`.
+      return { ok: false, fault: 'live', error: said ?? 'somebody is editing this song' };
+    }
     return { ok: false, fault: 'failed', error: said ?? `the server said ${res.status}` };
   };
 

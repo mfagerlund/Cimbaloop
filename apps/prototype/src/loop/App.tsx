@@ -327,7 +327,15 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
       return;
     }
     void save(mine, new Date().toISOString()).then((written) => {
-      if (live && written !== null) retry();
+      if (!live) return;
+      // ❗**A `live` refusal is a reason to rejoin, not a reason to stop.** Two browsers booting into
+      // the same unwritten project both get `missing` and both try to create it; the second one's
+      // write is refused *because the first one succeeded and is now in the room*. That is the state
+      // this effect was trying to reach, so the loser retries exactly as the winner does — and does
+      // it silently, because "somebody is editing this song — send commands, not documents" is true,
+      // unactionable, and describes a race nobody ran on purpose. Reported, it was also permanent:
+      // `setError` only ever sets.
+      if (written.ok || written.fault === 'live') retry();
     });
     return () => {
       live = false;
@@ -1361,7 +1369,15 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
             if (id === song.projectId) command({ kind: 'song.update', patch: { name } });
             else {
               void library.read(id).then((found) => {
-                if (found !== null) void library.save(renameProject(found, name), new Date().toISOString());
+                if (found === null) return;
+                void library.save(renameProject(found, name), new Date().toISOString()).then((out) => {
+                  // ❗`save` does not banner a `live` refusal — see `useLibrary`. Here it is terminal
+                  // and worth a sentence: the rename did not happen, and a decline nobody drew is
+                  // indistinguishable from a broken button.
+                  if (!out.ok && out.fault === 'live') {
+                    setError(`“${found.name}” is open in a room — rename it from there`);
+                  }
+                });
               });
             }
           }}

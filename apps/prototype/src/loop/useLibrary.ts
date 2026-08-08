@@ -50,7 +50,7 @@ export interface Library {
   dismiss: () => void;
   refresh: () => void;
   read: (projectId: ProjectId) => Promise<Song | null>;
-  save: (song: Song, at: string) => Promise<Song | null>;
+  save: (song: Song, at: string) => Promise<Outcome<Song>>;
   duplicate: (song: Song, at: string, name?: string) => Promise<Song | null>;
   remove: (projectId: ProjectId) => Promise<void>;
   /** Every song on the shelf as one file's text, or `null` if the store could not answer. */
@@ -212,10 +212,22 @@ export function useLibrary({
    * a real teardown is not a safety net; it is an extra way to fail.**
    */
 
+  /**
+   * ❗**Returns the outcome, not `Song | null`, because one failure is the caller's to interpret.**
+   * A `live` refusal (the server declining a whole-document write to a project somebody has open —
+   * `StoreFault`) is close to *success* for the adoption path and terminal for a rename, and a
+   * flattened `null` cannot tell them apart.
+   *
+   * ❗**And `live` is deliberately not reported here.** `setError` only ever sets, so a banner raised
+   * for a refusal the caller is about to recover from is one nobody can take back — the same
+   * write-only-reporter trap as the `missing` join. Whoever meets a `live` decides whether it is
+   * worth a sentence.
+   */
   const save = useCallback(
-    async (song: Song, at: string): Promise<Song | null> => {
+    async (song: Song, at: string): Promise<Outcome<Song>> => {
       const out = await store.write(song, at);
-      if (!report(out)) return null;
+      if (!out.ok && out.fault === 'live') return out;
+      if (!report(out)) return out;
       // ❗Refresh the *summary* rather than the list: a save happens once a second while editing, and
       // re-listing the whole store on each one is the shape of work this app has repeatedly had to
       // take off the scheduler's thread. The row is derivable from what was just written.
@@ -230,7 +242,7 @@ export function useLibrary({
         const rest = prev.filter((r) => r.projectId !== row.projectId);
         return [row, ...rest];
       });
-      return out.value;
+      return out;
     },
     [store, report],
   );

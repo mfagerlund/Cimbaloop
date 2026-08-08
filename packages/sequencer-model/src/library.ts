@@ -37,13 +37,23 @@ export interface SongSummary {
 }
 
 /**
- * A failure, classified — because the three kinds want three different sentences.
+ * A failure, classified — because the kinds want different sentences, and one of them is not a
+ * failure at all.
  *
  * `quota` is the player's to fix (delete something, or export it). `unavailable` is the browser's
  * (private mode, a blocked origin, storage switched off) and the editor still works, it just cannot
  * remember. `failed` is ours and deserves the raw message.
+ *
+ * ❗**`live` is the odd one, and it is the reason this union grew.** Only a networked store can
+ * produce it: the server refuses a whole-document write to a project somebody has open in a room,
+ * because a document write and a live room are two mutually exclusive ways to change a song
+ * (`store.ts`, `writeUnlessLive`). It is classified apart from `failed` because **the caller that
+ * cares is the one adopting a project, and for it this outcome is close to success** — the write was
+ * refused *because the project now exists and is being edited*, which is the state the adoption was
+ * trying to reach. Reported as `failed` it read as "somebody is editing this song — send commands,
+ * not documents", which is true, unactionable, and describes a race the player did not run.
  */
-export type StoreFault = 'quota' | 'unavailable' | 'failed';
+export type StoreFault = 'quota' | 'unavailable' | 'failed' | 'live';
 
 export type Outcome<T> =
   | { ok: true; value: T }
