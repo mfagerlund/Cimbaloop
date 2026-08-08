@@ -236,10 +236,11 @@
 
       <h3>What is not stored</h3>
       <p>
-        No email addresses. No names. No passwords. No IP address logs kept as a record of who
-        visited. No analytics, no advertising identifiers, no tracking pixels, no third-party
-        analytics service of any kind. Nothing is sold, shared or sent to anyone, because there is
-        nothing of the sort to send.
+        <strong>While there is no way to sign in</strong> — which is the case today — there are no
+        email addresses and no names here at all. In every configuration, signed in or not: no
+        passwords, no IP address logs kept as a record of who visited, no analytics, no advertising
+        identifiers, no tracking pixels, and no third-party analytics service of any kind. Nothing
+        is sold or shared with anyone.
       </p>
 
       <h2>What is stored in your own browser</h2>
@@ -307,30 +308,68 @@
         </p>
       </div>
       <p>
-        Signing in with Google will buy exactly one thing: <strong>your songs stay yours</strong>
-        beyond the life of a browser tab, so you can come back tomorrow and still own what you made.
-        It will not add a profile, an avatar or a chosen name — the generated two-word name stays.
+        Signing in with Google will let you <strong>own what you make</strong> — your songs stay
+        yours beyond the life of a browser tab, you decide whether each one is private, shared by
+        link or published, and published songs can carry your name and a licence you choose.
       </p>
-      <p>When it arrives, the intended design is:</p>
-      <ul>
-        <li>
-          Google confirms to this site that you are the same person as last time, and provides your
-          Google account's internal identifier, your email address and your name.
-        </li>
-        <li>
-          <strong>Only the internal identifier is used, and it is hashed before it is stored.</strong>
-          Your email address and your name are discarded and never written down. What ends up in the
-          database is a short id of exactly the same shape as an anonymous one.
-        </li>
-        <li>
-          The consequence, which is a real limitation and not a detail: because no email address is
-          kept, <strong>you cannot invite somebody by typing their email address.</strong>
-          Invitations will be links you send.
-        </li>
-      </ul>
+      <p>When it arrives, this is what will be stored about you:</p>
+      <div class="wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>What</th>
+              <th>Why</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>An identifier for your Google account</td>
+              <td>
+                So that signing in tomorrow reaches the same songs. It is derived from the account
+                id Google provides, not from your email address.
+              </td>
+            </tr>
+            <tr>
+              <td>Your name, as Google gives it</td>
+              <td>
+                So a published song can say who made it, and so collaborators see a real name rather
+                than a generated one. You will be able to change it.
+              </td>
+            </tr>
+            <tr>
+              <td>Your email address</td>
+              <td>
+                So somebody can invite you to a song by addressing it to you, and so you can be
+                reached about your own account. It will not be shown to other users, and it will not
+                be used to send anything you did not ask for.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
       <p>
-        Signing out, or never signing in, will remain a fully supported way to use the site rather
-        than a degraded one.
+        That is the whole of it: no password (Google handles that and this site never sees one), no
+        profile picture, no contact list, no access to anything else in your Google account. The
+        permissions requested are the minimum three — confirm who you are, your email address, and
+        your basic profile.
+      </p>
+      <p>
+        <strong>Signing out, or never signing in, will remain fully supported rather than a degraded
+        mode.</strong> Anonymous use is what the site does today and it is not going away. What you
+        give up by staying anonymous is durability and attribution — nobody can take your songs away
+        from you, because nothing knew they were yours in the first place.
+      </p>
+      <p class="modal__aside">
+        Deleting your account will delete your name, your email address and your account identifier.
+        You will be asked what should happen to songs you own.
+      </p>
+
+      <h3>Classrooms</h3>
+      <p>
+        A school or a group that wants no accounts at all can run its own copy of Cimbaloop with
+        sign-in <strong>switched off at the server</strong>. Everyone is then anonymous, there is no
+        way to sign in, and no personal information exists to be collected — which is a different and
+        stronger statement than promising not to look at it.
       </p>
 
       <h2>Keeping and deleting things</h2>
@@ -343,9 +382,11 @@
         persist in a backup for up to that long before ageing out.
       </p>
       <p>
-        Because there is no account, there is no "delete my data" that could be honoured by
-        identifying you — there is nothing filed under you to find. What you can do is delete the
-        songs, which is the data.
+        <strong>While there are no accounts</strong> — today — there is no "delete my data" that
+        could be honoured by identifying you, because there is nothing filed under you to find. What
+        you can do is delete the songs, which is the data. Once signing in exists, deleting your
+        account will be a thing you can do from the site, and it will remove what the table above
+        lists.
       </p>
 
       <h2>Children</h2>

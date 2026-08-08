@@ -228,10 +228,50 @@ describe('the sign-in section is marked unbuilt, and must stop being so when it 
     }
   });
 
-  it('commits to discarding the email address, which is the decision worth pinning', () => {
-    // If this sentence ever has to come out, that is a product decision that needs making
-    // deliberately — it is what makes invitations links rather than email addresses.
-    expect(POLICY).toMatch(/email address and your name are discarded/i);
+  it('the About modal stops claiming there are no accounts, on the same trigger', () => {
+    // ❗**Its own test, deliberately, rather than a second assertion inside the one above.** Behind
+    // the same `if` it could never fail while the first assertion held, and a guard that cannot be
+    // reached reads as coverage without being any. About.tsx is the surface people actually read —
+    // "There are no accounts, and nothing here asks who you are" is true today and false the day
+    // sign-in ships, and nothing about shipping sign-in would draw an eye to it.
+    const built = SIGN_IN.test(clientSources()) || SIGN_IN.test(read('../../../server/src/actor.ts'));
+    if (built) {
+      expect(ABOUT, 'sign-in exists — About.tsx still says there are no accounts').not.toMatch(
+        /There are no accounts/i,
+      );
+    } else {
+      expect(ABOUT).toMatch(/There are no accounts/i);
+    }
+  });
+
+  it('names every thing an account will store, so adding a fourth is a visible edit', () => {
+    // ❗**Settled 2026-08-08, and the previous answer was mine rather than the owner's.** An
+    // earlier version of this page committed to hashing the Google `sub` and discarding the name
+    // and email — which quietly ruled out attribution on a published song and invitation by
+    // address, i.e. most of what a publishing platform is. It was written as a recommendation
+    // needing a decision and then shipped as though decided. The decision, taken properly, is
+    // name + email.
+    for (const claim of [/account identifier/i, /Your name, as Google gives it/i, /Your email address/i]) {
+      expect(POLICY).toMatch(claim);
+    }
+    // The negative half: no password ever reaches this server, and nothing else is taken.
+    expect(POLICY).toMatch(/never sees one/i);
+  });
+
+  it('states the classroom answer, because it is what makes anonymous a mode and not a compromise', () => {
+    // The school case used to be the *foundation* — anonymous-first was chosen to avoid the
+    // under-13 question, and that hardened into a constraint on the whole product. It is a
+    // deployment switch now, and saying so on the page is what stops it drifting back.
+    expect(POLICY).toMatch(/switched off at the server/i);
+  });
+
+  it('scopes the "nothing is stored" claims to the signed-out world', () => {
+    // ❗**The sentence that would become a lie without anybody editing it.** "No email addresses.
+    // No names." is true today and false the day sign-in ships, and nothing about shipping sign-in
+    // would draw anyone's eye to a paragraph three sections earlier. Scoped, it stays true in both
+    // states — so this asserts the qualifier, not the claim.
+    expect(POLICY).toMatch(/While there is no way to sign in/i);
+    expect(POLICY).toMatch(/While there are no accounts/i);
   });
 });
 
