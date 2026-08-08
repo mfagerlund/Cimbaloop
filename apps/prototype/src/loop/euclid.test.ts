@@ -17,7 +17,7 @@ import type { MiniTree } from '@cimbaloop/loopgraph/ir';
 import { call, chain, doc, layer, m, num, step } from '@cimbaloop/loopgraph/build';
 import { evalDoc } from '@cimbaloop/loopgraph/eval';
 import { FULL_VOCABULARY, core, makeRuntime } from '../runtime.ts';
-import { euclidOnsets } from './euclid.ts';
+import { euclidOnsets } from '@cimbaloop/sequencer-model/euclid';
 
 interface QueryHap {
   whole?: { begin: { valueOf(): number } };
@@ -125,62 +125,7 @@ describe('euclidOnsets agrees with the engine', () => {
   });
 });
 
-describe('the edit core no longer reaches the engine', () => {
-  /**
-   * ❗The point of the whole exercise, asserted rather than described. A source scan, because the
-   * alternative — importing these modules in a Strudel-free environment — is what the vitest alias
-   * config exists to prevent, so it cannot be tested from inside vitest.
-   */
-  test('nothing in the command path imports Strudel — transitively, from the roots', async () => {
-    const { readFileSync } = await import('node:fs');
-    const { fileURLToPath } = await import('node:url');
-    const here = new URL('./', import.meta.url);
-
-    // ❗The closure, not a list of files. Checking seven named modules would have proved nothing
-    // about the eighth one a future import reaches — and `euclid.ts` was itself reached *through*
-    // `model.ts`, two hops from anything anyone was looking at.
-    const seen = new Set<string>();
-    const bad: string[] = [];
-    const walk = (file: string, via: readonly string[]): void => {
-      if (seen.has(file)) return;
-      seen.add(file);
-      const src = readFileSync(fileURLToPath(new URL(file, here)), 'utf8')
-        .replace(/\/\*[\s\S]*?\*\//g, ' ')
-        .replace(/^\s*\/\/.*$/gm, ' ');
-      for (const m of src.matchAll(/^\s*import\s+(?!type\s)[^;]*?from\s*'([^']+)'/gm)) {
-        const from = m[1]!;
-        if (/@strudel|superdough/.test(from) || /\.\.\/(runtime|engine|audio)\.ts$/.test(from)) {
-          bad.push(`${[...via, file].join(' → ')} → ${from}`);
-        } else if (from.startsWith('./')) {
-          walk(from.slice(2), [...via, file]);
-        }
-      }
-    };
-    for (const root of ['commands.ts', 'authority.ts', 'replica.ts', 'events.ts']) walk(root, []);
-
-    expect(seen.size, 'the walk did not reach the model, so it proves nothing').toBeGreaterThan(5);
-    expect(bad, 'the edit core links AGPL code, so an R4 server would too').toEqual([]);
-  });
-
-  /**
-   * ❗**The scan above is an argument; this is the proof.** It spawns a real `node` — no vitest, no
-   * alias, no bundler — and executes a `row.spread`, the one command that used to reach the engine.
-   * A stray `@strudel/*` anywhere in the closure fails there immediately with the `@kabelsalat/web`
-   * `SalatRepl` error `CLAUDE.md` documents, and *cannot* fail inside vitest, because the alias in
-   * `vitest.config.ts` exists precisely to make it work.
-   *
-   * It is worth the second or so it costs: this is the single fact R4's server rests on, and the
-   * only way to hold it is to keep running it.
-   */
-  test('and it actually runs there — a real node process, no alias', async () => {
-    const { execFileSync } = await import('node:child_process');
-    const { fileURLToPath } = await import('node:url');
-    const probe = fileURLToPath(new URL('./node-probe.mts', import.meta.url));
-    const out = execFileSync(process.execPath, ['--experimental-strip-types', probe], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    expect(out).toContain('euclid 3/8 → x..x..x.');
-    expect(out).toContain('OK — the edit core runs in plain Node');
-  }, 30_000);
-});
+// ❗The other half of D20's guarantee — that nothing in the edit core links the engine at all —
+// moved to `packages/sequencer-model/src/boundary.test.ts` when D21 made the core a package. It
+// belongs with the thing it constrains: a boundary test left behind in the app protects nothing the
+// day the package travels without it.

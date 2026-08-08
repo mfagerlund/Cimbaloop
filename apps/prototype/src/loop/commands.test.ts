@@ -22,8 +22,18 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 
-const HERE = new URL('./', import.meta.url);
-const read = (name: string): string => readFileSync(fileURLToPath(new URL(name, HERE)), 'utf8');
+/**
+ * Two roots, because D21 moved the model out and the surface stayed.
+ *
+ * ❗Kept as two named readers rather than one that guesses from the extension: this gate's whole
+ * argument is that the forbidden set is *enumerated from the model*, so which file each side reads
+ * has to be legible. When the paths went stale on the move, four tests here went red at once — which
+ * is the right failure, and the reason they are not written as "scan whatever is in this directory".
+ */
+const UI_DIR = new URL('./', import.meta.url);
+const MODEL_DIR = new URL('../../../../packages/sequencer-model/src/', import.meta.url);
+const readUi = (name: string): string => readFileSync(fileURLToPath(new URL(name, UI_DIR)), 'utf8');
+const readModel = (name: string): string => readFileSync(fileURLToPath(new URL(name, MODEL_DIR)), 'utf8');
 
 /**
  * Comments out, and **string and template literals blanked**, because a rejection message may
@@ -80,7 +90,7 @@ function exportedFunctions(src: string): Map<string, string> {
 function mutators(): Set<string> {
   const out = new Set<string>();
   for (const file of ['model.ts', 'song.ts']) {
-    for (const [name, ret] of exportedFunctions(read(file))) {
+    for (const [name, ret] of exportedFunctions(readModel(file))) {
       if (ret === 'Loop' || ret === 'Song') out.add(name);
     }
   }
@@ -124,7 +134,7 @@ describe('§6.3 — the completeness gate', () => {
     const forbidden = [...mutators()].filter((n) => ALLOWED[n] === undefined);
     const escapes: string[] = [];
     for (const file of UI) {
-      const body = strip(read(file));
+      const body = strip(readUi(file));
       for (const name of forbidden) {
         // A call, not a mention: `onPaint` and `repaint` must not match `paint`.
         const at = [...body.matchAll(new RegExp(String.raw`(?<![\w.$])${name}\s*\(`, 'g'))];
@@ -145,7 +155,7 @@ describe('§6.3 — the completeness gate', () => {
    */
   test('every exported arrow says what it returns, or the scan cannot classify it', () => {
     for (const file of ['model.ts', 'song.ts']) {
-      const body = strip(read(file));
+      const body = strip(readModel(file));
       const bare = [...body.matchAll(/export const (\w+)\s*=\s*(?:\(([\s\S]*?)\)|\w+)\s*=>/g)]
         .filter((m) => !/\)\s*:\s*[\w<>[\]| ]+\s*=>/.test(m[0]))
         .map((m) => m[1]!);
@@ -169,7 +179,7 @@ describe('§6.3 — the completeness gate', () => {
    */
   test('no state updater mints a seed', () => {
     for (const file of UI) {
-      const body = strip(read(file));
+      const body = strip(readUi(file));
       for (const m of body.matchAll(/set[A-Z]\w*\(\s*\((\w*)\)\s*=>/g)) {
         // The updater's body, to its balanced close — good enough on this codebase's formatting,
         // and the assertion below fails loudly if the slice is wrong rather than passing quietly.
@@ -184,7 +194,10 @@ describe('§6.3 — the completeness gate', () => {
   });
 
   test('every allow-list entry names a real export and gives a reason', () => {
-    const all = new Set([...exportedFunctions(read('model.ts')).keys(), ...exportedFunctions(read('song.ts')).keys()]);
+    const all = new Set([
+      ...exportedFunctions(readModel('model.ts')).keys(),
+      ...exportedFunctions(readModel('song.ts')).keys(),
+    ]);
     for (const [name, why] of Object.entries(ALLOWED)) {
       // `applyCommand` is allowed ahead of existing, so that the conversion commit does not have to
       // edit this file. Everything else must be real, or the allow-list is hiding a rename.

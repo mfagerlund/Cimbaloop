@@ -154,7 +154,12 @@ describe('the surface says track, the code says row', () => {
    * something else.
    */
   test('the model kept its own word', () => {
-    const model = readFileSync(fileURLToPath(new URL('./model.ts', HERE)), 'utf8');
+    // D21 moved the model into `packages/sequencer-model`; the surface it is read against did not
+    // move, which is why this file did not.
+    const model = readFileSync(
+      fileURLToPath(new URL('../../../../packages/sequencer-model/src/model.ts', HERE)),
+      'utf8',
+    );
     expect(model, 'the IR word').toContain('export interface Row');
     expect(model, 'rows are what a Loop holds').toMatch(/rows:\s*Row\[\]/);
   });

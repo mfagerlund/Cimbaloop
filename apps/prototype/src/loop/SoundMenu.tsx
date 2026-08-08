@@ -44,7 +44,7 @@ import {
   sampleFile,
   soundHint,
   variantCount,
-} from './samples.ts';
+} from '@cimbaloop/sequencer-model/samples';
 import {
   COMMON_MELODIC,
   type Key,
@@ -54,8 +54,8 @@ import {
   melodicHint,
   melodicVariantCount,
   rootMidi,
-} from './instruments.ts';
-import { type Row, cutoffNow } from './model.ts';
+} from '@cimbaloop/sequencer-model/instruments';
+import { type Row, cutoffNow } from '@cimbaloop/sequencer-model/model';
 
 /**
  * Floor on the gap between two auditions.

@@ -19,12 +19,12 @@
  * and the second asserts the document.
  */
 import { describe, expect, test, vi } from 'vitest';
-import type { CommandEnvelope, EventEnvelope, Rejection } from './authority.ts';
-import { decide } from './authority.ts';
-import { dragKey } from './commands.ts';
-import { evolve } from './events.ts';
+import type { CommandEnvelope, EventEnvelope, Rejection } from '@cimbaloop/sequencer-model/authority';
+import { decide } from '@cimbaloop/sequencer-model/authority';
+import { dragKey } from '@cimbaloop/sequencer-model/commands';
+import { evolve } from '@cimbaloop/sequencer-model/events';
 import { CollabSession, DRAG_MS } from './session.ts';
-import { type Song, starterSong } from './song.ts';
+import { type Song, starterSong } from '@cimbaloop/sequencer-model/song';
 import type { CollaborationTransport, InitialSync } from './transport.ts';
 
 const AT = '2026-08-07T10:00:00.000Z';

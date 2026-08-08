@@ -12,8 +12,8 @@
  */
 import { afterEach, describe, expect, test } from 'vitest';
 import { httpStore } from '../../prototype/src/loop/httpStore.ts';
-import { runStoreContract, AT, named } from '../../prototype/src/loop/store-contract.ts';
-import type { ProjectStore } from '../../prototype/src/loop/library.ts';
+import { runStoreContract, AT, named } from '@cimbaloop/sequencer-model/store-contract';
+import type { ProjectStore } from '@cimbaloop/sequencer-model/library';
 import { type Cimbaloop, createCimbaloop } from './app.ts';
 
 const running: Cimbaloop[] = [];

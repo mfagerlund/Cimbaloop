@@ -515,16 +515,23 @@ everything built here sits on it.
   - ~~❗**Today a client may assert any `actor_id`.**~~ ✅ Closed 2026-08-08 by the above. The
     permission matrix is no longer waiting on a way to know who anybody is.
 
-- ❗**Decide where the package boundary falls, first.** R3 deferred `packages/sequencer-model` with
-  its enabler proved (the edit core links no AGPL code and boots in plain Node) and one question
-  open: `model.test.ts` and `song.test.ts` verify against the engine, the engine is the app's
-  `runtime.ts`, and `runtime.ts` also holds `FULL_VOCABULARY`. Whether the vocabulary is part of the
-  model or part of the host is the decision; the file move follows from it.
+- ~~❗**Decide where the package boundary falls, first.**~~ ✅ **D21, 2026-08-08.** The vocabulary is
+  the **host's** — `FULL_VOCABULARY` binds `core.s`, `core.fast`, `scale`, so it *is* the engine
+  binding, and in the model it would put AGPL inside the package a server links. The licence decided
+  it; nothing else needed weighing. `packages/sequencer-model` is the 14-file edit core, `apps/server`
+  now depends on the package rather than on `../../prototype/src/`, and **every test stayed in the
+  app** except `boundary.test.ts` — the split line would otherwise have been "does this test happen to
+  need a fixture", and the fixtures are the engine, the corpus, IndexedDB and the app's presets.
+  ❗**The measured half:** a workspace `package.json` is **not** a link boundary — npm hoists, so
+  `@strudel/core` resolves from inside `packages/loopgraph`, which does not depend on it. The
+  guarantee is still the scan plus the plain-Node probe; what the move buys is that the scan now
+  **enumerates a directory** instead of traversing from four roots, and that deploying the relay no
+  longer ships the editor's source.
 - ❗**The licence question is now load-bearing and is no longer D6's to park.** Every `@strudel/*`
   package and `superdough` are AGPL-3.0-or-later. Client-side distribution is what D6 deferred;
   a server linking them engages §13's network clause, which is a different obligation and did not
   exist when D6 was written. R3 removed the last such edge from the edit core deliberately — do not
-  let one back in without deciding this.
+  let one back in without deciding this. ▸ D21 put the boundary in one directory with one guard on it.
 - ~~one owner, private projects~~ ✅ 2026-08-08 — `project_head.owner_id` and `visibility`, plus a
   `project_grant` table (a row per grant rather than a JSON column on the head, because the head is
   rewritten in full by every checkpoint and every whole-document write, and access would then be a

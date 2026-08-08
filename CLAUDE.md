@@ -132,11 +132,11 @@ node tools/ingest/sound-census.mjs                        # → corpus/sound-cen
 | `spikes/{b-hotswap,d-orbits,s1-kill}/` | Browser spikes — **run 2026-08-03**, all three answered. `spikes/BROWSER-FINDINGS.md` |
 | `corpus/` | The vendored Strudel corpus + `manifest.json`, `filter-report.json`, `period-histogram.json`, `sound-census.json`. **Generated** — read `corpus/README.md`, never hand-edit |
 | `apps/prototype/` | Phase 0's vertical prototype, **built**. `runtime.ts` is the only file that imports Strudel and doubles as the stand-in for `vocab.ts`; `engine.ts` is the IR hot-swap; `tiles.ts` is the board's model — every edit is a pure `Chain → Chain`, so `tiles.test.ts` tests the board without a browser; `board/` is React (Option A). `level.test.ts` runs P3's winnability gate headlessly |
-| `apps/prototype/src/loop/` | The loop editor — the surface that replaced the board after the playtest. `model.ts` is the whole model (no React, no audio: rows in, `Doc` out); `samples.ts` is the curated drum half of the pack and `instruments.ts` the melodic half (oscillators + melodic samples + the key/mode/octave vocabulary). **A row is `pitched` or not**, and that one flag decides whether a cell is a hit or a scale degree. `Filter`/`Sweep`/`filterKey`/`shapeAt` are R2's moving low-pass (D15) |
-| `apps/prototype/src/loop/song.ts` | The song model — `Track`/`Part`/`Section`/`Occurrence`, `resolve`, `editRow`/`editPart`, `applyEdit`, `sectionDoc`/`songDoc`, `checkSong`, `songFits`. `Sections.tsx` is the two strips, `history.ts` undo, `storage.ts` the load boundary. `rebuild.test.ts` is the parse-count benchmark |
-| `apps/prototype/src/loop/commands.ts` | R3's protocol. `commands.ts` is the 36-variant `SongCommand` and `applyCommand`; `events.ts` the event union with `diff`/`evolve`/`invert`/`matches`; `authority.ts` `decide` and `ProjectAuthority`; `replica.ts` the optimistic replica. `commands.test.ts` and `commands-cover.test.ts` are §6.3's two gates, `collab.test.ts` the collision script, `node-probe.mts` the plain-Node proof |
-| `apps/prototype/src/loop/session.ts` | R4's client. `transport.ts` is Socket.IO (`onOpen` + `join`, because **joining recurs** on every reconnection), `session.ts` the replica driver, `useCollab.ts`/`useSong.ts` the React seam, `Room.tsx` the readout, `config.ts` whether there is a server at all, `httpStore.ts` a fourth `ProjectStore`. `store-contract.ts` is R1's contract run over all four. R4.5 adds `presence.ts` (whose edit just landed, and in what colour), `sync.ts` (shared phase) and `chronicle.ts` (a stored command → a sentence, or a stated absence; `History.tsx` is the panel behind **log**). `identity.ts` is R4's anonymous identity — a 128-bit secret per tab per origin, and **nothing else**: the id is derived on the server (`apps/server/src/actor.ts`) and arrives on the join ack, and the display name is `presence.ts`'s `assignedName`, a pure function of the id |
-| `apps/prototype/src/loop/library.ts` | R1's library — the async `ProjectStore` (D14), `memoryStore`, the pure verbs and `migrate`. `idb.ts` is the IndexedDB adapter, `useLibrary.ts` the React side, `Library.tsx` the panel behind **songs N**. `library.test.ts` runs one contract suite over **both** adapters under `fake-indexeddb`, and holds the source scan proving `readSong` is the only door |
+| `packages/sequencer-model/src/` | **The edit core, D21's package (2026-08-08).** What a song *is*, what an edit *means*, how two people's edits reconcile — no audio, no React, no browser, no network. `model.ts` is the loop (rows in, `Doc` out); `song.ts` the song (`Track`/`Part`/`Section`/`Occurrence`, `resolve`, `editRow`, `sectionDoc`/`songDoc`, `checkSong`); `commands.ts`/`events.ts`/`authority.ts`/`replica.ts` R3's protocol; `storage.ts` the one door a stored song comes through; `library.ts` R1's `ProjectStore` (D14) plus `store-contract.ts`; `samples.ts`/`instruments.ts`/`sample-pack.ts`/`euclid.ts` the vocabulary a row can name. **A row is `pitched` or not**, and that one flag decides whether a cell is a hit or a scale degree. `Filter`/`Sweep`/`filterKey`/`shapeAt` are R2's moving low-pass (D15). ❗**Every test of this code lives in `apps/prototype` except `boundary.test.ts`** — read the package `README.md` before wondering why |
+| `packages/sequencer-model/src/boundary.test.ts` | The one rule: **it links no audio engine** (AGPL §13). Enumerates every file in the package and rejects any import outside it but `@cimbaloop/loopgraph`, then spawns a real `node` to prove the graph loads without one. ❗A `package.json` cannot enforce this — npm hoists, so `@strudel/core` resolves from inside `packages/loopgraph`, which does not depend on it |
+| `apps/prototype/src/loop/` | The loop editor — the surface that replaced the board after the playtest. Since D21 this is the **host**: React components, the browser adapter (`idb.ts`), the hooks, and every test of the model except the boundary one. `presets.ts` is content the app offers |
+| `apps/prototype/src/loop/session.ts` | R4's client. `transport.ts` is Socket.IO (`onOpen` + `join`, because **joining recurs** on every reconnection), `session.ts` the replica driver, `useCollab.ts`/`useSong.ts` the React seam, `Room.tsx` the readout, `config.ts` whether there is a server at all, `httpStore.ts` a fourth `ProjectStore`. R4.5 adds `presence.ts` (whose edit just landed, and in what colour), `sync.ts` (shared phase) and `chronicle.ts` (a stored command → a sentence, or a stated absence; `History.tsx` is the panel behind **log**). `identity.ts` is R4's anonymous identity — a 128-bit secret per tab per origin, and **nothing else**: the id is derived on the server (`apps/server/src/actor.ts`) and arrives on the join ack, and the display name is `presence.ts`'s `assignedName`, a pure function of the id |
+| `apps/prototype/src/loop/library.test.ts` | R1's library, tested — one contract suite over **both** browser adapters under `fake-indexeddb`, and the source scan proving `readSong` is the only door. ❗That scan reads **both** roots since D21; it went green on the move while covering nothing, which is why it now asserts what it scanned |
 | `apps/prototype/src/soak/` | `ROADMAP.md` R0's browser soak — `npm run soak`. Mounts the **real editor** and drives its real markup for a stated duration, counting `skip query: too late`. `workload.ts` splits the pure schedule from the DOM driving; the cache toggle is the control run, which is **expected to fail** |
 | `tools/ingest/` | `extract-corpus.mjs` (text only), `period-histogram.mjs` (executes patterns, hardened child), `strudel-node-resolver.mjs`, `extract-samples.mjs` (→ `sample-pack.ts`), `sound-census.mjs` (→ `sound-census.json`, what the corpus actually *plays*; tunes and docs counted apart) |
 
@@ -448,6 +448,33 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
   files and would have proved nothing about the eighth, which is exactly how `euclid.ts` hid.
   Corollary: copying from the engine is not a workaround, it is the same exposure plus the
   irreversible act the scope guardrail exists to prevent.
+  ▸ **D21 (2026-08-08) made that closure a package, `packages/sequencer-model`** — so the walk
+  **enumerates** a directory instead of traversing from four roots, which is what `euclid.ts` had
+  hidden two hops beneath. ❗**And a `package.json` does not enforce any of it.** `packages/loopgraph`
+  declares exactly `acorn` and `fraction.js`, and `require.resolve('@strudel/core')` from inside it
+  returns the **root** `node_modules` copy: npm hoists, Node's resolution walks up, and a dependency
+  list nothing consults constrains nothing. Measured before the claim went into the decision, which
+  is the only reason D21 does not assert the opposite.
+
+- **🛑 A SOURCE SCAN GOES GREEN WHEN THE FILES MOVE OUT FROM UNDER IT, AND GREEN IS ALSO WHAT IT SAYS
+  WHEN IT WORKS.** Moving the edit core into its own package took seven source-scan tests with it.
+  Six failed loudly — a path that no longer resolves throws — and the seventh, `library.test.ts`'s
+  "only `readSong` parses a stored song", **passed**: it does `readdirSync` over its own directory and
+  filters, and the files it was policing had left, so it scanned the survivors and found nothing
+  wrong. Nothing about the output distinguishes that from a clean pass. Same family as `Outcome.found`
+  reporting a drag that never arrived and as `css.test.ts` matching a comment, and the fix is the same
+  shape in all three: **a scan must assert what it looked at**, not only what it failed to find — the
+  door scan now names five files it must have read, and `boundary.test.ts` asserts a module count and
+  a non-zero import count before believing its own empty result. Generalisation for any guard built on
+  a directory listing: *the listing is an input, and an input that silently shrinks is a guard that
+  silently retires.*
+  ❗Two smaller ones from writing that guard, both caught by running its negative control. Its planted
+  violation was spelled literally in a file the scan reads, so the control **failed the scan it was
+  controlling** — comment-stripping does not save you, because a string literal is not a comment, so
+  even the word `from` is concatenated together now. And a bare `/\bfrom\s*'([^']+)'/` matched
+  `v['from']` in `storage.ts`, whose closing quote makes `from'`, then ran across three lines to the
+  next apostrophe and reported arithmetic as an import — the third time a preprocessing step in this
+  repo has consumed more than it meant to, and it has never once errored while doing it.
 
 - **❗A DELEGATED IMPLEMENTATION CAN BE THE RIGHT INSTINCT ON A WRONG DIAGNOSIS — 2 144 of 2 144.**
   `euclid.ts` read its Euclidean onsets off the engine rather than computing them, on the recorded

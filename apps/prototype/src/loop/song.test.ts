@@ -30,7 +30,7 @@ import {
   setVoice,
   starterLoop,
   updateRow,
-} from './model.ts';
+} from '@cimbaloop/sequencer-model/model';
 import {
   MAX_BARS,
   type Song,
@@ -67,7 +67,7 @@ import {
   splitRow,
   starterSong,
   unsharePart,
-} from './song.ts';
+} from '@cimbaloop/sequencer-model/song';
 
 const rt = () => makeRuntime(FULL_VOCABULARY);
 const first = (song: Song) => song.sections[0]!.id;

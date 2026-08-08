@@ -18,9 +18,9 @@
  * claim about convergence rests on something proved rather than assumed.
  */
 import { describe, expect, test } from 'vitest';
-import { type SongCommand, applyCommand } from './commands.ts';
-import { FROZEN, type SongEvent, diff, evolve, invert } from './events.ts';
-import { decide, envelope } from './authority.ts';
+import { type SongCommand, applyCommand } from '@cimbaloop/sequencer-model/commands';
+import { FROZEN, type SongEvent, diff, evolve, invert } from '@cimbaloop/sequencer-model/events';
+import { decide, envelope } from '@cimbaloop/sequencer-model/authority';
 import {
   MIX_FIELDS,
   NOT_MIX,
@@ -32,8 +32,8 @@ import {
   seededIds,
   songFromLoop,
   starterSong,
-} from './song.ts';
-import { MAX_LENGTH } from './model.ts';
+} from '@cimbaloop/sequencer-model/song';
+import { MAX_LENGTH } from '@cimbaloop/sequencer-model/model';
 import { PRESETS } from './presets.ts';
 
 /** Two sections, four tracks, two occurrences — enough for every command to have something to hit. */

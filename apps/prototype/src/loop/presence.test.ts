@@ -11,9 +11,9 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
-import type { SongEvent } from './events.ts';
+import type { SongEvent } from '@cimbaloop/sequencer-model/events';
 import { NO_TOUCHES, actorHue, assignedName, targetsOf, touch } from './presence.ts';
-import type { Occurrence, Part, Section, Track } from './song.ts';
+import type { Occurrence, Part, Section, Track } from '@cimbaloop/sequencer-model/song';
 
 const SRC = dirname(fileURLToPath(import.meta.url));
 

@@ -26,8 +26,8 @@
  * ❗**Only somebody else's edits.** Your own arrive already explained by the gesture you just made,
  * and flashing them would train people to ignore the signal.
  */
-import type { SongEvent } from './events.ts';
-import type { SectionId, TrackId } from './song.ts';
+import type { SongEvent } from '@cimbaloop/sequencer-model/events';
+import type { SectionId, TrackId } from '@cimbaloop/sequencer-model/song';
 
 /** One remote change to one target. `nonce` is what restarts the animation; it is not a time. */
 export interface Touch {

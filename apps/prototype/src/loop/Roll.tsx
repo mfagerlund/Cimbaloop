@@ -36,7 +36,7 @@
  * stopping. `noteRuns` walks the cells once and hands back exactly what each box needs to know.
  */
 import type { CSSProperties, JSX, RefObject } from 'react';
-import { MAX_DEGREE, MIN_DEGREE } from './instruments.ts';
+import { MAX_DEGREE, MIN_DEGREE } from '@cimbaloop/sequencer-model/instruments';
 import {
   type Row,
   cellDegrees,
@@ -47,7 +47,7 @@ import {
   shiftSteps,
   slotsOf,
   tieCells,
-} from './model.ts';
+} from '@cimbaloop/sequencer-model/model';
 
 /**
  * The degrees drawn, high at the top.

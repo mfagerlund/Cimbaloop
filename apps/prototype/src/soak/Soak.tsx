@@ -34,7 +34,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, JSX } from 'react';
 import { App } from '../loop/App.tsx';
 import { type Counting, FULL_VOCABULARY, counting, makeRuntime } from '../runtime.ts';
-import { STORAGE_KEY, serialiseSong } from '../loop/storage.ts';
+import { STORAGE_KEY, serialiseSong } from '@cimbaloop/sequencer-model/storage';
 import { SOAK_SHAPE, soakSong } from './fixture.ts';
 import { type Monitor, monitor } from './monitor.ts';
 import { type Outcome, type Run, format, verdict } from './report.ts';

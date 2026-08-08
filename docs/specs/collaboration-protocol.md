@@ -214,9 +214,12 @@ onsets and `euclid.test.ts` diffs all 2 144 against the engine on every run, wit
 control.
 
 So the edit core is licence-free and portable — and that is proved, not argued:
-`node --experimental-strip-types apps/prototype/src/loop/node-probe.mts` boots a `ProjectAuthority`,
-executes a `row.spread` and prints the rhythm, in a real Node process with no bundler and no vitest
-alias. It runs as a test on every suite.
+`node --experimental-strip-types packages/sequencer-model/src/node-probe.mts` boots a
+`ProjectAuthority`, executes a `row.spread` and prints the rhythm, in a real Node process with no
+bundler and no vitest alias. It runs as a test on every suite (`boundary.test.ts`).
+
+▸ **D21 (2026-08-08) made "portable" literal:** the edit core is `packages/sequencer-model`, and
+`apps/server` depends on the package rather than on `../../prototype/src/`.
 
 ## 6. `decide` and `evolve`
 

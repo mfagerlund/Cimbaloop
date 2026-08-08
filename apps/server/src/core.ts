@@ -1,21 +1,17 @@
 /**
  * The edit core, imported once.
  *
- * ❗**This file exists so that the path appears in exactly one place.** The modules below are the
- * closure `euclid.test.ts` walks — `commands.ts`, `authority.ts`, `events.ts`, `song.ts`, `model.ts`,
- * `euclid.ts`, `instruments.ts`, `samples.ts`, `sample-pack.ts`, `storage.ts`, `library.ts` — and
- * that test is what licenses a server to hold them at all: every `@strudel/*` package and
- * `superdough` are AGPL-3.0-or-later, and **§13 is a network clause**, so a server that linked the
- * engine would convey it to every browser that connected. R3 cut the last edge (`model.ts →
- * euclid.ts → runtime.ts`) and proved the result boots in a plain `node` process. This is the
- * consumer that fact was for.
+ * ❗**This file exists so that the dependency appears in exactly one place.** `@cimbaloop/sequencer-model`
+ * is the edit core, and `boundary.test.ts` is what licenses a server to hold it at all: every
+ * `@strudel/*` package and `superdough` are AGPL-3.0-or-later, and **§13 is a network clause**, so a
+ * server that linked the engine would convey it to every browser that connected. R3 cut the last edge
+ * (`model.ts → euclid.ts → runtime.ts`) and proved the result boots in a plain `node` process. This is
+ * the consumer that fact was for.
  *
- * ❗**The direction of this import is wrong and is meant to be temporary.** A server reaching into an
- * app's `src/` is backwards; the right shape is `packages/sequencer-model`, which `R3-FINDINGS.md`
- * defers to R4 with the boundary question stated: the model's tests verify it *against the engine*,
- * and the engine is the app's `runtime.ts`. The answer this file assumes — move the source, leave the
- * differential tests in the app, because verifying a model against an engine is the host's job — is
- * recorded there and not yet executed. When it is, only this file changes.
+ * ▸ **The direction is now right.** This used to import `../../prototype/src/loop/*.ts` — a server
+ * reaching into an app's `src/`, which meant deploying the relay shipped the editor's source — and
+ * said that when `packages/sequencer-model` existed, only this file would change. D21 made the
+ * package and that held: the file list below is unchanged, only where it comes from.
  */
 export {
   type CommandEnvelope,
@@ -25,14 +21,14 @@ export {
   type Snapshot,
   PROTOCOL_VERSION,
   ProjectAuthority,
-} from '../../prototype/src/loop/authority.ts';
+} from '@cimbaloop/sequencer-model/authority';
 
-export { envelope } from '../../prototype/src/loop/authority.ts';
-export { type SongCommand } from '../../prototype/src/loop/commands.ts';
-export { newSeed } from '../../prototype/src/loop/song.ts';
-export { type SongEvent, evolve } from '../../prototype/src/loop/events.ts';
-export { type ProjectId, type Song, checkSong, newId, starterSong } from '../../prototype/src/loop/song.ts';
-export { type ReadResult, readSong, serialiseSong } from '../../prototype/src/loop/storage.ts';
+export { envelope } from '@cimbaloop/sequencer-model/authority';
+export { type SongCommand } from '@cimbaloop/sequencer-model/commands';
+export { newSeed } from '@cimbaloop/sequencer-model/song';
+export { type SongEvent, evolve } from '@cimbaloop/sequencer-model/events';
+export { type ProjectId, type Song, checkSong, newId, starterSong } from '@cimbaloop/sequencer-model/song';
+export { type ReadResult, readSong, serialiseSong } from '@cimbaloop/sequencer-model/storage';
 export {
   type Outcome,
   type ProjectStore,
@@ -40,4 +36,4 @@ export {
   byRecency,
   stamp,
   summarise,
-} from '../../prototype/src/loop/library.ts';
+} from '@cimbaloop/sequencer-model/library';

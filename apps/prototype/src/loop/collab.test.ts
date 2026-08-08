@@ -22,11 +22,19 @@ import {
   ProjectAuthority,
   type Rejection,
   envelope,
-} from './authority.ts';
-import { type SongCommand, applyCommand } from './commands.ts';
-import { type SongEvent, invert } from './events.ts';
-import { type Replica, accept, newReplica, recover, reject, submit } from './replica.ts';
-import { type SectionId, type Song, type TrackId, checkSong, seededIds, songDoc, starterSong } from './song.ts';
+} from '@cimbaloop/sequencer-model/authority';
+import { type SongCommand, applyCommand } from '@cimbaloop/sequencer-model/commands';
+import { type SongEvent, invert } from '@cimbaloop/sequencer-model/events';
+import { type Replica, accept, newReplica, recover, reject, submit } from '@cimbaloop/sequencer-model/replica';
+import {
+  type SectionId,
+  type Song,
+  type TrackId,
+  checkSong,
+  seededIds,
+  songDoc,
+  starterSong,
+} from '@cimbaloop/sequencer-model/song';
 
 // ── the musical comparison ──────────────────────────────────────────────────────────────────
 

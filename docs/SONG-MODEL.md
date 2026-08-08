@@ -8,10 +8,12 @@ same day. The editor edits a `Song`; `resolve` hands the grid today's `Loop`, so
 3, 5, 6, 7 and 8 remain, and **3 is the only one that is now reachable rather than theoretical** —
 editing a section's length mid-song re-maps every absolute cycle after it.
 
-The code: `apps/prototype/src/loop/song.ts` (the model, `resolve`, `applyEdit`, both documents),
-`Sections.tsx` (the two strips), `history.ts` (undo), `storage.ts` (the load boundary), with
-`song.test.ts`, `rebuild.test.ts` (the parse-count benchmark), `history.test.ts` and
-`storage.test.ts` beside them.
+The code: `packages/sequencer-model/src/song.ts` (the model, `resolve`, `applyEdit`, both documents)
+and `storage.ts` (the load boundary), with `apps/prototype/src/loop/Sections.tsx` (the two strips) and
+`history.ts` (undo). ▸ **D21 (2026-08-08) moved the model into a package and left its tests in the
+app** — `song.test.ts`, `rebuild.test.ts` (the parse-count benchmark), `history.test.ts` and
+`storage.test.ts` are all still under `apps/prototype/src/loop/`, because they verify against the
+engine, and the engine is the host's.
 
 This is the detailed brief for §4 of [COLLABORATIVE-SEQUENCER.md](COLLABORATIVE-SEQUENCER.md), which
 states the model in a paragraph. It exists because the change is not an addition to the editor's

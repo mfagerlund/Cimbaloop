@@ -28,9 +28,9 @@
  * here catches, and a caller that ignores an `Outcome` is visibly ignoring something.
  */
 import { type HistoryEntry, shapeEntries } from './chronicle.ts';
-import { type Outcome, type ProjectStore, type SongSummary } from './library.ts';
-import { type ProjectId, type Song } from './song.ts';
-import { readSong, serialiseSong } from './storage.ts';
+import { type Outcome, type ProjectStore, type SongSummary } from '@cimbaloop/sequencer-model/library';
+import { type ProjectId, type Song } from '@cimbaloop/sequencer-model/song';
+import { readSong, serialiseSong } from '@cimbaloop/sequencer-model/storage';
 
 export interface HttpStoreOptions {
   url: string;

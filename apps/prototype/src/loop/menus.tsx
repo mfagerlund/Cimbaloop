@@ -13,9 +13,9 @@ import { ChordHelp, FilterHelp, SpreadHelp } from './Help.tsx';
 import { Info } from './Info.tsx';
 import { type Anchor, Field, OfTrack, PanelAction, Popover } from './Popover.tsx';
 import { SoundOptions } from './SoundOptions.tsx';
-import { euclidOnsets, spreadName } from './euclid.ts';
+import { euclidOnsets, spreadName } from '@cimbaloop/sequencer-model/euclid';
 import { PRESETS } from './presets.ts';
-import { sampleFile, soundHint, variantCount } from './samples.ts';
+import { sampleFile, soundHint, variantCount } from '@cimbaloop/sequencer-model/samples';
 import {
   MAX_DEGREE,
   MIN_DEGREE,
@@ -26,7 +26,7 @@ import {
   chordName,
   degreeNotes,
   scaleName,
-} from './instruments.ts';
+} from '@cimbaloop/sequencer-model/instruments';
 import {
   BASES,
   CELL_NUDGES,
@@ -72,7 +72,7 @@ import {
   matchedSpread,
   shiftSteps,
   slotsOf,
-} from './model.ts';
+} from '@cimbaloop/sequencer-model/model';
 
 const hz = (v: number): string => (v >= 1000 ? `${v / 1000}k` : String(v));
 

@@ -13,7 +13,7 @@
  * edit invalidate one chain reached from six places, which is the easy case and would flatter the
  * measurement.
  */
-import { paint, rowFrom, type Loop } from '../loop/model.ts';
+import { paint, rowFrom, type Loop } from '@cimbaloop/sequencer-model/model';
 import {
   MAX_OCCURRENCES,
   MAX_SECTIONS,
@@ -23,7 +23,7 @@ import {
   duplicateSection,
   editRow,
   songFromLoop,
-} from '../loop/song.ts';
+} from '@cimbaloop/sequencer-model/song';
 
 export interface SoakShape {
   /** Tracks, i.e. layers and therefore orbits. */

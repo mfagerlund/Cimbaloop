@@ -7,7 +7,7 @@
  * options themselves are short names only.
  */
 import type { JSX } from 'react';
-import { SOUND_GROUPS, soundHint } from './samples.ts';
+import { SOUND_GROUPS, soundHint } from '@cimbaloop/sequencer-model/samples';
 
 export function SoundOptions(): JSX.Element {
   return (

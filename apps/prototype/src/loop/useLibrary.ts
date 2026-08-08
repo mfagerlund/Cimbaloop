@@ -27,15 +27,15 @@
  * costs the flash-free restore that is the whole reason the mirror exists.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { type ProjectId, type Song } from './song.ts';
-import { loadSong, saveSong } from './storage.ts';
+import { type ProjectId, type Song } from '@cimbaloop/sequencer-model/song';
+import { loadSong, saveSong } from '@cimbaloop/sequencer-model/storage';
 import {
   type Outcome,
   type ProjectStore,
   type SongSummary,
   duplicateProject,
   migrate,
-} from './library.ts';
+} from '@cimbaloop/sequencer-model/library';
 import { idbStore } from './idb.ts';
 import { type StorageState, UNKNOWN, askToPersist, readStorage } from './quota.ts';
 

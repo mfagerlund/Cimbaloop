@@ -25,14 +25,24 @@
  * — queue and hope — is offline multi-master collaboration, which §1 rules out and which a rebase
  * against an hour of other people's edits cannot honestly do.
  */
-import type { CommandEnvelope, EventEnvelope, Rejection } from './authority.ts';
-import { decide, envelope } from './authority.ts';
+import type { CommandEnvelope, EventEnvelope, Rejection } from '@cimbaloop/sequencer-model/authority';
+import { decide, envelope } from '@cimbaloop/sequencer-model/authority';
 import { coalesce } from '../coalesce.ts';
-import { type SongCommand, type UndoCommand, dragKey } from './commands.ts';
-import { type SongEvent, invert } from './events.ts';
+import { type SongCommand, type UndoCommand, dragKey } from '@cimbaloop/sequencer-model/commands';
+import { type SongEvent, invert } from '@cimbaloop/sequencer-model/events';
 import { type Touches, NO_TOUCHES, touch } from './presence.ts';
-import { type Replica, accept, baseFor, newReplica, recover, reject, submit, supersede, withdraw } from './replica.ts';
-import { type Song, newId, newSeed } from './song.ts';
+import {
+  type Replica,
+  accept,
+  baseFor,
+  newReplica,
+  recover,
+  reject,
+  submit,
+  supersede,
+  withdraw,
+} from '@cimbaloop/sequencer-model/replica';
+import { type Song, newId, newSeed } from '@cimbaloop/sequencer-model/song';
 import { type ClockSync, type TimeSample, clockSync } from './sync.ts';
 import { type CollaborationTransport, type InitialSync, TransportError } from './transport.ts';
 

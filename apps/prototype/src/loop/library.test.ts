@@ -16,11 +16,11 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import { IDBFactory } from 'fake-indexeddb';
-import { type Song } from './song.ts';
-import { readSong, serialiseSong } from './storage.ts';
+import { type Song } from '@cimbaloop/sequencer-model/song';
+import { readSong, serialiseSong } from '@cimbaloop/sequencer-model/storage';
 import { DB_NAME, DB_VERSION, idbStore } from './idb.ts';
 import { nameOf, nextFree, size, when } from './Library.tsx';
-import { AT, LATER, named, runStoreContract } from './store-contract.ts';
+import { AT, LATER, named, runStoreContract } from '@cimbaloop/sequencer-model/store-contract';
 import {
   type ProjectStore,
   duplicateProject,
@@ -28,7 +28,7 @@ import {
   importedProject,
   isQuota,
   memoryStore,
-} from './library.ts';
+} from '@cimbaloop/sequencer-model/library';
 
 const adapters: [string, () => ProjectStore][] = [
   ['memory', () => memoryStore()],
@@ -191,11 +191,30 @@ describe('the store when the browser will not have one', () => {
  * shape, for the same reason: some invariants live in where the calls are, not in what they return.
  */
 describe('there is one door', () => {
-  const SRC = fileURLToPath(new URL('./', import.meta.url));
+  /**
+   * ❗**Both roots, and the move is why this is spelled out.** D21 put `storage.ts`, `library.ts` and
+   * `song.ts` in `packages/sequencer-model` and left the browser adapter, the panels and the hooks
+   * here. Two of the three tests below went red on the move — and the third, "only `readSong` parses
+   * a stored song", **passed**, because it was scanning a directory the files had left. A scan that
+   * quietly covers less is the `Outcome.found` failure again: green is what it says whether it
+   * looked or not. So the door is now scanned over the union, and the count is asserted.
+   */
+  const UI_SRC = fileURLToPath(new URL('./', import.meta.url));
+  const MODEL_SRC = fileURLToPath(new URL('../../../../packages/sequencer-model/src/', import.meta.url));
+  const model = (file: string): string => readFileSync(join(MODEL_SRC, file), 'utf8');
   const sources = (): { file: string; text: string }[] =>
-    readdirSync(SRC)
-      .filter((f) => (f.endsWith('.ts') || f.endsWith('.tsx')) && !f.endsWith('.test.ts'))
-      .map((file) => ({ file, text: readFileSync(join(SRC, file), 'utf8') }));
+    [UI_SRC, MODEL_SRC].flatMap((dir) =>
+      readdirSync(dir)
+        .filter((f) => (f.endsWith('.ts') || f.endsWith('.tsx')) && !f.endsWith('.test.ts'))
+        .map((file) => ({ file, text: readFileSync(join(dir, file), 'utf8') })),
+    );
+
+  test('the door scan reads both halves of the split', () => {
+    const files = sources().map((s) => s.file);
+    for (const required of ['idb.ts', 'App.tsx', 'storage.ts', 'library.ts', 'song.ts']) {
+      expect(files, `${required} is not being scanned, so the door is only half guarded`).toContain(required);
+    }
+  });
 
   test('only readSong parses a stored song', () => {
     const guilty = sources()
@@ -208,13 +227,16 @@ describe('there is one door', () => {
   });
 
   test('checkSong is what readSong ends with', () => {
-    const storage = readFileSync(join(SRC, 'storage.ts'), 'utf8');
-    expect(storage).toContain('checkSong(song)');
+    expect(model('storage.ts')).toContain('checkSong(song)');
   });
 
   test('every adapter reads through readSong rather than storing live objects', () => {
-    for (const file of ['idb.ts', 'library.ts']) {
-      const text = readFileSync(join(SRC, file), 'utf8');
+    // `idb.ts` is the browser's and stayed; `library.ts` is the interface and moved. The split is
+    // the point of naming them from two roots rather than from one loop over a directory.
+    for (const [file, text] of [
+      ['idb.ts', readFileSync(join(UI_SRC, 'idb.ts'), 'utf8')],
+      ['library.ts', model('library.ts')],
+    ] as const) {
       expect(text, `${file} does not import readSong`).toContain('readSong');
       expect(text, `${file} keeps a Song object rather than its bytes`).toContain('serialiseSong');
     }
@@ -265,7 +287,7 @@ describe('there is one door', () => {
    * This asserts the shape rather than the outcome, because the outcome needs a DOM and a hot update.
    */
   test('the collaboration session is created inside the effect that closes it', () => {
-    const text = readFileSync(join(SRC, 'useCollab.ts'), 'utf8');
+    const text = readFileSync(join(UI_SRC,'useCollab.ts'), 'utf8');
     const effect = /useEffect\(\(\) => \{([\s\S]*?)\n  \}, \[/.exec(text);
     expect(effect, 'useCollab has no single useEffect to check').not.toBeNull();
     const body = effect![1]!;
@@ -294,7 +316,7 @@ describe('there is one door', () => {
     // ❗Comments stripped first, per `css.test.ts`'s note: the prose above this effect discusses
     // every token the scan looks for, and a guard that can match its own explanation is a guard
     // that passes for any implementation. That exact false pass has already happened once here.
-    const text = readFileSync(join(SRC, 'App.tsx'), 'utf8')
+    const text = readFileSync(join(UI_SRC,'App.tsx'), 'utf8')
       .replace(/\/\*[\s\S]*?\*\//g, '')
       .replace(/^\s*\/\/.*$/gm, '');
     const effect = /if \(collab\.error !== null[^\n]*\)/.exec(text);

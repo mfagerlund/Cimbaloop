@@ -16,8 +16,8 @@
  * The summary columns beside the text are **denormalised for the list**, and their authority is
  * exactly that: `list()` draws rows, `read()` decides what a song is.
  */
-import { type ProjectId, type Song } from './song.ts';
-import { readSong, serialiseSong } from './storage.ts';
+import { type ProjectId, type Song } from '@cimbaloop/sequencer-model/song';
+import { readSong, serialiseSong } from '@cimbaloop/sequencer-model/storage';
 import {
   type Outcome,
   type ProjectStore,
@@ -25,7 +25,7 @@ import {
   byRecency,
   fault,
   stamp,
-} from './library.ts';
+} from '@cimbaloop/sequencer-model/library';
 
 export const DB_NAME = 'cimbaloop';
 export const DB_VERSION = 1;

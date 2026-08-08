@@ -16,10 +16,10 @@
  * for that below too, because a cost nobody wrote down is a cost somebody rediscovers.
  */
 import { describe, expect, test } from 'vitest';
-import { type CommandEnvelope, ProjectAuthority, envelope } from './authority.ts';
-import type { SongCommand } from './commands.ts';
-import { type Replica, newReplica, recover, submit } from './replica.ts';
-import { type Song, type TrackId, starterSong } from './song.ts';
+import { type CommandEnvelope, ProjectAuthority, envelope } from '@cimbaloop/sequencer-model/authority';
+import type { SongCommand } from '@cimbaloop/sequencer-model/commands';
+import { type Replica, newReplica, recover, submit } from '@cimbaloop/sequencer-model/replica';
+import { type Song, type TrackId, starterSong } from '@cimbaloop/sequencer-model/song';
 
 const AT = '2026-08-07T10:00:00.000Z';
 const base = (): Song => ({ ...starterSong(), createdAt: AT, updatedAt: AT });

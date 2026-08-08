@@ -44,7 +44,7 @@ import {
   clippedIn,
   placeSong,
   songLength,
-} from './song.ts';
+} from '@cimbaloop/sequencer-model/song';
 
 export interface SectionsProps {
   song: Song;

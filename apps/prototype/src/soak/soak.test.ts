@@ -22,9 +22,9 @@ import {
   sectionDoc,
   songDoc,
   songFits,
-} from '../loop/song.ts';
-import { ALL_SOUNDS, isRealSound } from '../loop/samples.ts';
-import { readSong, serialiseSong } from '../loop/storage.ts';
+} from '@cimbaloop/sequencer-model/song';
+import { ALL_SOUNDS, isRealSound } from '@cimbaloop/sequencer-model/samples';
+import { readSong, serialiseSong } from '@cimbaloop/sequencer-model/storage';
 import { SOAK_SHAPE, soakSong } from './fixture.ts';
 import {
   CYCLE_TICKS,

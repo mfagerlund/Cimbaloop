@@ -17,9 +17,9 @@
  */
 import { type JSX, useState } from 'react';
 import { Modal } from './Info.tsx';
-import { type SongSummary } from './library.ts';
+import { type SongSummary } from '@cimbaloop/sequencer-model/library';
 import { type StorageState, storageLine } from './quota.ts';
-import { type ProjectId } from './song.ts';
+import { type ProjectId } from '@cimbaloop/sequencer-model/song';
 
 export interface LibraryProps {
   rows: SongSummary[];

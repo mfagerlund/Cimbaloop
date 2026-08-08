@@ -22,7 +22,7 @@ import {
   sampleFile,
   soundHint,
   variantCount,
-} from './samples.ts';
+} from '@cimbaloop/sequencer-model/samples';
 import {
   ALL_MELODIC,
   MELODIC_GROUPS,
@@ -31,11 +31,11 @@ import {
   isSynth,
   melodicHint,
   melodicVariantCount,
-} from './instruments.ts';
+} from '@cimbaloop/sequencer-model/instruments';
 import { evalDoc } from '@cimbaloop/loopgraph/eval';
 import { core, makeRuntime, FULL_VOCABULARY } from '../runtime.ts';
 import { PRESETS } from './presets.ts';
-import { loopDoc, starterLoop } from './model.ts';
+import { loopDoc, starterLoop } from '@cimbaloop/sequencer-model/model';
 import { LEVELS } from '../level.ts';
 import { SOUNDS as BOARD_SOUNDS } from '../tiles.ts';
 import { stepsOf } from '../tiles.ts';

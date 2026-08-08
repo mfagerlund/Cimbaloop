@@ -19,7 +19,7 @@ import { describe, expect, test } from 'vitest';
 import { evalDoc, VocabularyError } from '@cimbaloop/loopgraph/eval';
 import type { Runtime } from '@cimbaloop/loopgraph/eval';
 import { type Counting, FULL_VOCABULARY, counting as count, makeRuntime, paletteVocabulary } from '../runtime.ts';
-import { type Loop, applySpread, paint, rowFrom, setSub } from './model.ts';
+import { type Loop, applySpread, paint, rowFrom, setSub } from '@cimbaloop/sequencer-model/model';
 import {
   type Song,
   addSection,
@@ -31,7 +31,7 @@ import {
   songDoc,
   songFits,
   songFromLoop,
-} from './song.ts';
+} from '@cimbaloop/sequencer-model/song';
 
 /**
  * A runtime that counts krill parses. Wraps the real one so nothing else about it differs.

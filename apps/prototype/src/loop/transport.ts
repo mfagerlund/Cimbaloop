@@ -23,7 +23,7 @@
  * agreeing for ever — for a round trip the optimistic replica has already made invisible.
  */
 import { io, type Socket } from 'socket.io-client';
-import type { CommandEnvelope, EventEnvelope, Rejection, Snapshot } from './authority.ts';
+import type { CommandEnvelope, EventEnvelope, Rejection, Snapshot } from '@cimbaloop/sequencer-model/authority';
 import type { TimeSample } from './sync.ts';
 
 /**

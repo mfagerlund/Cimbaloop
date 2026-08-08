@@ -1,0 +1,16 @@
+{
+  "name": "@cimbaloop/sequencer-model",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The edit core: the song model, the command protocol and the project store interface. Links no audio engine, by licence (D20/D21).",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@cimbaloop/loopgraph": "*"
+  }
+}

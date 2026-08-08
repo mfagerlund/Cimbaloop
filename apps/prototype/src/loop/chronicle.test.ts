@@ -14,7 +14,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
-import type { SongCommand } from './commands.ts';
+import type { SongCommand } from '@cimbaloop/sequencer-model/commands';
 import {
   DESCRIBED_KINDS,
   type Names,
@@ -249,8 +249,12 @@ describe('the reader cannot become a runner', () => {
   test('`SongCommand` is a type import and nothing else', () => {
     // The import is erased, so there is no value from `commands.ts` in the bundle at all — and a
     // future `import { applyCommand }` is a one-line diff this test fails on.
+    //
+    // ❗The specifier is the package's, not a sibling's, since D21 moved the model out. Anchored on
+    // `commands` rather than on the whole path so that it keeps working if the subpath spelling
+    // changes — what is being asserted is "one import, and it is a type import", not where from.
     const src = read('chronicle.ts');
-    const imports = [...src.matchAll(/^import[\s\S]*?from '\.\/commands\.ts';$/gm)].map((m) => m[0]);
+    const imports = [...src.matchAll(/^import[\s\S]*?from '[^']*\/commands';$/gm)].map((m) => m[0]);
     expect(imports, 'chronicle.ts no longer imports from commands.ts').toHaveLength(1);
     expect(imports[0]).toMatch(/^import type /);
   });

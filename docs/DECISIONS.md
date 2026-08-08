@@ -1532,3 +1532,70 @@ Strudel importable there. Getting it to run found three TypeScript **parameter p
 (`constructor(readonly x: …)`), TS-only syntax that makes a file unloadable by Node's strip-only
 mode along with everything importing it. One line each; without the probe they would have surfaced
 as a server that would not boot.
+
+## D21 — The vocabulary is part of the HOST, and the boundary is a directory rather than a dependency
+
+R4, 2026-08-08. `packages/sequencer-model/`, `apps/server/src/core.ts`, `boundary.test.ts`.
+Answers `ROADMAP.md` R4's "decide where the package boundary falls, **first**", deferred by R3 with
+its enabler proved (D20) and one question open.
+
+**The question, as R3 left it:** `model.test.ts` and `song.test.ts` verify the model *against the
+engine*, the engine is the app's `runtime.ts`, and `runtime.ts` also holds `FULL_VOCABULARY`. Is the
+vocabulary part of the model or part of the host?
+
+**Decided: the host, and it is not a judgement call.** `FULL_VOCABULARY` binds `core.s`, `core.fast`,
+`scale` — it *is* the engine binding, one name at a time. In the model it would put `@strudel/*`
+inside the package a server links, which is exactly what D20 forbids and what §13 makes expensive.
+The licence decides this; nothing else needed weighing.
+
+**What follows, and it is the awkward half:** the model's most load-bearing tests do not live with
+the model. `apps/prototype` is the model's test host, stated once rather than discovered per file.
+**Every** test stayed, not only the engine differentials — the split line would otherwise have been
+"does this test happen to need a fixture", which is not a boundary anybody can maintain: `song.test.ts`
+needs the engine, `census.test.ts` needs the corpus, `library.test.ts` needs the browser's IndexedDB,
+`commands-cover.test.ts` needs the app's presets. Four hosts, one home.
+
+**Measured, and it is the reason this decision does not say what it was going to say.** A workspace
+`package.json` **is not a link boundary**. `packages/loopgraph` declares exactly `acorn` and
+`fraction.js`, and from inside it `require.resolve('@strudel/core')` returns
+`C:\Dev\Cimbaloop\node_modules\@strudel\core` — npm hoists, Node's resolution walks up, and a
+dependency list it never consults constrains nothing. So the package cannot *enforce* D20; the
+guarantee is still the import walk plus the plain-Node probe, and the draft of this entry that
+claimed otherwise was wrong.
+
+**What the move does buy, then.** Three things, all real and none of them enforcement:
+
+- **The server stops reaching into an app's `src/`.** `apps/server` imported
+  `../../prototype/src/loop/*.ts`, so deploying the relay meant shipping the editor's source. That
+  is a packaging fact, not hygiene. `core.ts` still exists and is still the one production file that
+  names the dependency — its comment predicted "when it is, only this file changes", and that held.
+- **The walk gets stronger by getting simpler.** It used to traverse a closure from four roots,
+  because the members were mixed in a directory with React components and browser adapters — and
+  `euclid.ts` had hidden two hops down exactly that way. The boundary is now a directory, so
+  `boundary.test.ts` **enumerates** every file in it instead of reaching them. Enumeration cannot
+  miss a member; traversal can only promise it reached the ones something imports.
+- **The direction is stated in one place.** A file in `packages/sequencer-model` importing from
+  `apps/` is now visibly wrong rather than merely inadvisable.
+
+**One exception to "the tests stay in the app", and it is principled rather than a fudge:**
+`boundary.test.ts` lives *in* the package. It needs no fixture, it is about that directory, and a
+boundary test left behind in the app protects nothing the day the package travels without it.
+
+**Found by doing it.** Seven source scans read files by path; six failed loudly on the move and the
+seventh — `library.test.ts`'s "only `readSong` parses a stored song" — **passed**, because it lists
+its own directory and the files it polices had left. A guard built on a directory listing retires
+silently when the listing shrinks, so both scans now assert what they read. Writing the new guard
+then reproduced two of this repo's standing traps in one sitting: its planted violation was spelled
+literally *in a file the scan reads*, so the negative control failed the scan it was controlling
+(comment-stripping does not help — a string literal is not a comment); and a bare
+`/\bfrom\s*'([^']+)'/` matched `v['from']` in `storage.ts` and ran three lines to the next
+apostrophe, reporting arithmetic as an import. Neither errored. The end-to-end control was then run
+properly — a real `@strudel/core` import planted in `euclid.ts` — and **both** halves caught it
+independently, the scan by name and the plain-Node probe by dying.
+
+**Not moved, deliberately:** `runtime.ts` and `audio.ts` (the engine binding — the whole point),
+the React components and hooks, `identity.ts`/`session.ts`/`transport.ts`/`httpStore.ts` (a client,
+not a model), `idb.ts` (a browser adapter of a model interface), and `presets.ts` (content the app
+offers, not structure the model needs). `store-contract.ts` moved *with* `library.ts`, because a
+contract belongs to the interface it constrains and three of its four implementations are outside
+the app.

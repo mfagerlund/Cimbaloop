@@ -35,7 +35,7 @@
  * deliberately do not use the lookup, because the current name is the value the command wrote and
  * the sentence would be a tautology.
  */
-import type { SongCommand } from './commands.ts';
+import type { SongCommand } from '@cimbaloop/sequencer-model/commands';
 
 /**
  * One committed batch, as the client sees it.

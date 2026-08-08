@@ -17,7 +17,7 @@ import { call, chain, doc as mkdoc, layer, lit, m, num, op, step } from '@cimbal
 import { evalChain, evalDoc } from '@cimbaloop/loopgraph/eval';
 import { validateDoc } from '@cimbaloop/loopgraph/validate';
 import { core, makeRuntime, FULL_VOCABULARY } from '../runtime.ts';
-import { euclidOnsets } from './euclid.ts';
+import { euclidOnsets } from '@cimbaloop/sequencer-model/euclid';
 import {
   MAX_DEGREE,
   MIN_DEGREE,
@@ -27,7 +27,7 @@ import {
   degreeNotes,
   degreeSemitones,
   scaleSize,
-} from './instruments.ts';
+} from '@cimbaloop/sequencer-model/instruments';
 import { noteRuns, rollWindow } from './Roll.tsx';
 import {
   BASES,
@@ -110,8 +110,8 @@ import {
   starterLoop,
   updateRow,
   loopVoices,
-} from './model.ts';
-import { variantCount } from './samples.ts';
+} from '@cimbaloop/sequencer-model/model';
+import { variantCount } from '@cimbaloop/sequencer-model/samples';
 import { PRESETS } from './presets.ts';
 
 /**

@@ -32,9 +32,9 @@ import { type Anchor, anchorAt } from './Popover.tsx';
 import { PRESETS } from './presets.ts';
 import { Sections } from './Sections.tsx';
 import { SoundMenu } from './SoundMenu.tsx';
-import { DEFAULT_DRUM } from './samples.ts';
-import { DEFAULT_MELODIC } from './instruments.ts';
-import { type Loop, type Row, emptyPitchedRow, emptyRow } from './model.ts';
+import { DEFAULT_DRUM } from '@cimbaloop/sequencer-model/samples';
+import { DEFAULT_MELODIC } from '@cimbaloop/sequencer-model/instruments';
+import { type Loop, type Row, emptyPitchedRow, emptyRow } from '@cimbaloop/sequencer-model/model';
 import {
   type Song,
   atCycle,
@@ -47,11 +47,11 @@ import {
   songText,
   songVoices,
   starterSong,
-} from './song.ts';
+} from '@cimbaloop/sequencer-model/song';
 import { periodOf, phaseShift, syncStale } from './sync.ts';
-import { type PartEdit, type SongCommand, addedSection, addedTrack } from './commands.ts';
-import { fileNameFor, loadSong, readSong, saveSong, serialiseSong } from './storage.ts';
-import { importedProject, renameProject } from './library.ts';
+import { type PartEdit, type SongCommand, addedSection, addedTrack } from '@cimbaloop/sequencer-model/commands';
+import { fileNameFor, loadSong, readSong, saveSong, serialiseSong } from '@cimbaloop/sequencer-model/storage';
+import { importedProject, renameProject } from '@cimbaloop/sequencer-model/library';
 import { useLibrary } from './useLibrary.ts';
 import { Library } from './Library.tsx';
 import { rememberSong, requestedSong, serverConfig } from './config.ts';

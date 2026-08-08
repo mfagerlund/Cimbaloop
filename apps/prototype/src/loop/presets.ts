@@ -56,8 +56,8 @@
  * downbeat, so it stays a ride. Same wrong-sounding name, two different right answers, decided by
  * where the hit lands rather than by what the row is called.
  */
-import type { Key } from './instruments.ts';
-import { type Row, type Loop, melodyRow, rowFrom } from './model.ts';
+import type { Key } from '@cimbaloop/sequencer-model/instruments';
+import { type Row, type Loop, melodyRow, rowFrom } from '@cimbaloop/sequencer-model/model';
 
 /**
  * Swing a row: hold every other step back inside its own slot.

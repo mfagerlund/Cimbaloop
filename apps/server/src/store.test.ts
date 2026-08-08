@@ -12,7 +12,7 @@
  * row.
  */
 import { describe, expect, test } from 'vitest';
-import { runStoreContract, AT, LATER, named } from '../../prototype/src/loop/store-contract.ts';
+import { runStoreContract, AT, LATER, named } from '@cimbaloop/sequencer-model/store-contract';
 import { serialiseSong } from './core.ts';
 import { openDb } from './db.ts';
 import { Rooms } from './room.ts';

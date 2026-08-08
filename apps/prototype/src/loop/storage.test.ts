@@ -10,7 +10,7 @@
 import { describe, expect, test } from 'vitest';
 import { evalDoc } from '@cimbaloop/loopgraph/eval';
 import { FULL_VOCABULARY, makeRuntime } from '../runtime.ts';
-import { type Sweep, paint, rowFrom } from './model.ts';
+import { type Sweep, paint, rowFrom } from '@cimbaloop/sequencer-model/model';
 import {
   SCHEMA_VERSION,
   SECTION_HUES,
@@ -23,8 +23,8 @@ import {
   songDoc,
   songFromLoop,
   starterSong,
-} from './song.ts';
-import { FILE_FORMAT, fileNameFor, readSong, serialiseSong } from './storage.ts';
+} from '@cimbaloop/sequencer-model/song';
+import { FILE_FORMAT, fileNameFor, readSong, serialiseSong } from '@cimbaloop/sequencer-model/storage';
 
 const roundTrip = (song: Song): Song => {
   const out = readSong(serialiseSong(song, '2026-08-05T00:00:00.000Z'));

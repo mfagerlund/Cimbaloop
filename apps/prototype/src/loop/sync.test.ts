@@ -17,7 +17,7 @@ import { describe, expect, test } from 'vitest';
 import { evalDoc } from '@cimbaloop/loopgraph/eval';
 import { FULL_VOCABULARY, core, makeRuntime } from '../runtime.ts';
 import { CollabSession } from './session.ts';
-import { type Song, sectionDoc, songDoc, songLength, starterSong } from './song.ts';
+import { type Song, sectionDoc, songDoc, songLength, starterSong } from '@cimbaloop/sequencer-model/song';
 import type { CollaborationTransport } from './transport.ts';
 import {
   type TimeSample,

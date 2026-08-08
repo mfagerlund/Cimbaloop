@@ -31,8 +31,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
-import { ALL_MELODIC, COMMON_MELODIC } from './instruments.ts';
-import { ALL_SOUNDS, COMMON_SOUNDS } from './samples.ts';
+import { ALL_MELODIC, COMMON_MELODIC } from '@cimbaloop/sequencer-model/instruments';
+import { ALL_SOUNDS, COMMON_SOUNDS } from '@cimbaloop/sequencer-model/samples';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CORPUS = join(HERE, '..', '..', '..', '..', 'corpus', 'patterns');

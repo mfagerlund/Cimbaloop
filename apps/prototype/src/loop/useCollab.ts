@@ -18,7 +18,7 @@
  * The ref is read only from event handlers, where "current" is the value at the moment of the click.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { SongCommand } from './commands.ts';
+import type { SongCommand } from '@cimbaloop/sequencer-model/commands';
 import { actorSecret } from './identity.ts';
 import { NO_TOUCHES } from './presence.ts';
 import { CollabSession, type SessionState } from './session.ts';

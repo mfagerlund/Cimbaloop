@@ -30,9 +30,9 @@
  * which is why `attempt` mints one seed and uses it for both — see `CollabSession.send`.
  */
 import { useCallback, useMemo } from 'react';
-import { type SongCommand, applyCommand } from './commands.ts';
+import { type SongCommand, applyCommand } from '@cimbaloop/sequencer-model/commands';
 import { useHistory } from './history.ts';
-import { type Song, type Ids, newSeed, seededIds } from './song.ts';
+import { type Song, type Ids, newSeed, seededIds } from '@cimbaloop/sequencer-model/song';
 import type { Collab } from './useCollab.ts';
 
 export type Attempt =

@@ -76,13 +76,13 @@ import {
   shiftSteps,
   slotsOf,
   tieCells,
-} from './model.ts';
+} from '@cimbaloop/sequencer-model/model';
 import { type Touches, actorHue } from './presence.ts';
 import { type DropMark, type RowSpan, dropIndex, dropMark, stillTheSame } from './reorder.ts';
 import { type Move, type MoveClick, type Resize, Roll, type RollDrag, resizeSteps } from './Roll.tsx';
 import { SoundMenu } from './SoundMenu.tsx';
-import { melodicHint, melodicVariantCount } from './instruments.ts';
-import { sampleFile, soundHint, variantCount } from './samples.ts';
+import { melodicHint, melodicVariantCount } from '@cimbaloop/sequencer-model/instruments';
+import { sampleFile, soundHint, variantCount } from '@cimbaloop/sequencer-model/samples';
 
 export interface GridProps {
   loop: Loop;
