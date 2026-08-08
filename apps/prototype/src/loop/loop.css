@@ -2789,6 +2789,23 @@ kbd {
   color: var(--ink);
 }
 
+/* The first links in the app, and they arrived with the about page's credits.
+   A browser's default `#0000EE` on `--ground` is close to unreadable, so an unstyled anchor here
+   would be a credit nobody can see — which for an AGPL attribution is the one link that has to
+   work. `--head` is the one accent not already carrying a meaning in prose: `--lit` is a lit step
+   and `--bad` is an error. Underlined rather than colour-only, so it is still identifiable as a
+   link without relying on the hue. */
+.modal__body a {
+  color: var(--head);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.modal__body a:hover,
+.modal__body a:focus-visible {
+  color: var(--ink);
+}
+
 /**
  * The Strudel source, in the same modal the prose uses.
  *

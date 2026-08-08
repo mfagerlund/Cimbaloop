@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,6 +8,34 @@ import react from '@vitejs/plugin-react';
 const require = createRequire(import.meta.url);
 // fileURLToPath, not `new URL(...).pathname` — see `root` below.
 const here = dirname(fileURLToPath(import.meta.url));
+
+/**
+ * What the about page prints so a bug report can name a build.
+ *
+ * ❗**`execFileSync`, not `execSync`, and `stdio` rather than a redirect.** `execSync` goes through
+ * the shell — `cmd.exe` on Windows — where `2>/dev/null` is parsed as a path from the drive root and
+ * **silently creates a real `C:\dev\null` file on every invocation**. That exact mistake cost this
+ * project months of hunting a reappearing zero-byte file. `'ignore'` on stderr is the portable way to
+ * say the same thing, and `execFileSync` needs no shell to quote for.
+ *
+ * ❗**Never throws.** A build identifier is a convenience, and a checkout with no git — a tarball, a
+ * container layer, a fresh clone mid-fetch — must still build. `'dev'` is an honest answer; a failed
+ * build over a version string is not.
+ */
+function buildId(): string {
+  try {
+    const sha = execFileSync('git', ['rev-parse', '--short', 'HEAD'], {
+      cwd: here,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+    // ❗The date is the *build's*, not the commit's. A stale bundle served from a cache is exactly
+    // the case this string exists to identify, and only the build time distinguishes it.
+    return `${sha} · ${new Date().toISOString().slice(0, 10)}`;
+  } catch {
+    return 'dev';
+  }
+}
 
 /**
  * `npm run prototype`, then open the printed URL.
@@ -24,6 +53,10 @@ export default defineConfig({
   resolve: {
     alias: { '@kabelsalat/web': require.resolve('@kabelsalat/web/dist/index.mjs') },
   },
+  // ❗`JSON.stringify`, because `define` performs a **textual** substitution — a bare string would be
+  // spliced in as an identifier and fail to parse. `About.tsx` declares it and still guards with a
+  // `typeof` check, so the module also loads under vitest, where nothing defines it.
+  define: { __CIMBALOOP_BUILD__: JSON.stringify(buildId()) },
   /**
    * ❗**Every page is a build input, not just `index.html`.** `npm run check` ends with `vite build`
    * because the CSS guards read the stylesheet as *text* — 891 tests passed once with the stylesheet

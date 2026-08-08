@@ -16,6 +16,7 @@
  * one the scheduler wakes on: confirming a delete would drop ticks and stop the music.
  */
 import { type JSX, useState } from 'react';
+import { WhereWorkLives } from './About.tsx';
 import { Modal } from './Info.tsx';
 import { type SongSummary } from '@cimbaloop/sequencer-model/library';
 import { type StorageState, storageLine } from './quota.ts';
@@ -24,6 +25,15 @@ import { type ProjectId } from '@cimbaloop/sequencer-model/song';
 export interface LibraryProps {
   rows: SongSummary[];
   ready: boolean;
+  /**
+   * The server this shelf belongs to, or `null` for a browser-only session.
+   *
+   * ❗**Required, not optional with a local-looking default.** The one sentence this panel owes the
+   * player is *where their work actually is*, and a default would let a caller that forgot to pass
+   * it render the confident offline promise over a server-backed shelf — which is the exact defect
+   * being fixed. Making it a required prop means the compiler asks the question.
+   */
+  server: string | null;
   /** The project on screen. It is listed like the rest, and marked rather than hidden. */
   openId: ProjectId;
   /** True while the open song has unsaved changes — see `App`'s autosave. */
@@ -76,6 +86,7 @@ type Naming = { kind: 'new' | 'copy' } | null;
 export function Library({
   rows,
   ready,
+  server,
   openId,
   saved,
   onOpen,
@@ -130,11 +141,12 @@ export function Library({
       {/* Grouping only — every child sets its own spacing, so there is no `.lib` rule and therefore
           no `.lib` class. A name the stylesheet has never heard of reads as styled and is not. */}
       <div>
-        <p className="lib__where">
-          Saved in <strong>this browser</strong>, on this machine — not to an account, and not
-          anywhere you could reach from another computer. Save them all to a file to move them, or to
-          keep a copy that outlives the browser’s storage.
-        </p>
+        {/* ❗**Not written here, and that is deliberate.** This sentence used to be a literal
+            claiming the songs were in this browser alone — true when written, **false since R4**
+            whenever a server is configured, in the panel where somebody is deciding whether it is
+            safe to delete something. It is now `WhereWorkLives`, which the about page also renders,
+            so the two surfaces cannot drift into two different promises. See `About.tsx`. */}
+        <WhereWorkLives server={server} />
 
         {/* ❗**The rescue path, and it is a pair.** An export nobody can read back is a file rather
             than a safeguard, so the button that writes one sits next to the button that reads one —

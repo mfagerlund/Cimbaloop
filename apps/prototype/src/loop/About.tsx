@@ -1,0 +1,131 @@
+/**
+ * What this is, where the work goes, and who made the parts — the page a person opens before they
+ * trust the tool with something.
+ *
+ * ❗**It exists because the app was telling people something untrue.** `Library.tsx` promised *"Saved
+ * in **this browser**, on this machine — not to an account, and not anywhere you could reach from
+ * another computer"*, which was exactly right when it was written and has been **false since R4**
+ * whenever a server is configured: the shelf is then the *server's*, the song leaves the machine, and
+ * anybody holding its link can open and edit it. Same family as `config.ts` documenting a
+ * room-sharing claim that did not exist and `Room.tsx` offering to *"send them this page's
+ * address"* — **prose written before a feature and read afterwards as a description of it**.
+ *
+ * ## Why `WhereWorkLives` is a component and not two paragraphs
+ *
+ * ❗The posture is stated on **two** surfaces — here, and at the top of the library where somebody is
+ * about to delete something. This codebase's recurring defect is *a fact derived twice by two
+ * surfaces that then disagree* (`tieCells`, the chip and the banner, the shelf and the room), and a
+ * privacy claim is the worst possible place for that: the two copies would drift, and the one that
+ * drifted would still read as a promise. So there is one component, it takes the server as an
+ * argument, and **neither caller can state the posture without it**.
+ *
+ * ❗**Not a marketing page**, and that is the scope guardrail rather than taste: the PoC is
+ * closed-source and must not be shown to the Strudel community, because outside contributions are
+ * the one irreversible act. Crediting Strudel is required and correct — it is AGPL and this app runs
+ * on it. Advertising to its community is the thing being avoided, so there is nothing here that
+ * invites anybody to share, follow or tell a friend.
+ */
+import type { JSX } from 'react';
+
+/**
+ * The build, so a bug report can name one.
+ *
+ * ❗Injected by `vite.config.ts` at config time, with a fallback, because a version that has to be
+ * remembered is a version that is wrong. `0.0.0` from `package.json` would be worse than nothing —
+ * it never changes, so it would look like a build identifier and identify nothing.
+ */
+declare const __CIMBALOOP_BUILD__: string;
+export const BUILD: string = typeof __CIMBALOOP_BUILD__ === 'string' ? __CIMBALOOP_BUILD__ : 'dev';
+
+/**
+ * Where a person's songs actually are, said truthfully for the configuration they are in.
+ *
+ * `server` is the origin the editor is talking to, or `null` for a purely local session.
+ *
+ * ❗**The online arm says the link is the permission**, which is the single most important sentence
+ * in this app for somebody deciding what to put in it. A project id is 64 bits and unguessable, so
+ * the song is not *exposed* — but it is not private either, and `access.ts` is explicit that a link
+ * project has "the posture of an unlisted URL: anyone you send it to can open and edit it". A person
+ * who has not been told that will find out by being surprised.
+ */
+export function WhereWorkLives({ server }: { server: string | null }): JSX.Element {
+  if (server === null) {
+    return (
+      <p className="lib__where">
+        Your songs are saved in <strong>this browser, on this machine</strong> — not to an account,
+        and not anywhere you could reach from another computer. Save them all to a file to move them,
+        or to keep a copy that outlives the browser’s storage.
+      </p>
+    );
+  }
+  return (
+    <p className="lib__where">
+      Your songs are saved on <strong>{server}</strong>, and this browser keeps the one you have
+      open so it comes back instantly. <strong>A link to a song is permission to open and edit
+      it</strong> — anyone you send one to can change the music, and there is no password on it. Save
+      them all to a file to keep a copy that does not depend on that server still being there.
+    </p>
+  );
+}
+
+/**
+ * The whole page. `App` puts it behind an `Info` button, so the heading and the dismissal are the
+ * modal's.
+ */
+export function About({ server }: { server: string | null }): JSX.Element {
+  return (
+    <>
+      <p>
+        <strong>Cimbaloop</strong> is a step sequencer for building loops — drums on a grid, melodies
+        on the same grid or on a piano roll, arranged into sections that play in order. The music
+        never stops while you edit it: there is no play-to-hear step and no submit button anywhere,
+        because every change is meant to be a thing you hear rather than a thing you commit.
+      </p>
+      <p>
+        It runs entirely in the browser. With a server configured it also runs{' '}
+        <strong>together</strong> — two or more people editing one song at once, each seeing the
+        other’s changes as they land.
+      </p>
+
+      <h3>Where your work lives</h3>
+      <WhereWorkLives server={server} />
+
+      <h3>Who you are</h3>
+      <p>
+        <strong>There are no accounts, and nothing here asks who you are.</strong> When you join a
+        song, this tab makes up a random identity for itself and the server turns that into an
+        anonymous id. It is kept for <em>this tab only</em> and it is gone when you close it. The
+        name other people see you under — <em>zesty otter</em>, <em>brave heron</em> — is generated
+        from that id, not chosen, and neither is your colour.
+      </p>
+      <p className="modal__aside">
+        Nothing is collected: no email, no profile, no nickname you could type, and no way to send
+        anybody text. Two visits by the same person are two strangers. What the server does keep is
+        the music itself, the times it was saved, and a log of which anonymous id made which edit —
+        which is what lets the history panel say what happened and what lets undo know whose edit was
+        whose.
+      </p>
+
+      <h3>Built on</h3>
+      <p>
+        The sound and the pattern language are <strong>Strudel</strong> — a live-coding music system
+        for the browser, licensed <strong>AGPL-3.0-or-later</strong>.{' '}
+        <a href="https://strudel.cc" target="_blank" rel="noreferrer noopener">
+          strudel.cc
+        </a>
+        . Everything you build here is a Strudel pattern underneath, and the{' '}
+        <strong>strudel</strong> button shows you the source for the song you have open.
+      </p>
+      <p>
+        The drum and instrument samples are <strong>Dirt-Samples</strong>, collected for the Tidal
+        Cycles project, whose individual sounds carry their own licences from their own contributors.
+      </p>
+
+      <h3>This build</h3>
+      <p className="modal__aside">
+        <code>{BUILD}</code> — worth quoting if you report something odd, because it says which
+        version was on screen when it happened.
+      </p>
+    </>
+  );
+}

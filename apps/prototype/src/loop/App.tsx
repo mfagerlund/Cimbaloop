@@ -25,6 +25,7 @@ import { type Engine, type SwapMode, boot } from '../engine.ts';
 import type { Runtime } from '@cimbaloop/loopgraph/eval';
 import { FULL_VOCABULARY, makeRuntime } from '../runtime.ts';
 import { Grid, type Menu } from './Grid.tsx';
+import { About } from './About.tsx';
 import { EditorHelp } from './Help.tsx';
 import { Info, Modal } from './Info.tsx';
 import { LoopMenu } from './menus.tsx';
@@ -1170,6 +1171,14 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
         <Info title="How the loop editor works" label="how it works">
           <EditorHelp />
         </Info>
+
+        {/* ❗Separate from "how it works", because they answer different questions and one of them is
+            not about the editor at all. The manual is *how do I do this*; this is *where does my
+            work go and who can see it* — which somebody wants answered before they start, not while
+            they are stuck. See `About.tsx`. */}
+        <Info title="About Cimbaloop" label="about">
+          <About server={server.url} />
+        </Info>
       </div>
 
       {error !== null && (
@@ -1341,6 +1350,7 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
         <Library
           rows={library.rows}
           ready={library.ready}
+          server={server.url}
           openId={song.projectId}
           saved={saved}
           storage={library.storage}
