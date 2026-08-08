@@ -717,3 +717,110 @@ the ancestry (§5).
 gallery. D6 parks licensing for the PoC and the repo is private. Publishing to a gallery **on a
 private deployment** is inside that parking; publishing to the internet is not, and this document is
 where that boundary is recorded.
+
+❗**Superseded in its premise by §10.7, which is left below rather than edited into this paragraph.**
+The boundary above is drawn at "the deployment is private". It no longer is.
+
+### 10.7 ❗Licence on a song — designed on paper, refused for building, and the reason is `custodian`
+
+Asked for directly by the owner (2026-08-08): *"change licence — can't ever go back if they've once
+set a permissive licence."* Three independent analyses were run and they agree on more than they
+disagree on. This section records the agreement, the one open fork, and the decision that is **not
+this document's to make**.
+
+#### 10.7.1 The premise of §10.5 has lapsed, and nothing had recorded it
+
+D6 parks licensing on the stated ground that *"AGPL obligations attach to distribution or network
+interaction, so a private PoC incurs none"*. `cimbaloop.com` is live, and `DEPLOY.md` §9.1 measures
+the perimeter token **inlined in clear in the shipped bundle** — so the gate filters crawlers and not
+people, and the deployment is public in fact whatever the repo's visibility says. `ROADMAP.md`
+already says the licence question *"is no longer D6's to park"*, but only for the server-links-AGPL
+limb; nobody had carried that across to user songs.
+
+🛑 **Un-parking D6 is the owner's decision and is deliberately not taken here.** `DECISIONS.md` is
+append-only, so it is a new entry rather than an edit, and it has to state what is being opened
+(**user songs only** — not the app, not the samples), what stays parked, and the gate that decides
+whether the feature ships. Writing that entry off the back of three agent analyses would repeat
+exactly the failure `DEPLOY.md` §7.1 records: something flagged as the owner's call, and then made.
+
+#### 10.7.2 What all three agree on
+
+- **Not a field on `Song`.** Three separate reasons, any one sufficient: it would travel through
+  `SongCommand` into everyone's **undo stack**, so ctrl+Z would un-licence — a contradiction in an
+  irreversible field; it lands inside `SCHEMA_VERSION`, so a tightened `checkSong` makes saved songs
+  unopenable via `loadSong`, i.e. the autosave, i.e. the starter beat over somebody's work (the
+  recorded `key`/mode defect, exactly); and `PUT /api/projects/:id` needs only `write`, which
+  `editor`, `visitor` and `custodian` all hold — so a licence inside the document is settable by
+  anyone with a link. `db.ts` already states the general rule: *if access lived inside it, granting
+  yourself ownership would be an edit.*
+- **Owner-only**, on the project row, beside `owner_id`/`visibility`.
+- **A copy must carry provenance or the field is theatre.** §5's `copy` deliberately carries no
+  grants, no history and no ancestry — which is precisely the carrier a CC BY attribution chain
+  needs, so the copy button is currently a tool for stripping attribution. Note there are **two**
+  copy implementations (client `duplicateProject`, the planned server route): the two-implementations
+  trap, on a field whose entire value is that it cannot drift.
+- **The guest-contribution flag (§10.6) is a precondition, not a companion.** §7 forbids licensing a
+  revision containing anonymous guest contributions, and that flag is unbuilt — so the rule would
+  ship with no enforcement anywhere.
+
+#### 10.7.3 🛑 Irreversibility presupposes a durable principal, and there is none
+
+The decisive finding, and it kills the build rather than the design. S0.5 freed every anonymously
+owned project, so **every project on production has `ownerId: null`** and `roleOf` returns
+`custodian`. There is no third option:
+
+- gate the licence on `grant` and it is **unreachable by every human alive**, because `custodian`
+  withholds `grant` by design;
+- gate it on `edit` and **any anonymous link-holder can permanently CC0 a song they did not write**,
+  with no owner to appeal to and, by construction, no way back.
+
+An irreversible control handed to a commons role is a griefing primitive. So the ordering is forced:
+**S3 first**, then the guest flag, then licensing — and `DEPLOY.md` §8's S8 row should read
+`S3 + guest-contribution flag`, not `S3` alone.
+
+#### 10.7.4 The open fork: is a licence a value or a log?
+
+The two design analyses disagree, and the disagreement is real rather than cosmetic.
+
+- **A monotone set.** A grant is append-only *by law*: everyone who received the song under CC BY
+  keeps it. So the honest structure is "which licences has this ever been offered under" plus a
+  pointer to what is offered now — `project_license_grant(project_id, license, at_sequence, …)`,
+  where `withdrawn_at` stops an *offer* and ends no *grant*. Consequence that inverts the owner's
+  fear: adding a second licence **widens** the union rather than narrowing it, so a readout saying
+  "current licence: CC BY-NC" is lying in the opposite direction from the one people worry about.
+- **A column plus a one-way lattice.** A single value on `project_head`, with a hand-written
+  `PERMITS` table admitting only widening moves (`by-nc-sa → by-nc`, `→ by`, `→ cc0`) and never a
+  return. Simpler, and it keeps `NULL` (*nothing stated*) distinct from `'none'` (*explicitly all
+  rights reserved*) — the neutral-value-versus-no-value rule, on the surface where conflating them
+  becomes a claim about somebody's rights.
+
+Not resolved here. The set is more honest about what a grant *is*; the lattice is far less machinery
+and is the only one of the two that has an obvious UI. Both need the antisymmetry property test —
+never both `mayRelicense(a,b)` and `mayRelicense(b,a)` — since that assertion is what makes
+"irreversible" true rather than merely declared.
+
+#### 10.7.5 🛑 The disclaimer is the feature, not the copy around it
+
+A stored `Song` is structure plus three human labels and one charset-restricted sound token: no
+Strudel source, no mini-notation and no corpus text can be stored, because the schema has nowhere to
+put them and no importer exists. **So a song is data and licensing one does not touch AGPL** —
+verified by tracing `song.ts`/`storage.ts`, not assumed.
+
+But a song's audible identity is `bd`, `hh:1`, `cr`, and `DECISIONS.md` records those banks as
+`license: null`, sampling classic commercial drum machines. **CC0 on a song offers rights to a grid
+of integers while the thing anyone actually hears is unlicensed.** `COLLABORATIVE-SEQUENCER.md`
+already says a licence *"does not relicense third-party samples, instruments or the Cimbaloop
+application"* — the point here is that this cannot be a footnote under the picker. It is the most
+load-bearing sentence in the feature.
+
+#### 10.7.6 What to do, in order
+
+1. The `DECISIONS.md` entry repairing D6's premise — **owner's call, not taken here**.
+2. Finish S3, then build the guest-contribution flag.
+3. First licence increment is **display-only, on an owned song, still fully reversible.**
+   Irreversibility is a separate and later decision, because a one-way door is the last thing to add
+   and the first thing to regret.
+
+❗One live commitment constrains all of the above: `privacy.html` **already publishes** that
+*"published songs can carry your name and a licence you choose"*. That page is on the internet now,
+so this design honours an existing promise rather than choosing whether to make one.

@@ -56,6 +56,21 @@ its five signoff boxes one is ticked and four are human: a remote edit *noticed*
 expecting one, the peer-fed soak **run** (the harness is built, the run needs a person at a browser),
 two instances synced on two real *machines*, and the countersign on a call.
 
+**S3 — the named half of identity — is BUILT (2026-08-08), and untested against real Google.** A
+Google ID token is spent **once** at `POST /api/signin` for a session secret of ours, because an ID
+token lives about an hour and presented as the credential it is a hard sign-out mid-session on a
+socket that then reconnects into a refusal loop. `google.ts` verifies (signature, `aud`, `iss`,
+`exp`, and `alg` against an allow-list rather than read from the token) and derives `u…` from `sub`
+under its own domain label; **the raw subject is never stored**. `session.ts` is the exchange,
+`session` the table — and it holds a *hash* of the secret, so a backup is records rather than working
+credentials. Both credential formats ride the **same slot** and are told apart by shape. On the
+client `signin.ts` is the single reading (`credential()`), `useAccount.ts` makes it **state** so
+signing in re-opens the socket by being a render, and `SignIn.tsx` is the button — which takes its
+client id from `/api/me`, so the id the browser offers under and the id the server checks `aud`
+against cannot drift. Set `CIMBALOOP_GOOGLE_CLIENT_ID`; unset is a real mode (S9's classroom switch)
+and the boot banner says which. ❗**The privacy page changed with it and is not deployed** — read
+`DEPLOY.md` §7.6, which says deploy the page *before* setting the client id.
+
 **R3 is BUILT (2026-08-07).** Every gesture is a serialisable
 command — `SongCommand`, 36 variants — and the whole path exists: `commands.ts` (`applyCommand`),
 `events.ts` (`diff`/`evolve`/`invert`/`matches`), `authority.ts` (`decide`, `ProjectAuthority`),
@@ -108,7 +123,7 @@ community during the PoC) is what it enforces, and the vendored `corpus/` makes 
 
 ```
 npm install                          # npm workspaces: packages/*, apps/*, spikes
-npm test                             # vitest, whole workspace (~1 743 as of 2026-08-08)
+npm test                             # vitest, whole workspace (~1 861 as of 2026-08-08)
 npm run typecheck                    # tsc --noEmit over everything
 npm run check                        # typecheck + test
 npx vitest run packages/loopgraph    # one package
@@ -1498,6 +1513,30 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
   Generalisation: **when one action has a local implementation and a remote one, check that they
   agree about the null case**, not only about success — and a transient failure pushed into a
   persistent surface has to be *worth* being permanent.
+
+- **🛑 TWO CREDENTIAL FORMATS IN ONE SLOT MUST HAVE DISJOINT SHAPES, AND THE COLLISION IS NOT AN
+  ERROR — IT IS BEING SOMEBODY ELSE.** S3's session secret travels where the anonymous secret already
+  did: `x-cimbaloop-actor`, and the socket's `auth.actor`. Spelled the same way — 32 hex — a session
+  secret is a perfectly valid input to `deriveActor`, which mints a perfectly good `a…` from it. So
+  the holder would be **signed in and simultaneously anonymous**: owning nothing, looking at an empty
+  shelf, with no failure anywhere to report. Hence the `cs1.` prefix, the version in it so a third
+  format is a third disjoint shape rather than a migration, and a test on each side asserting the
+  disjointness rather than reading it off the regexes — which are the thing that would be edited.
+  The same shape one layer out is **where the credential is read**: four doors used to call
+  `actorSecret(url)` directly, and leaving any one of them would have made that door a different,
+  anonymous person — the socket owning songs while the shelf shows none. `credential()` is the single
+  reading and `signin.test.ts` scans for the others on a comment-stripped copy, because the prose
+  explaining the rule names the token the scan looks for. Generalisation: **when one slot carries two
+  kinds of thing, "unrecognised" must be reachable** — if every input is valid to *some* reader, a
+  mistake is a silent reassignment rather than a refusal.
+  ❗And the credential became something that **changes while the page is open**, which retired the
+  argument for reading it inside an effect. `useCollab` justified `actorSecret(url)` on that line by
+  the synchronous-read rule; correct until signing in has to re-open the socket, at which point a
+  value React cannot see change is the engine-in-a-ref bug with a credential in it. It is a prop now.
+  ❗A third instance of the same family, found by the tests: the socket handshake read `Date.now()`
+  while the API read an injected clock, so an expired session was refused by one door and admitted by
+  the other. Harmless in production, where they are the same function — and exactly the "one fact
+  derived twice" shape that has already put two surfaces in this repo into honest disagreement.
 
 - **🛑 A CLIENT-ASSERTED IDENTITY IS A LOG OF SELF-REPORTED AUTHORSHIP, AND IT LOOKS EXACTLY LIKE A
   REAL ONE.** Until R4's identity half, `CollabSession` minted `newId('a')` per page load and the

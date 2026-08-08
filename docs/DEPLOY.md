@@ -355,10 +355,34 @@ document on a cold server.
 
 ## 7 · The Google project
 
-**Everything this section used to be blocked on is done.** The site is live, the privacy policy is a
+**The client id exists — received 2026-08-08:**
+
+```
+782654775927-j075u8v25i2mgk8j8n2dr9279h8m1dss.apps.googleusercontent.com
+```
+
+It is public and ships in the bundle by design (§7.4), and goes in as `VITE_GOOGLE_CLIENT_ID` when
+S3 is built. **The client secret was never sent and has never been read** — this flow has no use for
+one, so the downloaded `client_secret_….json` should be deleted rather than filed. If an
+implementation appears to need it, the design has drifted into the authorization-code flow.
+
+❗**The console path below is out of date and the fields have moved.** *APIs & Services → OAuth
+consent screen* was folded into **Google Auth Platform** (`/auth/overview`), split across
+**Overview** (the one-time wizard: app name, support email, External/Internal, contact), **Branding**
+(home page, privacy policy, terms, authorized domains, logo), **Audience** (publishing status and
+**Publish app**), **Data access** (scopes) and **Clients** (the OAuth client id). One ordering trap
+the old table hides: **authorized domains must be added before any URL on the Branding page**, and
+Google only accepts a domain a project owner or editor has verified in Search Console.
+
+Everything this section used to be blocked on is done. The site is live, the privacy policy is a
 real page at a real URL, and the decision about what an account stores is settled. What is left is
 console work, which needs a browser and your Google account and nothing else — no checkout, no
 terminal, no VPS access. It can be done from any machine.
+
+**Not scriptable, and the CLI route is a trap.** `gcloud iap oauth-brands` / `oauth-clients` creates
+**Internal** brands only and its clients are locked to IAP usage, so it cannot produce an External
+web client; and Branding, Data access and **Publish app** have no API at all. `gcloud projects
+create` covers §7.2 and nothing further.
 
 ### 7.0 Everything you need, in one place
 
@@ -382,8 +406,19 @@ bundle by design. **Do not send the client secret** — this flow has no use for
 implementation ever appears to need it, the design has drifted into the authorization-code flow and
 that is a conversation, not a paste.
 
-Still outstanding on your side and unrelated to the console: **`privacy@cimbaloop.com` has to receive
-mail**, because the policy publishes that address. Loopia does forwarding.
+**`privacy@cimbaloop.com` receives mail — done 2026-08-08**, as a Loopia forward to
+`mattias.fagerlund@carretera.se`, tested end to end. **Delivery was very slow on the first test** —
+slow enough to read as broken and send us looking at DNS, which was correct throughout — so a test
+that fails shortly after saving the forward is not yet evidence of anything. It is also a property of
+the running system, not just of setup: somebody writing to the published address may wait.
+
+❗**It is the arrangement Loopia's own panel warns against, and the failure mode is silent.**
+`carretera.se` is on Google Workspace (`ASPMX.L.GOOGLE.COM`), and forwarding preserves the original
+sender — so Google sees Loopia relaying mail on a third party's behalf, which fails SPF and is junked
+or dropped outright for any sender publishing a strict DMARC policy. Nothing reports this: not
+Loopia, not the sender, not us. Since the address is published on a live policy page, the thing that
+would go unnoticed is **a person who wrote and got no reply**. Re-test it occasionally with a sender
+outside `carretera.se`, and if it ever needs to be robust, a real mailbox at Loopia beats a forward.
 
 ### 7.1 What an account stores — settled, and not a step
 
@@ -437,7 +472,7 @@ scope has crept in.
 | User type | **External** |
 | App name | `Cimbaloop` |
 | User support email | your address |
-| App logo | skip — a logo triggers brand verification, which is a review you do not need |
+| App logo | skip it — but see the note below; skipping it does *not* avoid brand verification |
 | Application home page | `https://cimbaloop.com` |
 | Privacy policy link | `https://cimbaloop.com/privacy` |
 | Terms of service link | leave blank unless you want one |
@@ -451,6 +486,15 @@ console starts asking you to justify a scope, one crept in.
 
 Then **Publish app** → *In production*. While it sits in *Testing*, only email addresses you list as
 test users can sign in, capped at 100 — fine for the countersign sessions, wrong for a real site.
+
+❗**Publishing makes Branding report "your branding needs to be verified", and skipping the logo does
+not prevent it.** This was written as though the logo were the trigger; it is not. Verification fires
+on **External + published** *and* wanting an app **name or** logo on the consent screen, so it is
+unavoidable for any real site and appeared here with no logo set. **It blocks nothing** — with only
+the three non-sensitive scopes there is no review to pass and no user cap, and the sole consequence
+is that the consent screen may show the domain instead of `Cimbaloop` until it clears. Nothing to
+submit. The reason for still skipping the logo is narrower than the original claim: it is one more
+asset to get reviewed for a name that reads fine on its own.
 
 ### 7.4 The client id
 
@@ -484,6 +528,28 @@ the actor id from `sub`. All four checks matter; the first three are the ones th
 out and impossible to notice missing, since a forged token and a real one look the same to everything
 downstream.
 
+### 7.6 What was built, and the one thing you have to set
+
+**Built 2026-08-08.** `POST /api/signin` takes the token, verifies it, and hands back a **session
+secret of ours** — because a Google ID token lives about an hour, and presented as the credential it
+would be a hard sign-out mid-session on a socket that then reconnects into a refusal loop. That
+exchange is the only asynchronous step; everything after it is a synchronous lookup, which is what
+keeps the socket handshake off the network.
+
+Set **`CIMBALOOP_GOOGLE_CLIENT_ID`** on the server to the client id from §7.4. That is the whole
+configuration — there is deliberately no second variable on the client, because the id the browser
+offers a token under and the id the server checks `aud` against have to be the same value, and two
+places is how they stop being. The page asks the server.
+
+❗**Unset means no sign-in, and that is a supported mode rather than a broken one** — §8's S9, the
+classroom switch. The boot banner says which it is, so an accident does not look like a choice.
+
+❗**The privacy policy changed with it and is not yet deployed.** `apps/prototype/privacy.html` now
+describes the account row *and* the per-device session row; `cimbaloop.com/privacy` still serves the
+older text, which stays accurate only while nobody can sign in. **Deploy the page before setting the
+client id**, not after — the order is the whole point, since setting it first is a live sign-in
+button over a policy that does not describe it.
+
 ---
 
 ## 8 · What I build, in order, once §1–§7 are done
@@ -492,7 +558,7 @@ downstream.
 |---|---|---|
 | ~~**S0.5**~~ | ~~Stop anonymous actors claiming ownership; migration frees the orphans~~ | ✅ done — freed 5 on production |
 | ~~**P**~~ | ~~`privacy.html`, a build input, linked from the about modal~~ | ✅ done — live at `/privacy` |
-| **S3** | Google sign-in: `user` table, named derivation, JWT verification | the client id from §7.4 |
+| ~~**S3**~~ | ~~Google sign-in~~ | ✅ **built 2026-08-08** — `account` table, `session` table, named derivation, JWT verification, the exchange route, the credential slot on both doors, and the button. Needs `CIMBALOOP_GOOGLE_CLIENT_ID` set and the privacy page deployed (§7.6). **Not yet exercised against real Google** — every test signs its own tokens |
 | **S1** | The access panel — private/link toggle, grant list | S3 |
 | **S2b** | The sharing axis — private / link-edit / link-view / public+fork | S1 |
 | **S8** | Licence on a song, attribution on a published one | S3 |
