@@ -86,7 +86,13 @@ export const OPEN_ACCESS: ProjectAccess = { ownerId: null, visibility: 'link', g
 /**
  * ❗**The matrix, and it is a literal table because the signoff asks for one.** Written as data
  * rather than as a chain of `if`s so that reading it and testing it are the same act — a reviewer
- * checking "may a viewer delete" looks at one cell, and `access.test.ts` walks all thirty-six.
+ * checking "may a viewer delete" looks at one cell, and `access.test.ts` walks **every** one.
+ *
+ * ❗That sentence used to say "all thirty-six", and it was wrong from the day `stranger` was added:
+ * 7 roles × 6 actions is **42**. The test never counted — it iterates `ROLES × ACTIONS` — so nothing
+ * failed, and the stale number was then copied into a design document as a measured fact. A count
+ * written in prose beside a table that grows is a claim with no guard on it; the table is the
+ * authority, which is why this no longer names a number at all.
  *
  * Three cells are worth arguing about, and all three are answered by what R4 already shipped rather
  * than by taste:

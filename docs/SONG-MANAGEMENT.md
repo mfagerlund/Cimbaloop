@@ -26,14 +26,23 @@ Two consequences, and the first is the reason this document exists rather than a
 
 ❗**The permission matrix is built, tested and unusable by a human.** `PUT /api/projects/:id/access`
 takes `grants: {actorId: 'editor' | 'viewer'}`. To invite somebody you must learn their actor id —
-16 hex characters they have no way to see and no reason to send — and the grant you write against it
-**stops meaning anything when they close the tab**. `access.test.ts` walks all thirty-six cells and
-every one of them is correct. Nothing on the far side can reach them.
+`a` plus 16 hex characters, which they have no way to see and no reason to send — and the grant you
+write against it **stops meaning anything when they close the tab**. `access.test.ts` walks all
+**42** cells (7 roles × 6 actions) and every one of them is correct. Nothing on the far side can
+reach them.
 
-❗**§5.2's "facilitated guest room" is what R4 already built**, minus the host account. A link project
-*is* a guest room: a project-scoped anonymous identity, a system-assigned label (`presence.ts`), no
-free-form text channel, no profile. So the guest-room half of §5.2 is buildable today; the
-member-project half needs a durable person.
+❗**A link project resembles §5.2's "facilitated guest room" and is NOT one**, and the difference is
+the review finding that reshaped this document. §5.2's guest room is defined by its *restrictions*:
+the credential is **project-scoped and expiring**, the room is **private**, a guest **cannot rename,
+publish, change access or delete**, named members and anonymous guests are **not mixed in one
+project**, and a room holding guest contributions **cannot be published or licensed**. A link
+visitor today has none of that — the secret is scoped to the **origin**, not the project
+(`identity.ts`), it never expires, and `visitor.edit` includes rename because `access.ts` folds
+rename into `edit` deliberately.
+
+So the honest statement is narrower: **R4 built anonymous project-scoped participation, which is the
+raw material for a guest room and not the thing itself.** What follows therefore builds *member*
+invitations, and §10.6 records facilitated guest rooms as a separate, unbuilt design.
 
 ### 1.1 Two tiers over one key — #28 comes into scope
 
@@ -70,6 +79,24 @@ Three properties this must keep, and they are constraints on the build rather th
   session table, no cookie, no refresh flow of our own — the same "derivation beats registration"
   argument `identity.ts` makes for the anonymous tier, which bought no actor table and no second door
   handing out credentials. A token in, an actor out.
+
+❗**A Google ID token lasts about an hour, and "no session" therefore owes three answers the first
+draft did not give.** Both reviewers stopped here, correctly: an unstated expiry policy is a design
+that will be decided by whatever the code happens to do at 61 minutes.
+
+- **Where it travels.** A field of its own on both doors — `x-cimbaloop-google-id-token` on HTTP and
+  `googleIdToken` in the socket handshake — beside the existing perimeter token and anonymous
+  `actor`, never overloading either. The header **must** join `ALLOWED_HEADERS`, or it repeats the
+  preflight defect verbatim.
+- **What happens at expiry, and this is the one that must not be got wrong.** A named actor whose
+  token lapses must **not** silently fall back to the anonymous actor: that forks their identity
+  mid-session, so `session.ts`'s "was this batch mine" comparison stops matching, their own edits
+  flash as somebody else's, their undo stack detaches, and their grants evaporate — four failures
+  from one quiet degradation. The connection **refuses and says so**, and the client re-acquires
+  before reconnecting.
+- **Whether re-acquisition counts as a session.** If silent re-issue proves unreliable and the answer
+  becomes a short-lived server-minted proof exchanged for the ID token, **that is a session**, and
+  this document must say it chose one rather than keep claiming it did not.
 
 **What the user must do, which I cannot.** Creating the Google Cloud project, the OAuth consent
 screen and the Web client is an interactive console flow. What comes back and what I need is the
@@ -148,6 +175,30 @@ listing shows label, role, uses and expiry — never the code. Re-sending an inv
 new one, which is also the correct behaviour: an invitation you cannot re-read is one you cannot
 leak twice.
 
+❗**The code must be 128 bits from a CSPRNG, and the entropy is pre-registered rather than left to
+whoever writes it.** A digest only protects a code nobody can enumerate — `SHA-256` of a
+six-character invite is a rainbow table, and the hashing would read as protection while providing
+none. Same source and same width as `identity.ts`'s secret.
+
+**Four things the route owes, which the first draft left to be discovered during S4:**
+
+- **Mint, list and revoke are owner-only**, and `grant` is the permission — the same cell that gates
+  `PUT /access`, so there is no second authorisation rule to keep in step.
+- **Redemption without an identity is refused.** `asker` may be `null` past the perimeter, and
+  `setGrant(projectId, null, …)` would write a grant nobody can ever hold — a row that grants access
+  to no one and cannot be revoked by name.
+- **Check-use-and-grant is one transaction**, through the writer fence. A conditional increment split
+  from the grant write is a `max_uses` that two simultaneous redemptions both pass.
+- **One refusal for all of invalid, revoked, expired and exhausted.** Distinguishing them tells a
+  stranger which codes are real, which is the existence-oracle argument `access.ts` already makes
+  about `403` versus `404`, one door along.
+
+❗**The live code travels in the URL path**, which puts it in server logs and browser history — and
+`http.ts` has a standing rule that a secret belongs in a header, never a query. The rule is bent
+knowingly here: an invitation *is* a link somebody pastes into a chat, which is the whole delivery
+mechanism, and a header-only invitation cannot be sent. What follows from bending it is that the code
+is **single-use by default** and short-lived, so a leaked log line is a spent capability.
+
 ### A2. Disinvite is two separate acts, and offering only one is the bug
 
 - **Revoke the invitation** — sets `revoked_at`. Nobody *new* can redeem. Everybody already in stays
@@ -160,12 +211,23 @@ still editing"), and offering only the second leaves a live code minting new edi
 UI shows two lists — **people** and **invitations** — because they are two different things, and
 collapsing them into one "shared with" list is what makes the first mistake inevitable.
 
-❗**A revoked grant must take effect on somebody currently in the room.** `http.ts` re-reads
-permissions per request and `access.ts` notes that pinning at join would mean *"a permission that
-only applies to people who have not connected yet"* — but the **socket** is the door that matters
-here, and it must be checked too: an `edit` command from an actor whose grant just went is refused,
-and the client is told why rather than silently failing to converge. This is a real gap to close,
-not a restatement.
+❗**The revocation gap is the READ side, and the first draft of this section aimed at the wrong
+half.** It claimed that refusing an `edit` from a revoked actor was "a real gap to close". It is
+already closed and has a regression test: `io.ts` re-reads `db.access` **per command** — its own
+comment is *"Re-read per request, never cached on the socket"* — refuses with a readable reason, and
+`access.test.ts` proves a revoked grant takes effect on the next command.
+
+What is genuinely open is the **subscription**. `join` puts the socket in a Socket.IO room and
+`io.to(projectId).emit(...)` broadcasts every batch to it; **no path in `PUT /access` or
+`setVisibility` removes or notifies a socket.** So a revoked viewer — or *everybody*, the moment a
+project goes private — keeps receiving the music until they happen to disconnect. Checking outgoing
+commands revokes writing, not reading, and reading is the thing "make this private" is about.
+
+**So the work item is live membership invalidation**: after any visibility or grant change, compute
+which connected actors have lost `read`, remove them from the room, correct presence, and send them
+an explicit reason. The gate is that the removed client must be unable to edit **and must receive no
+later batch**, which is what makes §A4's *"going private will remove 2 of them"* true rather than
+aspirational.
 
 ### A3. Publish is a third visibility, and it needs a role the matrix does not have
 
@@ -193,6 +255,20 @@ shelf**, which destroys the shelf to build the gallery. So:
 
 A published song still appears on its owner's shelf, because they own it.
 
+❗**"Public" here means *deployment*-public, and calling it anything else would be a lie the gate
+could not catch.** `http.ts` checks `CIMBALOOP_TOKEN` **before** any project or listing route, so a
+caller without the shared secret never reaches `roleOf` and never meets the `audience` row at all. A
+song made public is therefore visible to everyone *past the perimeter* — a class, a workshop, a
+deployment — and to nobody on the open internet. §5.6's "readable and playable by anyone" is the
+internet-public meaning and is **not** what S2 delivers.
+
+That is the right scope for now (§10.5: D6 parks licensing, and internet-public publication is
+exactly where licensing stops being parkable), but it has to be **named**, because the original S2
+gate — "a published song must not appear on a stranger's shelf" — passes just as well on a feature
+that is unreachable. Internet-public needs a perimeter exception designed on purpose: a route that
+resolves the project first, reveals only public ones, and returns the byte-identical missing-project
+answer for everything else.
+
 ### A4. Making a song private is the one access change that can lock people out
 
 `private` means `roleOf` returns `stranger` for anyone without an explicit grant, and a stranger gets
@@ -209,28 +285,64 @@ consequence before the press is the right one.
 ❗**An unowned project can never go private**, and this needs no new check: `custodian` — the role
 everybody holds over a project with `ownerId: null` — already has `grant: false`, so `refuse('grant')`
 answers 403. `access.ts` records that a second guard for this was written, found unreachable and
-deleted. Do not re-add it. What it *does* mean for this work is that **every song on the running
-deployment is unowned**, so publish and private are inert for all of them until §3.A5.
+deleted. Do not re-add it.
 
-### A5. Ownership: claimed at creation, and every existing song has none
+### A5. 🛑 Ownership is claimed by a credential that dies with the tab, and that is a live defect
 
-`db.claim` fires only when `access === null`, i.e. at creation, and only for an identified writer.
-That was argued to prevent a link-holder locking out other link-holders, and it stands.
+**The first draft of this section said every song on the deployment is unowned. That is false, and
+measuring it is what turned this from a plan into a bug report.** Both reviewers found it
+independently; the database settles it.
 
-The consequence is that **the shipped deployment's songs are all `ownerId: null` and always will
-be**, so the entire access surface above is unreachable for them. Three options and none is free:
+The chain is three hops and every one of them is deliberate in isolation:
 
-1. **Leave them.** Honest, and it means the feature demos only on songs made after it ships.
-2. **A one-time claim for an unowned project by an identified actor.** Reintroduces exactly the
-   lock-out `access.ts` refused — *"a way for anyone holding a link to lock out everyone else who
-   holds the same link"* — because on an unowned project everybody is a custodian and the first
-   clicker wins.
-3. **Copy it (§5) — the copy is owned by the copier, the original stays the commons.**
+1. `App.tsx` builds the store with `actor: actorSecret(server.url)`, and `httpStore` sends the actor
+   header on **every** request — correct, and argued: a shelf fetched without an identity would be
+   missing everything you own privately.
+2. `http.ts` claims ownership when a `PUT` creates a project and the asker is identified. An
+   *anonymous* secret derives a perfectly good asker, so **an anonymous tab becomes an owner**.
+3. `identity.ts` keeps that secret in `sessionStorage`, which **dies with the tab**.
 
-**Decision: 3, and say so where it bites.** The access panel on an unowned song reads *"Nobody owns
-this song, so everybody can edit and delete it. Make a copy to own one."* That is a true description
-of `custodian` rather than a workaround, it needs no new rule, and it is a one-click path. Option 2
-stays refused and this document is where a future reader finds out why.
+So the owner of every server-created song is an actor that ceases to exist when its tab closes. And
+because `ownerId !== null`, `roleOf` no longer returns `custodian` for anybody else — it returns
+`visitor`, and `visitor.delete` and `visitor.grant` are both false.
+
+**Measured, not inferred** — the development database, one song, created in a browser this morning:
+
+```
+project_id        name         owner_id           visibility
+g327d83f42b08b547 first beat   aec92cf0ef3e586e5  link
+```
+
+That tab is closed. `aec92cf0ef3e586e5` can never present itself again. **The song is permanently
+undeletable and ungrantable by every human alive** — precisely the "shelf filling up with songs
+nobody can remove" failure the `custodian` row was written to prevent, arriving through the door
+`custodian` does not cover.
+
+❗**And S1 as originally ordered would have made it destructive.** The `link`/`private` toggle is the
+one control an anonymous owner *can* still reach. Flip it, close the tab, and `roleOf` returns
+`stranger` for everybody for ever — 404, byte-identical to a missing project, with the song behind
+it. A one-way door with somebody's work on the far side, shipped as a feature.
+
+**Decision: an anonymous actor does not become an owner.** `http.ts` claims only for a *named*
+credential (§1.1), so until sign-in exists every server song is `ownerId: null` — which is what this
+document originally *assumed*, and is a true description of a deployment with no accounts. Three
+consequences worth stating:
+
+- **`custodian` comes back**, so every existing song is deletable and manageable by anybody past the
+  perimeter. That is the status quo R4 shipped and the row was written for.
+- **Private and publish need sign-in**, and this is the honest version of §1.1's promise rather than
+  a breach of it: anonymous keeps everything it can actually *keep*, and the two controls that
+  require an owner who exists tomorrow are the two that require an account. Offering them to a
+  credential that expires tonight is the second-class treatment, not withholding them.
+- **A one-time migration clears the existing owners.** Every `owner_id` in the database today is an
+  anonymous derivation — no other kind exists yet — so setting them all to `NULL` restores
+  `custodian` to every orphan, including `first beat`. It is safe precisely because accounts do not
+  exist: there is no real owner to demote.
+
+**Still refused: first-identified-writer claiming.** `access.ts` rejected it because it is *"a way
+for anyone holding a link to lock out everyone else who holds the same link"*, and a signed-in actor
+claiming an unowned project is that same door with a durable credential behind it. To own a song you
+did not create, **copy it** (§5): the copy is yours, the original stays the commons.
 
 ---
 
@@ -251,10 +363,22 @@ a `SongCommand`. Tags are library metadata, not part of the document: putting th
 send a filing decision through the collaborative authority, into everybody's undo stack, and into
 the exported bundle where it would be re-imported as somebody else's filing.
 
-### B2. The shelf groups by a role the server already computes
+### B2. The shelf groups by role — which costs one field the route does not currently send
 
-No new data. `GET /api/projects` already filters by `may(roleOf(...), 'list')`; it returns the role
-alongside each row and the shelf groups:
+❗**Corrected: `GET /api/projects` does *not* return the role.** It uses `roleOf` only to **filter**,
+then sends bare `SongSummary` rows — `projectId`, `name`, `createdAt`, `updatedAt`, `bytes` — and
+`httpStore.list` reconstructs exactly those five and drops anything else. So "no new data" was
+wrong in both directions: the server does not send it and the client would discard it.
+
+The fix is a **server-specific listing shape**, not a widening of `SongSummary`. `ProjectStore` is
+R1's five-method contract kept by four implementations, three of which have no notion of an actor —
+putting a role on the shared summary would oblige a map and IndexedDB to invent one. So the relay
+answers its own richer row (role, visibility, tags) on its own route, exactly as `serverHistory` and
+`serverAccess` are the relay's surfaces rather than contract methods. The gate must exercise all
+three groups *and* prove the adapter did not shape the role away — the failure this correction is
+about is a field that arrives and is silently dropped.
+
+With that, the shelf groups:
 
 - **Yours** — `owner`
 - **Shared with you** — `editor`, `viewer` (and it says which)
@@ -274,21 +398,29 @@ the `MAX_BUNDLE`/`truncated` rule from `/api/export` applied one surface over.
 
 ## 5. Part C — Copy, and why it belongs on the server
 
-Copying today is client-side: `duplicateProject` mints a `projectId` and `PUT`s the whole document.
-Two defects fall out, and the second is the interesting one:
+❗**This section originally gave two reasons for a server-side copy and both were false.** They are
+recorded because the correction is the useful part: *a defect you reason your way to is not a defect
+you measured*, and both claimed failures dissolve on reading the call path.
 
-- **It cannot copy a song that is live in a room.** A whole-document `PUT` against a live project is
-  refused 409 by `writeUnlessLive` — so "let me take a copy of this before we wreck it" fails
-  exactly when it is asked for.
-- **It needs `write` where it should need `read`.** Forking a published song is the whole point of
-  publishing; requiring the fork to go out through a write door means an `audience` member — who by
-  design may not write — cannot fork, and the permission you would loosen to allow it is the one
-  keeping the original safe.
+- Claimed: *"it cannot copy a song that is live in a room — refused 409 by `writeUnlessLive`"*.
+  **Wrong.** `duplicateProject` mints a **fresh** `projectId` and the `PUT` goes to *that*, which is
+  never live. The 409 fires only on a write to the live project's own id, which this path never
+  performs.
+- Claimed: *"it needs `write` where it should need `read`"*. **Wrong.** The write lands on an id that
+  does not exist, so `access` is `null` and the role is computed from `OPEN_ACCESS` — `custodian`,
+  which may write. A reader with no rights over the source can already copy it.
 
-**Decision.** `POST /api/projects/:id/copy` → requires `read` on the source, reads through
-`store.read` (never `db.heads()` — the head is a checkpoint and can be a second behind; the restore
-drill found exactly that defect in the shelf), mints a new id, claims ownership for the copier,
-copies **no** grants, invitations, tags or history, and answers the new summary.
+**What survives is much smaller**, and S6 is demoted accordingly: the client path copies the song it
+has **in memory**, so copying a row you have not opened is a read *then* a write — two document
+transfers for one gesture — and ownership of the copy is a second round trip rather than part of the
+same act. That is a convenience and an atomicity argument, not a correctness one.
+
+**Decision: keep the route, drop the urgency.** `POST /api/projects/:id/copy` requires `read` on the
+source, reads through `store.read` (never `db.heads()` — the head is a checkpoint and can be a second
+behind; the restore drill found exactly that defect in the shelf), mints a new id, claims ownership
+for the copier **if they are named**, copies **no** grants, invitations, tags or history, and answers
+the new summary. It is worth having once §A5's copy-to-own path is the documented answer to
+ownership, because that makes it a route people take rather than an optimisation.
 
 - **No grants**, because a copy is a new document and inheriting a roster silently re-shares it.
 - **No history**, because the log is a record of what happened to *that* project. §6.2's revision
@@ -365,12 +497,34 @@ code and no design.
 - **Tier 3 — everything else.** **Refused, naming the construct and the line.** *"Line 4 uses `jux`,
   which this editor cannot represent as a grid."* Never a partial import.
 
-❗**Verified by haps, not by eye.** A tier-1 import is correct iff `evalDoc(songDoc(imported))`
-queries hap-identical to the original source over its period — which is `equiv`'s `exact`, already
-built and already the oracle for exactly this class of question. An importer tested by reading its
-output is untested. And ❗the imported song goes through **`readSong`/`checkSong`**, the same door a
-stored file comes through — a `.strudel` file from a stranger is untrusted input, and D12 is not
-suspended because the bytes look like music.
+❗**Verified against the pattern, not by eye — and the oracle needs stating precisely, because the
+obvious phrasing describes something D12 forbids.** `exact` does not take source and does not take a
+`Doc`: it takes **two already-evaluated patterns**, a rational window and an injected clock, and it
+compares discrete haps *and* sampled continuous signals. So "hap-identical to the original source"
+is the wrong sentence twice over — it understates what `exact` compares, and evaluating an uploaded
+file to get one side of the comparison would mean **executing untrusted JavaScript**.
+
+The gate that is actually runnable, and it never evaluates anything a stranger sent:
+
+> `preset → songText → import → Song`, then compare `songDoc(preset)` against `songDoc(imported)`
+> through `exact`. Both sides are **our own** documents, evaluated through `evalDoc`, which is
+> D12's whitelisted path. The uploaded file is only ever *parsed*.
+
+Tier 2's measurement is the same shape one step out: reference patterns for the corpus come from the
+**existing hardened development harness** on the pinned corpus, which is the one place raw
+evaluation is already allowed, and never from the product.
+
+❗**And the tier-2 threshold cannot gate the build, which is how it was first written.** "Fewer than
+8 of 31 import hap-identically, so do not build it" is unmeasurable until the importer exists — the
+measurement *is* the build. D9's precedent worked because a corpus count is a static question. So it
+splits: a **static grid-shape census** over the corpus (an AST classifier, the `sound-census.mjs`
+shape) is the pre-registered gate on *building*, and hap-identity is the gate on *shipping*. The
+denominator is **27, not 31** — only 27 tunes are runnable, which the period histogram already
+established.
+
+❗The imported song goes through **`readSong`/`checkSong`**, the same door a stored file comes
+through. A `.strudel` file from a stranger is untrusted input, and D12 is not suspended because the
+bytes look like music.
 
 ---
 
@@ -379,9 +533,9 @@ suspended because the bytes look like music.
 ```sql
 CREATE TABLE IF NOT EXISTS project_invite (
   code       TEXT PRIMARY KEY,          -- SHA-256 of the code shown to the inviter, never the code
-  project_id TEXT NOT NULL,
+  project_id TEXT NOT NULL REFERENCES project_head(project_id) ON DELETE CASCADE,
   role       TEXT NOT NULL,             -- 'editor' | 'viewer'
-  created_by TEXT,                      -- actor id, nullable for the same reason owner_id is
+  created_by TEXT NOT NULL,             -- only an owner may mint, and an owner is by definition named
   created_at TEXT NOT NULL,
   expires_at TEXT,                      -- NULL = no expiry
   max_uses   INTEGER NOT NULL,
@@ -391,12 +545,23 @@ CREATE TABLE IF NOT EXISTS project_invite (
 );
 
 CREATE TABLE IF NOT EXISTS project_tag (
-  project_id TEXT NOT NULL,
+  project_id TEXT NOT NULL REFERENCES project_head(project_id) ON DELETE CASCADE,
   tag        TEXT NOT NULL,             -- normalised, the matching key
   display    TEXT NOT NULL,             -- as typed
   PRIMARY KEY (project_id, tag)
 );
 ```
+
+❗**`ON DELETE CASCADE` on both, and §10.2 was asking a question a `grep` answers.** `project_grant`
+already declares `REFERENCES project_head(project_id) ON DELETE CASCADE` under `PRAGMA
+foreign_keys = ON`, so grants die with their project. The draft left that "open" for the existing
+table while omitting the foreign key from the two tables it was itself adding — the wrong way round
+in both directions. For invitations it is not merely tidiness: **a surviving invite row is a live
+capability**, so an id that came back would come back with its old invitations still redeemable.
+
+❗**`created_by` is `NOT NULL`.** Only an owner may mint an invitation, and after §A5 an owner is by
+definition a named actor — so the nullable column was modelling a state that cannot occur, which is
+the kind of "just in case" that later reads as a case somebody must handle.
 
 ❗**Both are new tables and `visibility` gains a third *value*, not a column** — deliberately, because
 `db.ts` states that `CREATE TABLE IF NOT EXISTS` **is not a migration**: it does nothing to a table
@@ -418,9 +583,11 @@ one starts.
 
 | | Work | Gate |
 |---|---|---|
-| **S0** | **The about page**, and fixing `Library.tsx`'s false storage sentence | No schema, no server. Ships first because it is the one item that is pure correction. |
-| **S1** | **The access panel over what exists** — read `GET /access`, show role and owner, toggle `link`/`private`, list and revoke grants | Nothing new server-side. Proves the matrix is reachable before anything is added to it. |
-| **S2** | **`public` + `audience` + the `list`/`discover` split** + the gallery | `access.test.ts` walks the widened matrix; a published song must **not** appear on a stranger's shelf. |
+| **S0** | **The about page**, and fixing `Library.tsx`'s false storage sentence | ▸ **BUILT 2026-08-08.** No schema, no server. Ships first because it is the one item that is pure correction. |
+| **S0.5** | 🛑 **Stop anonymous actors becoming owners** (§A5), and the migration that frees the orphans already in the database | An anonymous tab creating a song leaves `owner_id` **null**; every pre-existing owner is cleared; `first beat` is deletable again. **This is a defect fix and it blocks S1.** |
+| **S1** | **The access panel over what exists** — read `GET /access`, show role and owner, list and revoke grants. The `link`/`private` toggle is **disabled without an owner**, which after S0.5 means without sign-in | The panel is drawn from the server's `can`, never from a client copy of the matrix. Anonymous sessions get a working, honest panel that refuses what it cannot do and says why. |
+| **S2** | **`public` + `audience` + the `list`/`discover` split** + the gallery, **deployment-public only** | `access.test.ts` walks all **56** cells of the widened matrix (8 roles × 7 actions), enumerated independently rather than read off `MATRIX`. A published song must **not** appear on a stranger's shelf, and the gate must say out loud that an unauthenticated browser reaches nothing, so "public" is not mistaken for internet-public. |
+| **S2.5** | 🛑 **Live membership invalidation** (§A2) — a revoked reader stops receiving broadcasts | The removed client cannot edit **and receives no later batch**. Without this, S1's private toggle is a label. |
 | **S3** | **Google sign-in** (§1.1) — ID-token verification, the named `actor_id`, sign in / sign out, and the account chip. **Anonymous stays the default.** | Signing in on two machines yields the **same** `actor_id`; signing out returns you to an anonymous one. A song owned while signed in is still yours from the other machine. |
 | **S4** | **Invitations** — table, mint, redeem, revoke, the two lists (people, invitations) | Redeeming verified in **two real browsers**, since `identity.ts`'s own lesson is that two tabs share too much to prove anything. Both tiers exercised: a named redeemer keeps access after a restart, an anonymous one is **told** they will not (§10.1). |
 | **S5** | **Tags, search, grouping by role** | — |
@@ -441,13 +608,17 @@ unusable without signing in, anonymous has become second-class regardless of wha
 Blocking S3 and nothing else. It is an interactive console flow, so it is the user's to do:
 
 1. A **Google Cloud project** (an existing one is fine).
-2. **OAuth consent screen** — External, with the app name, support email and a privacy-policy URL.
-   ❗The privacy statement is §6's about page: the audience is schools, and *"what is stored and who
-   can reach it"* is the same text Google asks for. Writing it once, in S0, is why the about page is
-   first in the build order rather than last.
-3. An **OAuth 2.0 Client ID** of type *Web application*, with authorised JavaScript origins
+2. ❗**A hosted privacy-policy page, at a stable URL on a domain you control** — and this is the part
+   the first draft got wrong. It claimed §6's about page would serve as the privacy policy. **It
+   cannot**: Google requires a reachable web page at a submittable address, linked from the app's
+   home page, and an in-product modal has no URL. The *text* is still shared — §6's "what is stored
+   and who can reach it" is written once and the modal links to the hosted copy — but a page has to
+   exist. **This is a deployment prerequisite, not a code one, and it blocks the console flow rather
+   than S3's implementation.**
+3. **OAuth consent screen** — External, with the app name, support email and that privacy-policy URL.
+4. An **OAuth 2.0 Client ID** of type *Web application*, with authorised JavaScript origins
    `http://localhost:5173` (development) and the deployment origin.
-4. Hand me the **client id**. It is public and belongs in the page — there is **no client secret in
+5. Hand me the **client id**. It is public and belongs in the page — there is **no client secret in
    this design** (§1.1), and if the flow ever seems to need one, that is a sign it has drifted to a
    server-side code exchange, which is a different design and wants a decision.
 
@@ -499,11 +670,33 @@ already in `project_invite` for the invitation; the same could name the grant). 
 "group B — accepted", which is what a teacher actually wants, with no name from Google touching the
 database. Decide before S3 ships, not after.
 
-### 10.2 What happens to grants when a project is deleted
+### 10.2 ▸ CLOSED — grants cascade, and so must the new tables
 
-Rows referencing a gone project are harmless, and `project_grant` presumably already has this
-question. Cascade or leave? Leaving means a deleted-and-recreated id (impossible in practice, 64
-bits) would inherit a roster.
+Answered by reading rather than reasoning: `project_grant` declares `ON DELETE CASCADE` and foreign
+keys are on. §8 now matches it. The draft's "presumably already has this question" is the shape of
+error worth remembering — **a guess where a `grep` settles it**, left standing next to two new tables
+that were missing the very constraint the guess was about.
+
+### 10.2a ❗The first `POST` route needs `POST` in the CORS allow-list, and there is no test that would say so
+
+`http.ts` answers `access-control-allow-methods: GET, PUT, DELETE, OPTIONS`. Both new routes
+(`/api/invites/:code`, `/api/projects/:id/copy`) are `POST`, every request in the development
+configuration is preflighted because of the actor header, and **Node's `fetch` does not implement
+CORS** — so the entire server suite would stay green while the browser refused every call and
+`httpStore` reported *"the server is not answering"*. That is the exact defect fixed this morning,
+re-arriving through the method axis instead of the header axis.
+
+`cors.test.ts` already asks the preflight question per **header**; it must be extended to ask per
+**method**, and the allow-list built from one place, so the next route added fails by name.
+
+### 10.6 ❗Facilitated guest rooms are a separate design, and this document does not contain one
+
+§1 originally claimed R4 had already built §5.2's guest room. It has not (§1). Building one means an
+explicit participation mode on the project, **project-scoped** expiring credentials rather than
+origin-scoped ones, a guest action set that withholds rename, and a durable "this project contains
+guest contributions" flag that blocks publication and licensing. None of that is in the six steps
+below, and inventing half of it inside the invitation work would produce exactly the mixed
+durable-member/ephemeral-guest state §5.2 excludes. **Invitations here are member invitations.**
 
 ### 10.3 Whether the gallery needs pagination on day one
 
