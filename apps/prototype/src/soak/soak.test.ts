@@ -41,6 +41,7 @@ import {
   stallCount,
 } from './workload.ts';
 import { type Run, format, verdict } from './report.ts';
+import { harvest } from './peers.ts';
 
 describe('the fixture is the document the claim is about', () => {
   test('six sections, six tracks, twelve occurrences', () => {
@@ -196,6 +197,47 @@ describe('the schedule', () => {
   });
 });
 
+/**
+ * ❗**The instrument that says a peer-fed run measured anything, tested as its own thing.** Structural
+ * fakes rather than jsdom — see `FlashLike`. What is being checked is a claim about counting, and the
+ * one case worth the file is the second: React commits a whole row at once, so a flash on a track
+ * nobody had touched arrives *inside* the added node rather than as the added node.
+ */
+describe('counting the remote edits that were drawn', () => {
+  const flash = (hue = '289') => ({
+    classList: { contains: (n: string) => n === 'row__flash' },
+    querySelectorAll: () => [],
+    style: { getPropertyValue: () => hue },
+  });
+  const plain = (...kids: ReturnType<typeof flash>[]) => ({
+    classList: { contains: () => false },
+    querySelectorAll: () => kids,
+  });
+
+  test('the added node itself counts', () => {
+    expect(harvest(flash()).flashes).toBe(1);
+  });
+
+  test('🛑 a flash inside an added row counts — the track nobody had touched', () => {
+    expect(harvest(plain(flash(), flash())).flashes).toBe(2);
+  });
+
+  test('a node with no flash in it counts nothing, and neither does a text node', () => {
+    // The control: without this the two above pass for a `harvest` that returns a constant.
+    expect(harvest(plain()).flashes).toBe(0);
+    expect(harvest('some text').flashes).toBe(0);
+    expect(harvest(null).flashes).toBe(0);
+  });
+
+  test('hues come back so two peers can be told from one', () => {
+    expect(harvest(plain(flash('289'), flash('47'), flash('289'))).hues).toEqual(['289', '47', '289']);
+    // ❗An element with no hue set is still a flash. The count is the measurement; the hue is a
+    // nicety, and losing it must not lose the edit.
+    const bare = { classList: { contains: () => true }, querySelectorAll: () => [] };
+    expect(harvest(bare)).toEqual({ flashes: 1, hues: [] });
+  });
+});
+
 describe('the report', () => {
   const run: Run = {
     at: '2026-08-05T18:00:00.000Z',
@@ -214,6 +256,10 @@ describe('the report', () => {
     commits: 500,
     seen: 42,
     stallMs: 0,
+    peerFed: false,
+    flashes: 0,
+    peerActors: 0,
+    firstFlashMs: null,
     attempts: { paint: { tried: 100, found: 100 }, slide: { tried: 900, found: 900 } },
     lines: [],
   };
@@ -242,6 +288,52 @@ describe('the report', () => {
   test('the cached run passes on zero and fails on any', () => {
     expect(verdict(run).outcome).toBe('pass');
     expect(verdict({ ...run, late: 1 }).outcome).toBe('fail');
+  });
+
+  /**
+   * ❗**The third instrument, and the same rule as the first two** — `ROADMAP.md` R4.5 box 3.
+   * `seen` catches a dead console patch, `found` catches a moved selector, and this catches a peer
+   * that was started and never landed anything: connected to the wrong room, refused every command,
+   * or pointed at a server the soak is not on. All three fail in the flattering direction, which is
+   * why each is checked *before* the gates rather than reported beside them.
+   */
+  describe('a peer-fed run', () => {
+    const fed = { ...run, peerFed: true, flashes: 240, peerActors: 1, firstFlashMs: 1_400 };
+
+    test('🛑 declaring a peer and receiving nothing voids the run', () => {
+      expect(verdict({ ...fed, flashes: 0, peerActors: 0, firstFlashMs: null }).outcome).toBe('void');
+      // ❗It outranks the pass, which is the whole point: this is precisely the run that would
+      // otherwise read as the strongest result in the file.
+      expect(verdict({ ...fed, flashes: 0, late: 0 }).outcome).toBe('void');
+    });
+
+    test('the control: the same run with edits arriving passes', () => {
+      // Without this the rule above passes for a build that voids *every* peer-fed run.
+      expect(verdict(fed).outcome).toBe('pass');
+    });
+
+    test('a run with no peer declared is not voided for having no flashes', () => {
+      // ❗`peerFed` is the operator's claim and `flashes` is the evidence; deriving the claim from
+      // the evidence would make them agree by construction and leave nothing to catch.
+      expect(verdict({ ...run, peerFed: false, flashes: 0 }).outcome).toBe('pass');
+    });
+
+    test('the pass says what it proved, because it is a different claim from a solo pass', () => {
+      const text = verdict(fed).text;
+      expect(text).toContain('240 remote edits');
+      expect(text).toContain('1 peer');
+      expect(verdict(run).text, 'a solo pass claims the peer result').not.toContain('remote edit');
+    });
+
+    test('the report records the peer on every run, so two can be compared', () => {
+      // A row that appears and disappears cannot be diffed, and comparing a peer-fed run against a
+      // solo one is the entire reason both are taken.
+      expect(format(fed)).toContain('remote edits drawn');
+      expect(format(run)).toContain('remote edits drawn');
+      expect(format(fed)).toContain('peer-fed');
+      expect(format(run)).not.toContain('peer-fed');
+      expect(format(fed)).toContain('first at 1.4 s');
+    });
   });
 
   /** ❗The control run is *expected to fail*. A clean control means the workload proved nothing. */

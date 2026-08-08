@@ -72,6 +72,23 @@ export interface Run {
    * clean sheet was. See `workload.ts`'s `LOOKAHEAD_MS` for where the number comes from.
    */
   stallMs: number;
+  /**
+   * Whether this run was supposed to have a peer feeding it — `ROADMAP.md` R4.5 signoff box 3.
+   *
+   * ❗**Declared by the operator, and checked against `flashes`.** It is the *claim*; `flashes` is the
+   * evidence. Deriving it from `flashes > 0` instead would make the two agree by construction and
+   * there would be nothing left to catch — the interesting run is exactly the one where somebody
+   * started `soak:peer`, it silently connected to the wrong room, and the soak sailed through with
+   * `late: 0`. Same shape as `stallMs`: an input that says what the run was *for*, so the verdict can
+   * tell a clean sheet from a run that measured nothing.
+   */
+  peerFed: boolean;
+  /** `.row__flash` elements mounted — remote edits that reached the screen. See `peers.ts`. */
+  flashes: number;
+  /** Distinct actors seen flashing, by hue. */
+  peerActors: number;
+  /** Milliseconds to the first remote edit, or `null` if none arrived. */
+  firstFlashMs: number | null;
   attempts: Record<string, Attempt>;
   lines: readonly { at: number; text: string }[];
 }
@@ -104,6 +121,17 @@ export function verdict(run: Run): { outcome: Outcome; text: string } {
     return {
       outcome: 'void',
       text: `VOID — ${missed.map(([k]) => k).join(', ')} found no target, so the workload drove nothing. Fix the selectors in \`workload.ts\` and run again.`,
+    };
+  }
+  // ❗**A peer-fed run that received nothing is void, and this must come before the gates.** The
+  // failure it catches is silent and flattering in equal measure: `soak:peer` connects to the wrong
+  // room, or is refused every command, and the soak reports a serene `late: 0` for a session with no
+  // remote traffic in it. Third instance of one rule in this file — `seen`, `found`, and now
+  // `flashes`: an instrument that cannot say what it saw cannot report a clean result.
+  if (run.peerFed && run.flashes === 0) {
+    return {
+      outcome: 'void',
+      text: 'VOID — this run was marked peer-fed and not one remote edit ever reached the screen. Check `soak:peer`’s own output: it prints what it sent, and says so loudly when nothing landed. Until a flash arrives, `late: 0` here is a statement about a session nobody else was in.',
     };
   }
   // ❗The positive control outranks both gates, because it is not asking about this document at all
@@ -140,14 +168,22 @@ export function verdict(run: Run): { outcome: Outcome; text: string } {
   }
 
   if (run.cached) {
+    // ❗The peer-fed pass is a *different claim* and says so, because it is the one R4.5 box 3 asks
+    // for. A pass with no peer says the editor holds its tick under one person; this says it holds
+    // while somebody else's edits are landing and being drawn, which is the thing that had only ever
+    // been judged by ear.
+    const fed =
+      run.peerFed && run.flashes > 0
+        ? ` ${run.flashes} remote edit${run.flashes === 1 ? '' : 's'} were applied and drawn while it ran, from ${run.peerActors} peer${run.peerActors === 1 ? '' : 's'} — R4.5 box 3, as a count rather than an ear.`
+        : '';
     return run.late === 0
       ? {
           outcome: 'pass',
-          text: 'PASS — no tick was dropped. Now the control run with the cache OFF, and a stall run to prove the monitor can see a drop at all.',
+          text: `PASS — no tick was dropped.${fed} Now the control run with the cache OFF, and a stall run to prove the monitor can see a drop at all.`,
         }
       : {
           outcome: 'fail',
-          text: `FAIL — ${run.late} dropped tick${run.late === 1 ? '' : 's'}, i.e. that many holes in the music.`,
+          text: `FAIL — ${run.late} dropped tick${run.late === 1 ? '' : 's'}, i.e. that many holes in the music.${fed}`,
         };
   }
   return run.late === 0
@@ -171,11 +207,11 @@ export function format(run: Run): string {
   const cycles = Math.floor(run.ticks / run.cycleTicks);
 
   const title =
-    run.stallMs > 0
+    (run.stallMs > 0
       ? `POSITIVE CONTROL, ${run.stallMs} ms stall per cycle`
       : run.cached
         ? 'cached'
-        : 'CONTROL, evaluator cache off';
+        : 'CONTROL, evaluator cache off') + (run.peerFed ? ', peer-fed' : '');
 
   return [
     `## Soak — ${title} — ${run.at}`,
@@ -194,6 +230,16 @@ export function format(run: Run): string {
     // count is exactly what the first run gave and it could be read either way.
     `| commits per cycle | ${cycles > 0 ? (run.commits / cycles).toFixed(1) : '—'} — the drag should be ~${DRAG_COMMITS} of them |`,
     `| console lines seen | ${run.seen} |`,
+    // ❗Printed on every run, not only peer-fed ones. "peer: none" is a fact about the run that the
+    // reader of a *later* comparison needs — two reports differing only in this line is the whole
+    // point of recording it, and a row that appears and disappears cannot be diffed.
+    `| remote edits drawn (\`.row__flash\`) | ${
+      run.peerFed
+        ? `**${run.flashes}** from ${run.peerActors} peer${run.peerActors === 1 ? '' : 's'}${
+            run.firstFlashMs === null ? '' : `, first at ${(run.firstFlashMs / 1000).toFixed(1)} s`
+          }`
+        : `${run.flashes} — no peer declared`
+    } |`,
     `| parses per second | ${seconds > 0 ? (run.parses / seconds).toFixed(1) : '—'} |`,
     `| document | ${run.sections} sections × ${run.tracks} tracks, ${run.occurrences} occurrences |`,
     `| cps | ${run.cps} |`,

@@ -22,6 +22,25 @@
  * workload is too light — not that the caches work. This is the same discipline as
  * `rebuild.test.ts`'s uncached control, and it is why `App` takes a `runtime` prop at all.
  *
+ * ## Running it with a peer — `ROADMAP.md` R4.5 signoff box 3
+ *
+ * ```
+ * npm start -w @cimbaloop/server                 # a relay
+ * npm run soak                                   # then open /?server=http://127.0.0.1:8787
+ * npm run soak:peer                              # in a third terminal, once the soak has started
+ * ```
+ *
+ * ❗**The peer is a separate process, not a second tab, and that is the measurement rather than a
+ * convenience.** An arriving batch is a `setSong`, i.e. an `evalDoc` on the very thread the cyclist
+ * wakes on — so a remote edit is a scheduler question before it is a transport one. Two tabs of one
+ * browser share that thread, so the peer's own work would land on it too and a clean run would be
+ * measuring a browser that had quietly serialised the two pages.
+ *
+ * ❗**Tick *peer feeding* only when the peer is genuinely running.** It is a claim, and `peers.ts`
+ * is the evidence: a run marked peer-fed with zero `.row__flash` is **void**, because the failure it
+ * catches — a peer that connected to the wrong room, or was refused everything — leaves the soak
+ * reporting a serene `late: 0` for a session nobody else was in.
+ *
  * ## What it cannot tell you
  *
  * - It is one device, one browser, one CPU state. It is evidence, not a guarantee.
@@ -37,6 +56,7 @@ import { type Counting, FULL_VOCABULARY, counting, makeRuntime } from '../runtim
 import { STORAGE_KEY, serialiseSong } from '@cimbaloop/sequencer-model/storage';
 import { SOAK_SHAPE, soakSong } from './fixture.ts';
 import { type Monitor, monitor } from './monitor.ts';
+import { type Peers, peers } from './peers.ts';
 import { type Outcome, type Run, format, verdict } from './report.ts';
 import { CYCLE_TICKS, LOOKAHEAD_MS, STALL_AT, TICK_MS, block, expectedLate, perform, plan } from './workload.ts';
 
@@ -62,6 +82,8 @@ export function Soak(): JSX.Element {
   const [minutes, setMinutes] = useState(2);
   /** 0 for a normal run. Above `LOOKAHEAD_MS` it is the positive control — see `Run.stallMs`. */
   const [stallMs, setStallMs] = useState(0);
+  /** The operator's claim that `soak:peer` is running. Checked against `flashes` — see `Run.peerFed`. */
+  const [peerFed, setPeerFed] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [note, setNote] = useState('');
   const [counts, setCounts] = useState<Counts>(EMPTY);
@@ -69,6 +91,8 @@ export function Soak(): JSX.Element {
   const [parses, setParses] = useState(0);
   /** `evalDoc` calls — i.e. edits the app accepted. See `Run.commits` for why this is separate. */
   const [commits, setCommits] = useState(0);
+  /** Remote edits drawn. Read off `pee.current` by the same ticker, for the same reason. */
+  const [flashes, setFlashes] = useState(0);
   const [elapsed, setElapsed] = useState(0);
   /** Stamped when the run starts, so the two reports carry the time they were taken rather than the time they were read. */
   const [stamp, setStamp] = useState('');
@@ -81,9 +105,16 @@ export function Soak(): JSX.Element {
    */
   const rt = useRef<Counting | null>(null);
   const mon = useRef<Monitor | null>(null);
+  const pee = useRef<Peers | null>(null);
   const tally = useRef<Counts>(EMPTY);
 
-  useEffect(() => () => mon.current?.stop(), []);
+  useEffect(
+    () => () => {
+      mon.current?.stop();
+      pee.current?.stop();
+    },
+    [],
+  );
 
   const start = async (): Promise<void> => {
     if (phase !== 'idle' && phase !== 'done') return;
@@ -92,6 +123,7 @@ export function Soak(): JSX.Element {
     setLate(0);
     setParses(0);
     setCommits(0);
+    setFlashes(0);
     setElapsed(0);
     setStamp(new Date().toISOString());
     setPhase('booting');
@@ -102,6 +134,10 @@ export function Soak(): JSX.Element {
     localStorage.setItem(STORAGE_KEY, serialiseSong(soakSong(SOAK_SHAPE), new Date().toISOString()));
 
     mon.current = monitor();
+    // ❗Started **before the app mounts**, like the console monitor and for the same reason: a remote
+    // edit that lands during boot is still a remote edit that cost the thread, and an observer
+    // installed after the first render would miss exactly the burst a joining peer produces.
+    pee.current = peers();
     rt.current = counting(makeRuntime(FULL_VOCABULARY, cached));
     setMounted(true);
     setNote('waiting for the editor…');
@@ -162,6 +198,7 @@ export function Soak(): JSX.Element {
         setLate(mon.current?.late ?? 0);
         setParses(rt.current?.parses() ?? 0);
         setCommits(rt.current?.commits() ?? 0);
+        setFlashes(pee.current?.flashes ?? 0);
         setElapsed(performance.now() - began);
       }
 
@@ -171,6 +208,7 @@ export function Soak(): JSX.Element {
         setLate(mon.current?.late ?? 0);
         setParses(rt.current?.parses() ?? 0);
         setCommits(rt.current?.commits() ?? 0);
+        setFlashes(pee.current?.flashes ?? 0);
         setElapsed(performance.now() - began);
         setPhase('done');
       }
@@ -203,6 +241,10 @@ export function Soak(): JSX.Element {
     commits,
     seen: mon.current?.seen ?? 0,
     stallMs,
+    peerFed,
+    flashes,
+    peerActors: pee.current?.actors ?? 0,
+    firstFlashMs: pee.current?.firstAtMs ?? null,
     attempts: counts.attempts,
     lines: mon.current?.lines ?? [],
   };
@@ -252,6 +294,15 @@ export function Soak(): JSX.Element {
           />
           ms {stallMs === 0 ? '— off' : `→ predicts ~${expectedLate(stallMs)} drops`}
         </label>
+        <label title="Tick this only if `npm run soak:peer` is running against the same server. It is a CLAIM — the run is void unless a remote edit actually reaches the screen.">
+          <input
+            type="checkbox"
+            checked={peerFed}
+            disabled={phase === 'running' || phase === 'booting'}
+            onChange={(e) => setPeerFed(e.target.checked)}
+          />
+          peer feeding {peerFed ? '— void unless flashes arrive' : 'no'}
+        </label>
         <button type="button" onClick={() => void start()} disabled={phase === 'running' || phase === 'booting'}>
           {phase === 'idle' ? 'run' : phase === 'done' ? 'run again — reload first' : '…'}
         </button>
@@ -268,6 +319,9 @@ export function Soak(): JSX.Element {
             slowly while `slide` reads 900/900 means the events are not arriving. */}
         <Num k="commits" v={String(commits)} />
         <Num k="console lines" v={String(mon.current?.seen ?? 0)} bad={(mon.current?.seen ?? 0) === 0 && phase === 'done'} />
+        {/* ❗Shown live, and red the moment a peer-fed run has nothing — so the operator can stop and
+            fix the peer at second ten rather than discover it in the verdict two minutes later. */}
+        {peerFed && <Num k="remote edits" v={String(flashes)} bad={flashes === 0} />}
         <Num k="cycles" v={String(Math.floor(counts.ticks / CYCLE_TICKS))} />
         {Object.entries(counts.attempts).map(([k, a]) => (
           <Num key={k} k={k} v={`${a.found}/${a.tried}`} bad={a.found < a.tried} />

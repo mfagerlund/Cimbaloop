@@ -777,6 +777,21 @@ four other documents.
 - [ ] The flash costs no dropped ticks: R0's soak run **with a peer feeding it**. ❗The monitor has
       never run with a second browser attached, so this is also the first measurement of a remote
       edit against a running scheduler — currently an ear, not a count.
+      ▸ **The harness is BUILT 2026-08-08; the run is not, and only a person at a browser can take
+      it.** `npm run soak:peer` is a node process that discovers the soak's room off the shelf,
+      joins, and paints at a stated rate — **a process and not a second tab**, because an arriving
+      batch is a `setSong` on the very thread the cyclist wakes on, so two tabs of one browser would
+      put the peer's own render work on the thread under test and a clean run would be measuring a
+      browser that had serialised the two pages. Verified end to end against a real relay: discovery,
+      the server-derived identity off the join ack, 44 commands accepted and 0 refused.
+      ❗**And the soak now refuses to report a peer-fed run it did not actually receive.** `peers.ts`
+      counts `.row__flash` mounts — remote edits that reached the *screen*, which is the cost under
+      test — and a run ticked *peer feeding* with zero flashes is **void**. This is the third
+      instrument in that file with the same rule: `seen` catches a dead console patch, `found` a
+      moved selector, `flashes` a peer that connected to the wrong room. All three fail flatteringly,
+      so all three are checked before the gates. The *claim* stays an operator's checkbox and is not
+      derived from the evidence — deriving it would make the two agree by construction and leave
+      nothing to catch.
 - [ ] Two instances sync to a **stated tolerance, measured and recorded** — not "sounds right".
       ▸ **Half done, and the open half is the word *instances*.** What is measured: over a real
       socket the estimate is asserted to lie inside the tolerance it reports (machine-independent —
