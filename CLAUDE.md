@@ -726,6 +726,33 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
   scan on a **comment-stripped** copy (the prose above the effect names every token it looks for), and
   its negative control was run.
 
+- **🛑 A CROSS-ORIGIN FETCH CARRYING A CUSTOM HEADER IS REFUSED BEFORE IT IS SENT, AND NODE'S `fetch`
+  CANNOT SEE IT.** Reported from a running browser as *"the server is not answering — this song is
+  still saved in this browser (TypeError: NetworkError…)"*, against a relay answering every one of
+  those requests with a 200. `httpStore` sends `x-cimbaloop-actor` on **every** request; a custom
+  header makes the request **preflighted**, and `http.ts`'s allow list read `'authorization,
+  content-type'` — correct when written, never updated when R4 added the header. So the browser
+  refused each request *before sending it*, `fetch` rejected with a bare `TypeError`, and `httpStore`
+  classified that as `OFFLINE`. Now built from `ACTOR_HEADER`, so the constant and the allowance
+  cannot drift.
+  ❗**The suite was structurally blind, and the reason is the transferable part: every server test
+  drives the API with Node's `fetch`, which does not implement CORS at all.** It sends the header and
+  gets a 200, so the allow list affects no existing assertion — the mechanism only exists in a
+  browser. A same-origin deployment never preflights either, so the *only* configuration that
+  exercises it is a page on one port talking to a relay on another, which is exactly the development
+  setup and exactly what no automated test runs. Same family as `el.value = x` not driving a React
+  input: **a client that is not the real client does not exercise the rules the real client obeys.**
+  ❗**And it read as an environment problem because half the app stayed alive.** WebSockets are *not*
+  subject to CORS, so the socket connected, the room chip was healthy and peers counted correctly
+  while the shelf was dead — the chip-and-banner disagreement again, one layer down, with the
+  transport and the API disagreeing about whether the server exists. Guard: `cors.test.ts` asks the
+  preflight question the way a browser asks it, and its third test reads the header names out of
+  `httpStore`'s own builder so the *next* header fails by name. Both negative controls run.
+  ❗Unrelated but found in the same hour: **port 8787 is taken on `asus2024` by another project's
+  service** (`morex.cli serve`, bound to `127.0.0.1`). A `0.0.0.0` bind loses to a specific
+  `127.0.0.1` bind on Windows, so the relay started, logged its banner, and every request went to the
+  other process, which closed the connection without speaking HTTP. Use `PORT=8788`.
+
 - **🛑 `score()`'s deadline is checked AFTER the work is done, so it does not bound spending — it
   discards an answer already paid for. And a target-side failure carries no reason out at all.**
   Found 2026-08-07 when `revalidate.test.ts` failed under full-suite load and passed alone:
