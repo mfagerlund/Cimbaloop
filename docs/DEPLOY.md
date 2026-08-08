@@ -8,6 +8,44 @@ hard to reverse afterwards.
 
 ---
 
+## As deployed — 8 August 2026
+
+**<https://cimbaloop.com> is live.** Done in this order, all of §5 verified externally.
+
+| | |
+|---|---|
+| Host | Hetzner CX23, `89.167.123.78`, Ubuntu 24.04, `ssh root@…` (full details in `~/.claude/commands/machines.md`) |
+| Checkout | `/srv/cimbaloop/app`, owned by the `cimbaloop` system user, cloned over a **read-only deploy key** generated on the box |
+| Database | `/var/lib/cimbaloop/cimbaloop.sqlite` |
+| Service | `cimbaloop.service` — enabled, `RestartPreventExitStatus=3` |
+| Relay | `127.0.0.1:8787`, confirmed **not** reachable from outside |
+| Front | Caddy, `/etc/caddy/cimbaloop.caddy`, pulled in by one `import` line |
+| Backups | `/etc/cron.daily/cimbaloop-backup` → `/var/backups/cimbaloop/`, 30-day retention |
+
+🛑 **This box is not ours alone.** It already served five production sites —
+`tremoriq.com`, `api.tremoriq.com`, `yoshimi.se`, `provprepp.se`, `edgar.filingalarm.com` — and
+ports 8080, 3001, 3100 and 8090 were taken before we arrived. Two rules follow, and they are the
+reason nothing broke:
+
+- **Never rewrite `/etc/caddy/Caddyfile`.** Our config is its own file reached by a single appended
+  `import`, so the four other sites' blocks are bytes nobody has touched. Back it up, `caddy
+  validate`, then `systemctl reload` — never `restart`.
+- **Record the other sites' status codes before touching anything and compare after.** The baseline
+  was `200 / 404 / 200 / 200 / 404` — two of those are *healthy* roots, so "did I break it" is not
+  answerable by looking for 200s. It was identical after the reload.
+
+What was proved rather than assumed, since a page that loads proves very little here:
+
+- The **WebSocket upgrade** survives Caddy and TLS — a real `socket.io-client` connected with
+  `transport = websocket` and got a `join` ack. `curl` cannot see this, and it is the failure that
+  leaves the shelf working and the room silently empty.
+- The **token is inlined in the production bundle**, re-confirmed against the real deployed build
+  and not only the marker build in §9.1.
+- The **backup runs and the lock does not travel** — the copy has zero `server_lock` rows while the
+  source stayed active.
+
+---
+
 ## 0 · The one architectural decision, made first
 
 **Serve the editor and the relay from the same origin.** `https://cimbaloop.com/` is the built
