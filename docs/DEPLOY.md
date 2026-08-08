@@ -355,16 +355,40 @@ document on a cold server.
 
 ## 7 · The Google project
 
-**Do §7.1 first.** Everything else in this section is blocked on a URL that has to exist.
+**Everything this section used to be blocked on is done.** The site is live, the privacy policy is a
+real page at a real URL, and the decision about what an account stores is settled. What is left is
+console work, which needs a browser and your Google account and nothing else — no checkout, no
+terminal, no VPS access. It can be done from any machine.
 
-### 7.1 The privacy policy has to be a page, not a modal
+### 7.0 Everything you need, in one place
 
-Google requires a privacy policy at a URL you control, reachable from the app's home page. The about
-page cannot serve — **a modal has no URL**, so there is nothing to paste into the console field.
+Copy these; they are the only values the console asks for that are not simply your own name.
 
-So `privacy.html` becomes a build input alongside `index.html`, and the about modal links to it. That
-is code, and it is mine to write; it is listed in §8. What I need from you is the *decision* it
-documents, and it is short because the honest policy is short:
+| Console field | Value |
+|---|---|
+| Application home page | `https://cimbaloop.com` |
+| Privacy policy link | `https://cimbaloop.com/privacy` |
+| Terms of service link | *leave blank* |
+| Authorized domain | `cimbaloop.com` |
+| Authorized JavaScript origins | `https://cimbaloop.com` **and** `http://localhost:5173` |
+| Authorized redirect URIs | *leave empty* |
+| Scopes | **add none** — leave `openid`, `email`, `profile` |
+
+Three things that decide whether this is ten minutes or a review process, all expanded below:
+**add no scopes** (§7.3), **no redirect URIs** (§7.4), and **skip the app logo** (§7.3).
+
+**Send back:** the **client ID** (`…apps.googleusercontent.com`). It is public and ships in the
+bundle by design. **Do not send the client secret** — this flow has no use for one, and if the
+implementation ever appears to need it, the design has drifted into the authorization-code flow and
+that is a conversation, not a paste.
+
+Still outstanding on your side and unrelated to the console: **`privacy@cimbaloop.com` has to receive
+mail**, because the policy publishes that address. Loopia does forwarding.
+
+### 7.1 What an account stores — settled, and not a step
+
+Nothing to do here. Recorded because it is the reasoning behind the fields above, and because how it
+was settled is worth not repeating.
 
 **Settled 2026-08-08: an account stores a derived account identifier, the display name, and the
 email address.**
@@ -466,15 +490,20 @@ downstream.
 
 | | | Needs from you |
 |---|---|---|
-| **S0.5** | Stop anonymous actors claiming ownership; migration frees the orphans | — |
-| **P** | `privacy.html` + `terms.html` as build inputs, linked from the about modal | the §7.1 decision |
-| **S1** | The access panel — private/link toggle, grant list | S0.5 |
-| **S3** | Google sign-in, over the same `actor_id` key | the client id from §7.4 |
-| **S2** | `public` visibility, the `audience` role, list/discover | S1 |
+| ~~**S0.5**~~ | ~~Stop anonymous actors claiming ownership; migration frees the orphans~~ | ✅ done — freed 5 on production |
+| ~~**P**~~ | ~~`privacy.html`, a build input, linked from the about modal~~ | ✅ done — live at `/privacy` |
+| **S3** | Google sign-in: `user` table, named derivation, JWT verification | the client id from §7.4 |
+| **S1** | The access panel — private/link toggle, grant list | S3 |
+| **S2b** | The sharing axis — private / link-edit / link-view / public+fork | S1 |
+| **S8** | Licence on a song, attribution on a published one | S3 |
 | **S4** | Invitations — mint, redeem, revoke | S3 |
+| **S9** | `CIMBALOOP_ANONYMOUS_ONLY` — the classroom switch | S3 |
 
-S0.5 is a live defect fix and does not wait for any of this. `privacy.html` is the only item that
-blocks the Google console, which is why it is second.
+❗**S3 moved to the front, and S0.5 is why.** Ownership now requires a credential that can come back,
+and nothing mints one — so **private, grants, licence and attribution are all unreachable in
+production**, not merely un-built. Owner-only routes are dead code until sign-in ships, which is also
+why `access.test.ts` has to seed ownership through `db` and says so. Everything else waits on S3
+because everything else is a thing an owner does.
 
 ---
 
@@ -522,8 +551,9 @@ the guardrail is not breached by deploying.
 What a public address does create is attention. The proportionate answer is the same posture the app
 already takes toward songs — **reachable by address, not advertised**:
 
-- a `robots.txt` disallowing everything (there is no `apps/prototype/public/` directory yet; the
-  build will need one, and it is on my list with `privacy.html`)
+- ✅ a `robots.txt` disallowing everything — `apps/prototype/public/robots.txt`, live and served.
+  It is a request honoured by well-behaved crawlers and by nothing else, so it is not access control
+  and is not doing the work of any
 - don't link it from anywhere, don't post it
 - `board.html` and `soak.html` are currently build inputs and would be published too. Neither is
   harmful — one is the abandoned game board, one is the R0 soak harness — but they are internal, and
