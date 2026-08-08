@@ -9,8 +9,10 @@
  * an acknowledgement that goes missing, a reconnect that lands mid-batch.
  */
 import { createServer, type Server as HttpServer } from 'node:http';
+import { hostname } from 'node:os';
+import { randomUUID } from 'node:crypto';
 import type { Server as IoServer } from 'socket.io';
-import { type Db, openDb } from './db.ts';
+import { type Db, LOCK_BEAT_MS, LOCK_STALE_MS, openDb } from './db.ts';
 import { httpApi } from './http.ts';
 import { attachIo } from './io.ts';
 import { Rooms } from './room.ts';
@@ -24,6 +26,40 @@ export interface ServerOptions {
   idleMs?: number;
   tailLimit?: number;
   now?: () => string;
+  /**
+   * What to do on discovering another process has taken this database's writer lock. Defaults to
+   * logging; `main.ts` exits.
+   *
+   * ❗**A seam rather than a hardcoded `process.exit`**, because every test in this directory builds
+   * a real server and an exit inside one takes the whole run with it. The default still *fences* —
+   * only the reaction to being fenced is injectable, so a test cannot accidentally opt out of the
+   * safety property while opting out of the exit.
+   */
+  onFenced?: (reason: string) => void;
+}
+
+/**
+ * Who this process is, to the lock.
+ *
+ * ❗**The nonce is not decoration.** Without it a restarted server on the same host reuses its own
+ * name, so `beatLock` — which matches on the holder string — would let a *previous* incarnation's
+ * heartbeat keep a lock alive for a process that has gone, and would let this one silently adopt a
+ * lock it never acquired. A boot identity has to be unique per boot, not per machine.
+ *
+ * The host and pid are in it purely so the refusal message tells an operator where to look.
+ */
+const thisProcess = (): string => `${hostname()}/${process.pid}/${randomUUID().slice(0, 8)}`;
+
+/** Thrown by `createCimbaloop` when another server already holds the database. */
+export class DatabaseBusy extends Error {
+  constructor(database: string, holder: string, since: string) {
+    super(
+      `${database} is already open by another cimbaloop server (${holder}, since ${since}).\n` +
+        'One process per database — see apps/server/src/db.ts. If that server has crashed, this one ' +
+        `will be able to start ${Math.round(LOCK_STALE_MS / 1000)}s after its last heartbeat.`,
+    );
+    this.name = 'DatabaseBusy';
+  }
 }
 
 export interface Cimbaloop {
@@ -38,6 +74,21 @@ export interface Cimbaloop {
 
 export function createCimbaloop(opts: ServerOptions): Cimbaloop {
   const db = openDb(opts.database);
+
+  // ❗**Before anything else is built.** A refusal here must leave nothing behind — no rooms, no
+  // sockets, and above all no open handle on a database this process has just been told is not its
+  // own — so the acquisition sits ahead of the wiring and closes the connection on the way out.
+  const holder = thisProcess();
+  const taken = db.takeLock(holder, new Date().toISOString(), Date.now(), LOCK_STALE_MS);
+  if (!taken.ok) {
+    db.close();
+    throw new DatabaseBusy(opts.database, taken.held.holder, taken.held.since);
+  }
+
+  const onFenced =
+    opts.onFenced ??
+    ((reason: string) => console.error(`⚠ ${reason}\n  this server has stopped writing; restart it`));
+
   const rooms = new Rooms(db);
   const store = sqliteStore(db, rooms);
   const api = httpApi({
@@ -69,6 +120,28 @@ export function createCimbaloop(opts: ServerOptions): Cimbaloop {
     ...(opts.tailLimit === undefined ? {} : { tailLimit: opts.tailLimit }),
   });
 
+  /**
+   * Say we are still here, once a second, and act on the answer.
+   *
+   * ❗**`beatLock`'s `false` is not a retryable failure**, which is why this fences instead of trying
+   * again: the row naming somebody else means another process has already decided we were gone and
+   * started issuing sequences. Retrying would take the lock *back* and leave two writers with two
+   * in-memory authorities, which is worse than either of them stopping. The rooms are discarded too,
+   * so nothing here goes on serving a document the other process is now advancing.
+   *
+   * ❗`unref`, like the other two intervals — otherwise every test that builds a server hangs on exit
+   * rather than failing.
+   */
+  const beat = setInterval(() => {
+    if (db.beatLock(holder, Date.now())) return;
+    const held = db.lockHolder();
+    const reason = `another cimbaloop server (${held?.holder ?? 'unknown'}) has taken over ${opts.database}`;
+    db.fence(reason);
+    clearInterval(beat);
+    onFenced(reason);
+  }, LOCK_BEAT_MS);
+  beat.unref();
+
   return {
     http,
     io,
@@ -92,6 +165,11 @@ export function createCimbaloop(opts: ServerOptions): Cimbaloop {
       // open. Nothing would be *lost* either way — the tail is the durable record — but a clean stop
       // should leave a clean checkpoint. After `io.close()` so no command can land mid-write.
       rooms.checkpointAll();
+      // ❗**Released explicitly, so a restart does not wait out `LOCK_STALE_MS`.** The staleness
+      // window is the crash path; a clean stop should cost nothing. Scoped to our holder string, so a
+      // process that was already fenced cannot delete the lock its successor now holds.
+      clearInterval(beat);
+      db.releaseLock(holder);
       db.close();
     },
   };

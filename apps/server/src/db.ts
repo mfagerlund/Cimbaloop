@@ -31,6 +31,12 @@
  * database would both accept the same next sequence, and nothing here would notice. The unique index
  * on `(project_id, sequence)` is what turns that from silent divergence into a crash — see `commit`.
  *
+ * ❗**And the bound is now enforced rather than merely stated — `server_lock`.** A docblock is not a
+ * guard, and the whole reason the single-process bound is acceptable is that it is *kept*; a second
+ * server pointed at a live database is one deploy script or one mistyped `CIMBALOOP_DB` away, and
+ * what it used to buy was a room-by-room `RoomFailed` whose message names a duplicate sequence and
+ * not the cause. See `takeLock` for the acquisition and `fence` for the half that matters more.
+ *
  * ## What is not here
  *
  * §10 lists a third table, `ProjectSnapshot`. It is deliberately not created: `project_head` is a
@@ -166,7 +172,58 @@ const SCHEMA = `
 
   CREATE INDEX IF NOT EXISTS project_head_recency
     ON project_head (updated_at DESC);
+
+  /**
+   * ❗**One row, and it is the single-process bound made real.**
+   *
+   * \`CHECK (id = 1)\` so there is exactly one lock rather than a table of them — a second row would
+   * be a second answer to a question with one answer, and the constraint says so in the schema
+   * instead of in a comment.
+   *
+   * ❗**\`beat_at\` is epoch milliseconds, not an ISO string like every other timestamp here.** The
+   * other columns are read by people; this one is only ever compared against \`Date.now()\` inside a
+   * \`WHERE\`, and an ISO string compares correctly only by accident of the format. It is a number
+   * because it is arithmetic.
+   */
+  CREATE TABLE IF NOT EXISTS server_lock (
+    id          INTEGER PRIMARY KEY CHECK (id = 1),
+    holder      TEXT NOT NULL,
+    acquired_at TEXT NOT NULL,
+    beat_at     INTEGER NOT NULL
+  );
 `;
+
+/**
+ * How long a lock survives without a heartbeat before another process may take it.
+ *
+ * ❗**The cost of each direction is not symmetric, which is what sets the number.** Too short and a
+ * process that stalled — a laptop suspending, a long GC, a snapshotting VM — has its database taken
+ * out from under it while it is still alive; too long and restarting after a crash means waiting.
+ * The first is a correctness problem and the second is an inconvenience, so this errs long. Fifteen
+ * beats at `LOCK_BEAT_MS` is far past any pause a running server has, and a clean shutdown releases
+ * the lock outright, so the wait is paid only after an actual crash.
+ */
+export const LOCK_STALE_MS = 15_000;
+
+/** How often the holder says it is still here. See `beatLock`. */
+export const LOCK_BEAT_MS = 1_000;
+
+/** Who holds the lock, when nobody else may have it. */
+export interface LockHolder {
+  holder: string;
+  since: string;
+}
+
+/**
+ * Thrown by every mutating method once `fence` has been called — see `fence` for what that means and
+ * why a process that has lost the lock must stop writing rather than carry on.
+ */
+export class Fenced extends Error {
+  constructor(reason: string) {
+    super(`this server is no longer the writer for its database: ${reason}`);
+    this.name = 'Fenced';
+  }
+}
 
 export interface Db {
   head(projectId: string): HeadRow | null;
@@ -231,6 +288,54 @@ export interface Db {
   setVisibility(projectId: string, visibility: 'link' | 'private'): void;
   /** `role: null` revokes. */
   setGrant(projectId: string, actorId: string, role: Grant | null, at: string): void;
+  /**
+   * Claim the right to be this database's writer, or report who already has it.
+   *
+   * ❗**One statement, for the same reason `claim` is one statement.** A read-then-write would have a
+   * window in which two booting processes both see a free lock, and a lock with a race in it is
+   * worse than no lock: it reports success to both and then everything downstream trusts it.
+   *
+   * ❗**Taking a stale lock is a takeover, not a repair**, and it is the only way a crashed process's
+   * database ever becomes writable again — which is why `beatLock` has to be checked rather than
+   * fired and forgotten.
+   */
+  takeLock(holder: string, at: string, nowMs: number, staleMs: number): { ok: true } | { ok: false; held: LockHolder };
+  /**
+   * Say we are still here, and find out whether anybody still agrees.
+   *
+   * ❗**The return value is the whole point and it must not be discarded.** `false` means the row no
+   * longer names us: another process decided we were dead and took over. From that instant it is the
+   * authority and we are a second writer — exactly the state the lock exists to prevent — so the
+   * caller's only correct response is `fence`, not a retry. A heartbeat whose answer is ignored is a
+   * timer.
+   */
+  beatLock(holder: string, nowMs: number): boolean;
+  /**
+   * Give the lock up. Scoped to the holder, so a process that has already been fenced cannot release
+   * a lock that now belongs to somebody else on its way out.
+   */
+  releaseLock(holder: string): void;
+  /** Who holds it, or `null`. For reporting; the decision belongs to `takeLock`'s single statement. */
+  lockHolder(): LockHolder | null;
+  /**
+   * Stop writing, permanently, and say why to anybody who tries.
+   *
+   * ❗**This is the half of the lock that makes it sound rather than polite.** Acquiring at boot stops
+   * the second server that is *started*; nothing about it stops the process that stalls past
+   * `LOCK_STALE_MS`, loses the lock to a takeover, and then wakes up still believing it is the
+   * authority. That process holds in-memory rooms whose sequences the new writer is now also
+   * issuing, so every commit it makes is a divergence.
+   *
+   * ❗**Enforced in one place rather than on each method.** `openDb` routes every mutating statement
+   * through a single `run`, so a method added later is fenced by construction instead of by
+   * remembering — this repo has paid four review rounds for "a list of inputs you can leave one off"
+   * already. `db.test.ts` enumerates the interface at runtime and requires every method to either
+   * throw or be named a reader, so a new mutating method that bypassed `run` fails **by name**.
+   *
+   * ❗The lock's own three methods are deliberately outside the fence: they are how a fenced process
+   * reports and tidies, and fencing them would make the state it is in unreadable from inside.
+   */
+  fence(reason: string): void;
   close(): void;
 }
 
@@ -337,6 +442,39 @@ export function openDb(path: string): Db {
   `);
   const dropGrant = db.prepare('DELETE FROM project_grant WHERE project_id = ? AND actor_id = ?');
 
+  // ❗**`ON CONFLICT ... DO UPDATE ... WHERE`**, so the staleness test is part of the statement rather
+  // than a branch above it. `changes` then answers "do I hold the lock" with no window in which a
+  // second booting process could have decided the same thing.
+  const takeLock = db.prepare(`
+    INSERT INTO server_lock (id, holder, acquired_at, beat_at) VALUES (1, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      holder = excluded.holder, acquired_at = excluded.acquired_at, beat_at = excluded.beat_at
+    WHERE server_lock.beat_at < ?
+  `);
+  const beatLock = db.prepare('UPDATE server_lock SET beat_at = ? WHERE id = 1 AND holder = ?');
+  const dropLock = db.prepare('DELETE FROM server_lock WHERE id = 1 AND holder = ?');
+  const selectLock = db.prepare('SELECT holder, acquired_at FROM server_lock WHERE id = 1');
+
+  /**
+   * The fence, and the one place every mutation passes.
+   *
+   * ❗A wrapper rather than a check at the top of each method: the methods are a list, and a list is
+   * a thing you can leave one off. `db.test.ts` enumerates them at runtime and requires each to
+   * either throw once fenced or be declared a reader, which is what makes this hold for methods
+   * nobody has written yet.
+   */
+  type Bind = null | number | bigint | string | Uint8Array;
+  let fenced: string | null = null;
+  const run = (stmt: { run: (...a: Bind[]) => { changes: number | bigint } }, ...args: Bind[]) => {
+    if (fenced !== null) throw new Fenced(fenced);
+    return stmt.run(...args);
+  };
+
+  const heldBy = (): LockHolder | null => {
+    const row = selectLock.get() as Record<string, unknown> | undefined;
+    return row === undefined ? null : { holder: String(row['holder']), since: String(row['acquired_at']) };
+  };
+
   const toAccess = (row: Record<string, unknown>, grants: Record<string, Grant>): ProjectAccess => ({
     ownerId: (row['owner_id'] as string | null) ?? null,
     // ❗Anything that is not the one word is read as `link`. The column is `NOT NULL DEFAULT 'link'`
@@ -365,7 +503,8 @@ export function openDb(path: string): Db {
     },
     putHead(row) {
       const existing = selectHead.get(row.projectId) as Record<string, unknown> | undefined;
-      upsertHead.run(
+      run(
+        upsertHead,
         row.projectId,
         row.sequence ?? (existing === undefined ? 0 : Number(existing['sequence'])),
         row.schemaVersion,
@@ -377,10 +516,11 @@ export function openDb(path: string): Db {
       );
     },
     removeHead(projectId) {
-      deleteHead.run(projectId);
+      run(deleteHead, projectId);
     },
     appendEvent(projectId, event) {
-      insertEvent.run(
+      run(
+        insertEvent,
         projectId,
         event.sequence,
         event.commandId,
@@ -424,14 +564,36 @@ export function openDb(path: string): Db {
       return out;
     },
     claim(projectId, ownerId) {
-      return Number(claimHead.run(ownerId, projectId).changes) > 0;
+      return Number(run(claimHead, ownerId, projectId).changes) > 0;
     },
     setVisibility(projectId, visibility) {
-      setVisible.run(visibility, projectId);
+      run(setVisible, visibility, projectId);
     },
     setGrant(projectId, actorId, role, at) {
-      if (role === null) dropGrant.run(projectId, actorId);
-      else upsertGrant.run(projectId, actorId, role, at);
+      if (role === null) run(dropGrant, projectId, actorId);
+      else run(upsertGrant, projectId, actorId, role, at);
+    },
+    takeLock(holder, at, nowMs, staleMs) {
+      const changed = Number(takeLock.run(holder, at, nowMs, nowMs - staleMs).changes) > 0;
+      if (changed) return { ok: true };
+      // ❗Read *after* the failed attempt rather than before it: the row we want to report is the one
+      // that refused us, and reading first would name whoever held it a moment earlier.
+      const held = heldBy();
+      // A refusal with no row is not reachable through this statement — the insert would have
+      // succeeded — but saying so beats a non-null assertion that would be wrong in silence.
+      return { ok: false, held: held ?? { holder: 'unknown', since: 'unknown' } };
+    },
+    beatLock(holder, nowMs) {
+      return Number(beatLock.run(nowMs, holder).changes) > 0;
+    },
+    releaseLock(holder) {
+      dropLock.run(holder);
+    },
+    lockHolder() {
+      return heldBy();
+    },
+    fence(reason) {
+      fenced = reason;
     },
     close() {
       db.close();

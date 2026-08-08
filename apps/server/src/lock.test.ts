@@ -1,0 +1,292 @@
+/**
+ * One process per database — enforced, rather than stated in a docblock.
+ *
+ * ❗**Why this is a test and not a paragraph.** `db.ts` has always said "one process" is the accepted
+ * bound, and the whole durability argument rests on it: `decide → persist → broadcast` is
+ * uninterruptible only because nothing else is deciding. What made that acceptable was that it was
+ * *kept*, and nothing kept it. A second server pointed at a live file is one deploy script away, and
+ * what it used to produce was a `RoomFailed` per room naming a duplicate sequence — loud, but naming
+ * the symptom, and only after somebody had already lost an edit.
+ *
+ * The spec (§ collaboration-protocol, "R4 has to buy it back with a lock or a compare-and-swap on the
+ * project head") offered two answers. This is the first one, and `ROADMAP.md` records why: a
+ * compare-and-swap lets two processes *share* a database, which is a capability nothing needs yet and
+ * which the rest of the design — an in-memory authority per room, a room cache per process — does not
+ * survive on its own. Enforcing the bound is honest about what is built; half a CAS would not be.
+ */
+import { afterEach, describe, expect, test } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseBusy, type Cimbaloop, createCimbaloop } from './app.ts';
+import { backup } from './backup.ts';
+import { type Db, Fenced, LOCK_STALE_MS, openDb } from './db.ts';
+
+const servers: Cimbaloop[] = [];
+const dbs: Db[] = [];
+const dirs: string[] = [];
+
+afterEach(async () => {
+  for (const server of servers.splice(0)) await server.close().catch(() => {});
+  for (const db of dbs.splice(0)) {
+    try {
+      db.close();
+    } catch {
+      /* already closed by a test that was about closing */
+    }
+  }
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function file(name = 'cimbaloop.sqlite'): string {
+  const dir = mkdtempSync(join(tmpdir(), 'cimbaloop-lock-'));
+  dirs.push(dir);
+  return join(dir, name);
+}
+
+function boot(database: string, onFenced?: (reason: string) => void): Cimbaloop {
+  const server = createCimbaloop({
+    database,
+    token: null,
+    origins: '*',
+    idleMs: 60_000,
+    ...(onFenced === undefined ? {} : { onFenced }),
+  });
+  servers.push(server);
+  return server;
+}
+
+const open = (path: string): Db => {
+  const db = openDb(path);
+  dbs.push(db);
+  return db;
+};
+
+const settle = async (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+describe('the writer lock', () => {
+  test('🛑 a second server on the same database is refused, and names who has it', () => {
+    const path = file();
+    boot(path);
+
+    let thrown: unknown = null;
+    try {
+      boot(path);
+    } catch (e) {
+      thrown = e;
+    }
+    expect(thrown).toBeInstanceOf(DatabaseBusy);
+    // ❗The message is the deliverable here, not the throw. The person who sees this is an operator
+    // holding two terminals, and "database is locked" would send them to SQLite's documentation
+    // rather than to their own second server.
+    const message = (thrown as Error).message;
+    expect(message).toContain(path);
+    expect(message, 'the refusal does not say who holds it').toMatch(/since \d{4}-/);
+    expect(message, 'the refusal does not say when it would clear').toContain('crashed');
+  });
+
+  test('the control: two servers on two databases are fine', () => {
+    // ❗Without this the test above passes for a build that refuses the *second server*, full stop —
+    // which would break every test file in this directory and would still look like a working lock.
+    expect(() => {
+      boot(file());
+      boot(file());
+    }).not.toThrow();
+  });
+
+  test('a clean stop releases it, so a restart does not wait out the stale window', async () => {
+    const path = file();
+    const first = boot(path);
+    await first.close();
+    servers.splice(servers.indexOf(first), 1);
+    // ❗Immediately, not `LOCK_STALE_MS` later. The staleness window is the crash path; making a
+    // deliberate restart pay it would train an operator to delete the lock by hand, and then the
+    // lock is decoration.
+    expect(() => boot(path)).not.toThrow();
+  });
+
+  test('a lock nobody is beating goes stale, and that is the only way a crash recovers', () => {
+    const path = file();
+    const db = open(path);
+    expect(db.takeLock('first', '2026-08-08T10:00:00.000Z', 10_000, LOCK_STALE_MS).ok).toBe(true);
+
+    // Still warm: refused, however much the newcomer would like it.
+    expect(db.takeLock('second', '2026-08-08T10:00:01.000Z', 11_000, LOCK_STALE_MS).ok).toBe(false);
+    expect(db.lockHolder()?.holder).toBe('first');
+
+    // Long enough later, it is free — this is a process that died without releasing.
+    expect(db.takeLock('second', '2026-08-08T10:01:00.000Z', 10_000 + LOCK_STALE_MS + 1, LOCK_STALE_MS).ok).toBe(true);
+    expect(db.lockHolder()?.holder).toBe('second');
+  });
+
+  test('a heartbeat keeps it, and stops keeping it once somebody else has taken over', () => {
+    const db = open(file());
+    db.takeLock('first', 'then', 1_000, LOCK_STALE_MS);
+    expect(db.beatLock('first', 2_000)).toBe(true);
+
+    // ❗A takeover, as a stalled process's would look from the outside — and the clock is measured
+    // from the **last beat**, not from the acquisition. Getting that wrong is what this test caught
+    // first: at `acquired + stale + 1` the lock is still warm, because the beat above refreshed it.
+    // That is the property, so the number says so.
+    expect(db.takeLock('second', 'now', 1_000 + LOCK_STALE_MS + 1, LOCK_STALE_MS).ok).toBe(false);
+    expect(db.takeLock('second', 'now', 2_000 + LOCK_STALE_MS + 1, LOCK_STALE_MS).ok).toBe(true);
+    // ❗**`false`, and the caller must act on it.** This is the signal that the process is a second
+    // writer. Nothing else in the system can tell it that — the sockets are up, the rooms are warm,
+    // and the next command will commit happily onto a sequence somebody else is also issuing.
+    expect(db.beatLock('first', 3_000 + LOCK_STALE_MS)).toBe(false);
+    expect(db.beatLock('second', 3_000 + LOCK_STALE_MS)).toBe(true);
+  });
+
+  test('releasing is scoped to the holder, so a fenced process cannot free its successor’s lock', () => {
+    const db = open(file());
+    db.takeLock('first', 'then', 1_000, LOCK_STALE_MS);
+    db.takeLock('second', 'now', 1_000 + LOCK_STALE_MS + 1, LOCK_STALE_MS);
+    db.releaseLock('first');
+    expect(db.lockHolder()?.holder, 'the loser released the winner’s lock').toBe('second');
+  });
+});
+
+describe('the fence', () => {
+  /**
+   * ❗**Enumerated from the object at runtime, not from a list of methods to remember.** The failure
+   * this guards against is a mutating method added later that reaches its statement directly instead
+   * of through `run` — which compiles, runs, and is invisible until two processes overlap. Every
+   * method must therefore either throw once fenced or be *named here as a reader*, so a new one
+   * lands in neither and fails by name.
+   *
+   * The three lock methods are readers for the purposes of this test and deliberately so: they are
+   * how a fenced process reports and tidies, and fencing them would make the state it is in
+   * unreadable from inside it.
+   */
+  const READERS = new Set([
+    'head',
+    'heads',
+    'eventsAfter',
+    'recentEvents',
+    'access',
+    'allAccess',
+    'takeLock',
+    'beatLock',
+    'releaseLock',
+    'lockHolder',
+    'fence',
+    'close',
+  ]);
+
+  /** Arguments plausible enough to reach the statement. Nothing here is expected to succeed. */
+  const CALL: Record<string, (db: Db) => unknown> = {
+    head: (db) => db.head('g1'),
+    heads: (db) => db.heads(),
+    putHead: (db) =>
+      db.putHead({
+        projectId: 'g1',
+        schemaVersion: 2,
+        name: 'x',
+        createdAt: 'a',
+        updatedAt: 'a',
+        bytes: 1,
+        document: '{}',
+      }),
+    removeHead: (db) => db.removeHead('g1'),
+    appendEvent: (db) =>
+      db.appendEvent('g1', {
+        sequence: 1,
+        commandId: 'c1',
+        actorId: 'a1',
+        events: '[]',
+        command: null,
+        committedAt: 'a',
+      }),
+    eventsAfter: (db) => db.eventsAfter('g1', 0),
+    recentEvents: (db) => db.recentEvents('g1', 10),
+    access: (db) => db.access('g1'),
+    allAccess: (db) => db.allAccess(),
+    claim: (db) => db.claim('g1', 'a1'),
+    setVisibility: (db) => db.setVisibility('g1', 'private'),
+    setGrant: (db) => db.setGrant('g1', 'a1', 'editor', 'a'),
+    takeLock: (db) => db.takeLock('h', 'a', 1, 1),
+    beatLock: (db) => db.beatLock('h', 1),
+    releaseLock: (db) => db.releaseLock('h'),
+    lockHolder: (db) => db.lockHolder(),
+    fence: (db) => db.fence('again'),
+    close: () => undefined, // exercised by every other test; calling it here would end the fixture
+  };
+
+  test('🛑 every method is either fenced or declared a reader', () => {
+    const db = open(file());
+    db.fence('the test says so');
+
+    const methods = Object.keys(db);
+    // ❗The scan asserts what it scanned. An enumeration that silently found nothing is the shape
+    // that has already retired one guard in this repo without changing its output.
+    expect(methods.length, 'the interface enumerated to nothing').toBeGreaterThan(10);
+    expect(new Set(methods)).toEqual(new Set(Object.keys(CALL)));
+
+    const wrote: string[] = [];
+    for (const name of methods) {
+      let threw = false;
+      try {
+        CALL[name]!(db);
+      } catch (e) {
+        threw = e instanceof Fenced;
+        if (!threw) throw e;
+      }
+      if (!threw && !READERS.has(name)) wrote.push(name);
+    }
+    expect(wrote, `these mutate but are not fenced — route them through \`run\` in openDb`).toEqual([]);
+  });
+
+  test('the control: an unfenced database writes', () => {
+    // ❗Or the test above passes for a `Db` on which everything throws for some unrelated reason.
+    const db = open(file());
+    expect(() => CALL['putHead']!(db)).not.toThrow();
+    expect(db.head('g1')).not.toBeNull();
+  });
+
+  test('🛑 a running server fences itself when its lock is taken, and says so', async () => {
+    const path = file();
+    const reasons: string[] = [];
+    const server = boot(path, (reason) => reasons.push(reason));
+    await server.listen(0);
+
+    // A second process deciding this one is dead. Reaching past `createCimbaloop` on purpose: what is
+    // under test is what happens *after* a takeover, and the boot check would refuse this outright.
+    const other = open(path);
+    expect(other.takeLock('usurper', 'now', Date.now() + LOCK_STALE_MS + 5_000, LOCK_STALE_MS).ok).toBe(true);
+
+    // The heartbeat is once a second; give it two.
+    for (let i = 0; i < 40 && reasons.length === 0; i += 1) await settle(50);
+    expect(reasons, 'the server never noticed it had lost the database').toHaveLength(1);
+    expect(reasons[0]).toContain('usurper');
+
+    // ❗And it has actually stopped writing, which is the property. A reported takeover that left the
+    // process committing would be a log line rather than a fence.
+    expect(() => CALL['putHead']!(server.db)).toThrow(Fenced);
+  });
+});
+
+describe('a backup does not carry the lock', () => {
+  test('🛑 a copy of a live server restores and boots at once', () => {
+    // ❗The trap this is here for, found while writing the lock rather than after deploying it:
+    // `VACUUM INTO` copies every table, and `server_lock` is a table. A backup taken from a running
+    // server therefore carries a *warm* lock held by a process that is still alive somewhere else —
+    // so restoring it would be refused for `LOCK_STALE_MS`, naming a holder that has nothing to do
+    // with the copy, at exactly the moment somebody is recovering from a disaster.
+    const source = file();
+    boot(source); // still running, still beating, lock held
+
+    const copy = join(dirs[dirs.length - 1]!, 'restored.sqlite');
+    backup(source, copy);
+
+    expect(() => boot(copy)).not.toThrow();
+  });
+
+  test('the source keeps its lock — the backup is not a release', () => {
+    const source = file();
+    boot(source);
+    backup(source, join(dirs[dirs.length - 1]!, 'restored.sqlite'));
+    // A second server on the *original* must still be refused. `VACUUM INTO` is read-only against
+    // the source and the clear happens on the copy; this is what says so rather than assumes it.
+    expect(() => boot(source)).toThrow(DatabaseBusy);
+  });
+});

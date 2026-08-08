@@ -140,16 +140,44 @@ the moment persistence is `await`ed, two sockets can both `decide` against the s
 believe they won. Keeping `decide → persist → broadcast` one uninterruptible block is what preserves
 it.
 
-**The accepted bound is one process.** A second one would interleave, and `UNIQUE(project_id,
-sequence)` turns that from silent divergence into a crash — which is the right failure, but it is
-still a failure. Do not run two instances against one file, and do not reach for a cluster module.
+**The accepted bound is one process, and it is enforced rather than requested.** A second one would
+interleave, and `UNIQUE(project_id, sequence)` turns that from silent divergence into a crash — the
+right failure, but still a failure, and one whose message names a duplicate sequence rather than the
+cause. So a booting server takes a row in **`server_lock`** and a second one refuses to start:
 
-Two tables:
+```
+✗ /var/lib/cimbaloop/cimbaloop.sqlite is already open by another cimbaloop server
+  (box/4711/9f2c1a08, since 2026-08-08T09:14:02.881Z).
+```
+
+Exit code **3**. If that server has genuinely crashed, this one starts 15 seconds after its last
+heartbeat; a clean `SIGTERM` releases the lock outright, so an ordinary restart waits for nothing.
+
+The holder beats once a second and **acts on the answer**. If the row stops naming it — another
+process decided it was dead and took over, which needs a 15-second stall — it stops writing
+permanently and exits with code **4**. Carrying on would mean two authorities issuing the same
+sequences, which is worse than either stopping. A supervisor that restarts on 4 is correct; one that
+restarts on 3 will simply be refused again.
+
+❗**A backup does not carry the lock.** `VACUUM INTO` copies every table, so `npm run backup` clears
+`server_lock` on the copy — otherwise a restored database would refuse to boot for fifteen seconds
+while naming a server on another machine, at the worst possible moment. Do not clear it on the
+*source* by hand: if a server really is running, that is the lock doing its job.
+
+The tables:
 
 - **`project_head`** — the materialised document *as of its own `sequence`*, plus the denormalised
   columns the library list needs (`name`, `updated_at`, `bytes`), so listing songs never parses one.
+  `owner_id` and `visibility` live here too — read from their own columns and never from the
+  document, because a song is a file a client can `PUT` and access inside it would make granting
+  yourself ownership an edit.
 - **`project_event`** — the tail, and the durable record. `UNIQUE(project_id, command_id)` is what
   makes a duplicate command idempotent.
+- **`project_grant`** — a row per grant, cascading on project delete. A row rather than a JSON column
+  on the head, because the head is rewritten in full by every checkpoint and every whole-document
+  write, and access would then be a field those paths had to remember to carry.
+- **`server_lock`** — one row, the writer lock above. `CHECK (id = 1)` in the schema rather than in a
+  comment, since a second row would be a second answer to a question with one answer.
 
 **The head row is a checkpoint and is normally about a second behind.** `Room.execute` appends the
 batch and nothing else; `Room.checkpoint` materialises the document on a one-second interval, when the

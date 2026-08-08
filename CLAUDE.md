@@ -122,7 +122,7 @@ node tools/ingest/sound-census.mjs                        # → corpus/sound-cen
 | `docs/R3-FINDINGS.md` | **R3's write-up** — the gap recounted, the three findings, what was measured, what was tried and rejected, and the five things R3 did not settle |
 | `docs/R4-FINDINGS.md` | **R4's write-up** — what the relay cost, where it left the spec (§11's `connect()` was a guess and wrong), what was rejected, the one defect only a browser could find, and the six things R4 did not settle |
 | `docs/LOAD.md` | **What the relay costs, measured** — per-command cost, capacity, the bounds that are not CPU, and the three ways the benchmark measured itself before it measured the server. Reproduce with `npm run bench` (`apps/server/bench.mts`) |
-| `apps/server/` | The relay. `db.ts` is the schema (`project_head` = the materialised document **as of its own `sequence`**, a checkpoint written about once a second; `project_event` = the tail, and the durable record), `room.ts` one authority per open project plus `checkpoint` and `prune` (`RELEARN` rows on reopen, `REMEMBER_MS` of residency while live), `wire.ts` the envelope check, `io.ts` the socket, `http.ts` the library API, `core.ts` the **only** file naming `../../prototype/`, `actor.ts` R4's identity (a secret in, an actor id out, no table), `access.ts` R4's **permission matrix** — a literal table, no database or request in it, called by both doors — and `backup.ts` (`VACUUM INTO`, read-only) with `restore.test.ts`, the restore drill that runs on every `npm test`. `README.md` covers running, configuring and deploying it |
+| `apps/server/` | The relay. `db.ts` is the schema (`project_head` = the materialised document **as of its own `sequence`**, a checkpoint written about once a second; `project_event` = the tail, and the durable record; `server_lock` = the writer lock, one row, plus the `fence`), `room.ts` one authority per open project plus `checkpoint` and `prune` (`RELEARN` rows on reopen, `REMEMBER_MS` of residency while live), `wire.ts` the envelope check, `io.ts` the socket, `http.ts` the library API, `core.ts` the **only** file naming `@cimbaloop/sequencer-model`, `actor.ts` R4's identity (a secret in, an actor id out, no table), `access.ts` R4's **permission matrix** — a literal table, no database or request in it, called by both doors — `backup.ts` (`VACUUM INTO`, read-only against the source) with `restore.test.ts`, the restore drill that runs on every `npm test`, and `lock.test.ts`, which is what makes "one process" a rule rather than a request. `README.md` covers running, configuring and deploying it |
 | `docs/DECISIONS.md` | Settled (D1–D13), Verified (Strudel facts), Measured, Open |
 | `docs/specs/{equiv,period,security}.md` | The three pinned specs |
 | `docs/GLOSSARY.md` | Terms used precisely |
@@ -1549,6 +1549,38 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
   Smaller, and it cost fifteen minutes: **a test whose failure prints two 2 000-character JSON
   strings tells you nothing** — vitest truncates the middle, which is where the difference was.
   Compare *values* with `toEqual`, not `JSON.stringify` with `toBe`.
+
+- **🛑 A BOUND THAT IS ONLY STATED IS NOT A BOUND, AND THE FAILURE IT PERMITS NAMES THE SYMPTOM
+  RATHER THAN THE CAUSE.** "One process, one SQLite file" is what the whole durability argument rests
+  on — `decide → persist → broadcast` is uninterruptible only because `node:sqlite` is synchronous
+  and nothing else is deciding — and for months the only thing keeping it was a docblock saying so.
+  A second server pointed at a live database is one deploy script or one mistyped `CIMBALOOP_DB`
+  away, and what it produced was a `RoomFailed` per room reporting a **duplicate sequence**: loud,
+  correct, and describing the collision rather than the two servers. `server_lock` now takes the
+  bound at boot in a single `ON CONFLICT … WHERE` statement (one statement, for the same reason
+  `claim` is one — a read-then-write has a window in which two booting processes both see it free,
+  and a lock with a race in it is worse than none because it tells *both* they won).
+  Three things worth keeping:
+  - **Acquisition is the easy half.** A boot check stops the second server somebody *starts*; it does
+    nothing about the process that stalls past the stale window — a suspending laptop, a snapshotting
+    VM — loses the lock to a takeover and wakes up still holding in-memory rooms whose sequences the
+    new writer is now also issuing. So the heartbeat's `false` is not a retryable failure: retrying
+    would take the lock *back* and leave two writers. It fences, permanently, and the process exits.
+    **A heartbeat whose answer is ignored is a timer.**
+  - **The fence is one `run` wrapper, not a check per method**, because the methods are a list and a
+    list is a thing you can leave one off. `lock.test.ts` enumerates the `Db` interface **at runtime**
+    and requires each method to either throw or be *named a reader*, so one added later that reaches
+    its statement directly fails by name — the `song.test.ts` "every field of the mix is accounted
+    for" shape, one layer down. Negative control run: bypassing `run` in `setVisibility` fails with
+    `['setVisibility']`.
+  - ❗**A lock is a statement about a process, not about the data — so it must not travel in a
+    backup.** `VACUUM INTO` copies every table and `server_lock` is a table, so a backup taken from a
+    *running* server carried a warm lock held by a process still alive elsewhere. Restoring it was
+    refused for fifteen seconds, naming a holder on another machine, at exactly the moment somebody
+    is recovering from a disaster. Found while writing the lock, not after deploying it, and only
+    because the control was run: the failure message showed the restored copy naming the still-live
+    original. `backup.ts` clears it **on the copy**, which leaves the read-only-against-the-source
+    guarantee intact, and a second test asserts the source keeps its own.
 
 ## Working on the docs
 

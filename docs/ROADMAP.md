@@ -552,7 +552,33 @@ everything built here sits on it.
   drift.
 - Reuse R1's `ProjectStore` boundary. `readSong` validates server JSON exactly as it validates a
   file — **the trust boundary does not weaken because the bytes came from us**.
-- Durable compare-and-commit, which R5 needs.
+- ~~Durable compare-and-commit, which R5 needs.~~ ✅ **Settled 2026-08-08, and settled as the other
+  half of the spec's own sentence.** §11 asks for "a lock **or** a compare-and-swap on the project
+  head — two server processes must not both accept the same next sequence". What was already true is
+  that the property *holds*: `node:sqlite` is synchronous, so `decide → persist → broadcast` cannot
+  interleave, the event append is the durable record and precedes every broadcast, and the unique
+  index on `(project_id, sequence)` turns a second writer from silent divergence into a refusal
+  before anything is sent. What was **not** true is that anything kept the bound the whole argument
+  rests on. ▸ `server_lock` now does: one row, taken at boot in a single `ON CONFLICT … WHERE`
+  statement, heartbeat once a second, released on a clean stop.
+  ❗**Acquisition is the easy half; the fence is the one that matters.** A boot check stops the second
+  server somebody *starts*. It does nothing about the process that stalls past `LOCK_STALE_MS` — a
+  suspending laptop, a snapshotting VM — loses its lock to a takeover and wakes up still holding
+  in-memory rooms whose sequences the new writer is now also issuing. So `beatLock`'s `false` fences
+  the database permanently, and the guard is **one `run` wrapper** in `openDb` rather than a check
+  per method, with `lock.test.ts` enumerating the interface at runtime so a mutating method added
+  later that bypasses it fails by name. Both negative controls were run.
+  ❗**And writing it found a trap that would have fired during a disaster recovery.** `VACUUM INTO`
+  copies every table, and `server_lock` is a table — so a backup taken from a running server carried
+  a *warm* lock, and restoring it was refused for fifteen seconds while naming a holder on a
+  different machine. A lock is a statement about a process, not about the data, so `backup.ts` clears
+  it on the copy; the control confirms the source keeps its own.
+  ▸ **What R5 must still add, and it is a capability rather than a fix.** A CAS on the head would let
+  two processes *share* a database, which nothing needs yet and which three other things do not
+  survive on their own: the in-memory `ProjectAuthority` per room, the room cache
+  (`store.writeUnlessLive` can only see *this* process's live rooms), and `putHead`, which would let
+  a lagging process move a head backwards. Half a CAS would buy none of that while implying all of
+  it, so the bound is enforced instead — honest about what is built.
 
 **Explicitly not here:** folders, tags, public publishing, guest rooms, licensing, forks, revision
 browsing. Those are `COLLABORATIVE-SEQUENCER.md` §12's Phases 2–3 and they are furniture; they come

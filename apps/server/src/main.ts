@@ -12,7 +12,7 @@
  * nobody else — the same posture as an unlisted link. That is a deliberate PoC choice and not an
  * account system; it is why the token exists at the perimeter.
  */
-import { createCimbaloop } from './app.ts';
+import { DatabaseBusy, createCimbaloop } from './app.ts';
 
 const port = Number(process.env['PORT'] ?? 8787);
 const database = process.env['CIMBALOOP_DB'] ?? 'cimbaloop.sqlite';
@@ -21,7 +21,38 @@ const originsEnv = process.env['CIMBALOOP_ORIGINS'] ?? '';
 const origins = originsEnv.trim() === '' ? '*' : originsEnv.split(',').map((s) => s.trim());
 const host = process.env['HOST'] ?? '0.0.0.0';
 
-const server = createCimbaloop({ database, token, origins });
+/**
+ * ❗**A refused boot is one sentence and exit 3, not a stack trace.** The cause is almost always an
+ * operator's — a second `npm start`, a deploy that overlapped, a `CIMBALOOP_DB` pointing at the live
+ * file — so the message has to be readable by the person who can fix it. A distinct exit code
+ * because a supervisor restarting on this failure will simply be refused again.
+ */
+function boot() {
+  try {
+    return createCimbaloop({
+      database,
+      token,
+      origins,
+      // ❗**Exit, rather than carry on read-only.** Losing the lock means another process is issuing
+      // sequences for these projects; this one is holding rooms that have stopped being true and
+      // sockets whose clients believe they are talking to the authority. Stopping lets them
+      // reconnect somewhere real, which is the only outcome that ends with people's edits landing.
+      onFenced: (reason) => {
+        console.error(`⚠ ${reason}`);
+        console.error('  stopping — this server is no longer the writer for its database');
+        void server.close().then(() => process.exit(4));
+      },
+    });
+  } catch (e) {
+    if (e instanceof DatabaseBusy) {
+      console.error(`✗ ${e.message}`);
+      process.exit(3);
+    }
+    throw e;
+  }
+}
+
+const server = boot();
 
 const bound = await server.listen(port, host);
 console.log(`cimbaloop server on http://${host}:${bound}`);
