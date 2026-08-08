@@ -174,30 +174,72 @@ const nobody = (url: string) => ({
   del: (path: string) => fetch(`${url}${path}`, { method: 'DELETE' }),
 });
 
-async function own(who: Caller, name: string): Promise<Song> {
+/**
+ * A song `who` owns.
+ *
+ * ❗**The claim is seeded through `db` rather than earned through the door, and that is a statement
+ * about what changed rather than a convenience.** Ownership now belongs only to a *named* actor
+ * (`http.ts`, `isNamedActor`) because an anonymous one dies with its tab and left behind songs that
+ * nobody alive could delete. Nothing mints a named actor until S3 — so **no caller in this file can
+ * create an owned project by ordinary means**, and that is a true description of the deployment as
+ * well: the owner-only routes are unreachable in production too, until sign-in ships.
+ *
+ * Every test below is about the **matrix**, which does not care which tier an owner id came from. So
+ * the song is created exactly as a real client creates it and the owner is then recorded directly.
+ *
+ * ❗What this deliberately does **not** cover is the one line deciding *whether* to claim.
+ * `ownership.test.ts` covers that predicate directly, and S3 owes the end-to-end version the moment
+ * a named credential can exist — noted there rather than left to be noticed.
+ */
+async function own(server: Cimbaloop, who: Caller, name: string): Promise<Song> {
   const song = { ...starterSong(), name, createdAt: AT, updatedAt: AT };
   const res = await who.put(`/api/projects/${song.projectId}`, serialiseSong(song, AT));
   expect(res.status).toBe(200);
+  expect(server.db.claim(song.projectId, who.actorId)).toBe(true);
   return song;
 }
 
 describe('ownership', () => {
-  test('an identified writer owns what it creates', async () => {
+  test('🛑 an ANONYMOUS writer does not own what it creates', async () => {
+    // ❗**This replaced a *passing* test, and the test it replaced was the bug written down.** It
+    // read "an identified writer owns what it creates" — true, and wrong, because an anonymous
+    // `sessionStorage` secret derives a perfectly good identity. So every song an ordinary browser
+    // created was claimed by a tab; when that tab closed, `ownerId !== null` meant `roleOf` stopped
+    // returning `custodian` and returned `visitor` — no delete, no grant — and the song became
+    // **undeletable by every human alive**. Found on the dev database rather than by any test:
+    // `first beat`, owner `aec92cf0ef3e586e5`, a tab closed hours earlier.
     const { url } = await start();
     const alice = caller(url);
-    const song = await own(alice, 'mine');
+    const song = { ...starterSong(), name: 'mine', createdAt: AT, updatedAt: AT };
+    expect((await alice.put(`/api/projects/${song.projectId}`, serialiseSong(song, AT))).status).toBe(200);
+
     const access = (await (await alice.get(`/api/projects/${song.projectId}/access`)).json()) as {
       role: string;
       visibility: string;
       owned: boolean;
     };
-    expect(access).toMatchObject({ role: 'owner', visibility: 'link', owned: true });
+    // `custodian`, not `owner` — and custodian is precisely what keeps it deletable.
+    expect(access).toMatchObject({ role: 'custodian', visibility: 'link', owned: false });
+    expect((await alice.del(`/api/projects/${song.projectId}`)).status).toBe(200);
+  });
+
+  test('🛑 an anonymous creator cannot lock a song shut on its way out', async () => {
+    // ❗**The sharper half, and why this was urgent rather than untidy.** An anonymous owner could
+    // still reach the private toggle — the one control ownership unlocks. Setting it and closing the
+    // tab would have made the song a 404 for everybody, for ever, with no owner left to undo it.
+    const { url } = await start();
+    const alice = caller(url);
+    const song = { ...starterSong(), name: 'mine', createdAt: AT, updatedAt: AT };
+    await alice.put(`/api/projects/${song.projectId}`, serialiseSong(song, AT));
+    const res = await alice.put(`/api/projects/${song.projectId}/access`, { visibility: 'private' });
+    expect(res.status).toBe(403);
+    expect((await alice.get(`/api/projects/${song.projectId}`)).status).toBe(200);
   });
 
   test('an unidentified writer creates something nobody owns', async () => {
     // Which is what every song on the running deployment is, and what `httpStore` produces until the
     // client sends its actor header.
-    const { url } = await start();
+    const { server, url } = await start();
     const song = { ...starterSong(), name: 'ours', createdAt: AT, updatedAt: AT };
     expect((await nobody(url).put(`/api/projects/${song.projectId}`, serialiseSong(song, AT))).status).toBe(200);
     const access = (await (await nobody(url).get(`/api/projects/${song.projectId}/access`)).json()) as {
@@ -211,10 +253,10 @@ describe('ownership', () => {
     // ❗The whole reason ownership is claimed at creation and never afterwards: a later writer taking
     // it would let anybody holding a link lock out everybody else holding the same link — and they
     // would need nothing but the link to do it.
-    const { url } = await start();
+    const { server, url } = await start();
     const alice = caller(url);
     const bob = caller(url);
-    const song = await own(alice, 'mine');
+    const song = await own(server, alice, 'mine');
     await bob.put(`/api/projects/${song.projectId}`, serialiseSong({ ...song, name: 'theirs' }, AT));
     expect(((await (await bob.get(`/api/projects/${song.projectId}/access`)).json()) as { role: string }).role).toBe(
       'visitor',
@@ -227,7 +269,7 @@ describe('ownership', () => {
     // `custodian.grant` is false — rather than a special case in the route, which is the point of
     // having a matrix. An earlier draft had the special case too; it was unreachable, and a reader
     // would have concluded the table did not cover this.
-    const { url } = await start();
+    const { server, url } = await start();
     const song = { ...starterSong(), name: 'ours', createdAt: AT, updatedAt: AT };
     expect((await nobody(url).put(`/api/projects/${song.projectId}`, serialiseSong(song, AT))).status).toBe(200);
     const res = await caller(url).put(`/api/projects/${song.projectId}/access`, { visibility: 'private' });
@@ -240,10 +282,10 @@ describe('ownership', () => {
 
 describe('the HTTP door', () => {
   test('a visitor may read and edit a link project but may not delete it', async () => {
-    const { url } = await start();
+    const { server, url } = await start();
     const alice = caller(url);
     const bob = caller(url);
-    const song = await own(alice, 'shared');
+    const song = await own(server, alice, 'shared');
     expect((await bob.get(`/api/projects/${song.projectId}`)).status).toBe(200);
     expect((await bob.put(`/api/projects/${song.projectId}`, serialiseSong(song, AT))).status).toBe(200);
     const gone = await bob.del(`/api/projects/${song.projectId}`);
@@ -254,10 +296,10 @@ describe('the HTTP door', () => {
   });
 
   test('a viewer may read and may not write', async () => {
-    const { url } = await start();
+    const { server, url } = await start();
     const alice = caller(url);
     const bob = caller(url);
-    const song = await own(alice, 'read only');
+    const song = await own(server, alice, 'read only');
     await alice.put(`/api/projects/${song.projectId}/access`, { grants: { [bob.actorId]: 'viewer' } });
     expect((await bob.get(`/api/projects/${song.projectId}`)).status).toBe(200);
     expect((await bob.put(`/api/projects/${song.projectId}`, serialiseSong(song, AT))).status).toBe(403);
@@ -268,10 +310,10 @@ describe('the HTTP door', () => {
     // are real. This is the only refusal in the codebase that is deliberately a lie by omission, and
     // the assertion is on the *bodies being identical*, not merely on both being 404 — a distinct
     // message would leak exactly as well as a distinct status.
-    const { url } = await start();
+    const { server, url } = await start();
     const alice = caller(url);
     const bob = caller(url);
-    const song = await own(alice, 'secret');
+    const song = await own(server, alice, 'secret');
     expect((await alice.put(`/api/projects/${song.projectId}/access`, { visibility: 'private' })).status).toBe(200);
 
     const hidden = await bob.get(`/api/projects/${song.projectId}`);
@@ -284,10 +326,10 @@ describe('the HTTP door', () => {
   });
 
   test('a private project leaves somebody else’s shelf and stays on the owner’s', async () => {
-    const { url } = await start();
+    const { server, url } = await start();
     const alice = caller(url);
     const bob = caller(url);
-    const song = await own(alice, 'secret');
+    const song = await own(server, alice, 'secret');
     const shelf = async (who: Caller): Promise<string[]> =>
       ((await (await who.get('/api/projects')).json()) as { songs: { name: string }[] }).songs.map((s) => s.name);
 
@@ -298,10 +340,10 @@ describe('the HTTP door', () => {
   });
 
   test('only the owner may change access, and only the owner is shown the grants', async () => {
-    const { url } = await start();
+    const { server, url } = await start();
     const alice = caller(url);
     const bob = caller(url);
-    const song = await own(alice, 'mine');
+    const song = await own(server, alice, 'mine');
     expect((await bob.put(`/api/projects/${song.projectId}/access`, { visibility: 'private' })).status).toBe(403);
 
     await alice.put(`/api/projects/${song.projectId}/access`, { grants: { [bob.actorId]: 'viewer' } });
@@ -312,9 +354,9 @@ describe('the HTTP door', () => {
   });
 
   test('an access change is untrusted input', async () => {
-    const { url } = await start();
+    const { server, url } = await start();
     const alice = caller(url);
-    const song = await own(alice, 'mine');
+    const song = await own(server, alice, 'mine');
     const at = `/api/projects/${song.projectId}/access`;
     for (const [note, body] of [
       ['a visibility nobody defined', { visibility: 'unlisted' }],
@@ -355,7 +397,7 @@ describe('the socket door', () => {
     const { server, url } = await start();
     const alice = caller(url);
     const bob = caller(url);
-    const song = await own(alice, 'read only');
+    const song = await own(server, alice, 'read only');
     await alice.put(`/api/projects/${song.projectId}/access`, { grants: { [bob.actorId]: 'viewer' } });
 
     const s = raw(url, bob.secret);
@@ -381,7 +423,7 @@ describe('the socket door', () => {
     const { server, url } = await start();
     const alice = caller(url);
     const bob = caller(url);
-    const song = await own(alice, 'shared');
+    const song = await own(server, alice, 'shared');
 
     const s = raw(url, bob.secret);
     await s.connected;
@@ -403,10 +445,10 @@ describe('the socket door', () => {
   });
 
   test('a stranger cannot join a private project, and is told what a missing one is told', async () => {
-    const { url } = await start();
+    const { server, url } = await start();
     const alice = caller(url);
     const bob = caller(url);
-    const song = await own(alice, 'secret');
+    const song = await own(server, alice, 'secret');
     await alice.put(`/api/projects/${song.projectId}/access`, { visibility: 'private' });
 
     const s = raw(url, bob.secret);
@@ -424,7 +466,7 @@ describe('the socket door', () => {
     // The negative control for the two refusals above: refusing everybody would satisfy them.
     const { server, url } = await start();
     const alice = caller(url);
-    const song = await own(alice, 'secret');
+    const song = await own(server, alice, 'secret');
     await alice.put(`/api/projects/${song.projectId}/access`, { visibility: 'private' });
 
     const s = raw(url, alice.secret);

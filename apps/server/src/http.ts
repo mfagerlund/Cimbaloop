@@ -24,6 +24,7 @@
 import { type IncomingMessage, type ServerResponse } from 'node:http';
 import {
   type Action,
+  ACTIONS,
   type Grant,
   OPEN_ACCESS,
   type ProjectAccess,
@@ -32,7 +33,7 @@ import {
   may,
   roleOf,
 } from './access.ts';
-import { deriveActor, isActorId } from './actor.ts';
+import { deriveActor, isActorId, isNamedActor } from './actor.ts';
 import { type ProjectId, MAX_BUNDLE, bundleNameFor, readSong, serialiseBundle } from './core.ts';
 import type { Db } from './db.ts';
 import type { ServerStore } from './store.ts';
@@ -210,6 +211,22 @@ export function httpApi(opts: HttpOptions) {
         role,
         visibility: access.visibility,
         owned: access.ownerId !== null,
+        /**
+         * ❗**The caller's whole row of the matrix, evaluated here.** The editor has to draw an
+         * honest control — a toggle it may not use is disabled, and one it may is not — and the two
+         * ways to get there are for the client to *re-derive* the matrix from `role`, or to be told.
+         *
+         * Told, and the reason is a defect this codebase has already paid for at a smaller scale:
+         * the step panel re-derived its own enabling condition instead of asking the model, so the
+         * button and the behaviour could disagree, and they did. A second copy of the matrix in the
+         * client is that failure with authorisation underneath it — and the copy would be the one
+         * nobody re-runs `access.test.ts` against.
+         *
+         * ❗It is not a permission *grant*: every value here is already discoverable by trying the
+         * action and reading the status. What it buys is that the refusal is drawn before the press
+         * rather than after.
+         */
+        can: Object.fromEntries(ACTIONS.map((a) => [a, may(role, a)])) as Record<Action, boolean>,
         ...(may(role, 'grant') ? { grants: access.grants } : {}),
       });
       return true;
@@ -465,7 +482,20 @@ export function httpApi(opts: HttpOptions) {
       // an owner, so the guard is belt and braces — but the *reason* it is here rather than on every
       // write is that a later writer taking ownership would let anybody holding a link lock out
       // everybody else holding the same link. See `access.ts`.
-      if (access === null && asker !== null && 'ok' in out && out.ok) db.claim(projectId, asker);
+      //
+      // 🛑 **`isNamedActor`, not `!== null`, and this was a live defect rather than a precaution.**
+      // An anonymous secret derives a perfectly good asker, so every song created by an ordinary
+      // browser was claimed by a `sessionStorage` identity that dies with the tab. Because
+      // `ownerId !== null`, `roleOf` then stopped returning `custodian` and returned `visitor` —
+      // whose `delete` and `grant` are both false — so the song became **permanently undeletable and
+      // ungrantable by every human alive**. Measured on the dev database: `first beat`, owner
+      // `aec92cf0ef3e586e5`, a tab closed hours earlier.
+      //
+      // The sharper half is what it would have cost next: an anonymous owner *can* still reach the
+      // private toggle, so flipping it and closing the tab would have made the song a 404 for
+      // everybody, for ever, with no owner left to undo it. Ownership therefore belongs only to a
+      // credential that can come back.
+      if (access === null && isNamedActor(asker) && 'ok' in out && out.ok) db.claim(projectId, asker);
       if ('live' in out) {
         // ❗Not a lock and not a conflict to retry — a statement that this project is being edited
         // through the other door. See `store.ts`: a whole-document write and a live room are

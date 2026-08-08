@@ -28,12 +28,23 @@
  * open and edit it, which is the collaboration story working today and must not break underneath it.
  * `'private'` is the opt-in that makes the id insufficient.
  *
- * ❗**An owner is set at creation and never claimed afterwards.** A project written before ownership
- * existed has `ownerId: null` and stays that way for ever. The tempting alternative — the first
- * identified writer claims it — is a way for anyone holding a link to lock out everyone else who
- * holds the same link, and it buys nothing they did not already have (an id-holder can already edit
- * and delete). Unowned means the room owns it, which is a true description of the deployment's
- * existing songs rather than a migration nobody can run.
+ * ❗**An owner is set at creation and never claimed afterwards.** The tempting alternative — the
+ * first identified writer claims it — is a way for anyone holding a link to lock out everyone else
+ * who holds the same link, and it buys nothing they did not already have (an id-holder can already
+ * edit and delete).
+ *
+ * 🛑 **And only a *named* creator claims it, which was learned from a live defect rather than
+ * reasoned out.** Ownership was originally given to any identified writer, and an anonymous
+ * `sessionStorage` secret derives a perfectly good identity — so ordinary browsers claimed their own
+ * songs and then closed the tab. `ownerId !== null` meant `custodian` no longer applied and everyone
+ * became a `visitor`: **the song was undeletable and ungrantable by every human alive**, which is
+ * exactly the outcome the `custodian` row below exists to prevent, arriving through the one door
+ * that row does not cover. The rule is now that ownership belongs to a credential that can come
+ * back; `http.ts` asks `isNamedActor`, and `db.ts` frees the projects already locked.
+ *
+ * The consequence is worth stating plainly because it is a *product* decision and not a mechanism:
+ * **private and grant require signing in.** Offering an anonymous user a control that outlives their
+ * credential by nothing would be the second-class treatment, not the reverse.
  */
 
 /**
@@ -114,8 +125,9 @@ const MATRIX: Readonly<Record<Role, Readonly<Record<Action, boolean>>>> = {
   owner: { read: true, edit: true, write: true, delete: true, grant: true, list: true },
   /**
    * ❗**Nobody owns this project, so everybody does — and this row is what stops the matrix breaking
-   * a running deployment.** Every song written before ownership existed has `ownerId: null`, and
-   * every song written by a caller that presented no identity still does. Giving those the `visitor`
+   * a running deployment.** Every song written before ownership existed has `ownerId: null`, and so
+   * does every song created by anybody who is not signed in — which, until S3 ships, is everybody.
+   * That makes this the **normal** row rather than the legacy one it was written as. Giving those the `visitor`
    * row would make them permanently undeletable, which is the shelf filling up with songs nobody can
    * remove; giving `visitor` the delete instead would mean anybody you sent a link to could destroy
    * a song you own. The two cases are genuinely different and this is the difference.

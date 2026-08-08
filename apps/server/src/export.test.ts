@@ -27,10 +27,27 @@ afterEach(async () => {
   for (const server of servers.splice(0)) await server.close();
 });
 
-async function start(token: string | null = null): Promise<string> {
+async function startWith(token: string | null = null): Promise<{ url: string; server: Cimbaloop }> {
   const server = createCimbaloop({ database: ':memory:', token, origins: '*', idleMs: 60_000 });
   servers.push(server);
-  return `http://127.0.0.1:${await server.listen(0)}`;
+  return { url: `http://127.0.0.1:${await server.listen(0)}`, server };
+}
+
+async function start(token: string | null = null): Promise<string> {
+  return (await startWith(token)).url;
+}
+
+/**
+ * Make `secret`'s actor the owner of `song`.
+ *
+ * ❗**Seeded through `db`, because ownership now requires a *named* actor (S0.5) and nothing mints
+ * one until S3.** An anonymous secret used to claim what it created, which left songs no living
+ * person could delete; the gate is now `isNamedActor`, so no caller in this file can produce an
+ * owned project by ordinary means. The tests below are about what an owner may *then* do, which the
+ * matrix answers without caring which tier the id came from — `ownership.test.ts` covers the gate.
+ */
+function claimFor(server: Cimbaloop, song: Song, secret: string): void {
+  expect(server.db.claim(song.projectId, deriveActor(secret)!)).toBe(true);
 }
 
 const named = (name: string): Song => ({ ...starterSong(), name, createdAt: AT, updatedAt: AT });
@@ -73,11 +90,12 @@ describe('GET /api/export', () => {
   });
 
   test('🛑 a private song belongs to its owner and to nobody else', async () => {
-    const url = await start();
+    const { url, server } = await startWith();
     const owner = newSecret();
     const stranger = newSecret();
     const secret = named('private thing');
     expect((await put(url, secret, owner)).status).toBe(200);
+    claimFor(server, secret, owner);
     expect(
       (
         await fetch(`${url}/api/projects/${secret.projectId}/access`, {

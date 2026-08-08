@@ -54,7 +54,33 @@ const SECRET = /^[0-9a-f]{32}$/;
  */
 export const ACTOR_ID = /^a[0-9a-f]{16}$/;
 
-export const isActorId = (v: unknown): v is string => typeof v === 'string' && ACTOR_ID.test(v);
+/**
+ * A **named** actor — one whose credential outlives the tab.
+ *
+ * ❗**Nothing mints one of these yet, and that is the point of it existing now.** Ownership must be
+ * claimable only by an identity that can come back tomorrow, and "can it come back" is not a
+ * question about the *request* — it is a question about the id's tier. Writing the tier down as a
+ * predicate means the claim site asks the right question today, while it is unbuildable, rather
+ * than having the question retrofitted alongside the feature that makes it answerable.
+ *
+ * ❗**An allow-list, so it fails closed.** The tempting spelling is `!ACTOR_ID.test(id)` — "durable
+ * means not anonymous" — which silently promotes *every* future id shape, including a malformed one
+ * that fell through a check upstream. This matches `u` and nothing else, so today it is false for
+ * every id in existence and S3 has to opt its prefix in deliberately.
+ */
+export const NAMED_ACTOR = /^u[0-9a-f]{16}$/;
+
+export const isNamedActor = (v: unknown): v is string =>
+  typeof v === 'string' && NAMED_ACTOR.test(v);
+
+/**
+ * ❗**Either tier, because this is the shape check on the wire and a named actor has to be able to
+ * send a command.** Widened here rather than in S3 so the id's shape is defined in one place for
+ * both tiers; it is inert until something mints a `u`, since the socket compares every envelope
+ * against the id *derived in the handshake* and the handshake only derives `a`.
+ */
+export const isActorId = (v: unknown): v is string =>
+  typeof v === 'string' && (ACTOR_ID.test(v) || NAMED_ACTOR.test(v));
 
 /**
  * The actor a secret speaks for, or `null` if that is not a secret.

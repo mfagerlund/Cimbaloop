@@ -394,7 +394,63 @@ function migrate(db: DatabaseSync): void {
   if (!heads.has('visibility')) {
     db.exec("ALTER TABLE project_head ADD COLUMN visibility TEXT NOT NULL DEFAULT 'link'");
   }
+
+  freeAnonymouslyOwned(db);
 }
+
+/**
+ * Give back every project an anonymous actor claimed.
+ *
+ * 🛑 **This is a repair, not a schema change.** Ownership was claimed by any identified writer, and
+ * an anonymous `sessionStorage` secret derives a perfectly good identity — so ordinary browsers
+ * claimed the songs they created, and then closed. `roleOf` sees `ownerId !== null`, stops handing
+ * out `custodian`, and returns `visitor`: no `delete`, no `grant`. The song is undeletable by
+ * everyone, for ever. `http.ts` no longer creates that state; this clears the ones already in the
+ * database.
+ *
+ * ❗**Keyed on the id's *shape*, not on "run once".** A one-shot flag would be wrong twice over: it
+ * would need somewhere to live, and it would have to be trusted not to fire again after S3, when
+ * clearing owners would be data loss rather than repair. An anonymous id can never legitimately be
+ * an owner under the new rule, so "owner_id looks anonymous" is exactly the set to clear — which
+ * makes this idempotent, self-describing, and still correct once named accounts exist.
+ *
+ * ❗**A private project must also go back to `link`, and skipping that would be worse than the bug.**
+ * Unowned *and* private is unreachable by everybody — `roleOf` returns `stranger` for all comers and
+ * there is no owner left to undo it. Clearing the owner alone would convert "nobody can delete it"
+ * into "nobody can open it", which is the one outcome worse than the one being fixed. Nobody is
+ * harmed by it becoming link-visible: the actor who made it private cannot come back, so the setting
+ * was already protecting the song from its own creator.
+ */
+function freeAnonymouslyOwned(db: DatabaseSync): void {
+  const rows = db
+    .prepare('SELECT project_id, owner_id, visibility FROM project_head WHERE owner_id IS NOT NULL')
+    .all() as Record<string, unknown>[];
+  const orphaned = rows.filter((r) => ANONYMOUS_OWNER.test(String(r['owner_id'])));
+  if (orphaned.length === 0) return;
+
+  const disown = db.prepare('UPDATE project_head SET owner_id = NULL WHERE project_id = ?');
+  const relink = db.prepare("UPDATE project_head SET visibility = 'link' WHERE project_id = ?");
+  for (const row of orphaned) {
+    const id = String(row['project_id']);
+    disown.run(id);
+    if (String(row['visibility']) === 'private') relink.run(id);
+  }
+  // Said out loud, because a migration that silently rewrites access is one nobody can audit after
+  // the fact — and this one is running on somebody's live database.
+  console.warn(
+    `↻ freed ${orphaned.length} project(s) owned by an anonymous actor that can never return`,
+  );
+}
+
+/**
+ * The anonymous actor id shape, duplicated from `actor.ts` on purpose.
+ *
+ * ❗`db.ts` is the storage layer and deliberately imports no identity logic — it already takes only
+ * `Grant`/`ProjectAccess` as *types* from `access.ts`. A value import for one regex would make the
+ * schema depend on the identity module, which is the wrong direction. `actor.test.ts` pins the two
+ * spellings against each other so the duplication cannot drift.
+ */
+const ANONYMOUS_OWNER = /^a[0-9a-f]{16}$/;
 
 export function openDb(path: string): Db {
   const db = new DatabaseSync(path);

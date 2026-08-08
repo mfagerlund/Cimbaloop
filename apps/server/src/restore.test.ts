@@ -215,30 +215,39 @@ describe('the restore drill', () => {
     // newest columns in the schema, and a backup that captured the document but not the permissions
     // would restore somebody's private song as everybody's. A whole-file copy gets this for free —
     // and "for free" is exactly the kind of claim a drill is for.
+    // ❗**The owner has to be a NAMED id, and the reason is a genuine interaction rather than a test
+    // detail.** Since S0.5, opening a database frees every project an *anonymous* actor claimed —
+    // those credentials die with their tab and left songs nobody could delete. A restore is an open,
+    // so an anonymously-owned private song would be un-privated by the very act being tested, and
+    // this test would then be asserting the migration rather than the backup. A named owner is the
+    // only kind that survives a reopen, which is exactly the kind whose permissions a restore must
+    // carry.
     const live = spare('cimbaloop-live-');
     const source = join(live, 'cimbaloop.sqlite');
     const first = await boot(source);
-    const secret = newSecret();
     const song = { ...starterSong(), name: 'secret', createdAt: AT, updatedAt: AT };
     await fetch(`${first.url}/api/projects/${song.projectId}`, {
       method: 'PUT',
-      headers: { 'content-type': 'application/json', 'x-cimbaloop-actor': secret },
+      headers: { 'content-type': 'application/json', 'x-cimbaloop-actor': newSecret() },
       body: serialiseSong(song, AT),
     });
-    await fetch(`${first.url}/api/projects/${song.projectId}/access`, {
-      method: 'PUT',
-      headers: { 'content-type': 'application/json', 'x-cimbaloop-actor': secret },
-      body: JSON.stringify({ visibility: 'private' }),
-    });
+    // Seeded, because nothing mints a named actor until S3 and therefore no HTTP caller can be one.
+    const owner = 'u0123456789abcdef';
+    expect(first.server.db.claim(song.projectId, owner)).toBe(true);
+    first.server.db.setVisibility(song.projectId, 'private');
 
     const copy = join(spare('cimbaloop-vault-'), 'restored.sqlite');
     backup(source, copy);
     const second = await boot(copy);
+
+    // The behavioural half: still shut to everybody who is not the owner.
     expect((await fetch(`${second.url}/api/projects/${song.projectId}`)).status).toBe(404);
-    const owner = await fetch(`${second.url}/api/projects/${song.projectId}`, {
-      headers: { 'x-cimbaloop-actor': secret },
+    // The persistence half, asserted directly because the door cannot be opened without a named
+    // credential. This is the stronger claim anyway — it names the two columns that would be lost.
+    expect(second.server.db.access(song.projectId)).toMatchObject({
+      ownerId: owner,
+      visibility: 'private',
     });
-    expect(owner.status).toBe(200);
   });
 
   test('a backup refuses to overwrite, which is SQLite’s behaviour and is left alone', () => {
