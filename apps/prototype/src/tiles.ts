@@ -33,7 +33,11 @@ export interface TileDef {
   kind: 'source' | 'op';
   /** Shown on the tile face. Deliberately the operator's real name — the player is learning it. */
   label: string;
-  /** One line, naming the *musical* effect. `vocab.ts` (Phase 1) carries the real teaching copy. */
+  /**
+   * One line, naming the *musical* effect. Written for the board, and the board is where it stays —
+   * Phase 1's `vocab.ts`, which was to carry the real teaching copy, was never built and belongs to
+   * the game direction `PLAN.md` records as history.
+   */
   blurb: string;
   slots: readonly Slot[];
 }

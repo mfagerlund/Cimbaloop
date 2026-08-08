@@ -4,12 +4,18 @@
  * Both exist because `packages/loopgraph` does not import Strudel. This file is where Strudel
  * actually gets imported, and it is the only such file in the prototype.
  *
- * ## This is the prototype's stand-in for `vocab.ts`
+ * ## This IS the vocabulary
  *
  * D12 makes the vocabulary the language definition: `eval.ts` consults it first and its verdict is
- * final, which is how P3's per-level palette binds at execution rather than merely in the UI. The
- * real `vocab.ts` is Phase 1 and carries arity, arg types, teaching blurbs and difficulty weights;
- * this carries only the binding, because that is all the prototype needs to be honest.
+ * final, which is how P3's per-level palette binds at execution rather than merely in the UI.
+ *
+ * ▸ **This docblock used to call itself a stand-in for a `vocab.ts` that Phase 1 would write.** That
+ * file was never built and now will not be: Phase 1 belongs to the game's numbering, which
+ * `PLAN.md` records as history, and the sequencer took the tree instead. What Phase 1's version was
+ * to add — arity, arg types, teaching blurbs, difficulty weights — is *curriculum*, and only the
+ * game needed it. The binding is the whole of what a vocabulary has to be, and D21 settled where it
+ * lives: **the host's**, because binding `core.s` and `core.fast` is what makes it the engine, and
+ * in `packages/sequencer-model` it would put AGPL inside the package a server links.
  *
  * Two rules it must not break, both learned the hard way (`CLAUDE.md`, D12's four escapes):
  *

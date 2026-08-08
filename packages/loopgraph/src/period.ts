@@ -630,10 +630,16 @@ function applyOp(op: Op, x: R, ctx: Ctx, path: NodePath): R {
 }
 
 /**
- * Placeholder for `vocab.ts`'s table, which does not exist until Phase 1. Until then the rule is
- * deliberately permissive for *value* controls only — they cannot introduce time structure
- * beyond their own argument — and `unsupported-op` still guards everything shaped like an
- * operator. `period.md` §5 requires this list stay in lockstep with `vocab.ts`.
+ * The control names this package is told about, since it cannot import the vocabulary.
+ *
+ * The rule is deliberately permissive for *value* controls only — they cannot introduce time
+ * structure beyond their own argument — and `unsupported-op` still guards everything shaped like an
+ * operator. `period.md` §5 requires the list stay in lockstep with the vocabulary.
+ *
+ * ▸ This was written as a placeholder for a `vocab.ts` that Phase 1 would build. That file was never
+ * built and will not be; the vocabulary is the **host's** (D21) and is `runtime.ts`, which is
+ * precisely why this is an injected setter rather than an import — `packages/loopgraph` does not
+ * link Strudel, and the vocabulary is the engine binding.
  */
 let knownControls: ReadonlySet<string> | null = null;
 export function setKnownControls(names: Iterable<string>): void {
