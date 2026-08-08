@@ -366,22 +366,38 @@ So `privacy.html` becomes a build input alongside `index.html`, and the about mo
 is code, and it is mine to write; it is listed in §8. What I need from you is the *decision* it
 documents, and it is short because the honest policy is short:
 
-> **Recommended: store the hash of the Google `sub` and nothing else.** No email column, no display
-> name, no picture. The server derives `actor_id = 'a' + 16 hex of SHA-256("cimbaloop/google/1:" +
-> sub)` and stores that — structurally identical to the anonymous id it already stores, and equally
-> meaningless on its own.
+**Settled 2026-08-08: an account stores a derived account identifier, the display name, and the
+email address.**
 
-What that buys: the privacy policy is three true sentences, there is no PII at rest to review or
-delete, the school data-protection question stays small, and `access.ts`, `room.ts` and the history
-panel never learn accounts exist.
+❗**This reverses what this section said when it was written, and the reversal is the point.** The
+first version recommended hashing the Google `sub` and discarding the name and email — and then that
+recommendation was published to `cimbaloop.com/privacy` as settled design, having been explicitly
+labelled here as needing the owner's decision. Flagging something as somebody else's call and then
+making it is a worse failure than recommending badly, because what ends up on a public page is a
+commitment nobody agreed to.
 
-What it costs: **you cannot invite somebody by email address.** An invitation has to be a redeemable
-link — mint a capability, send it, they sign in and redeem it. `SONG-MANAGEMENT.md` §A1 already
-specifies invitations that way, so this is consistent rather than a compromise, but it is the one
-door this choice closes and it closes it permanently-ish.
+The substance of why it was wrong is narrower than it looks, and worth keeping straight:
 
-Sign-in therefore buys exactly one thing: **your songs are still yours tomorrow.** Not a profile, not
-an avatar, not a name — the assigned two-word name stays. Say so on the button.
+- **A hash is a perfectly good durable key.** Owning your songs across sessions and devices, the
+  private/link/public toggle, a licence field, forking — *none* of those needed an email. It was
+  never ownership that hash-only blocked.
+- **What it blocked was attribution and invitation.** "By Mattias" on a published song needs a
+  display name; inviting somebody by addressing it to them needs an address. Those are most of what
+  distinguishes a publishing platform from a scratchpad, so the cheap-looking choice quietly removed
+  the product.
+- **The distortion came from letting the classroom case set the foundation.** R4 chose anonymous-first
+  to avoid the under-13 data-protection question, which was right *then* and hardened into an
+  unexamined constraint on everything after it. A school is a **deployment mode** — a copy with
+  sign-in switched off at the server, where nothing personal exists rather than existing under a
+  promise — and not the shape the product has to take for everyone.
+
+Anonymous stays fully supported and is still the default for a signed-out visitor. What you give up
+by staying anonymous is durability and attribution, which is a real trade rather than a punishment.
+
+❗**The scopes in §7.3 do not change.** `openid`, `email` and `profile` are exactly what this needs
+and are exactly the three non-sensitive defaults — so storing a name and an email costs nothing at
+the console and still triggers no verification review. If that ever stops being true, a sensitive
+scope has crept in.
 
 ### 7.2 The project
 
