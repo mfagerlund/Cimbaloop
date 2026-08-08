@@ -1,0 +1,478 @@
+# Deploying Cimbaloop on your own domain
+
+Getting `cimbaloop.com` onto a VPS, with TLS, and a Google project behind a sign-in button.
+
+`apps/server/README.md` covers what the relay *is* and how to configure it. This covers the one
+deployment we are actually doing, in the order you have to do it, and names the decisions that are
+hard to reverse afterwards.
+
+---
+
+## 0 · The one architectural decision, made first
+
+**Serve the editor and the relay from the same origin.** `https://cimbaloop.com/` is the built
+client; `/api/*` and `/socket.io/*` are reverse-proxied to the relay on `127.0.0.1:8787`.
+
+The alternative — the page on `cimbaloop.com` and the relay on `api.cimbaloop.com` — works, and
+costs three things:
+
+- **CORS becomes load-bearing again.** A cross-origin request carrying `x-cimbaloop-actor` is
+  preflighted, and this project has already shipped one allow-list defect that *no server test could
+  see*, because Node's `fetch` does not implement CORS. Same-origin requests are not preflighted at
+  all. That entire failure class goes away.
+- **Google OAuth origins are exact strings.** One origin is one string to keep correct.
+- **Two TLS certificates, two DNS records, two things to get wrong.**
+
+Same-origin costs nothing we want. Everything below assumes it.
+
+Consequence worth knowing before you start: `www.cimbaloop.com` **redirects** to the apex rather than
+serving in parallel. Two hostnames serving the same app are two OAuth origins and two sets of
+`sessionStorage`, and someone who signs in on one is a stranger on the other.
+
+---
+
+## 1 · The domain
+
+Buy `cimbaloop.com` wherever you like. At the registrar's DNS panel, point it at the VPS:
+
+| Type | Name | Value |
+|---|---|---|
+| `A` | `@` | your VPS IPv4 |
+| `AAAA` | `@` | your VPS IPv6, if it has one |
+| `CNAME` | `www` | `cimbaloop.com.` |
+
+Then wait, and **check before moving on** — TLS provisioning in §4 fails confusingly if DNS has not
+propagated, and the failure reads like a Caddy problem:
+
+```bash
+dig +short cimbaloop.com
+dig +short www.cimbaloop.com
+```
+
+Both must answer with your VPS address before you touch step 4.
+
+Nothing else at the registrar matters. Do **not** turn on any proxying/CDN feature (Cloudflare's
+orange cloud and friends) yet — it terminates TLS itself, which changes both the WebSocket path and
+the certificate story, and neither problem announces itself.
+
+---
+
+## 2 · The box
+
+Assumes Debian 12 or Ubuntu 24.04 and a user with `sudo`. Adjust the package manager if not.
+
+### 2.1 Node 22.20+
+
+`node:sqlite` needs 22.20, and the relay runs TypeScript directly on Node's own type stripping — no
+build step, no bundler, no `tsc` in production. Distro repos ship something older:
+
+```bash
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+sudo apt-get install -y nodejs git
+node -v        # must be >= v22.20
+```
+
+### 2.2 A user that owns nothing else
+
+```bash
+sudo adduser --system --group --home /srv/cimbaloop cimbaloop
+sudo mkdir -p /var/lib/cimbaloop /var/backups/cimbaloop
+sudo chown cimbaloop:cimbaloop /var/lib/cimbaloop /var/backups/cimbaloop
+```
+
+### 2.3 A deploy key, because the repo is private
+
+`mfagerlund/Cimbaloop` is private and that is deliberate. Generate a key **on the VPS**, so the
+private half never travels:
+
+```bash
+sudo -u cimbaloop ssh-keygen -t ed25519 -C 'cimbaloop vps' -f /srv/cimbaloop/.ssh/id_ed25519 -N ''
+sudo cat /srv/cimbaloop/.ssh/id_ed25519.pub
+```
+
+Paste that public key into **GitHub → the repo → Settings → Deploy keys → Add**, read-only. Then:
+
+```bash
+sudo -u cimbaloop git clone git@github.com:mfagerlund/Cimbaloop.git /srv/cimbaloop/app
+cd /srv/cimbaloop/app
+sudo -u cimbaloop npm ci
+```
+
+`npm ci` at the root, not `--omit=dev`: the client is built here in §4 and that needs Vite.
+
+### 2.4 Firewall
+
+```bash
+sudo ufw allow 80,443/tcp
+sudo ufw enable
+```
+
+**8787 is never exposed.** The relay binds `127.0.0.1` and is reachable only through the proxy. If
+you can hit `http://<vps-ip>:8787/api/health` from your laptop, `HOST` is wrong — fix it before
+going further, because that port answers without TLS.
+
+---
+
+## 3 · The relay
+
+### 3.1 The secret
+
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+
+```bash
+sudo install -m 600 -o cimbaloop -g cimbaloop /dev/null /etc/cimbaloop.env
+sudoedit /etc/cimbaloop.env
+```
+
+```ini
+CIMBALOOP_TOKEN=<the hex you just generated>
+```
+
+🛑 **Read §9.1 before you decide what this token is for.** It ships inside the client bundle, so on
+a public site it is not a secret from anyone who loads the page. That is survivable and it is not
+what you would assume from the name.
+
+### 3.2 The unit
+
+```ini
+# /etc/systemd/system/cimbaloop.service
+[Unit]
+Description=Cimbaloop relay
+After=network.target
+
+[Service]
+Type=simple
+User=cimbaloop
+WorkingDirectory=/srv/cimbaloop/app
+Environment=HOST=127.0.0.1
+Environment=PORT=8787
+Environment=CIMBALOOP_DB=/var/lib/cimbaloop/cimbaloop.sqlite
+Environment=CIMBALOOP_ORIGINS=https://cimbaloop.com
+EnvironmentFile=/etc/cimbaloop.env
+ExecStart=/usr/bin/node --disable-warning=ExperimentalWarning apps/server/src/main.ts
+Restart=on-failure
+RestartPreventExitStatus=3
+
+[Install]
+WantedBy=multi-user.target
+```
+
+❗**`RestartPreventExitStatus=3` is not decoration.** Exit 3 is *another server already holds this
+database* — the writer lock refusing a second process. A supervisor that retries it will simply be
+refused again, for ever, at one attempt per five seconds. Exit **4** is the opposite case (this
+process *lost* the lock and stopped) and a restart there is correct, which is why it is not listed.
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now cimbaloop
+sudo systemctl status cimbaloop
+journalctl -u cimbaloop -n 30
+```
+
+The boot banner must say `token     set`. If it says `⚠ CIMBALOOP_TOKEN is unset`, the
+`EnvironmentFile` is not being read and **every song on the server is world-writable**.
+
+---
+
+## 4 · The web front
+
+### 4.1 Build the client on the box
+
+Two build-time variables, and both are substituted into the bundle as literal text:
+
+```bash
+cd /srv/cimbaloop/app
+sudo -u cimbaloop env \
+  VITE_CIMBALOOP_SERVER=https://cimbaloop.com \
+  VITE_CIMBALOOP_TOKEN=$(sudo grep -oP '(?<=^CIMBALOOP_TOKEN=).*' /etc/cimbaloop.env) \
+  npm run build
+```
+
+Output lands in `apps/prototype/dist/`.
+
+`VITE_CIMBALOOP_SERVER` is required even though it is the same origin — with nothing configured the
+editor is deliberately offline-only and opens no socket at all. `acceptableServer` reduces it to an
+origin, so the trailing slash does not matter.
+
+❗**Rebuild after every `git pull`.** The relay reads its source at start, the client does not; a
+deploy that restarts the service and forgets the build leaves people running yesterday's editor
+against today's server. The about page prints the build id for exactly this reason — `git rev-parse`
+plus the *build* date, since a stale bundle served from a cache is the case only the build time
+distinguishes.
+
+### 4.2 Caddy
+
+Caddy over nginx, for one reason that has bitten this project's whole class of problem: **it proxies
+the WebSocket upgrade without being told to.** nginx needs `Upgrade` and `Connection` set by hand,
+and the client is configured `transports: ['websocket']` with no polling fallback — so getting it
+wrong yields a page that loads, a shelf that works over HTTP, and a room that silently never joins.
+That is precisely the half-alive failure shape this codebase has already hit once from the CORS side.
+
+```bash
+sudo apt-get install -y debian-keyring debian-archive-keyring apt-transport-https curl
+curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' \
+  | sudo gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' \
+  | sudo tee /etc/apt/sources.list.d/caddy-stable.list
+sudo apt-get update && sudo apt-get install -y caddy
+```
+
+```caddyfile
+# /etc/caddy/Caddyfile
+
+www.cimbaloop.com {
+	redir https://cimbaloop.com{uri} permanent
+}
+
+cimbaloop.com {
+	encode zstd gzip
+
+	handle /api/* {
+		reverse_proxy 127.0.0.1:8787
+	}
+	handle /socket.io/* {
+		reverse_proxy 127.0.0.1:8787
+	}
+
+	handle {
+		root * /srv/cimbaloop/app/apps/prototype/dist
+		try_files {path} {path}.html
+		file_server
+	}
+}
+```
+
+`try_files {path} {path}.html` is what makes `/privacy` serve `privacy.html` — Google wants a clean
+URL for the policy and will be given one in §7.
+
+There is deliberately **no SPA fallback**. The editor routes with query strings (`?song=`, `?server=`),
+never with paths, so a rewrite-everything-to-index rule would turn a typo into a silently blank
+editor instead of a 404.
+
+```bash
+sudo systemctl reload caddy
+journalctl -u caddy -n 30
+```
+
+Caddy obtains the certificate on first request. If it does not, the cause is nearly always §1 —
+check `dig` again.
+
+---
+
+## 5 · Prove it, in this order
+
+Each of these fails differently, and the order isolates which layer broke.
+
+```bash
+# 1. TLS and the static build
+curl -I https://cimbaloop.com/
+
+# 2. the proxy reaches the relay, and the token is really set
+curl -s https://cimbaloop.com/api/health
+#    → {"ok":true,"protectedApi":true}
+#    "protectedApi":false means §3.1 did not take. Stop and fix it.
+
+# 3. the perimeter actually refuses
+curl -s -o /dev/null -w '%{http_code}\n' https://cimbaloop.com/api/projects
+#    → 401
+
+# 4. the redirect
+curl -sI https://www.cimbaloop.com/ | head -1
+#    → HTTP/2 301
+```
+
+Then the one no `curl` can answer — **open it in two different browsers**, not two tabs. Two tabs of
+one profile share `localStorage`, boot the same `projectId`, and therefore join the same room whether
+or not anything works; that cheap version of this test has already passed while the feature was
+broken. Firefox and Chrome, paste the `?song=` URL from one into the other, edit on both.
+
+---
+
+## 6 · Backups, before anyone puts work on it
+
+```bash
+sudo -u cimbaloop tee /etc/cron.daily/cimbaloop-backup >/dev/null <<'EOF'
+#!/bin/sh
+cd /srv/cimbaloop/app && npm run backup -w @cimbaloop/server -- \
+  /var/lib/cimbaloop/cimbaloop.sqlite \
+  /var/backups/cimbaloop/cimbaloop-$(date +%F).sqlite
+find /var/backups/cimbaloop -name 'cimbaloop-*.sqlite' -mtime +30 -delete
+EOF
+sudo chmod +x /etc/cron.daily/cimbaloop-backup
+```
+
+Never `cp` the `.sqlite` file — it is in WAL mode, so the committed state is spread across the main
+file and `-wal` and a plain copy catches one of them mid-write. `npm run backup` uses `VACUUM INTO`,
+which is consistent against a running writer, opens the source read-only, and refuses an existing
+destination.
+
+**Run the restore once, by hand, now** — not the day you need it. Copy a backup to a scratch
+directory, start a server against it on another port, open a song. `restore.test.ts` runs this on
+every `npm test`, and running it for real is what found that `GET /api/projects/:id` served a stale
+document on a cold server.
+
+---
+
+## 7 · The Google project
+
+**Do §7.1 first.** Everything else in this section is blocked on a URL that has to exist.
+
+### 7.1 The privacy policy has to be a page, not a modal
+
+Google requires a privacy policy at a URL you control, reachable from the app's home page. The about
+page cannot serve — **a modal has no URL**, so there is nothing to paste into the console field.
+
+So `privacy.html` becomes a build input alongside `index.html`, and the about modal links to it. That
+is code, and it is mine to write; it is listed in §8. What I need from you is the *decision* it
+documents, and it is short because the honest policy is short:
+
+> **Recommended: store the hash of the Google `sub` and nothing else.** No email column, no display
+> name, no picture. The server derives `actor_id = 'a' + 16 hex of SHA-256("cimbaloop/google/1:" +
+> sub)` and stores that — structurally identical to the anonymous id it already stores, and equally
+> meaningless on its own.
+
+What that buys: the privacy policy is three true sentences, there is no PII at rest to review or
+delete, the school data-protection question stays small, and `access.ts`, `room.ts` and the history
+panel never learn accounts exist.
+
+What it costs: **you cannot invite somebody by email address.** An invitation has to be a redeemable
+link — mint a capability, send it, they sign in and redeem it. `SONG-MANAGEMENT.md` §A1 already
+specifies invitations that way, so this is consistent rather than a compromise, but it is the one
+door this choice closes and it closes it permanently-ish.
+
+Sign-in therefore buys exactly one thing: **your songs are still yours tomorrow.** Not a profile, not
+an avatar, not a name — the assigned two-word name stays. Say so on the button.
+
+### 7.2 The project
+
+1. <https://console.cloud.google.com> → **Select a project** → **New project** → name `Cimbaloop`.
+   No organisation, no billing account. Sign-in needs neither.
+
+### 7.3 The consent screen
+
+**APIs & Services → OAuth consent screen.**
+
+| Field | Value |
+|---|---|
+| User type | **External** |
+| App name | `Cimbaloop` |
+| User support email | your address |
+| App logo | skip — a logo triggers brand verification, which is a review you do not need |
+| Application home page | `https://cimbaloop.com` |
+| Privacy policy link | `https://cimbaloop.com/privacy` |
+| Terms of service link | leave blank unless you want one |
+| Authorized domain | `cimbaloop.com` |
+| Developer contact | your address |
+
+**Scopes: add none.** Leave `openid`, `email` and `profile` — the non-sensitive defaults — and add
+nothing else. This is the load-bearing field on the page: those three need no verification review,
+and *anything* else on the list turns publishing into a Google review with a demo video. If the
+console starts asking you to justify a scope, one crept in.
+
+Then **Publish app** → *In production*. While it sits in *Testing*, only email addresses you list as
+test users can sign in, capped at 100 — fine for the countersign sessions, wrong for a real site.
+
+### 7.4 The client id
+
+**APIs & Services → Credentials → Create credentials → OAuth client ID → Web application.**
+
+| Field | Value |
+|---|---|
+| Name | `Cimbaloop web` |
+| Authorized JavaScript origins | `https://cimbaloop.com` and `http://localhost:5173` |
+| Authorized redirect URIs | **leave empty** |
+
+Two things about that table:
+
+- **`http://localhost:5173` is deliberate and safe.** Google permits `http` on `localhost` precisely
+  so development works, and without it sign-in is untestable anywhere but production.
+- **No redirect URIs**, because we use Google Identity Services' ID-token mode: the library hands the
+  page a signed JWT in a callback and no browser navigation happens. Redirect URIs belong to the
+  authorization-code flow, which needs a client *secret* and a server-side exchange. 🛑 **If the
+  implementation ever seems to need the client secret, the design has drifted into the code flow** —
+  stop and say so rather than pasting a secret into an env file.
+
+Copy the **client ID** (`…apps.googleusercontent.com`). It is public — it ships in the bundle by
+design. Send it to me and it goes in as `VITE_GOOGLE_CLIENT_ID`. **Do not send the client secret**;
+we will not have a use for one, and if I have never seen it it cannot leak through me.
+
+### 7.5 What the server will do with a token, so you can sanity-check it later
+
+The browser gets a JWT. The server verifies it — signature against Google's published keys, `aud`
+equal to our client id, `iss` equal to `accounts.google.com`, and unexpired — and only then derives
+the actor id from `sub`. All four checks matter; the first three are the ones that are easy to leave
+out and impossible to notice missing, since a forged token and a real one look the same to everything
+downstream.
+
+---
+
+## 8 · What I build, in order, once §1–§7 are done
+
+| | | Needs from you |
+|---|---|---|
+| **S0.5** | Stop anonymous actors claiming ownership; migration frees the orphans | — |
+| **P** | `privacy.html` + `terms.html` as build inputs, linked from the about modal | the §7.1 decision |
+| **S1** | The access panel — private/link toggle, grant list | S0.5 |
+| **S3** | Google sign-in, over the same `actor_id` key | the client id from §7.4 |
+| **S2** | `public` visibility, the `audience` role, list/discover | S1 |
+| **S4** | Invitations — mint, redeem, revoke | S3 |
+
+S0.5 is a live defect fix and does not wait for any of this. `privacy.html` is the only item that
+blocks the Google console, which is why it is second.
+
+---
+
+## 9 · Two things that are true and unwelcome
+
+### 9.1 🛑 The perimeter token ships inside the client bundle
+
+`VITE_CIMBALOOP_TOKEN` is substituted by Vite into the JavaScript as a **string literal**. Anyone who
+loads `https://cimbaloop.com` can read it out of the bundle in about fifteen seconds.
+
+Measured rather than assumed, because `config.ts` reads it through an optional chain
+(`import.meta.env?.VITE_CIMBALOOP_TOKEN`) rather than the exact member expression Vite's textual
+substitution documents — so the reasonable guess was that it might *not* be inlined. Building with a
+marker settles it:
+
+```
+$ VITE_CIMBALOOP_TOKEN=MARKER_TOKEN_9f2c1a08b7 npm run build
+$ grep -roh '.\{60\}MARKER_TOKEN_9f2c1a08b7' apps/prototype/dist
+turn e===`VITE_CIMBALOOP_SERVER`?`https://example.invalid`:`MARKER_TOKEN_9f2c1a08b7`}catch{return}
+```
+
+Vite replaces `import.meta.env` wholesale with an object literal, so the optional chain makes no
+difference. One occurrence, in `assets/loop-*.js`, in clear.
+
+So on a public site the token is not an access control on people — it is a filter against crawlers,
+scanners and anything that never executes the page. That is a real and useful thing, and it is not
+what "shared secret" sounds like.
+
+What this means concretely: **once the site is public, the entire weight of access control falls on
+the project id being a 64-bit capability and on `access.ts`'s matrix.** For `link` projects that is
+exactly the posture that was designed and it holds up. For `private` it does not — a private project
+is only private from someone who does not hold the id, and today an owner is a tab that will close.
+
+This is not a reason to delay; it is the argument for the order in §8. **Private does not mean much
+until S3 lands**, and after S3 it means what it says. Do not put anything on this server before then
+that would be a problem to lose or a problem to leak.
+
+### 9.2 A public site is not a public repo, but it is still public
+
+The scope guardrail says not to show the studio to the Strudel community during the PoC, and the
+reason is specific: outside *contributions* would create a set of copyright holders whose unanimous
+consent relicensing would then need. A website creates no contributors and the repo stays private, so
+the guardrail is not breached by deploying.
+
+What a public address does create is attention. The proportionate answer is the same posture the app
+already takes toward songs — **reachable by address, not advertised**:
+
+- a `robots.txt` disallowing everything (there is no `apps/prototype/public/` directory yet; the
+  build will need one, and it is on my list with `privacy.html`)
+- don't link it from anywhere, don't post it
+- `board.html` and `soak.html` are currently build inputs and would be published too. Neither is
+  harmful — one is the abandoned game board, one is the R0 soak harness — but they are internal, and
+  I will drop them from the production build unless you want them reachable.
+
+None of this is security. It is not pretending to be.
