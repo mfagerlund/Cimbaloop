@@ -118,6 +118,27 @@ function sameSecret(a: string, b: string): boolean {
   return diff === 0;
 }
 
+/**
+ * Every request header this API can be sent, so a browser's preflight allows all of them.
+ *
+ * ❗**Built from `ACTOR_HEADER` rather than spelled out, and the literal it replaces was a live
+ * defect.** The list read `'authorization, content-type'` — correct when it was written, and never
+ * updated when R4 added the actor header. A custom header makes a cross-origin request
+ * **preflighted**, and a preflight that does not allow it is refused by the browser *before the
+ * request is sent*: `fetch` rejects with a bare `TypeError`, which `httpStore` classifies as
+ * `OFFLINE`, so the editor reported **"the server is not answering"** against a server that was
+ * answering fine.
+ *
+ * ❗**Nothing in the suite could see it**, and that is the transferable part. Every server test drives
+ * the API with Node's `fetch`, which does not implement CORS at all — it sends the header and gets a
+ * 200 — so the mechanism under test is one that only exists in a browser. It is invisible to a
+ * same-origin deployment too, which is why it survived: the dev setup (page on `:5173`, relay on
+ * another port) is the *only* configuration that exercises it, and the sockets keep working
+ * throughout because WebSockets are not subject to CORS. Half the app alive is what made it look
+ * like an environment problem.
+ */
+const ALLOWED_HEADERS = ['authorization', 'content-type', ACTOR_HEADER].join(', ');
+
 export function corsHeaders(origin: string | undefined, allowed: readonly string[] | '*'): Record<string, string> {
   const ok = allowed === '*' ? origin !== undefined : origin !== undefined && allowed.includes(origin);
   if (!ok || origin === undefined) return {};
@@ -126,7 +147,7 @@ export function corsHeaders(origin: string | undefined, allowed: readonly string
     // this API takes an `Authorization` header. `Vary` so a cache cannot serve one origin's
     // allowance to another.
     'access-control-allow-origin': origin,
-    'access-control-allow-headers': 'authorization, content-type',
+    'access-control-allow-headers': ALLOWED_HEADERS,
     'access-control-allow-methods': 'GET, PUT, DELETE, OPTIONS',
     'access-control-max-age': '600',
     vary: 'Origin',
