@@ -8,12 +8,30 @@
  * R4 — IndexedDB and the `localStorage` mirror, which is the offline cache the whole two-write
  * design already proved out.
  *
+ * ❗**The build says which server, and that changed on 2026-08-09.** Every build now carries one:
+ * `.env.development` points a dev server at `http://localhost:8787`, `.env.production` at
+ * `https://cimbaloop.com`. Typing a machine's address into the URL bar to use the app was never a
+ * design, it was the absence of one.
+ *
  * Three sources, most specific first:
  *
- *  1. **`?server=` in the query.** Remembered, so a reload does not drop back to offline halfway
- *     through a session.
- *  2. **`VITE_CIMBALOOP_SERVER`** at build time, for a deployment.
- *  3. Nothing.
+ *  1. **`?server=` in the query** — an explicit override for the one case that needs it: pointing a
+ *     browser at a relay the build does not know about, which is how a two-*machine* test is run.
+ *  2. **`cimbaloop.offline`** — the "work offline" button, and nothing else, writes this.
+ *  3. **`VITE_CIMBALOOP_SERVER`** at build time.
+ *
+ * ❗**`?server=` is no longer remembered, and the removal is the point of the change.** It used to be
+ * written to `localStorage` and read back *ahead of* the build's own value, on the reasoning that a
+ * reload should not drop back to offline halfway through a session. That reasoning died the moment
+ * every build had a default: what the stickiness actually bought was a browser that had once opened
+ * `?server=http://localhost:8788` being pinned to a dead port for ever, on a deployment that knew
+ * perfectly well where its own relay was, with nothing on screen saying why. An override that
+ * outlives the session that asked for it is not an override, it is a configuration change made by
+ * accident.
+ *
+ * Going offline stays sticky, because that one *is* a decision a person made and expects to hold.
+ * It is a sentinel rather than a deletion: with the server coming from the build there is nothing to
+ * delete, so "forget the server" had to become "record that I do not want one".
  *
  * ❗**`?server=` alone does NOT put two browsers in the same room, and this file claimed it did.**
  * The room is the open song's `projectId`, and a browser with no song of its own mints a starter beat
@@ -23,14 +41,22 @@
  * same `projectId`: **the cheap version of the test could not fail**, which is the whole lesson —
  * two windows is not two browsers, and the thing being tested was the thing they shared.
  *
- * So the address carries the song as well: `?song=<projectId>`, kept current by `App` as the open
- * song changes, which is what makes "send them this page's address" true rather than aspirational.
+ * So the address carries the song as well — ❗**as a path now, `/s/<projectId>`, and that moved out of
+ * this file into `route.ts` on 2026-08-08.** `?song=` still works and is upgraded on arrival, because
+ * a link somebody already sent has to keep working. What stays here is the *server*, which is
+ * configuration rather than location: it says which machine to talk to, not what you are looking at.
  *
  * ❗`?server=` is deliberately *not* a way to smuggle a token: a token in a URL is a token in a
  * history file, in a referrer header and in whatever the browser syncs. The token comes from the
  * build, or it comes from nowhere.
  */
-const REMEMBERED = 'cimbaloop.server';
+/**
+ * ❗**The key changed name deliberately.** The old `cimbaloop.server` held a *URL*; this holds a
+ * *decision*, and they are not the same kind of thing. Reusing the key would have left every browser
+ * that had ever used `?server=` reading a URL where a flag is expected — truthy, so the whole
+ * population would have booted offline exactly once, silently, and blamed the release.
+ */
+const OFFLINE = 'cimbaloop.offline';
 
 const env = (name: string): string | undefined => {
   // ❗Guarded, because this module is imported by tests running in plain Node, where `import.meta.env`
@@ -63,72 +89,73 @@ export function acceptableServer(raw: string | null | undefined): string | null 
 export interface ServerConfig {
   url: string | null;
   token: string | undefined;
+  /**
+   * ❗**There is a server and this browser has declined it** — which is a different state from having
+   * no server at all, and the difference is a button.
+   *
+   * "Work offline" is the only way out of a withdrawn permission, so it has to exist; before this
+   * flag it was also a **one-way door**, because the thing it used to do — delete the remembered URL
+   * — is meaningless once the build carries one. A person on cimbaloop.com who pressed it would have
+   * been offline for ever with nothing on screen offering the way back, and the shape of that bug is
+   * the worst kind: the app works, so nobody reports it.
+   */
+  offline: boolean;
 }
 
 export function serverConfig(location?: { search: string }, storage?: Storage): ServerConfig {
   const search = location?.search ?? globalThis.location?.search ?? '';
   const store = storage ?? globalThis.localStorage;
+  const token = env('VITE_CIMBALOOP_TOKEN');
+
+  /**
+   * ❗**An explicit `?server=` also clears the offline flag.** Otherwise the one gesture that means
+   * "put me on this relay" would be silently refused by a decision made in a different session, and
+   * the person doing a two-machine test would have no way to tell that from the relay being down —
+   * which is precisely the thing they are trying to measure.
+   */
   const asked = acceptableServer(new URLSearchParams(search).get('server'));
   if (asked !== null) {
-    try {
-      store?.setItem(REMEMBERED, asked);
-    } catch {
-      /* a private window still gets to collaborate, it just forgets on reload */
-    }
-    return { url: asked, token: env('VITE_CIMBALOOP_TOKEN') };
+    rejoinServer(store);
+    return { url: asked, token, offline: false };
   }
-  let remembered: string | null = null;
+
+  const built = acceptableServer(env('VITE_CIMBALOOP_SERVER'));
+  let declined = false;
   try {
-    remembered = store?.getItem(REMEMBERED) ?? null;
+    declined = store?.getItem(OFFLINE) === '1';
   } catch {
-    remembered = null;
+    /* a storage nobody can read is a decision nobody recorded */
   }
-  return {
-    url: acceptableServer(remembered) ?? acceptableServer(env('VITE_CIMBALOOP_SERVER')),
-    token: env('VITE_CIMBALOOP_TOKEN'),
-  };
+  // ❗`offline` is a *declined* server, not an absent one. With no build server there is nothing to
+  // decline, so the flag must not light a "go online" button that would reload into the same place.
+  if (declined && built !== null) return { url: null, token, offline: true };
+
+  return { url: built, token, offline: false };
+}
+
+/** `null` removes. Swallows, because a private window still gets to use the app. */
+function write(store: Storage | undefined, key: string, value: string | null): void {
+  try {
+    if (value === null) store?.removeItem(key);
+    else store?.setItem(key, value);
+  } catch {
+    /* it just forgets on reload */
+  }
 }
 
 /**
- * The same charset the server validates with (`wire.ts`'s `isProjectId`). Checked here too, because
- * this value is about to become a room name and the query string is the least trusted input there is.
- */
-const PROJECT_ID = /^[A-Za-z][A-Za-z0-9]{1,63}$/;
-
-/** Which song the address is asking for, if it is asking for one. */
-export function requestedSong(location?: { search: string }): string | null {
-  const search = location?.search ?? globalThis.location?.search ?? '';
-  const asked = new URLSearchParams(search).get('song');
-  return asked !== null && PROJECT_ID.test(asked) ? asked : null;
-}
-
-/**
- * Put the open song in the address bar without touching history.
+ * Leave the room and stop reconnecting — the "work offline" button's whole implementation.
  *
- * ❗**`replaceState`, never `pushState`.** Switching songs is not navigation — a back button that
- * walked you through every song you had opened this session, rejoining each room on the way, would be
- * a worse answer to "go back" than doing nothing. And the point of writing it at all is that the
- * address is the thing you send somebody, so it has to describe what is on screen *now*.
+ * ❗**It records a decision instead of deleting a setting**, and it had to: the server now comes from
+ * the build, so there is nothing in storage to remove and the old implementation became a no-op that
+ * reloaded straight back into the failing room. The button is the only way out of `removed`, so a
+ * no-op there is a browser holding a document it can see, cannot edit and cannot escape.
  */
-export function rememberSong(projectId: string, history?: History, location?: Location): void {
-  const h = history ?? globalThis.history;
-  const l = location ?? globalThis.location;
-  if (h === undefined || l === undefined) return;
-  const url = new URL(l.href);
-  if (url.searchParams.get('song') === projectId) return;
-  url.searchParams.set('song', projectId);
-  try {
-    h.replaceState(h.state, '', url.toString());
-  } catch {
-    /* a sandboxed frame may refuse; the room still works, the link just does not carry */
-  }
+export function forgetServer(storage?: Storage): void {
+  write(storage ?? globalThis.localStorage, OFFLINE, '1');
 }
 
-/** Leave the room and stop reconnecting — the "work offline" button's whole implementation. */
-export function forgetServer(storage?: Storage): void {
-  try {
-    (storage ?? globalThis.localStorage)?.removeItem(REMEMBERED);
-  } catch {
-    /* nothing to forget */
-  }
+/** Undo it. There is no button yet; `?server=` is the route back, and it calls this. */
+export function rejoinServer(storage?: Storage): void {
+  write(storage ?? globalThis.localStorage, OFFLINE, null);
 }

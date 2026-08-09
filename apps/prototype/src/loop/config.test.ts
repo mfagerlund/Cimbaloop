@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
-import { acceptableServer, forgetServer, rememberSong, requestedSong, serverConfig } from './config.ts';
+import { acceptableServer, forgetServer, rejoinServer, serverConfig } from './config.ts';
 
 const SRC = dirname(fileURLToPath(import.meta.url));
 
@@ -49,17 +49,15 @@ describe('what counts as a server', () => {
 });
 
 describe('where the server comes from', () => {
-  test('the query wins, and is remembered so a reload stays online', () => {
+  test('the query wins while it is in the address, and not one reload longer', () => {
+    // ❗**The change of 2026-08-09.** This used to assert the opposite — that `?server=` was
+    // remembered — and what the stickiness actually bought was a browser pinned for ever to a port
+    // it had visited once, ahead of the value its own build carried, with nothing on screen saying
+    // why. An override that outlives the session that asked for it is a configuration change made
+    // by accident.
     const store = fakeStorage();
     expect(serverConfig({ search: '?server=http://127.0.0.1:8787' }, store).url).toBe('http://127.0.0.1:8787');
-    expect(serverConfig({ search: '' }, store).url).toBe('http://127.0.0.1:8787');
-  });
-
-  test('and forgetting it is what puts the editor back offline', () => {
-    const store = fakeStorage();
-    serverConfig({ search: '?server=http://127.0.0.1:8787' }, store);
-    forgetServer(store);
-    expect(serverConfig({ search: '' }, store).url).toBeNull();
+    expect(serverConfig({ search: '' }, store).url, 'the override outlived its address').toBeNull();
   });
 
   test('a token never comes from the address', () => {
@@ -68,58 +66,69 @@ describe('where the server comes from', () => {
     expect(got.token, 'a token in a URL is a token in a history file').toBeUndefined();
   });
 
-  test('a refused query string leaves the remembered server alone', () => {
-    const store = fakeStorage({ 'cimbaloop.server': 'https://cimba.example' });
-    expect(serverConfig({ search: '?server=ws://nope' }, store).url).toBe('https://cimba.example');
+  test('a refused query string falls through to the build, not to an error', () => {
+    const store = fakeStorage();
+    expect(serverConfig({ search: '?server=ws://nope' }, store).url).toBeNull();
   });
 });
 
-describe('which song the address asks for', () => {
-  test('a well-formed project id, or nothing', () => {
-    expect(requestedSong({ search: '?song=gc7f47309184732e9' })).toBe('gc7f47309184732e9');
-    expect(requestedSong({ search: '?server=http://x.example' })).toBeNull();
-    expect(requestedSong({ search: '' })).toBeNull();
+/**
+ * ❗**Working offline is a decision, and the only one this file stores.** It is also the single way
+ * out of a withdrawn permission (`Room`'s `removed`), so both directions have to work — a button that
+ * cannot be un-pressed is worse than no button.
+ */
+describe('declining the server the build knows about', () => {
+  // The build's value cannot be set from a test — Vite substitutes it textually — so `?server=` plays
+  // the part of "there is a server", which is exactly the state the flag has to survive.
+  const online = { search: '?server=http://127.0.0.1:8787' };
+
+  test('the flag is recorded rather than a URL deleted', () => {
+    // ❗The old implementation removed a remembered URL. With the server coming from the build there
+    // is nothing to remove, so that became a no-op that reloaded straight back into the failing room.
+    const store = fakeStorage();
+    forgetServer(store);
+    expect(store.getItem('cimbaloop.offline')).toBe('1');
   });
 
-  test('and it is validated here, because it is about to become a room name', () => {
-    // The same charset the server enforces in `wire.ts`. A room name reaching the socket from a query
-    // string is untrusted input twice over.
-    for (const bad of ['', '9leading', 'has-dash', 'has_underscore', 'a', `${'x'.repeat(65)}`, '../etc']) {
-      expect(requestedSong({ search: `?song=${encodeURIComponent(bad)}` }), bad).toBeNull();
-    }
+  test('and it does not squat on the old key', () => {
+    // A URL where a flag is expected reads as truthy, so reusing `cimbaloop.server` would have put
+    // every browser that ever used `?server=` offline exactly once, silently.
+    const store = fakeStorage();
+    forgetServer(store);
+    expect(store.getItem('cimbaloop.server')).toBeNull();
+  });
+
+  test('an explicit address overrides the decision, and clears it', () => {
+    // Otherwise "put me on this relay" is silently refused by a choice made in another session, and
+    // that is indistinguishable from the relay being down — the thing the tester is measuring.
+    const store = fakeStorage();
+    forgetServer(store);
+    expect(serverConfig(online, store).url).toBe('http://127.0.0.1:8787');
+    expect(store.getItem('cimbaloop.offline'), 'the decision outlived the override').toBeNull();
+  });
+
+  test('rejoining is the way back, and there is one', () => {
+    const store = fakeStorage();
+    forgetServer(store);
+    rejoinServer(store);
+    expect(store.getItem('cimbaloop.offline')).toBeNull();
+  });
+
+  test('with no server in the build there is nothing to decline', () => {
+    // ❗`offline` must stay false here or the header lights a "go online" button that reloads into
+    // exactly the same place — a control that visibly does nothing.
+    const store = fakeStorage();
+    forgetServer(store);
+    expect(serverConfig({ search: '' }, store)).toEqual({ url: null, token: undefined, offline: false });
   });
 });
 
-describe('keeping the address current', () => {
-  const rig = (href: string) => {
-    const calls: string[] = [];
-    const history = { state: null, replaceState: (_s: unknown, _t: string, url: string) => void calls.push(url) };
-    return { calls, history: history as unknown as History, location: { href } as Location };
-  };
-
-  test('the open song lands in the query, next to the server', () => {
-    const { calls, history, location } = rig('http://localhost:5173/?server=http%3A%2F%2F127.0.0.1%3A8787');
-    rememberSong('gc7f47309184732e9', history, location);
-    expect(calls).toHaveLength(1);
-    const url = new URL(calls[0]!);
-    expect(url.searchParams.get('song')).toBe('gc7f47309184732e9');
-    expect(url.searchParams.get('server'), 'the server must survive the rewrite').toBe('http://127.0.0.1:8787');
-  });
-
-  test('an unchanged song writes nothing', () => {
-    const { calls, history, location } = rig('http://localhost:5173/?song=gc7f47309184732e9');
-    rememberSong('gc7f47309184732e9', history, location);
-    expect(calls, 'a no-op replaceState per render is still a per-render side effect').toEqual([]);
-  });
-
-  test('switching songs replaces rather than pushes', () => {
-    // ❗A back button that walked you through every song opened this session, rejoining each room on
-    // the way, is a worse answer to "go back" than doing nothing.
-    const source = readFileSync(join(SRC, 'config.ts'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-    expect(source).toContain('replaceState');
-    expect(source, 'switching songs is not navigation').not.toContain('pushState');
-  });
-});
+/**
+ * ❗**Moved, not dropped — 2026-08-08.** `requestedSong` and `rememberSong` are gone; the address is a
+ * path now and `route.ts` owns it. Their coverage went with them to `route.test.ts`: the id charset,
+ * the server surviving a rewrite, and the no-op write. What stays here is the half that is still
+ * about *configuration* — which server, and how it is remembered.
+ */
 
 /**
  * ❗**The regression itself.** Everything above can pass while `App` still joins whatever project this
@@ -132,13 +141,28 @@ describe('the address decides the room', () => {
     .replace(/^\s*\/\/.*$/gm, '');
 
   test('the room is seeded from the address before the local song', () => {
-    // Line-bounded on purpose: an initialiser matched across lines would let `requestedSong()`
-    // anywhere further down the file satisfy this, which is the shape of a scan that cannot fail.
-    const seed = /^.*\broomId\b.*useState.*$/m.exec(app);
-    expect(seed, 'roomId is no longer declared with useState on one line').not.toBeNull();
-    expect(seed![0], 'a browser holding its own starter beat must still join the room it was sent').toContain(
-      'requestedSong()',
+    // ❗**The claim survived the move to paths; only its spelling changed.** `entry` is the route the
+    // session arrived on — an upgraded `?song=`, or the path — and `roomId` falls back to the local
+    // document *only* when that route names no song. Bounded to the initialiser rather than to a
+    // line, because the expression is now three lines long: an unbounded scan would let the word
+    // `entry` anywhere in a 1 600-line file satisfy this, which is the shape of a scan that cannot
+    // fail.
+    expect(app, 'the arrival route is no longer read once into state').toContain(
+      'useState<Route>(() => upgradedRoute() ?? currentRoute())',
     );
+    const seed = /const \[roomId, setRoomId\] = useState<string>\(\(\) =>([\s\S]{0,200}?)\);/.exec(app);
+    expect(seed, 'roomId is no longer declared with a useState initialiser').not.toBeNull();
+    expect(seed![1], 'a browser holding its own starter beat must still join the room it was sent').toContain(
+      'entry.projectId',
+    );
+  });
+
+  test('and nothing else may move the room, or the address stops being the truth', () => {
+    // ❗The companion effect — "the room changed, correct the address" — fires on the same condition
+    // as the effect that joins, so the two take turns undoing each other. One direction only: a
+    // navigation becomes a join, never the reverse. This counts the writers.
+    const writes = app.match(/setRoomId\(/g) ?? [];
+    expect(writes, 'setRoomId is called somewhere other than the one route effect').toHaveLength(1);
   });
 
   test('a room somebody sent us is never created by adopting our own song into it', () => {

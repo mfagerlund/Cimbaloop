@@ -33,9 +33,17 @@ import {
   may,
   roleOf,
 } from './access.ts';
-import { deriveActor, isActorId, isNamedActor } from './actor.ts';
+import { isActorId, isNamedActor } from './actor.ts';
 import { type ProjectId, MAX_BUNDLE, bundleNameFor, readSong, serialiseBundle } from './core.ts';
 import type { Db } from './db.ts';
+import { type JwkSet, cachedJwks, deriveNamedActor, verifyGoogleToken } from './google.ts';
+import {
+  SESSION_MS,
+  actorFrom,
+  isSessionSecret,
+  mintSessionSecret,
+  sessionKey,
+} from './session.ts';
 import type { ServerStore } from './store.ts';
 import { isProjectId } from './wire.ts';
 
@@ -66,6 +74,34 @@ export interface HttpOptions {
   /** Exact origins allowed to call this API, or `'*'`. */
   origins: readonly string[] | '*';
   now?: () => string;
+  /**
+   * Our Google OAuth client id — `VITE_GOOGLE_CLIENT_ID`, and the `aud` every real token carries.
+   *
+   * ❗**`null` switches sign-in off, and that is a supported configuration rather than a broken one.**
+   * `DEPLOY.md` §8's S9 is the classroom switch: a copy of this server where nothing personal exists
+   * rather than existing under a promise. With no client id, `/api/signin` refuses and everybody is
+   * anonymous — which is also what a development server does before anyone has configured a project.
+   */
+  googleClientId?: string | null;
+  /**
+   * Google's current signing keys. Injected for the reason `google.ts` gives: a module that reaches
+   * for the network directly is one whose tests either hit the internet or prove nothing.
+   */
+  fetchJwks?: () => Promise<JwkSet>;
+  /** Epoch milliseconds. Separate from `now` because session expiry is arithmetic, not a record. */
+  nowMs?: () => number;
+  /**
+   * 🛑 **What to do about the people already in the room when access changes — `SONG-MANAGEMENT.md`
+   * §A2.** Access is written here and subscriptions live in `io.ts`, and until S2.5 nothing joined
+   * them: a revoked reader, or everybody at the moment a song went private, kept receiving every
+   * batch until they happened to disconnect. Checking outgoing commands revokes *writing*; reading is
+   * what "make this private" is about.
+   *
+   * ❗**Optional, and its default is a no-op rather than a throw**, because `httpApi` is built for
+   * tests that have no socket layer at all — the export drill, the CORS probe, the permission matrix.
+   * A required callback would make every one of them wire a server they are not testing.
+   */
+  onAccessChanged?: (projectId: string) => void;
 }
 
 /**
@@ -149,7 +185,7 @@ export function corsHeaders(origin: string | undefined, allowed: readonly string
     // allowance to another.
     'access-control-allow-origin': origin,
     'access-control-allow-headers': ALLOWED_HEADERS,
-    'access-control-allow-methods': 'GET, PUT, DELETE, OPTIONS',
+    'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS',
     'access-control-max-age': '600',
     vary: 'Origin',
   };
@@ -171,6 +207,10 @@ async function readBody(req: IncomingMessage): Promise<string | null> {
 export function httpApi(opts: HttpOptions) {
   const { store, db, token, origins } = opts;
   const now = opts.now ?? (() => new Date().toISOString());
+  const nowMs = opts.nowMs ?? (() => Date.now());
+  const googleClientId = opts.googleClientId ?? null;
+  const fetchJwks = opts.fetchJwks ?? cachedJwks();
+  const onAccessChanged = opts.onAccessChanged ?? ((): void => {});
 
   const authorised = (req: IncomingMessage): boolean => {
     if (token === null) return true;
@@ -179,8 +219,136 @@ export function httpApi(opts: HttpOptions) {
     return sameSecret(header.slice(7), token);
   };
 
-  /** Who is asking, or `null` — see `ACTOR_HEADER`. A malformed secret is nobody, not an error. */
-  const whoIs = (req: IncomingMessage): string | null => deriveActor(req.headers[ACTOR_HEADER]);
+  /**
+   * Who is asking, or `null` — see `ACTOR_HEADER`. A malformed secret is nobody, not an error.
+   *
+   * ❗**Two credential formats, one slot, dispatched by shape** — `session.ts`'s `actorFrom`. Both
+   * doors read it through that one function so the anonymous and named tiers cannot be told apart
+   * differently here and in `io.ts`.
+   */
+  const whoIs = (req: IncomingMessage): string | null =>
+    actorFrom(db, req.headers[ACTOR_HEADER], nowMs());
+
+  /**
+   * Spend a Google ID token for a session of ours — `DEPLOY.md` §7.5, and `session.ts` for why the
+   * exchange exists at all rather than the token being presented on every request.
+   *
+   * ❗**The refusal is one word to the caller and the specific reason only to the log.** `google.ts`'s
+   * `Refusal` distinguishes "the key set had no such kid" from "the audience was somebody else's
+   * client id", and those are completely different incidents — one of them is an attack in progress.
+   * Telling the caller which is telling an attacker which check they have got past.
+   *
+   * ❗**No `authorised` bypass.** This route sits behind the perimeter token like everything else: the
+   * token answers *may you talk to this server* and a Google credential does not answer that
+   * question. A server with `CIMBALOOP_TOKEN` set is one where sign-in still needs the token first.
+   */
+  async function signinRoute(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
+    if (req.method !== 'POST') {
+      send(res, 405, { error: 'sign in with POST' });
+      return true;
+    }
+    if (googleClientId === null) {
+      // ❗501 rather than 403: nothing the caller does differently gets them in. It is a statement
+      // about this deployment, and the client draws no sign-in button when it hears it.
+      send(res, 501, { error: 'this server has no sign-in' });
+      return true;
+    }
+    const text = await readBody(req);
+    if (text === null) {
+      send(res, 413, { error: 'that is not a credential' });
+      return true;
+    }
+    let body: unknown;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      send(res, 400, { error: 'a sign-in must be JSON' });
+      return true;
+    }
+    const credential = (body as { credential?: unknown } | null)?.credential;
+
+    const checked = await verifyGoogleToken(credential, { clientId: googleClientId, fetchJwks });
+    if (!checked.ok) {
+      console.warn(`⚠ sign-in refused: ${checked.why}`);
+      send(res, 401, { error: 'that sign-in was not accepted' });
+      return true;
+    }
+
+    const actorId = deriveNamedActor(checked.identity.sub);
+    const at = now();
+    db.rememberAccount(actorId, checked.identity.email, checked.identity.name, at);
+
+    // ❗Swept here rather than on a timer: sign-in is the one moment that is both bounded and
+    // certain to happen while sessions exist, and a timer is a second lifetime to keep in step.
+    db.pruneSessions(nowMs());
+
+    const secret = mintSessionSecret();
+    const expiresAt = nowMs() + SESSION_MS;
+    db.openSession(sessionKey(secret), actorId, at, expiresAt);
+
+    // ❗**The secret is in the body and never in a `Set-Cookie`.** A cookie would be sent
+    // automatically on every cross-site request to this API, which is what CSRF *is*; this API is
+    // deliberately driven by an explicit header the browser will not attach on anybody else's
+    // behalf. It is also the same slot the anonymous secret already uses, so nothing downstream
+    // learns that there are two tiers.
+    send(res, 200, {
+      actorId,
+      secret,
+      expiresAt,
+      name: checked.identity.name,
+      email: checked.identity.email,
+    });
+    return true;
+  }
+
+  /**
+   * End a session.
+   *
+   * ❗**Authorised by holding the secret, not by being the account.** Signing out is the one action
+   * whose whole point is to work from the device that has the credential, so the credential is the
+   * authorisation. `?everywhere` widens it to every session the actor holds — which needs the same
+   * secret, so it is not a way to sign anybody else out.
+   *
+   * ❗**Idempotent, and it does not say whether anything was there.** Reporting "no such session"
+   * would make this an oracle for whether a secret is live, which is exactly the question an attacker
+   * holding a guess wants answered.
+   */
+  function signoutRoute(req: IncomingMessage, res: ServerResponse, url: URL): boolean {
+    if (req.method !== 'POST') {
+      send(res, 405, { error: 'sign out with POST' });
+      return true;
+    }
+    const offered = req.headers[ACTOR_HEADER];
+    if (isSessionSecret(offered)) {
+      const key = sessionKey(offered);
+      if (url.searchParams.has('everywhere')) {
+        const actorId = db.sessionActor(key, nowMs());
+        if (actorId !== null) db.endSessions(actorId);
+      }
+      db.endSession(key);
+    }
+    send(res, 200, { ok: true });
+    return true;
+  }
+
+  /**
+   * What this server knows about the caller — the client's first question at boot.
+   *
+   * ❗**It answers for an anonymous caller too**, with `account: null`, rather than 401ing. The client
+   * needs one round trip that tells it both *whether sign-in exists here* and *whether this
+   * credential is still live*, and a session that has expired has to read as "you are signed out"
+   * rather than as an error somebody has to interpret.
+   */
+  function meRoute(res: ServerResponse, asker: string | null): boolean {
+    const account = asker === null ? null : db.account(asker);
+    send(res, 200, {
+      actorId: asker,
+      signIn: googleClientId,
+      account:
+        account === null ? null : { actorId: account.actorId, name: account.name, email: account.email },
+    });
+    return true;
+  }
 
   /**
    * Reading and changing who may do what.
@@ -301,6 +469,22 @@ export function httpApi(opts: HttpOptions) {
 
     const after = db.access(projectId);
     send(res, 200, { visibility: after?.visibility ?? access.visibility, grants: after?.grants ?? {} });
+
+    /**
+     * 🛑 **After the answer, and unconditionally after any accepted change** — see
+     * `HttpOptions.onAccessChanged`.
+     *
+     * ❗**Both branches, not only `private`.** A revoked *grant* on a private project is the same
+     * loss as the whole project going private, one person at a time, and it is the case §A2 names as
+     * the one people actually hit — "I revoked the link and they are still editing". Asking who may
+     * still read is one question that covers both, which is why this is not two calls under two
+     * conditions.
+     *
+     * ❗**After `send`, and that is deliberate.** The change is already committed; a failure to
+     * remove somebody must not turn a successful `PUT` into a 500, and the caller is by definition
+     * not the person being removed, so nothing here is waiting on it.
+     */
+    onAccessChanged(projectId);
     return true;
   }
 
@@ -327,6 +511,10 @@ export function httpApi(opts: HttpOptions) {
 
     const asker = whoIs(req);
 
+    if (url.pathname === '/api/signin') return signinRoute(req, res);
+    if (url.pathname === '/api/signout') return signoutRoute(req, res, url);
+    if (url.pathname === '/api/me' && req.method === 'GET') return meRoute(res, asker);
+
     if (url.pathname === '/api/projects' && req.method === 'GET') {
       const out = await store.list();
       if (!out.ok) {
@@ -345,6 +533,38 @@ export function httpApi(opts: HttpOptions) {
       const songs = out.value.filter((s) => {
         const a = access.get(s.projectId);
         return a !== undefined && may(roleOf(asker, a), 'list');
+      });
+      send(res, 200, { songs });
+      return true;
+    }
+
+    /**
+     * The same shelf, with what this caller **is** on each row — `SONG-MANAGEMENT.md` §B2.
+     *
+     * ❗**Its own route rather than a widening of `/api/projects`, and that is R1's boundary rather
+     * than fussiness.** `ProjectStore` is a five-method contract kept by four implementations, three
+     * of which have no notion of an actor; putting a role on `SongSummary` would oblige a map and
+     * IndexedDB to invent one. So the relay answers its own richer row on its own surface, exactly as
+     * `serverHistory` and `serverAccess` are the relay's surfaces rather than contract methods — and
+     * a browser with no server simply has no groups, which is a true description of that shelf.
+     *
+     * ❗**`roleOf` per row, not `list` re-derived.** The filter above answers *may you see this*; this
+     * answers *what are you here*, and they are different questions off the same read. The rows are
+     * the ones that passed the same filter, so the two surfaces cannot disagree about membership.
+     */
+    if (url.pathname === '/api/shelf' && req.method === 'GET') {
+      const out = await store.list();
+      if (!out.ok) {
+        send(res, 500, { error: out.error });
+        return true;
+      }
+      const access = db.allAccess();
+      const songs = out.value.flatMap((s) => {
+        const a = access.get(s.projectId);
+        if (a === undefined) return [];
+        const role = roleOf(asker, a);
+        if (!may(role, 'list')) return [];
+        return [{ ...s, role, visibility: a.visibility, owned: a.ownerId !== null }];
       });
       send(res, 200, { songs });
       return true;

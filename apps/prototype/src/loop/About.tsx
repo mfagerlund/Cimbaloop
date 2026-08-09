@@ -75,6 +75,16 @@ export function WhereWorkLives({ server }: { server: string | null }): JSX.Eleme
 export function About({ server }: { server: string | null }): JSX.Element {
   return (
     <>
+      <div className="modal__brand">
+        <img
+          className="modal__brand-mark"
+          src="/cimbaloop-header-icon.png"
+          width="256"
+          height="256"
+          alt=""
+        />
+        <span>cimbaloop</span>
+      </div>
       <p>
         <strong>Cimbaloop</strong> is a step sequencer for building loops — drums on a grid, melodies
         on the same grid or on a piano roll, arranged into sections that play in order. The music

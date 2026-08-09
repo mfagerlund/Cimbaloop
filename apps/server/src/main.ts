@@ -22,6 +22,17 @@ const origins = originsEnv.trim() === '' ? '*' : originsEnv.split(',').map((s) =
 const host = process.env['HOST'] ?? '0.0.0.0';
 
 /**
+ * ❗**The same value the client ships, and it is public by design** — `DEPLOY.md` §7.4. It is here
+ * because the server is the only thing that can check a token's `aud`, which is the check that stops
+ * a validly-signed token minted for somebody else's Google app from signing its bearer in here.
+ *
+ * ❗**Unset means no sign-in, announced at boot**, in the same spirit as the token warning below: a
+ * server where nobody can own anything is a legitimate configuration (`DEPLOY.md` §8's S9, the
+ * classroom switch) and an accident that looks identical, so it is stated rather than inferred.
+ */
+const googleClientId = process.env['CIMBALOOP_GOOGLE_CLIENT_ID'] ?? null;
+
+/**
  * ❗**A refused boot is one sentence and exit 3, not a stack trace.** The cause is almost always an
  * operator's — a second `npm start`, a deploy that overlapped, a `CIMBALOOP_DB` pointing at the live
  * file — so the message has to be readable by the person who can fix it. A distinct exit code
@@ -33,6 +44,7 @@ function boot() {
       database,
       token,
       origins,
+      googleClientId,
       // ❗**Exit, rather than carry on read-only.** Losing the lock means another process is issuing
       // sequences for these projects; this one is holding rooms that have stopped being true and
       // sockets whose clients believe they are talking to the authority. Stopping lets them
@@ -62,6 +74,11 @@ if (token === null) {
   console.warn('  ⚠ CIMBALOOP_TOKEN is unset — every song on this server is readable and writable');
 } else {
   console.log('  token     set');
+}
+if (googleClientId === null) {
+  console.log('  sign-in   off — CIMBALOOP_GOOGLE_CLIENT_ID is unset, everybody here is anonymous');
+} else {
+  console.log(`  sign-in   ${googleClientId}`);
 }
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {

@@ -274,6 +274,15 @@ cimbaloop.com {
 		reverse_proxy 127.0.0.1:8787
 	}
 
+	# ❗The app's own paths — see `route.ts`. These fall back to the bundle; nothing else does.
+	# `/privacy` is deliberately absent: it is a real file and the block below serves it.
+	@app path /s/* /about /how
+	handle @app {
+		root * /srv/cimbaloop/app/apps/prototype/dist
+		try_files {path} /index.html
+		file_server
+	}
+
 	handle {
 		root * /srv/cimbaloop/app/apps/prototype/dist
 		try_files {path} {path}.html
@@ -285,9 +294,32 @@ cimbaloop.com {
 `try_files {path} {path}.html` is what makes `/privacy` serve `privacy.html` — Google wants a clean
 URL for the policy and will be given one in §7.
 
-There is deliberately **no SPA fallback**. The editor routes with query strings (`?song=`, `?server=`),
-never with paths, so a rewrite-everything-to-index rule would turn a typo into a silently blank
-editor instead of a 404.
+❗**The SPA fallback is scoped to `/s/*`, and the scope is the whole point.** This section used to say
+there is deliberately *no* fallback, because the editor routed with query strings and a
+rewrite-everything-to-index rule turns a typo into a silently blank editor instead of a 404. That
+reasoning is still right; only its conclusion changed. `/s/<id>` is now a real address — the thing you
+send somebody — so exactly that prefix has to reach the app on a cold load, and **every other path
+keeps 404ing**. A fallback in the outer `handle` would have quietly restored the failure the original
+rule was written to prevent, and it would have done it invisibly: `/privcy` would render the editor.
+
+Two things to verify after reloading, and the second is the one that is easy to skip:
+
+```bash
+curl -o /dev/null -w '%{http_code}\n' https://cimbaloop.com/s/gc7f47309184732e9   # 200 — the app
+curl -o /dev/null -w '%{http_code}\n' https://cimbaloop.com/about                 # 200 — the app
+curl -sI https://cimbaloop.com/privacy | head -1                                  # 200 — the FILE
+curl -o /dev/null -w '%{http_code}\n' https://cimbaloop.com/privcy                # 404 — still
+```
+
+The last two are the negative controls, and they fail in opposite directions. `/privcy` catches a
+fallback that got widened to everything — without it the first check passes under a rule that serves
+the editor for every typo. `/privacy` catches the reverse: if it ever starts returning the bundle,
+the policy has been swallowed by the app, and the one page that has to render on a day the build is
+broken now depends on the build. Confirm it is the policy, not a 200:
+
+```bash
+curl -s https://cimbaloop.com/privacy | grep -c 'main.tsx'   # 0 — no bundle on this page
+```
 
 ```bash
 sudo systemctl reload caddy
@@ -590,6 +622,11 @@ $ VITE_CIMBALOOP_TOKEN=MARKER_TOKEN_9f2c1a08b7 npm run build
 $ grep -roh '.\{60\}MARKER_TOKEN_9f2c1a08b7' apps/prototype/dist
 turn e===`VITE_CIMBALOOP_SERVER`?`https://example.invalid`:`MARKER_TOKEN_9f2c1a08b7`}catch{return}
 ```
+
+❗The `https://example.invalid` in that captured output is the server value the run happened to have.
+Since 2026-08-09 `apps/prototype/.env.production` carries `https://cimbaloop.com`, so a repeat of this
+command prints that instead. **The marker is what the test is about**; the neighbouring literal is
+scenery, and only its *presence* matters — it is the proof that both values are inlined the same way.
 
 Vite replaces `import.meta.env` wholesale with an object literal, so the optional chain makes no
 difference. One occurrence, in `assets/loop-*.js`, in clear.

@@ -30,6 +30,15 @@ export interface RoomProps {
   syncedMs: number | null;
   /** Open the log — R4.5 item 1. Lives here because the log is the *room's*, not the browser's. */
   onLog: () => void;
+  /**
+   * Open the access panel — `SONG-MANAGEMENT.md` S1.
+   *
+   * ❗**Beside `copy link`, and that placement is the argument.** The link *is* the permission today,
+   * so the button that hands it out and the button that says who the handing-out reaches belong to
+   * one another. Put in the library instead it would read as a property of a row in a list, which is
+   * where "I revoked the link and they are still editing" comes from.
+   */
+  onAccess: () => void;
 }
 
 /** The readout, its tone, and what it means — kept together so they cannot drift apart. */
@@ -57,10 +66,23 @@ export function roomState(collab: Collab): { text: string; tone: string; title: 
       };
     case 'failed':
       return { text: 'no server', tone: 'chip--warn', title: collab.error ?? 'The server refused the join.' };
+    case 'removed':
+      // ❗**Not "no server", which is what this used to fall through to.** The server is answering
+      // perfectly well; what changed is that this song stopped being shared with us — either it went
+      // private or our role was taken back, while we were sitting in it (`SONG-MANAGEMENT.md` §A2).
+      // Reporting that as a connection problem sends somebody to check their wifi for a permission
+      // change, and the reconnection they would then wait for is one that must not succeed.
+      return {
+        text: 'removed',
+        tone: 'chip--warn',
+        title:
+          collab.error ??
+          'This song is no longer shared with you. The copy on screen is still yours — press work offline to keep it in this browser.',
+      };
   }
 }
 
-export function Room({ collab, onSync, canSync, syncedMs, onLog }: RoomProps): JSX.Element | null {
+export function Room({ collab, onSync, canSync, syncedMs, onLog, onAccess }: RoomProps): JSX.Element | null {
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   /** The last press produced no measurement. Local, and cleared by the next press. */
@@ -168,9 +190,19 @@ export function Room({ collab, onSync, canSync, syncedMs, onLog }: RoomProps): J
                 : `±${Math.round(syncedMs)} ms`}
         </button>
       )}
-      {/* ❗Offered whatever the socket is doing, because the log is HTTP and the two doors fail
-          independently — a dropped socket says nothing about whether the server can answer a read,
-          and "what did I miss" is a question people have exactly when the connection has wobbled. */}
+      {/* ❗**Offered whatever the socket is doing, for the log's reason and one of its own.** Access
+          is HTTP, so it answers while the socket is down — and the moment somebody most wants to see
+          who can reach a song is the moment something has gone strange. It is also the *only* route
+          to the question: a link project looks identical to a private one from the outside, and
+          before this button there was no screen anywhere that said which this was. */}
+      <button
+        type="button"
+        className="room__access"
+        onClick={onAccess}
+        title="Who can open this song, and who has been given a role on it. This is where a song is made private — and where you find out whether you are allowed to."
+      >
+        access
+      </button>
       <button
         type="button"
         className="room__log"
@@ -179,10 +211,14 @@ export function Room({ collab, onSync, canSync, syncedMs, onLog }: RoomProps): J
       >
         log
       </button>
-      {collab.status === 'failed' && (
+      {(collab.status === 'failed' || collab.status === 'removed') && (
         // ❗The escape hatch, and it is not a nicety: with a server configured and unreachable the
         // editor accepts no edits at all, so without this the only way back to a working app is to
         // know that the address bar is where the setting lives.
+        //
+        // ❗**Offered on `removed` too, where it is the *only* way out.** A refused connection
+        // recovers by itself when the server comes back; a withdrawn permission never does, so
+        // without this the browser holds a document it can see, cannot edit and cannot save.
         <button
           type="button"
           className="room__leave"

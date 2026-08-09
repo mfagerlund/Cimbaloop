@@ -27,7 +27,7 @@ import { FULL_VOCABULARY, makeRuntime } from '../runtime.ts';
 import { Grid, type Menu } from './Grid.tsx';
 import { About } from './About.tsx';
 import { EditorHelp } from './Help.tsx';
-import { Info, Modal } from './Info.tsx';
+import { Modal } from './Info.tsx';
 import { LoopMenu } from './menus.tsx';
 import { type Anchor, anchorAt } from './Popover.tsx';
 import { PRESETS } from './presets.ts';
@@ -55,14 +55,19 @@ import { fileNameFor, loadSong, readSong, saveSong, serialiseSong } from '@cimba
 import { type Imported, bundleNameFor, readBundle } from '@cimbaloop/sequencer-model/bundle';
 import { importedProject, renameProject } from '@cimbaloop/sequencer-model/library';
 import { useLibrary } from './useLibrary.ts';
-import { Library } from './Library.tsx';
-import { rememberSong, requestedSong, serverConfig } from './config.ts';
+import { Library, useShelf } from './Library.tsx';
+import { rejoinServer, serverConfig } from './config.ts';
+import { type Route, closeOverlay, currentRoute, goTo, openOverlay, upgradedRoute } from './route.ts';
+import { useRoute } from './useRoute.ts';
+import { Link } from './Link.tsx';
 import { httpStore } from './httpStore.ts';
-import { actorSecret } from './identity.ts';
+import { useAccount } from './useAccount.ts';
+import { SignIn } from './SignIn.tsx';
 import { useCollab } from './useCollab.ts';
 import { useSong } from './useSong.ts';
 import { Room } from './Room.tsx';
 import { History, useChronicle } from './History.tsx';
+import { AccessPanel, useAccess } from './Access.tsx';
 import { namesOf } from './chronicle.ts';
 
 /**
@@ -78,6 +83,11 @@ const PLAY_GLYPH = { idle: '▶', running: '■', booting: '◌' } as const;
 
 /** What the transport is playing: the section you are editing, or the whole arrangement. */
 type Transport = 'section' | 'song';
+
+/** Home is the shelf — `route.ts` says why there is no "the editor with nothing open". */
+const HOME: Route = { kind: 'shelf' };
+const ABOUT: Route = { kind: 'page', page: 'about' };
+const HOW: Route = { kind: 'page', page: 'how' };
 
 /** The playhead, at step resolution — see the rAF effect for why nothing here is a float per frame. */
 interface Head {
@@ -161,12 +171,34 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
    * Writing it into the local document first would mean guessing, and guessing wrong is a song
    * replaced by a stranger's.
    */
-  const [roomId, setRoomId] = useState<string>(() => requestedSong() ?? booted.projectId);
+  /**
+   * ❗**The address is now a path, and it is read once into the initial state for the same reason the
+   * autosave is** — see `route.ts`. An old `?song=` link is upgraded here, before anything has joined
+   * anything, so the session never joins one room and then corrects itself into another.
+   */
+  const [entry] = useState<Route>(() => upgradedRoute() ?? currentRoute());
+  // `goTo` is a no-op when the address already says this, so the common case writes nothing.
+  useEffect(() => {
+    goTo(entry, 'replace');
+  }, [entry]);
+  const route = useRoute();
+  const [roomId, setRoomId] = useState<string>(() =>
+    entry.kind === 'song' ? entry.projectId : booted.projectId,
+  );
+
+  /**
+   * S3. ❗**Above `useCollab` and the shelf, because both take `account.actor` as a dependency** —
+   * signing in has to re-open the socket and rebuild the store as the account, and the only way to
+   * make that happen without something remembering to trigger it is for the credential to be a
+   * value React can see change. See `useAccount`.
+   */
+  const account = useAccount(server);
 
   const collab = useCollab({
     url: server.url,
     token: server.token,
     projectId: server.url === null ? null : roomId,
+    actor: account.actor,
   });
 
   const {
@@ -180,7 +212,14 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
     canRedo,
     canEdit,
     mark,
-  } = useSong({ initial: booted, collab, onSwitch: (next) => setRoomId(next.projectId) });
+    // ❗Navigates rather than calling `setRoomId`, so the join still happens in the one effect that
+    // does joins — and so a switch the *model* initiated is in the address like every other.
+    // `replace`: nobody navigated here, so it is not a place to go back to.
+  } = useSong({
+    initial: booted,
+    collab,
+    onSwitch: (next) => goTo({ kind: 'song', projectId: next.projectId, panel: null }, 'replace'),
+  });
   /** Which section the grid is editing. Not necessarily the one sounding — see `Sections`. */
   const [sectionId, setSectionId] = useState(() => song.sections[0]!.id);
   const [transport, setTransport] = useState<Transport>('section');
@@ -216,10 +255,30 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
   const [head, setHead] = useState<Head>(STOPPED);
   const [hushed, setHushed] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  /** The library modal. Session state, like zen and the Strudel panel. */
-  const [shelf, setShelf] = useState(false);
-  /** The log modal — R4.5 item 1. Also what gates the fetch: shut, nothing is asked for. */
-  const [log, setLog] = useState(false);
+  /**
+   * ❗**The shelf, the log and the access panel are the address now, not three booleans.** They were
+   * `useState(false)`, which is why nothing but the open song could be linked, bookmarked or backed
+   * out of — `route.ts` opens with the whole argument. Derived rather than mirrored: a second copy of
+   * "is the shelf open" is a second thing that can disagree with the URL, and the URL is the one the
+   * back button moves.
+   *
+   * Home **is** the shelf. There is always a document, so a route meaning "no song" would misdescribe
+   * both the screen and the speakers; `/` means your songs, drawn over whatever is playing.
+   */
+  const shelf = route.kind === 'shelf';
+  const log = route.kind === 'song' && route.panel === 'history';
+  const sharing = route.kind === 'song' && route.panel === 'share';
+  /** Where the ✕ on an overlay lands when there is no history of ours to go back to. */
+  const closePanel = useCallback(
+    () => closeOverlay({ kind: 'song', projectId: roomId, panel: null }),
+    [roomId],
+  );
+  /**
+   * Bumped whenever the shelf is re-listed, so `useShelf`'s roles describe the same moment as the
+   * rows they group. Two readings one request apart would otherwise drift on exactly the song
+   * somebody just made — see `groupShelf`'s note on an unknown row.
+   */
+  const [relisted, setRelisted] = useState(0);
   /**
    * What the last save-to-file or open-a-file did.
    *
@@ -255,14 +314,36 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
     () =>
       server.url === null
         ? undefined
-        : // ❗The same secret the socket carries — `actorSecret` is a synchronous read of
-          // `sessionStorage`, so this stays a plain `useMemo` with nothing to resume from. Ownership
-          // is the only thing it buys on this door: a song this browser creates gets an owner, which
-          // is the prerequisite for it ever being private. See `httpStore.ts`.
-          httpStore({ url: server.url, token: server.token, actor: actorSecret(server.url) }),
-    [server],
+        : // ❗**The same credential the socket carries, and it must be the same one.** Two doors
+          // reading "who am I" separately is how a signed-in user ends up owning songs over the
+          // socket and seeing an empty shelf over HTTP, with nothing failing — so both take it from
+          // `account`. Ownership is what it buys here: a song this browser creates gets an owner
+          // only if the creator is a *named* actor, which is the prerequisite for it ever being
+          // private. See `httpStore.ts` and `signin.ts`.
+          httpStore({ url: server.url, token: server.token, actor: account.actor ?? undefined }),
+    [server, account.actor],
   );
   const library = useLibrary({ mirror: () => restored, ...(store === undefined ? {} : { store }) });
+  /**
+   * What this browser is on each shelf row — §B2. `null` offline, and then the list is flat.
+   *
+   * ❗Keyed on `account.actor` like everything else that asks the server a question about *us*:
+   * signing in changes which songs are yours, and a grouping that could not see that would file your
+   * own songs under "everyone's" until the page was reloaded.
+   */
+  const shelfDetail = useShelf(server.url, server.token, account.actor, shelf, relisted);
+  /**
+   * Both ways home re-list on the way in — the brand mark and the song chip.
+   *
+   * ❗Declared here rather than beside `closePanel`, because it reads `library` and the dependency
+   * array is evaluated during render: written above `useLibrary` it is a temporal-dead-zone
+   * `ReferenceError` on the first paint, not a stale closure.
+   */
+  const { refresh } = library;
+  const relist = useCallback(() => {
+    refresh();
+    setRelisted((n) => n + 1);
+  }, [refresh]);
   /**
    * The server's log of this project — R4.5 item 1.
    *
@@ -270,7 +351,15 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
    * otherwise. `roomId` rather than `song.projectId` because the log belongs to the room this
    * session actually joined; switching songs changes it and the effect re-reads.
    */
-  const chronicle = useChronicle(server.url, server.token, roomId, log);
+  const chronicle = useChronicle(server.url, server.token, account.actor, roomId, log);
+  /**
+   * Who may do what to this project — S1.
+   *
+   * ❗**`account.actor` is a dependency here and not a read inside the hook**, because signing in is
+   * the one event that can change the answer: a `visitor` who signs in as the owner must not go on
+   * being shown a declined toggle. Same reason `useCollab` takes it as a prop.
+   */
+  const access = useAccess(server.url, server.token, account.actor, roomId, sharing);
   /** Ids to the words on screen, for the log. Per document, which is what keeps it current. */
   const names = useMemo(() => namesOf(song), [song]);
   const { save: shelve } = library;
@@ -344,14 +433,19 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
   }, [collab.fault, roomId]);
 
   /**
-   * Keep the address describing what is on screen, so it is a thing you can send somebody.
+   * A route naming a song this session is not in is the back button, a pasted link, or a cold load —
+   * and the answer to all three is to join it.
    *
-   * ❗Only while there is a server. Offline, a `?song=` would be a link to a project id that exists
-   * in exactly one browser — an invitation to a room nobody can enter, which is worse than no link.
+   * ❗**This is the only place `setRoomId` is called after boot, and that is deliberate.** The obvious
+   * companion effect — "the room changed, correct the address" — fires on exactly the same condition,
+   * so the two would take turns undoing each other and whichever won would do it a render later than
+   * the socket. Everything that wants a different room therefore *navigates*, and this is the one
+   * place a navigation becomes a join. `config.ts`'s existing rule — **the address wins over the
+   * mirror** — is now structural rather than a comment.
    */
   useEffect(() => {
-    if (collab.enabled) rememberSong(roomId);
-  }, [collab.enabled, roomId]);
+    if (route.kind === 'song' && route.projectId !== roomId) setRoomId(route.projectId);
+  }, [route, roomId]);
   /**
    * Which panel is open — see `Menu`.
    *
@@ -910,7 +1004,11 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
     switchTo(next);
     setPreset('');
     setMenu(null);
-    setShelf(false);
+    // ❗**A push, and the one navigation in this app that genuinely is one.** Opening a song from the
+    // shelf is the gesture the back button should undo — which is also what closes the shelf, because
+    // the shelf is `/`. `config.ts` argued against `pushState` when the address was a query parameter
+    // being rewritten under people; a click on a song in a list is the case it was not arguing about.
+    goTo({ kind: 'song', projectId: next.projectId, panel: null }, 'push');
   };
 
   /**
@@ -952,20 +1050,35 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
         * changing what zen does. The manual and the Strudel panel deliberately did **not** come with
         * it: the zen docblock lists them among the things that stay, and hiding this row would have
         * silently taken them out of the mode.
-        */}
+      */}
       <header className="top__bar">
-        <h1>Cimbaloop</h1>
+        {/* ❗**An anchor, not an `<h1>`, and this is the fix for the plainest complaint the app has
+            had: there was no way home.** The corner mark is the one control every web user reaches
+            for when they are lost, and it did nothing — it was not even focusable. It is now a real
+            `<a href="/">`: middle-click opens a tab, ⌘-click opens a tab, right-click offers *copy
+            link address*, and the destination shows in the status bar. `Link` intercepts only the
+            plain left click, which is what keeps the music playing across it. */}
+        <h1 className="brand">
+          <Link to={HOME} overlay className="brand__home" title="Your songs — everything you have made" onNavigate={relist}>
+            <img
+              className="brand__mark"
+              src="/cimbaloop-header-icon.png"
+              width="256"
+              height="256"
+              alt=""
+            />
+            <span>cimbaloop</span>
+          </Link>
+        </h1>
 
-        <button
-          type="button"
+        <Link
+          to={HOME}
+          overlay
+          // ❗Re-list on opening, not on every save. A save happens once a second while editing and
+          // only patches the row it wrote, so its size is one edit stale and another tab's work is
+          // invisible — both fine until somebody is actually *looking* at the list.
+          onNavigate={relist}
           className={`chip chip--song ${shelf ? 'chip--on' : ''}`}
-          onClick={() => {
-            // ❗Re-list on opening, not on every save. A save happens once a second while editing
-            // and only patches the row it wrote, so its size is one edit stale and another tab's
-            // work is invisible — both fine until somebody is actually *looking* at the list.
-            if (!shelf) library.refresh();
-            setShelf(!shelf);
-          }}
           title={`“${song.name}” — the song you have open. Click for every song this browser is holding: open another, rename, copy, delete, or start a new one. Saving is automatic; export from the bpm panel to keep a file.`}
         >
           <span className="chip__k">song</span>
@@ -975,17 +1088,65 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
           {library.ready && library.rows.length > 1 && (
             <span className="chip__n">of {library.rows.length}</span>
           )}
-        </button>
+        </Link>
 
         {/* ❗Beside the song, not in `.transport__stats` — zen hides those, and "you cannot edit
             right now" is the one readout that must not disappear when the chrome does. */}
+        {/* ❗Beside the room chip, because they answer the same question at two scales: the chip says
+            who else is here *now*, this says who you are to this server *at all*. */}
+        <SignIn account={account} />
+
         <Room
           collab={collab}
           onSync={syncPhase}
           canSync={engine !== null}
           syncedMs={synced?.toleranceMs ?? null}
-          onLog={() => setLog(true)}
+          onLog={() => openOverlay({ kind: 'song', projectId: roomId, panel: 'history' })}
+          onAccess={() => openOverlay({ kind: 'song', projectId: roomId, panel: 'share' })}
         />
+
+        <span className="spacer" />
+
+        {/**
+          * ❗**Three links, and one of them is deliberately not a `Link`.**
+          *
+          * About and *how it works* were `Info` buttons down in the transport — modals with no
+          * address, so the two questions somebody asks *before* they start were reachable only by
+          * finding a small ⓘ next to the sound browser, and unsendable once found. They are pages
+          * now, at `/about` and `/how`, drawn over the editor exactly as the shelf is.
+          *
+          * ❗The policy is a plain `<a href="/privacy">` and a **full page load**, on purpose.
+          * `privacy.html` is a separate build input that carries no script and imports nothing
+          * (`vite.config.ts` says why): Google requires it at a stable URL, and it has to keep
+          * rendering on a day the bundle does not. Routing it through the app would make the one
+          * page that must survive a broken build the page that depends on it.
+          */}
+        {/* ❗The way back from "work offline", and the only one. See `ServerConfig.offline`. */}
+        {server.offline && (
+          <button
+            type="button"
+            className="top__link top__link--act"
+            title="Reconnect to the server. Your songs on this browser stay where they are."
+            onClick={() => {
+              rejoinServer();
+              globalThis.location?.reload();
+            }}
+          >
+            go online
+          </button>
+        )}
+
+        <nav className="top__nav" aria-label="about this site">
+          <Link to={ABOUT} overlay className="top__link">
+            about
+          </Link>
+          <Link to={HOW} overlay className="top__link">
+            how it works
+          </Link>
+          <a className="top__link" href="/privacy">
+            privacy
+          </a>
+        </nav>
       </header>
 
       {/**
@@ -1168,17 +1329,11 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
           strudel
         </button>
 
-        <Info title="How the loop editor works" label="how it works">
-          <EditorHelp />
-        </Info>
-
-        {/* ❗Separate from "how it works", because they answer different questions and one of them is
-            not about the editor at all. The manual is *how do I do this*; this is *where does my
-            work go and who can see it* — which somebody wants answered before they start, not while
-            they are stuck. See `About.tsx`. */}
-        <Info title="About Cimbaloop" label="about">
-          <About server={server.url} />
-        </Info>
+        {/* ❗**The two `Info` buttons that were here are gone, not duplicated into the header.** Two
+            controls opening the same prose is two things to keep in step and two places for somebody
+            to learn the app from; and the one down here could not be linked, which is the whole
+            reason the pages exist. `docs/lessons/editor-ui.md` on a surface you can lose track of:
+            the page has an address, so you cannot. */}
       </div>
 
       {error !== null && (
@@ -1353,12 +1508,13 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
           server={server.url}
           openId={song.projectId}
           saved={saved}
+          detail={shelfDetail}
           storage={library.storage}
           onPersist={library.persist}
           onClose={() => {
-            setShelf(false);
             // The message belongs to the panel it was produced in — see `transfer`.
             setTransfer(null);
+            closePanel();
           }}
           onOpen={(id) => {
             void library.read(id).then((found) => found !== null && openSong(found));
@@ -1409,7 +1565,34 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
           // rather than as an id nobody can look up.
           names={names}
           onRefresh={chronicle.reload}
-          onClose={() => setLog(false)}
+          onClose={closePanel}
+        />
+      )}
+
+      {/* ❗Drawn over the editor, which keeps playing behind them — P1 does not get an exception for
+          prose. `closePanel` is the ✕, and Back works because these were pushed. */}
+      {route.kind === 'page' && route.page === 'about' && (
+        <Modal title="About Cimbaloop" page wide onClose={closePanel}>
+          <About server={server.url} />
+        </Modal>
+      )}
+
+      {route.kind === 'page' && route.page === 'how' && (
+        <Modal title="How the loop editor works" page wide onClose={closePanel}>
+          <EditorHelp />
+        </Modal>
+      )}
+
+      {sharing && (
+        <AccessPanel
+          access={access}
+          name={song.name}
+          // ❗Wording only — `whyNot` uses it to pick between two refusals and never to enable
+          // anything. The permission is `state.can`, which is the server's own evaluation.
+          signedIn={account.me !== null}
+          peers={collab.peers}
+          actorId={collab.actorId}
+          onClose={closePanel}
         />
       )}
 

@@ -13,6 +13,7 @@ import { hostname } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import type { Server as IoServer } from 'socket.io';
 import { type Db, LOCK_BEAT_MS, LOCK_STALE_MS, openDb } from './db.ts';
+import type { JwkSet } from './google.ts';
 import { httpApi } from './http.ts';
 import { attachIo } from './io.ts';
 import { Rooms } from './room.ts';
@@ -26,6 +27,14 @@ export interface ServerOptions {
   idleMs?: number;
   tailLimit?: number;
   now?: () => string;
+  /**
+   * Our Google OAuth client id, or `null` for a server with no sign-in — `http.ts`'s `HttpOptions`
+   * for why `null` is a supported configuration rather than a misconfiguration.
+   */
+  googleClientId?: string | null;
+  /** Google's signing keys. Injected so a test can sign its own — see `google.ts`. */
+  fetchJwks?: () => Promise<JwkSet>;
+  nowMs?: () => number;
   /**
    * What to do on discovering another process has taken this database's writer lock. Defaults to
    * logging; `main.ts` exits.
@@ -91,12 +100,32 @@ export function createCimbaloop(opts: ServerOptions): Cimbaloop {
 
   const rooms = new Rooms(db);
   const store = sqliteStore(db, rooms);
+
+  /**
+   * 🛑 **The one back-reference in this file, and the indirection is the construction order rather
+   * than a preference.** `attachIo` needs the HTTP server, the HTTP server needs the API, and the API
+   * needs to be able to drop the sockets that an access change has just locked out
+   * (`SONG-MANAGEMENT.md` §A2). That is a cycle in the wiring and not in the design: a `let` closed
+   * over by the callback breaks it in one line, and it is assigned before anything can call it —
+   * `httpApi` builds handlers and answers nothing until a request arrives, which cannot happen before
+   * `listen`.
+   *
+   * The no-op default is what makes it safe to read rather than merely to write: if this were ever
+   * reordered so a request could arrive first, the failure is that a removal does not happen, not
+   * that the server throws inside a committed change.
+   */
+  let reappraise: (projectId: string) => number = () => 0;
+
   const api = httpApi({
     store,
     db,
+    onAccessChanged: (projectId) => void reappraise(projectId),
     token: opts.token,
     origins: opts.origins,
     ...(opts.now === undefined ? {} : { now: opts.now }),
+    ...(opts.nowMs === undefined ? {} : { nowMs: opts.nowMs }),
+    ...(opts.googleClientId === undefined ? {} : { googleClientId: opts.googleClientId }),
+    ...(opts.fetchJwks === undefined ? {} : { fetchJwks: opts.fetchJwks }),
   });
 
   const http = createServer((req, res) => {
@@ -111,14 +140,17 @@ export function createCimbaloop(opts: ServerOptions): Cimbaloop {
     });
   });
 
-  const io = attachIo(http, {
+  const attached = attachIo(http, {
     rooms,
     db,
     token: opts.token,
     origins: opts.origins,
     ...(opts.idleMs === undefined ? {} : { idleMs: opts.idleMs }),
     ...(opts.tailLimit === undefined ? {} : { tailLimit: opts.tailLimit }),
+    ...(opts.nowMs === undefined ? {} : { nowMs: opts.nowMs }),
   });
+  const io = attached.io;
+  reappraise = attached.reappraise;
 
   /**
    * Say we are still here, once a second, and act on the answer.

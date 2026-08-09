@@ -87,6 +87,7 @@ function rig(song = base()): Rig {
     },
     onRejection: none as (fn: (r: Rejection) => void) => () => void,
     onPeers: none as (fn: (n: number) => void) => () => void,
+    onEviction: none as (fn: (why: { projectId: string; error: string }) => void) => () => void,
     sample() {
       return Promise.reject(new Error('no clock in this rig'));
     },

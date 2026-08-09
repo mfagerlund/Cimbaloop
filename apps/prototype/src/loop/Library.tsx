@@ -15,12 +15,14 @@
  * `window.confirm`, because a native dialog blocks the main thread, and the thread it blocks is the
  * one the scheduler wakes on: confirming a delete would drop ticks and stop the music.
  */
-import { type JSX, useState } from 'react';
+import { type JSX, useEffect, useState } from 'react';
 import { WhereWorkLives } from './About.tsx';
 import { Modal } from './Info.tsx';
+import { Link } from './Link.tsx';
 import { type SongSummary } from '@cimbaloop/sequencer-model/library';
 import { type StorageState, storageLine } from './quota.ts';
 import { type ProjectId } from '@cimbaloop/sequencer-model/song';
+import { type HttpStoreOptions, type ShelfRow, serverShelf } from './httpStore.ts';
 
 export interface LibraryProps {
   rows: SongSummary[];
@@ -44,6 +46,11 @@ export interface LibraryProps {
   onRename: (projectId: ProjectId, name: string) => void;
   onRemove: (projectId: ProjectId) => void;
   onClose: () => void;
+  /**
+   * What this caller is on each row — `useShelf`. `null` for a browser-only shelf, and then the
+   * list is one flat list exactly as it has always been.
+   */
+  detail: ReadonlyMap<string, ShelfRow> | null;
   /** What the browser will keep, and how much room there is — `quota.ts`. */
   storage: StorageState;
   /** Ask it to keep this origin's data. Offered only when it has said it might not. */
@@ -65,6 +72,121 @@ export interface LibraryProps {
 
 /** What one row is doing. Never two at once — a list with two open editors is a list you misread. */
 type RowMode = { kind: 'delete' | 'rename'; projectId: ProjectId } | null;
+
+/**
+ * What this caller is on each row — `SONG-MANAGEMENT.md` §B2, and `null` when there is no server.
+ *
+ * ❗**Its own request, gated on the panel being open**, the same as the log and the access panel: a
+ * shelf nobody is looking at should cost nothing, and a second fetch behind the list is not worth a
+ * poll. It is deliberately **not** merged into `ProjectStore.list` — see `serverShelf`.
+ */
+export function useShelf(
+  url: string | null,
+  token: string | undefined,
+  actor: string | null,
+  enabled: boolean,
+  /** Bumped by the caller when it re-lists, so the two readings describe the same moment. */
+  nonce: number,
+): ReadonlyMap<string, ShelfRow> | null {
+  const [rows, setRows] = useState<ReadonlyMap<string, ShelfRow> | null>(null);
+
+  useEffect(() => {
+    if (!enabled || url === null) {
+      // ❗Cleared rather than kept. A stale grouping is a claim about a *different* server or a
+      // different account, and the heading a person acts on without re-reading is "Yours".
+      setRows(null);
+      return;
+    }
+    const server: HttpStoreOptions = {
+      url,
+      ...(token === undefined ? {} : { token }),
+      ...(actor === null ? {} : { actor }),
+    };
+    let live = true;
+    void serverShelf(server).then((out) => {
+      if (!live) return;
+      // ❗A failed read leaves the shelf **ungrouped**, not wrongly grouped. One flat list is what a
+      // browser-only session shows and is always honest; a partial grouping is not.
+      setRows(out.ok ? new Map(out.value.map((r) => [r.projectId, r])) : null);
+    });
+    return () => {
+      live = false;
+    };
+  }, [url, token, actor, enabled, nonce]);
+
+  return rows;
+}
+
+export interface ShelfGroup {
+  key: 'yours' | 'shared' | 'everyone';
+  title: string;
+  hint: string;
+  rows: SongSummary[];
+}
+
+/**
+ * The shelf, grouped by what you are on each song — §B2's three headings.
+ *
+ * ❗**A pure function, exported, so the grouping can be checked without a DOM.** The rule it encodes
+ * is a *product* decision and not a permission: it decides what a person reads, and every role has to
+ * land somewhere or a song silently disappears off the shelf.
+ *
+ * ❗**Returns `null` when there is nothing to group with.** Offline, and after a failed read, the
+ * list is flat — which is what it has always been and is never wrong. Inventing headings from
+ * absent data is how a browser-only shelf would end up promising an account.
+ */
+export function groupShelf(
+  rows: readonly SongSummary[],
+  detail: ReadonlyMap<string, ShelfRow> | null,
+): ShelfGroup[] | null {
+  if (detail === null) return null;
+  const of: Record<ShelfGroup['key'], SongSummary[]> = { yours: [], shared: [], everyone: [] };
+  for (const row of rows) {
+    const role = detail.get(row.projectId)?.role;
+    /**
+     * ❗**An unknown row goes to `everyone`, and that is the group that claims the least.** The two
+     * readings are one request apart, so a song created in between is listed with no detail yet —
+     * transient, and correcting itself on the next refresh. Filing it under *Yours* on a missing
+     * field would be the `shapeAccess` mistake one surface out: guessing generously puts somebody
+     * else's song under the one heading a person deletes from without looking twice.
+     */
+    if (role === 'owner') of.yours.push(row);
+    else if (role === 'editor' || role === 'viewer') of.shared.push(row);
+    else of.everyone.push(row);
+  }
+  return [
+    {
+      key: 'yours',
+      title: 'Yours',
+      hint: 'Signed in and made by you. Only you decide who else can reach these.',
+      rows: of.yours,
+    },
+    {
+      key: 'shared',
+      title: 'Shared with you',
+      hint: 'Somebody gave you a role on these. You can open them; what else you can do depends on the role.',
+      rows: of.shared,
+    },
+    {
+      key: 'everyone',
+      title: 'Everyone’s',
+      hint: 'Nobody owns these, or you are here because you have the link — so anybody on this server can open, change and delete them.',
+      rows: of.everyone,
+    },
+    // ❗Empty groups are dropped rather than drawn with "nothing here". Three permanent headings over
+    // one song is a filing system pretending to be a library, and on a fresh server two of them
+    // would always be empty.
+  ].filter((g) => g.rows.length > 0) as ShelfGroup[];
+}
+
+/** What a role adds to a row, or `null` when it adds nothing worth the space. */
+export function rowNote(row: ShelfRow | undefined): string | null {
+  if (row === undefined) return null;
+  if (row.visibility === 'private') return 'private';
+  if (row.role === 'viewer') return 'listen only';
+  if (row.role === 'editor') return 'can edit';
+  return null;
+}
 
 /**
  * Naming a song that does not exist yet.
@@ -95,6 +217,7 @@ export function Library({
   onRename,
   onRemove,
   onClose,
+  detail,
   storage,
   onPersist,
   onExportAll,
@@ -116,6 +239,7 @@ export function Library({
   const wanted = fresh.trim();
   const clash = wanted !== '' && taken.has(wanted.toLowerCase());
   const canName = wanted !== '' && !clash;
+  const groups = groupShelf(rows, detail);
 
   const begin = (kind: 'new' | 'copy'): void => {
     setMode(null);
@@ -137,7 +261,7 @@ export function Library({
   };
 
   return (
-    <Modal title="Your songs" onClose={onClose}>
+    <Modal title="Your songs" page onClose={onClose}>
       {/* Grouping only — every child sets its own spacing, so there is no `.lib` rule and therefore
           no `.lib` class. A name the stylesheet has never heard of reads as styled and is not. */}
       <div>
@@ -269,8 +393,19 @@ export function Library({
           <p className="lib__empty">Nothing saved yet. The song you are working on lands here a second after you touch it.</p>
         )}
 
-        <ul className="lib__list">
-          {rows.map((row) => {
+        {/* ❗**Grouped only when the server said what you are on each row**, and one flat list
+            otherwise — `groupShelf`. The headings are a reading order, not a permission: what any
+            row lets you do is decided per request by the matrix, and the access panel is where that
+            is drawn. */}
+        {(groups ?? [{ key: 'all' as const, title: '', hint: '', rows }]).map((group) => (
+          <div key={group.key}>
+            {group.title !== '' && (
+              <h3 className="panel__h" title={group.hint}>
+                {group.title} <span className="lib__count">{group.rows.length}</span>
+              </h3>
+            )}
+            <ul className="lib__list">
+              {group.rows.map((row) => {
             const here = row.projectId === openId;
             const busy = mode?.projectId === row.projectId ? mode.kind : null;
             const rename = () => {
@@ -330,17 +465,42 @@ export function Library({
                     {/* ❗The whole row opens it, not a button at the end. A list of songs is a list
                         of things to open — putting that behind one small target and leaving the rest
                         of the row dead is the affordance lesson from the 6px resize grip. */}
-                    <button
-                      type="button"
-                      className="lib__open"
-                      onClick={() => onOpen(row.projectId)}
-                      disabled={here}
-                      title={here ? 'this is the song you have open' : `open “${row.name}”`}
-                    >
-                      <span className="lib__name">{row.name}</span>
-                      <span className="lib__when">{when(row.updatedAt)}</span>
-                      <span className="lib__size">{size(row.bytes)}</span>
-                    </button>
+                    {/* ❗**An anchor, because a song is a place.** As a `<button>` this could not be
+                        middle-clicked into a tab, ⌘-clicked, dragged to the bookmark bar, or
+                        right-clicked for *copy link address* — and copying a link to a song is the
+                        single thing this app most wants people to do. `Link` intercepts the plain
+                        click only, so opening a song still costs no reload and the music continues.
+                        The open song is a `<span>` rather than a disabled anchor: there is no
+                        `disabled` on `<a>`, and an anchor that navigates to where you already are is
+                        a link that looks broken. */}
+                    {here ? (
+                      <span className="lib__open lib__open--here" title="this is the song you have open">
+                        <span className="lib__name">{row.name}</span>
+                        <span className="lib__when">{when(row.updatedAt)}</span>
+                        <span className="lib__size">{size(row.bytes)}</span>
+                      </span>
+                    ) : (
+                      <Link
+                        to={{ kind: 'song', projectId: row.projectId, panel: null }}
+                        className="lib__open"
+                        title={`open “${row.name}”`}
+                        // ❗The navigation is the `Link`'s; this is the *document* half — read the
+                        // song and put it on screen. Both are needed and neither implies the other:
+                        // the address changing is what makes it linkable, and `onOpen` is what makes
+                        // it play.
+                        onNavigate={() => onOpen(row.projectId)}
+                      >
+                        <span className="lib__name">{row.name}</span>
+                        <span className="lib__when">{when(row.updatedAt)}</span>
+                        <span className="lib__size">{size(row.bytes)}</span>
+                      </Link>
+                    )}
+                    {/* ❗Drawn on the row rather than only in the access panel, because "which of
+                        these did I lock?" is a question about the *list*. Absent when there is
+                        nothing to say — a badge on every row is a badge nobody reads. */}
+                    {rowNote(detail?.get(row.projectId)) !== null && (
+                      <span className="lib__note">{rowNote(detail?.get(row.projectId))}</span>
+                    )}
                     {here && <span className="lib__here">open</span>}
                     <button
                       type="button"
@@ -369,10 +529,12 @@ export function Library({
                     </button>
                   </>
                 )}
-              </li>
-            );
-          })}
-        </ul>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
       </div>
     </Modal>
   );

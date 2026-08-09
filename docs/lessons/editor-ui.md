@@ -1,0 +1,302 @@
+# The editor — React, DOM, CSS, gestures
+
+Everything that only fails in a browser. `apps/prototype/src/loop/*.tsx`, `loop.css`, the hooks, `apps/prototype/src/soak/`.
+
+Moved verbatim out of `CLAUDE.md` on 2026-08-08, where they were costing ~38k tokens a turn.
+**Nothing here is a preference.** Every entry is a failure that was observed, and most of them
+were silent — read the whole file before working in the area it covers.
+
+- **🛑 The scheduler shares the main thread with React, and losing that race stops the music.**
+  Symptom: `skip query: too late 32` in the console and the loop going silent, intermittently.
+  Strudel's cyclist wakes on an interval, queries the next span and hands events to the audio
+  clock; if the main thread is busy when it wakes, the query lands late and the tick is **dropped**.
+  Three separate things were eating the thread, and all three looked innocent:
+  - a `requestAnimationFrame` playhead calling `setState` with a **float**, re-rendering every row
+    of every cell 60×/s to move an indicator four times a second. Report the **step**
+    (`Math.floor(pos * base)`) and return `prev` unchanged when it has not moved — React bails.
+  - `rowText` (i.e. the real `emitMini`) recomputed per row on every one of those renders, to fill
+    a `<details>` that is usually shut. `useMemo`.
+  - **`setDoc` on every input event.** A gain-slider drag is one full `evalDoc` per pixel, and
+    `evalDoc` re-parses every row's mini string through krill. `immediate` swap mode now coalesces
+    to one commit per 60 ms, **trailing edge** — leading-edge-only throttling silently drops the
+    last position of a drag, leaving the loop sounding like something the grid is not showing.
+    `coalesce()` is exported from `engine.ts` and tested on a fake clock, since the bug it fixes
+    only manifests with audio running.
+  **Anything that runs per animation frame or per input event is a scheduler problem, not a
+  performance nicety.** P1 ("the music never stops") is what is at stake.
+
+- **A hover-revealed control cannot survive the click that reveals it.** The grid's `▲▼` did
+  nothing: `click` needs `pointerdown` and `pointerup` on the same node, `pointerdown` painted the
+  cell, the re-render replaced the button, and `pointerup` landed on a different node. Nothing
+  headless can see this — the model function it would have called is correct and tested. Controls
+  that appear on hover over something editable are the pattern to avoid; a popover that stays open
+  is the fix.
+
+- **🛑 `el.value = x` DOES NOT DRIVE A REACT INPUT — the event is dispatched and then discarded, and
+  the harness reports a hit.** The R0 soak's drag, the one gesture the whole soak exists to apply,
+  did `slider.value = v; dispatchEvent(new Event('input'))` sixty times a cycle for two minutes and
+  React heard none of it. `initInput` calls `track(element)` on **every** input it mounts, and
+  `trackValueOnNode` replaces the node's own `value` property with a setter that records
+  `currentValue` *as well as* forwarding to the prototype's — so after an assignment
+  `updateValueIfChanged` finds `node.value === currentValue`, `getInstIfValueChanged` returns
+  `undefined`, and no `onChange` is produced. The fix is to call the **prototype's** setter, which
+  the node's own property shadows: `Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,
+  'value').set.call(el, v)`, leaving the tracker stale so React fires. Three details that decide
+  whether it applies: `range` is in `supportedInputTypes`, so a slider takes the tracked path; a
+  **`<select>` does not** — `change` on a select goes through `getTargetInstForChangeEvent`, which
+  never consults the tracker, so a plain assignment is correct there and looks like an inconsistency
+  unless it says why; and `updateValueIfChanged` *passes* an untracked node (`if (!tracker) return
+  true`), which is exactly the assumption that would have made this workaround cargo, so `initInput`
+  is the link to check rather than assume. All five links are pinned against the installed
+  `react-dom-client.development.js` in `soak.test.ts` — the dev bundle deliberately, since
+  `npm run soak` is a Vite dev server. **Generalisation: a synthetic event is only a gesture if the
+  framework agrees it happened**, so anything driving a real app from outside has to be checked
+  against that framework's dispatch rules — "the element was there and the event was sent" is not
+  evidence, and it is what `found: true` measures. Corollary already recorded from the CSS side and
+  now hit again from this one: the scan added to forbid the bad line matched the **comment
+  explaining it**, so a guard against a mistake must run on a comment-stripped copy.
+
+- **🛑 REORDERING A KEYED LIST BLURS THE CONTROL THAT DID IT — and only in one direction, which is
+  the hardest possible shape to report.** React reconciles by key, so a reorder *moves* the existing
+  DOM node with `insertBefore`, whose spec'd remove-then-insert steps reset the focused area to the
+  body (this is the whole reason `Node.moveBefore()` exists). Which node moves is decided by React's
+  `lastPlacedIndex` and it is **asymmetric**: moving a track *down* re-inserts the dragged row and
+  blurs its grip, moving it *up* re-inserts the row it passed and focus survives. So the grid's ↑/↓
+  reorder route worked upwards, and downwards it worked exactly once and then scrolled the page,
+  because the second press went to the body and no `preventDefault` ran. The fix is to hold the
+  element across the commit and re-focus it in an effect with **no dependency list** — the thing
+  being waited for is *the commit*, not any value. Generalisation: **any keyboard route that
+  reorders the list it lives in has to put its own focus back**, and testing it upwards proves
+  nothing about downwards. `Sections.tsx`'s ←/→ on the arrangement strip is the same family.
+
+- **🛑 A drag holds INDICES, and undo is a window listener — so the document can change under a
+  gesture that pointer capture makes look exclusive.** `setPointerCapture` routes pointer events;
+  it does nothing about `keydown` on `window`, so ctrl+Z is live for the whole drag. Press a track's
+  grip, drag to the top, undo an earlier edit that removed a track: the measured spans still
+  describe the old stack, `from` still points at the old position, the insertion line is still
+  drawn — and the release computes a delta the model declines, so the line promised a move and
+  nothing happened. `reorder.ts`'s `stillTheSame` ends a drag whose stack has changed, so it draws
+  nothing and commits nothing. **A length check is not enough**: the case undo actually produces is
+  the *same* tracks in a different order, where every stale index still points at a row and at the
+  wrong one.
+
+- **🛑 The engine lives in `useState`, not a ref — and the four rounds it took to learn that are
+  the lesson.** `boot()` fetches the whole sample pack; both apps stay live throughout, and
+  `boot(...).then(e => …)` resumes holding the render from the click. Held in a **ref**, the
+  engine's arrival is invisible to React: the effects that push state into it bail out on `null`,
+  and assigning a ref does not re-run them. So every input had to be mirrored into its own ref and
+  read back in the callback — and **a list of inputs to keep complete is a thing you can leave one
+  off**. It was, four times: `loopDoc(loop)` dropped the hush, then `doc` was stale, then
+  `swapMode` was stale, then `board/App.tsx` turned out to have all three untouched. Each review
+  round found exactly the address the previous round's fix had moved the bug to, which reads like
+  a hard problem and is one mistake with four spellings. As **state**, the engine's arrival is a
+  render; every effect keyed on `engine` re-runs with what is current then, and there is no list.
+  Guard: `engine-swap.test.ts`, "the engine is held in state" — a source scan, because reproducing
+  it needs a DOM plus a suspended boot and would then be asserting React's own semantics. It also
+  deletes the `running` state in both apps: `engine !== null` was the same fact stored twice.
+  **Generalisation: anything read after an `await` must be read from a live source — a ref you
+  update every render, or, better, a dependency that makes the resumption a render.** A directed
+  sweep of every `await`/`.then`/`setTimeout`/`requestAnimationFrame`/`addEventListener` in
+  `apps/prototype/src` is ~30 sites and takes minutes; it found all four at once after four review
+  rounds had found three one at a time. Enumerate the suspension points, do not wait to be told.
+
+- **🛑 A negative margin does not "reach across" a flex `gap` — it CANCELS it, and the damage is
+  downstream of the element that has it.** A tie was drawn as `margin-right: calc(-1 *
+  var(--cell-gap))`, which reads as the cell extending over the gap to join the next one. Flex adds
+  gap and margin, so the sum was zero: **every step after a tie sat one gap left of its column**,
+  compounding per tie, on rows that happened to hold one. Precisely the failure the whole
+  fixed-`--cell` layout exists to prevent, arriving through the one property that looked cosmetic.
+  Worse in the roll, where lanes tie at different steps and so fell out of register with *each
+  other*. The fix is an **out-of-flow** bridge — an absolutely positioned `::before` spanning the
+  gap — so a tie costs the layout nothing. Note its containing block is the **padding** box, so the
+  offsets must step over the 1px border too (`right: calc(-1 * var(--cell-gap) - 1px)`) or a
+  hairline of row background shows through the join. Generalisation: **decoration that spans the
+  space between two laid-out boxes must not be laid out**, and in this grid any property that
+  changes a cell's footprint is an alignment bug, not a style.
+
+- **🛑 Two views derived the same fact from `slotsOf` and disagreed — and a three-step note is the
+  smallest thing that shows it.** The compact row asked "does a slot longer than one step *start*
+  here", which is true at a run's first cell and nowhere else, so a three-step tie bridged one seam
+  of its two and drew as a two-step bar plus a loose cell; the roll asked "am I in a run and not at
+  its end" and drew it correctly. Neither question is the harder one — **deriving one fact twice is
+  what made a disagreement possible**, and every two-step fixture in `model.test.ts` passed
+  throughout, because with two steps the two questions coincide. `tieCells(row)` is now the single
+  per-cell array (`start` / `covered` / `joins`) that both views render, so it is testable
+  headlessly; a predicate living in a `.tsx` render is one that can only be checked by looking.
+  Generalisation: **a fact about layout that two components each compute is a fact that will
+  eventually differ**, and ties are where it surfaces because the compact row and the roll are the
+  same array drawn two ways.
+
+- **🛑 Three ways to do a thing, none of them available: the note length shipped with a wheel
+  gesture, a key that listened in the wrong place, and a 6px hover-revealed handle.** Reported as
+  "I still don't understand how to extend or shorten a note — none of those seem to work, and
+  scrolling doesn't work on a laptop", which is three separate defects with one cause: **each route
+  was added next to the code that needed it, and none was checked against a device or a place the
+  player actually is.** (a) shift+scroll needs hardware the target machine does not have; (b) `T`
+  read `hover.current`, which **only the compact cells ever wrote** — so the documented tie key did
+  nothing while the pointer was over the roll, which is exactly where the hint sends you; (c) the
+  resize grip was 6px wide and drawn only on `:hover`, i.e. findable only by someone who knew. Now:
+  the handle is always drawn and **answers a click as well as a drag** (`RollDrag.moved`
+  distinguishes them — a press that never reached another step is a click and adds one step),
+  clicking along a held note ends it there, the roll writes `hover.current`, and the wheel is
+  mentioned last everywhere. Generalisation: **an affordance is only real on the device and in the
+  view the player is in** — count the routes *per surface*, not per feature, and a control revealed
+  on hover is not a route.
+
+- **One press on a note, two meanings, decided on release — and that is what lets a 28×16px box hold
+  both.** The roll's note body takes a *move-or-click*: dragged up or down it transposes, released
+  without moving it does what clicking that box meant (remove the note, or end it there). Same shape
+  as the resize handle's click-vs-drag, and the same `moved` flag. Two details that are not
+  incidental: only the entered box's **degree** is read, never its step, so a diagonal drag still
+  just transposes; and `moved` is set only when the degree actually *changes*, or a two-pixel
+  horizontal wiggle turns "click to delete this note" into a silent no-op. What it displaced —
+  dragging from a lit box used to start an **erase** sweep — was worth less than moving a note, and
+  erasing one at a time is a click each. Note `moveDegree` moves **one** note of a step where
+  `transposeCell` moves the whole step (clamped across the chord, per the clamp-the-structure rule):
+  offering only the latter would make a chord impossible to voice by hand.
+
+- **A gesture that silently declines is indistinguishable from a broken one.** Dragging a note's end
+  over a neighbour *looked* like it was working — the pointer moved, `hold` climbed — while the bar
+  stopped dead, because `slotsOf` truncates a tie at the next lit step. Reported as "dragging looks
+  like it's going to work when there's a blocking note but it doesn't". The fix is `holdOverRow`,
+  which **clears the way**: the edit and the resolution answer opposite directions and are not in
+  conflict — dragging a note's end over a neighbour is a statement about *this note's length*, so
+  the neighbour goes; painting a note into an existing tie is a statement about *that step*, so the
+  tie gives way. Both are "the last thing you said wins". Because it deletes, the drag is **state,
+  not a ref**: the roll previews the result and strikes through the notes it would clear, and only
+  commits on release, so dragging out and back costs nothing. Coupled unit trap it introduced —
+  `setHold` took *extra* steps and `holdOver` takes the **total**, which is five call sites that all
+  compile either way; `GridProps.onHold` names the unit for that reason.
+
+- **An incremental tie edit must aim at the NOTE and count from the RESOLVED length.** `setHold`
+  lights the cell it is handed, so `T` aimed at the hovered index **split** a held note whenever the
+  pointer was over its tail — the key whose only job is holding a note longer, cutting it in two.
+  And counting `hold + 1` from the stored request lets a tie truncated to 2 climb 5, 6, 7 with
+  nothing moving on screen, so the gesture reports itself as broken. `noteAt(row, index)` returns
+  both halves and is what every incremental caller uses; the step panel's select stays absolute and
+  still shows request-vs-resolution, which is the one place that difference is worth seeing.
+
+- **A tie belongs to the STEP, not to the note — so a roll that hides that looks broken.** `hold` is
+  a field on `Cell`, so a column is an attack or a continuation for *every* degree in it at once.
+  Consequences the player meets immediately: adding a note at a held note's own step joins its chord
+  and inherits its length, while adding one part-way through starts a new step and shortens it. Both
+  are correct and neither is guessable, and in the roll it was invisible — the click lands in a lane
+  that *looks* empty, and the note it shortens is two lanes away. Fixed by drawing `covered` across
+  the whole column (`.roll__cell--under`) rather than only where a note happens to be, plus the
+  consequence stated in the step's tooltip before the click. The limitation itself stands: sustaining
+  one degree while attacking another is two parts, hence a second chain, which costs an orbit (P9)
+  and re-seeds any `?` (P8). **When a model constraint is real, make it visible — do not let a view
+  imply a freedom the model does not have.**
+
+- **The row head is a shared column, so adding a control to one kind of row misaligns every row.**
+  `.row`'s head was a literal `10.5rem` and a pitched row's head grew to 14.6rem (mute + voice +
+  roll toggle + octave), overflowing under `.cells` — the reported symptom being the octave chip
+  half-hidden behind the step slots. **Three literals were derived from that one width** — the grid
+  column, `.roll__deg`'s gutter, and the `padding-left` on `.row__text` and `.roll__hint` — each
+  pre-computed by hand (`10.8`, `11.2`) and each silently wrong once the head changed. Now one
+  `--head-w`/`--head-gap` pair on `.grid`, with the roll's lane gap set *to* `--head-gap` so its
+  gutter **is** the head column rather than a number that adds up to it. The column is sized for the
+  widest head there is and a drum row leaves the remainder empty on purpose: heads that size to
+  their own content put step 1 in a different place on every row.
+  ❗**It then happened again, to the person who had just written that paragraph.** The song model's
+  `here` chip joined `.row__stats` without `--head-w` moving, so five chips (~306px) sat in a 256px
+  column and the `⋯` was drawn *on top of step 1* — reported from a screenshot, invisible to 889
+  green tests. The number is now derived from the chips' worst case and that arithmetic is in the
+  docblock, but the transferable fix is the other one: **`.row__stats` wraps.** The width is a
+  *prediction* about a mono font's advance that nothing headless can check, so a layout that depends
+  on one should fail by growing, not by overlapping — being wrong now costs a head one line of height
+  instead of putting a control on top of the music.
+
+- **🛑 That fix's variable was called `--head`, and `--head` was already the playhead's colour.**
+  Custom properties are untyped *and* dynamically scoped, so `--head: 14.8rem` on `.grid` shadowed
+  `:root`'s `#6fb2d8` for **everything inside the grid**: `.cell--head`, `.roll__cell--head`, the
+  custom-step marker and the grip's hover all resolved to `box-shadow: … 14.8rem`, which is invalid
+  at computed-value time and therefore **drops the whole declaration**. The playhead stopped being
+  drawn — from a change that was purely about column widths, with no error, no warning and CSS that
+  still parses. Renamed to `--head-w`; the guard is `apps/prototype/src/loop/css.test.ts`, which
+  fails on any property declared as both a colour and a length (and on any `var()` with no
+  declaration anywhere). Generalisation: **a custom property is a name in a namespace shared by
+  every scope**, and the collision is silent in both directions — the shadowing rule never errors,
+  and an invalid substitution deletes a declaration rather than falling back to it.
+
+- **🛑 `disabled` was doing all that declining, and `.hits__b` had NO `:disabled` STYLE — so the
+  panel that declines correctly and the panel that is broken were the same pixels.** Reported one
+  session after the entry above as "clicking triad, 7th etc doesn't seem to do anything, and there's
+  an add dropdown that can't be changed", which is precisely what the step panel does at an **unlit**
+  step: every pitched control is gated on `c.on`, and the starter loop's melody row is half rests.
+  `:hover` still matches a disabled element, so it even lit up under the pointer. Three things were
+  wrong and only the third is cosmetic:
+  - **The step verb was the row verb.** `chordStep` called `chordCell`, which `chordRow` also calls
+    — and a row-wide "triads" must not fill every rest, so it declines at a dark cell. But the panel
+    is opened at a rest exactly when there is something to *add*. `stackCell` is the step's own verb:
+    a **stack** places a chord and lights the step, the way a digit key does; the other four stay
+    declines, because there is nothing to invert, thin or add a third to. It builds from
+    `cellRoot` only — a cleared cell keeps its `degs`, and stacking from notes the grid is not
+    drawing is building on a secret.
+  - **The panel re-derived the rule** (`c.on && chordDegrees(...) !== null`) instead of asking the
+    model. It now reads `stackCell(c, edit) !== c`, so button and behaviour cannot disagree — the
+    `tieCells` lesson, one surface later. Same for the row menu, whose buttons were never disabled at
+    all.
+  - **Add `:disabled` styling, and guard it.** `css.test.ts` now fails on any element carrying
+    `disabled=` whose classes have no `:disabled` rule. ❗Its first negative control **passed** — the
+    scan was reading a *comment* mentioning `.hits__b:disabled` as the rule, so every scan in that
+    file now runs on a comment-stripped copy. Generalisation: **"declines visibly" is a claim about
+    the stylesheet, not about the model**, and a decline nobody drew is a bug report waiting.
+
+- **The roll is the only surface where pointing at a place names a PITCH, and a chord needs one.**
+  The follow-up question was "I assumed I was supposed to pick the root note and create a chord
+  there" — and the design's answer had been *yes, by placing the note first*, which is true, unsaid,
+  and one gesture longer than it looks. The compact grid cannot do better: a cell there is a step and
+  nothing more, so a chord placed at a rest could only be rooted on the tonic. **A roll cell is a
+  step and a degree**, so right-clicking one opens the step panel *told which lane it came from*
+  (`Menu.deg` → `CellMenu.root` → `stackCell(c, edit, root)`), and `triad` means a triad on that
+  note. `Hover` carries `deg` too, so `C` over a lane agrees with right-clicking it — a route that
+  works on one surface and not the neighbouring one is the failure mode this editor has already had
+  twice (`T` reading a `hover` only the compact cells wrote). A **lit** step ignores the lane: the
+  notes you can see win over the lane the pointer was in, or right-clicking empty space would
+  silently replace a chord. The panel's label is now `chord on 4` rather than `chord`, which is the
+  cheap half of the fix and the half that would have prevented the question.
+
+- **The manual moved behind an ⓘ, and the modal has to swallow keys to be safe.** Reported as "a
+  ton of text dumped right in the UI". `Help.tsx` holds every sentence, `Info.tsx` the button and
+  its modal; what stays on the surface is only what a gesture needs to be *discoverable* (that
+  distinction is the earlier "an affordance is only real on the device and in the view the player
+  is in" lesson — prose can move, an affordance cannot). Two things the modal must do, both
+  invisible until they bite: it is **portalled to `document.body`**, or an ⓘ inside a popover is
+  trapped under it — note React portals bubble events through the *React* tree, so the popover's
+  click-away scrim (a sibling, not an ancestor) correctly never sees a click inside the modal; and
+  its `keydown` listener is **capture-phase on `window` and stops propagation on every key**,
+  because `Grid` and `Popover` both listen bubble-phase on the same node — otherwise Escape closes
+  the modal *and* the panel under it, and a digit typed while reading paints the hovered cell.
+
+- **🛑 Restore state in the INITIALISER, never in an effect — an effect makes the load an edit.**
+  Reading the autosave in a `useEffect` renders the starter beat first and replaces it a frame
+  later, which is a visible flash of somebody else's music over the player's work *and*, worse, is
+  one `setSong` — so it lands in the undo stack and **ctrl+Z takes them back to the starter loop**.
+  `useState(loadSong)` makes it simply what the session started as. Same family one door along:
+  importing a file uses `reset`, not `set`, because undo crossing between two different pieces of
+  music lands every later redo in whichever one the pointer happened to be in.
+
+- **The playhead problem has a third answer: report the step, and let CSS interpolate.** The song
+  strip's sweep glides at 60fps while React commits four to eight times a second, because the
+  marker's position is a custom property with `transition: left 110ms linear`. This is the same
+  scheduler constraint that killed the float-per-frame playhead, and the reflex fix (smooth = state
+  per frame) would have reintroduced it for a visual nicety. `linear`, not `ease` — a marker that
+  accelerates between beats lies about where the beat is.
+
+- **🛑 An effect cleanup is NOT a teardown, and Fast Refresh is where that difference bites.**
+  Reported as "I often get *the library is closed*", within a day of the library shipping.
+  `useLibrary` had `useEffect(() => () => store.close(), [store])`, which reads as "release the
+  connection when this component goes away" and is not what it does: **a cleanup runs whenever the
+  effect re-runs**, and React Fast Refresh re-runs every effect on a hot update while `useState`
+  *preserves* what it is holding. So every file saved during a dev session closed the store, and the
+  same preserved instance came back permanently dead — `ProjectStore.close()` is deliberately a
+  one-way latch, because a store that silently reopened after an explicit close would be hiding a
+  lifecycle bug. The autosave's *mirror-first* ordering is what stopped this costing anyone work: the
+  song on screen kept reaching `localStorage`, only the shelf went stale. Deleted rather than
+  repaired, and that is the transferable half — `App` mounts once and never unmounts, so the cleanup
+  could only ever fire spuriously, and `openDb`'s `onversionchange` is what actually releases the
+  connection at the one moment it matters. **A teardown that never runs on a real teardown is not a
+  safety net; it is an extra way to fail.** Guarded by a source scan (`library.test.ts`, "nothing
+  closes the store as a React cleanup"), because reproducing it needs a DOM *plus* a hot update and
+  would then be asserting React's own semantics.

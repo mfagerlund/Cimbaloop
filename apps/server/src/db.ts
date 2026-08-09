@@ -191,6 +191,69 @@ const SCHEMA = `
     acquired_at TEXT NOT NULL,
     beat_at     INTEGER NOT NULL
   );
+
+  /**
+   * A named account — S3. \`DEPLOY.md\` §8 calls this "the \`user\` table"; \`account\` because \`actor\`
+   * is already a word here and the two are not the same thing: an *actor* is whoever is on the end
+   * of a connection, anonymous or named, and an *account* is the durable record behind the named
+   * ones.
+   *
+   * ❗**Exactly the three fields §7.1 settles on, and the Google \`sub\` is not among them.**
+   * \`actor_id\` is \`deriveNamedActor(sub)\` — the subject itself is read during verification and
+   * discarded, so a copy of this database says who the users are to us and nothing about which
+   * Google accounts they are. The derivation is deterministic and runs on every sign-in, so nothing
+   * is lost by not keeping it.
+   *
+   * ❗**\`email\` carries no unique constraint, deliberately.** It looks like a natural key and is
+   * not one: Google addresses are reassigned within a workspace domain, a person can change theirs,
+   * and the token's \`email\` is a claim about *now* while \`actor_id\` is the identity. A \`UNIQUE\`
+   * here would turn any of those into a failed sign-in for somebody whose account is fine —
+   * refusing the login of the person who *is* that account.
+   *
+   * ❗**Nullable name and email**, because a token is not obliged to carry either (\`google.ts\`
+   * returns \`null\` rather than refusing). An account with no display name is a lesser account, not
+   * a failed one, and the attribution surface S8 builds has to render the absence rather than
+   * invent "Anonymous" — the same rule \`chronicle.ts\` follows for a command it has no wording for.
+   *
+   * \`seen_at\` exists so that "is this account still in use" is answerable without reading every
+   * project; it is the only field a repeat sign-in is guaranteed to move.
+   */
+  CREATE TABLE IF NOT EXISTS account (
+    actor_id   TEXT PRIMARY KEY,
+    email      TEXT,
+    name       TEXT,
+    created_at TEXT NOT NULL,
+    seen_at    TEXT NOT NULL
+  );
+
+  /**
+   * A live sign-in — S3. \`session.ts\` is the argument for why this table exists at all, given that
+   * \`actor.ts\` rejected a table for the anonymous tier; read it before adding a second one.
+   *
+   * 🛑 **\`key\` is a hash of the secret, never the secret.** A session secret is a bearer token, so a
+   * table of them verbatim would make this file — and every backup of it, and every \`VACUUM INTO\`
+   * copy — a set of working credentials rather than a set of records. That is a different kind of
+   * loss and a much worse one.
+   *
+   * ❗**\`expires_at\` is epoch milliseconds**, for the same reason \`server_lock.beat_at\` is: it is
+   * only ever compared against \`Date.now()\` inside a \`WHERE\`, and an ISO string compares correctly
+   * only by accident of the format. Every other timestamp here is read by people; this one is
+   * arithmetic.
+   *
+   * ❗**No foreign key to \`account\`.** Not an oversight: the account row is written by the same
+   * statement that opens the session, so the constraint would never fire, and a session that outlives
+   * its account row should end as a failed lookup rather than as a write that cannot happen. The
+   * index is on \`actor_id\` because the two queries that are not by key — sign out everywhere, and
+   * deleting an account — are both by actor.
+   */
+  CREATE TABLE IF NOT EXISTS session (
+    key        TEXT PRIMARY KEY,
+    actor_id   TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at INTEGER NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS session_actor ON session (actor_id);
 `;
 
 /**
@@ -207,6 +270,18 @@ export const LOCK_STALE_MS = 15_000;
 
 /** How often the holder says it is still here. See `beatLock`. */
 export const LOCK_BEAT_MS = 1_000;
+
+/**
+ * A named account — S3. See the `account` table in `SCHEMA` for why these three fields and no others,
+ * and in particular why the Google `sub` is not one of them.
+ */
+export interface Account {
+  actorId: string;
+  email: string | null;
+  name: string | null;
+  createdAt: string;
+  seenAt: string;
+}
 
 /** Who holds the lock, when nobody else may have it. */
 export interface LockHolder {
@@ -288,6 +363,46 @@ export interface Db {
   setVisibility(projectId: string, visibility: 'link' | 'private'): void;
   /** `role: null` revokes. */
   setGrant(projectId: string, actorId: string, role: Grant | null, at: string): void;
+  /** The account behind a named actor id, or `null` if nobody has signed in as it. */
+  account(actorId: string): Account | null;
+  /**
+   * Record a sign-in: create the account on the first one, and refresh it on every one after.
+   *
+   * ❗**A present claim overwrites; an absent one does not erase.** A token that carries no `name`
+   * is not a token saying the name is empty — the same distinction superdough forced on us from the
+   * other side, where emitting a neutral value and emitting nothing are different inputs. So the
+   * update coalesces: signing in from somewhere that returns a thinner token must not silently
+   * strip the display name off an account, because the next thing to read it is S8's attribution on
+   * a published song.
+   */
+  rememberAccount(actorId: string, email: string | null, name: string | null, at: string): void;
+  /**
+   * The actor a live session key stands for, or `null` — S3. See `session.ts`.
+   *
+   * ❗**A reader, and it has to stay one.** This runs on every request and every socket handshake, so
+   * a write in here (a sliding expiry, a `seen_at` touch) would put identity behind the writer lock:
+   * a fenced process would stop being able to say who anybody is, rather than merely stopping being
+   * able to write. `session.ts`'s `SESSION_MS` records the same argument from the other end.
+   *
+   * ❗**Expiry is in the `WHERE`, not checked by the caller.** An expired row is not an error and not
+   * a different answer — it is nobody — and putting the comparison in the statement means there is no
+   * call site that can forget it.
+   */
+  sessionActor(key: string, nowMs: number): string | null;
+  /** Begin a session. `key` is `sessionKey(secret)`; the secret itself never reaches this layer. */
+  openSession(key: string, actorId: string, at: string, expiresAtMs: number): void;
+  /** End one session — signing out on this device. Unknown keys are a no-op, not an error. */
+  endSession(key: string): void;
+  /**
+   * End every session an actor holds — signing out everywhere, and half of deleting an account.
+   *
+   * ❗Separate from `endSession` rather than a flag on it, because the two are asked by different
+   * people about different things and one of them is a security action taken *after* a device has
+   * been lost, when the key on it is exactly what the asker does not have.
+   */
+  endSessions(actorId: string): void;
+  /** Drop expired rows. Returns how many. Called on sign-in, which is the only bounded moment. */
+  pruneSessions(nowMs: number): number;
   /**
    * Claim the right to be this database's writer, or report who already has it.
    *
@@ -498,6 +613,30 @@ export function openDb(path: string): Db {
   `);
   const dropGrant = db.prepare('DELETE FROM project_grant WHERE project_id = ? AND actor_id = ?');
 
+  const selectAccount = db.prepare(
+    'SELECT actor_id, email, name, created_at, seen_at FROM account WHERE actor_id = ?',
+  );
+  // ❗`COALESCE(excluded.x, account.x)` rather than `excluded.x` — see `rememberAccount`. A token
+  // that carries no name is not a token saying the name is empty, and the difference only shows up
+  // as a display name quietly disappearing off somebody's published song.
+  const upsertAccount = db.prepare(`
+    INSERT INTO account (actor_id, email, name, created_at, seen_at) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(actor_id) DO UPDATE SET
+      email   = COALESCE(excluded.email, account.email),
+      name    = COALESCE(excluded.name, account.name),
+      seen_at = excluded.seen_at
+  `);
+
+  // ❗`expires_at > ?` in the `WHERE` rather than in the caller — see `sessionActor`. An expired
+  // session and an unknown one are the same answer, and there is no branch that can forget it.
+  const selectSession = db.prepare('SELECT actor_id FROM session WHERE key = ? AND expires_at > ?');
+  const insertSession = db.prepare(
+    'INSERT OR REPLACE INTO session (key, actor_id, created_at, expires_at) VALUES (?, ?, ?, ?)',
+  );
+  const deleteSession = db.prepare('DELETE FROM session WHERE key = ?');
+  const deleteSessionsOf = db.prepare('DELETE FROM session WHERE actor_id = ?');
+  const deleteExpired = db.prepare('DELETE FROM session WHERE expires_at <= ?');
+
   // ❗**`ON CONFLICT ... DO UPDATE ... WHERE`**, so the staleness test is part of the statement rather
   // than a branch above it. `changes` then answers "do I hold the lock" with no window in which a
   // second booting process could have decided the same thing.
@@ -628,6 +767,37 @@ export function openDb(path: string): Db {
     setGrant(projectId, actorId, role, at) {
       if (role === null) run(dropGrant, projectId, actorId);
       else run(upsertGrant, projectId, actorId, role, at);
+    },
+    account(actorId) {
+      const row = selectAccount.get(actorId) as Record<string, unknown> | undefined;
+      if (row === undefined) return null;
+      const text = (v: unknown): string | null => (typeof v === 'string' ? v : null);
+      return {
+        actorId: String(row['actor_id']),
+        email: text(row['email']),
+        name: text(row['name']),
+        createdAt: String(row['created_at']),
+        seenAt: String(row['seen_at']),
+      };
+    },
+    rememberAccount(actorId, email, name, at) {
+      run(upsertAccount, actorId, email, name, at, at);
+    },
+    sessionActor(key, nowMs) {
+      const row = selectSession.get(key, nowMs) as Record<string, unknown> | undefined;
+      return row === undefined ? null : String(row['actor_id']);
+    },
+    openSession(key, actorId, at, expiresAtMs) {
+      run(insertSession, key, actorId, at, expiresAtMs);
+    },
+    endSession(key) {
+      run(deleteSession, key);
+    },
+    endSessions(actorId) {
+      run(deleteSessionsOf, actorId);
+    },
+    pruneSessions(nowMs) {
+      return Number(run(deleteExpired, nowMs).changes);
     },
     takeLock(holder, at, nowMs, staleMs) {
       const changed = Number(takeLock.run(holder, at, nowMs, nowMs - staleMs).changes) > 0;

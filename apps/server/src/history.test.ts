@@ -315,6 +315,12 @@ describe('history is read-only', () => {
         expect(res.status, `${method} on history`).toBe(405);
       }
 
+      // ❗The behavioural half of "no route accepts a command back", on the project route itself.
+      // S3 taught the API to answer POST somewhere, so the refusal here is worth measuring rather
+      // than inferring from the absence of a branch.
+      const posted = await fetch(`${url}/api/projects/${song.projectId}`, { method: 'POST', headers: auth });
+      expect(posted.status).toBe(405);
+
       // The id is validated on this route too — it reaches the same `isProjectId` as the others.
       expect((await fetch(`${url}/api/projects/..%2Fetc/history`, { headers: auth })).status).toBe(400);
     } finally {
@@ -331,6 +337,21 @@ describe('history is read-only', () => {
     const historyBlock = /match\[2\] === '\/history'[\s\S]*?\n    \}/.exec(http);
     expect(historyBlock, 'the history branch is no longer recognisable').not.toBeNull();
     expect(historyBlock![0], 'history must refuse everything but GET').toContain("req.method !== 'GET'");
-    expect(http, 'nothing may POST a command into the authority').not.toMatch(/'POST'/);
+    /**
+     * ❗**Scoped to the project routes, and the narrowing is a change of claim rather than a
+     * loosening under pressure.** This read `expect(http).not.toMatch(/'POST'/)` over the whole
+     * file — correct for as long as no route anywhere took a POST, and it failed the day S3 added
+     * `/api/signin`, which is a credential exchange and reaches no authority at all. The sentence
+     * this test is named for was always about `/api/projects`; the scan was simply wider than the
+     * sentence, so it is the scan that moves.
+     */
+    const projects = http.slice(http.indexOf('const match = '));
+    expect(projects.length, 'the project routes were not found').toBeGreaterThan(2_000);
+    expect(projects, 'nothing under /api/projects may POST a command into the authority').not.toMatch(
+      /'POST'/,
+    );
+    // ❗And the control, because a slice that found nothing would also match nothing: the region has
+    // to be the one that handles a project id.
+    expect(projects).toContain('isProjectId');
   });
 });

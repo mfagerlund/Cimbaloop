@@ -1,0 +1,198 @@
+/**
+ * Being somebody the server remembers — S3's client half.
+ *
+ * `identity.ts` is the anonymous tier and stays exactly as it was: a 128-bit secret in
+ * `sessionStorage`, per tab, collecting nothing. This is the second tier, and the whole of it is
+ * that **a Google credential is spent once for a session secret of ours**, which then goes in the
+ * same slot the anonymous secret already uses. Nothing downstream learns that there are two tiers —
+ * the socket sends `auth.actor`, `httpStore` sends `x-cimbaloop-actor`, and the server tells the two
+ * formats apart by shape (`apps/server/src/session.ts`).
+ *
+ * ## `localStorage` here, `sessionStorage` there, and the reversal is the point
+ *
+ * `identity.ts` argues for `sessionStorage` on two grounds: an identity that outlives the tab is a
+ * tracking key nobody asked for, and two tabs sharing one would have let *one* person prove "two
+ * people are in the room". Both arguments are about an identity the user did not ask for. A sign-in
+ * is the opposite: it is a durable identity, requested explicitly, and the answer to "am I the same
+ * person in this other tab" is **yes**. So it goes in `localStorage`, and the anonymous secret does
+ * not move.
+ *
+ * ❗**The test-honesty caveat therefore transfers rather than disappearing.** Two tabs of one browser
+ * now genuinely share a signed-in actor, so R4's outstanding signoff box — two accounts sharing a
+ * private project — cannot be answered by opening a second tab, or a second browser, or a second
+ * machine. It needs a second **Google account**. That is a stronger requirement than the one
+ * `config.ts` was caught by, not a weaker one.
+ *
+ * ❗**Keyed by server origin**, like the anonymous secret and for the same reason: a credential is
+ * only meaningful to the server that issued it, and carrying one to a second operator would hand
+ * them a stable key for this browser.
+ *
+ * ## What this module deliberately does not do
+ *
+ * It does not decode the Google token, and it does not read a name or an email out of it. Everything
+ * shown on screen comes back from `/api/signin` or `/api/me` — i.e. from claims the **server**
+ * verified. A client that read its own token would be displaying an unverified assertion, which is
+ * the same mistake as the pre-R4 client asserting its own `actorId`: it would look right in every
+ * ordinary case and be evidence about nothing.
+ */
+import { ACTOR_HEADER } from './httpStore.ts';
+import { actorSecret } from './identity.ts';
+
+/** What a session secret looks like. Must agree with the server's `SESSION_SECRET`. */
+export const SESSION_PATTERN = /^cs1\.[0-9a-f]{32}$/;
+
+const keyFor = (origin: string): string => `cimbaloop.session.${origin}`;
+
+/**
+ * The session secret this browser holds for one server, or `null`.
+ *
+ * ❗**Shape-checked on the way out.** Storage is writable by anything on this origin and survives
+ * across deployments, so a value that is not a session secret has to read as "not signed in" rather
+ * than be presented to the server — where it would be told apart from an anonymous secret by shape
+ * and, failing both, refuse the whole handshake.
+ */
+export function heldSession(origin: string, storage?: Storage): string | null {
+  try {
+    const held = (storage ?? globalThis.localStorage)?.getItem(keyFor(origin));
+    return held !== null && held !== undefined && SESSION_PATTERN.test(held) ? held : null;
+  } catch {
+    // A private window can still collaborate; it just cannot stay signed in across a reload.
+    return null;
+  }
+}
+
+function remember(origin: string, secret: string | null, storage?: Storage): void {
+  try {
+    const store = storage ?? globalThis.localStorage;
+    if (secret === null) store?.removeItem(keyFor(origin));
+    else store?.setItem(keyFor(origin), secret);
+  } catch {
+    /* as above — the sign-in still works for this page, it just does not survive a reload */
+  }
+}
+
+/**
+ * 🛑 **The single reading of "what do I present to this server", and every door must use it.**
+ *
+ * Before S3 there were four call sites reading `actorSecret(url)` directly. Leaving any one of them
+ * unchanged would not be an error anywhere: that door would simply act as a *different, anonymous
+ * person* — so a signed-in user would own songs over the socket and see an empty shelf over HTTP,
+ * with no failure to report. Deriving "who am I" twice is the shape this repo has already been
+ * caught by in `tieCells` and in the shelf-versus-room checkpoint, and this is that shape with
+ * ownership underneath it. `signin.test.ts` scans for a bare `actorSecret(` outside this file.
+ */
+export function credential(origin: string, storage?: Storage): string {
+  return heldSession(origin, storage) ?? actorSecret(origin);
+}
+
+/** What the server says about the caller. `signIn` is the client id, or `null` for no sign-in here. */
+export interface Me {
+  actorId: string | null;
+  signIn: string | null;
+  account: { actorId: string; name: string | null; email: string | null } | null;
+}
+
+const headers = (token: string | undefined, actor: string | undefined): Record<string, string> => ({
+  'content-type': 'application/json',
+  ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+  ...(actor === undefined ? {} : { [ACTOR_HEADER]: actor }),
+});
+
+export interface ServerAddress {
+  url: string;
+  token?: string | undefined;
+}
+
+/**
+ * Who the server thinks we are, and whether it offers sign-in at all.
+ *
+ * ❗**One round trip answering both questions.** The button cannot be drawn without the client id,
+ * and a held session that has lapsed has to read as *signed out* rather than as an error — so a
+ * client that asked those separately would have a state where it draws a signed-in name against a
+ * credential the server has already forgotten.
+ */
+export async function whoAmI({ url, token }: ServerAddress): Promise<Me | null> {
+  try {
+    const res = await fetch(`${url}/api/me`, { headers: headers(token, credential(url)) });
+    if (!res.ok) return null;
+    return (await res.json()) as Me;
+  } catch {
+    // Offline, or no server. Not an error to report: the editor works without one.
+    return null;
+  }
+}
+
+export type SignInResult =
+  | { ok: true; me: Me }
+  | { ok: false; why: 'refused' | 'unavailable' | 'offline' };
+
+/**
+ * Spend a Google credential.
+ *
+ * ❗**The three failures are kept apart because the app answers them differently**: `refused` is
+ * something to say out loud, `unavailable` means this server has no sign-in and the button should
+ * not have been there, and `offline` is the ordinary no-server case that is not worth a banner. The
+ * server deliberately does not say *which* check refused a token — see `signinRoute` — so there is
+ * nothing finer to pass on here.
+ */
+export async function signIn(
+  { url, token }: ServerAddress,
+  googleCredential: string,
+  storage?: Storage,
+): Promise<SignInResult> {
+  let res: Response;
+  try {
+    res = await fetch(`${url}/api/signin`, {
+      method: 'POST',
+      headers: headers(token, undefined),
+      body: JSON.stringify({ credential: googleCredential }),
+    });
+  } catch {
+    return { ok: false, why: 'offline' };
+  }
+  if (res.status === 501) return { ok: false, why: 'unavailable' };
+  if (!res.ok) return { ok: false, why: 'refused' };
+
+  const body = (await res.json()) as {
+    actorId: string;
+    secret: string;
+    name: string | null;
+    email: string | null;
+  };
+  if (!SESSION_PATTERN.test(body.secret)) return { ok: false, why: 'refused' };
+  remember(url, body.secret, storage);
+  return {
+    ok: true,
+    me: {
+      actorId: body.actorId,
+      signIn: null,
+      account: { actorId: body.actorId, name: body.name, email: body.email },
+    },
+  };
+}
+
+/**
+ * Stop being signed in.
+ *
+ * ❗**The local secret is forgotten whether or not the request lands**, and the order is deliberate:
+ * a sign-out that failed because the network is down must still sign you out *here*. The server-side
+ * session then expires on its own. The opposite order — keep the credential until the server agrees
+ * — leaves somebody on a shared machine still signed in because a request timed out, which is the
+ * one situation the button exists for.
+ */
+export async function signOut(
+  { url, token }: ServerAddress,
+  opts: { everywhere?: boolean; storage?: Storage } = {},
+): Promise<void> {
+  const held = heldSession(url, opts.storage);
+  remember(url, null, opts.storage);
+  if (held === null) return;
+  try {
+    await fetch(`${url}/api/signout${opts.everywhere === true ? '?everywhere' : ''}`, {
+      method: 'POST',
+      headers: headers(token, held),
+    });
+  } catch {
+    /* see above: local first, and the session expires on its own */
+  }
+}

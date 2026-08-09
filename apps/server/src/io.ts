@@ -41,7 +41,8 @@
 import type { Server as HttpServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
 import { type Action, OPEN_ACCESS, may, roleOf } from './access.ts';
-import { deriveActor, sameActor } from './actor.ts';
+import { sameActor } from './actor.ts';
+import { actorFrom, isSessionSecret } from './session.ts';
 import type { ProjectId } from './core.ts';
 import type { Db } from './db.ts';
 import { REMEMBER_MS, RoomFailed, type Rooms } from './room.ts';
@@ -65,6 +66,16 @@ export interface IoOptions {
   checkpointMs?: number;
   /** Overrides `TAIL_LIMIT`. A knob because the right value depends on batch size, not on taste. */
   tailLimit?: number;
+  /**
+   * Epoch milliseconds, for session expiry.
+   *
+   * ❗**Injected here because `http.ts` injects it, and the two doors have to agree.** Written with a
+   * bare `Date.now()` this read the wall clock while the API read the injected one — harmless in
+   * production, where they are the same function, and exactly the "one fact derived twice" shape
+   * that has already put two surfaces in this repo into honest disagreement. Found by a test that
+   * expired a session and watched the socket let it in.
+   */
+  nowMs?: () => number;
 }
 
 interface Joined {
@@ -82,11 +93,29 @@ interface Who {
   actorId: string;
 }
 
-export function attachIo(http: HttpServer, opts: IoOptions): Server {
+/**
+ * What `attachIo` hands back.
+ *
+ * ❗**Two things rather than one, because the HTTP door has to be able to reach the sockets.**
+ * Changing a project's access is an HTTP act and losing a room is a socket consequence, and until
+ * S2.5 nothing joined them: `PUT /access` wrote the row and every connected reader went on receiving
+ * every batch until they happened to disconnect. See `reappraise`.
+ */
+export interface Attached {
+  io: Server;
+  /**
+   * Re-decide who may still be in a room, and remove those who may not. Returns how many were
+   * removed, which is the number the caller can report and a test can assert.
+   */
+  reappraise: (projectId: string) => number;
+}
+
+export function attachIo(http: HttpServer, opts: IoOptions): Attached {
   const { rooms, db, token, origins } = opts;
   const idleMs = opts.idleMs ?? 5 * 60_000;
   const retainMs = opts.retainMs ?? REMEMBER_MS;
   const tailLimit = opts.tailLimit ?? TAIL_LIMIT;
+  const nowMs = opts.nowMs ?? (() => Date.now());
 
   const io = new Server(http, {
     cors: { origin: origins === '*' ? true : [...origins], credentials: true },
@@ -116,9 +145,23 @@ export function attachIo(http: HttpServer, opts: IoOptions): Server {
    */
   io.use((socket, next) => {
     const offered = (socket.handshake.auth as { actor?: unknown } | undefined)?.actor;
-    const actorId = deriveActor(offered);
+    // ❗Anonymous secret or session secret, told apart by shape — `session.ts`. Still synchronous,
+    // which is the property that file exists to protect: the Google exchange happens once, at a
+    // route, and never here.
+    const actorId = actorFrom(db, offered, nowMs());
     if (actorId === null) {
-      next(new Error(offered === undefined ? 'this server needs an identity' : 'that is not an actor secret'));
+      next(
+        new Error(
+          offered === undefined
+            ? 'this server needs an identity'
+            : // ❗A session secret that is well-formed but unknown is a *lapsed sign-in*, not junk, and
+              // the client acts on the difference: it drops back to anonymous and offers the button
+              // again rather than reporting a broken connection.
+              isSessionSecret(offered)
+              ? 'that sign-in has expired'
+              : 'that is not an actor secret',
+        ),
+      );
       return;
     }
     (socket.data as Who).actorId = actorId;
@@ -157,6 +200,58 @@ export function attachIo(http: HttpServer, opts: IoOptions): Server {
     socket.leave(at.projectId);
     rooms.left(at.projectId, Date.now());
     announce(at.projectId);
+  };
+
+  /**
+   * 🛑 **Live membership invalidation — `SONG-MANAGEMENT.md` §A2, and without it the private toggle
+   * is a label.**
+   *
+   * `allowed` is re-read per command, so a revoked actor stops *writing* immediately. Reading was
+   * never checked at all after the join: `join` puts the socket in a Socket.IO room and every batch
+   * goes to that room, so a revoked viewer — or **everybody**, the moment a project goes private —
+   * kept receiving the music until they closed the tab. Checking outgoing commands revokes writing;
+   * reading is the thing "make this private" is actually about.
+   *
+   * ❗**The membership is read from the adapter, not from `where`.** `where` is a `WeakMap` and
+   * deliberately so — a socket's room is a fact about the socket and should die with it — which
+   * leaves it unenumerable. Socket.IO's own room set is the authority on who is subscribed anyway,
+   * and it is the same set `io.to(projectId).emit` will use, so this asks the question in the terms
+   * the broadcast answers it.
+   *
+   * ❗**The set is copied before it is walked, and the reason is narrower than it first looks.** `part`
+   * calls `socket.leave`, which mutates the very set being iterated. The obvious claim — "so removing
+   * two of three readers would skip one" — is **false, and was measured**: a `Set` iterator visits
+   * insertion order and deleting the element it is standing on does not skip the next, so the
+   * three-guest test passes with the copy removed. What the copy actually guards is the adapter
+   * *replacing or dropping* the room's set as it empties, which is its internal business and not a
+   * documented contract. Kept for that, described as that — a defensive copy justified by a mechanism
+   * that does not exist is worse than none, because the next reader trusts the sentence.
+   *
+   * ❗**Told, then removed.** A client dropped from a room with no word is one that thinks it is
+   * still live: `transport.ts` only rejoins on a *reconnection*, so a silent removal leaves a browser
+   * with a healthy socket, a stale document and no reason to ask. The `evicted` event is what makes
+   * the loss visible, and `session.ts` turns it into a refusal the room chip can draw.
+   */
+  const reappraise = (projectId: string): number => {
+    const subscribed = io.sockets.adapter.rooms.get(projectId);
+    if (subscribed === undefined) return 0;
+    const access = db.access(projectId) ?? OPEN_ACCESS;
+    let removed = 0;
+    for (const id of [...subscribed]) {
+      const socket = io.sockets.sockets.get(id);
+      if (socket === undefined) continue;
+      // ❗Read off `socket.data` rather than through `whoIs`, whose contract is to throw. This runs
+      // *after* the access change has been committed and answered, so a throw here would be a
+      // rejected promise for work that already succeeded. A socket with no identity cannot be in a
+      // room — `join` asks `whoIs` first — and if one ever were, the safe reading of "I do not know
+      // who this is" on a project whose access just tightened is to remove it.
+      const actorId = (socket.data as Partial<Who>).actorId ?? null;
+      if (actorId !== null && may(roleOf(actorId, access), 'read')) continue;
+      socket.emit('evicted', { projectId, error: 'this song is no longer shared with you' });
+      part(socket);
+      removed++;
+    }
+    return removed;
   };
 
   io.on('connection', (socket) => {
@@ -322,5 +417,5 @@ export function attachIo(http: HttpServer, opts: IoOptions): Server {
     clearInterval(checkpoint);
   });
 
-  return io;
+  return { io, reappraise };
 }

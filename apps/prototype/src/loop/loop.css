@@ -8,6 +8,10 @@
 :root {
   color-scheme: dark;
 
+  /* `.shell`'s 1.2rem padding + the top bar's own height + the 0.9rem gap below it. Where a full-bleed
+     page begins — see `.modal__scrim--page`, which explains why being a little wrong is survivable. */
+  --top-bar-h: 3.5rem;
+
   --ground: #0e100e;
   --panel: #171a16;
   --panel-lift: #1f231d;
@@ -144,11 +148,103 @@ button {
   display: flex;
   align-items: center;
   gap: 0.7rem;
+  /**
+   * ❗**Above the page overlays, which is what lets `--top-bar-h` be an estimate.** A full-bleed page
+   * at `/`, `/about` or `/how` is `position: fixed` and cannot be laid out relative to a flex sibling,
+   * so its top offset is a number. Lifting the real header over it means a wrong number costs a few
+   * pixels of the page's own title bar and never the way home — the failure that mattered.
+   */
+  position: relative;
+  z-index: 21;
 }
 
-.top__bar h1 {
-  font: 600 1.15rem/1.2 var(--mono);
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.18rem;
+  font: 600 1.35rem/1 var(--mono);
   margin: 0;
+}
+
+/**
+ * ❗**The three questions somebody asks before they start, at the far end of the header.** About and
+ * *how it works* were ⓘ buttons beside the sound browser — findable only by somebody already deep in
+ * the editor, which is the wrong half of the session — and privacy had no route in from the app at
+ * all, which is a problem when Google requires it reachable from the home page.
+ *
+ * Dimmed and small on purpose: these are the standing furniture of the site, and they must not
+ * compete with the room chip, which is the one thing in this bar that changes while you work.
+ */
+.top__nav {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  font: 0.72rem var(--mono);
+}
+
+.top__link {
+  color: var(--ink-faint);
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+  padding-bottom: 1px;
+}
+
+.top__link:hover {
+  color: var(--ink);
+  border-bottom-color: var(--line-strong);
+}
+
+/* ❗Not dimmed: it is the only way back online, and it appears exactly when the app is in a state the
+   person did not intend to stay in. Same shape as its neighbours so the row still reads as one bar. */
+.top__link--act {
+  color: var(--lit);
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  padding: 0.1rem 0.4rem;
+  background: var(--panel-lift);
+  font: 0.72rem var(--mono);
+  cursor: pointer;
+}
+
+.top__link:focus-visible {
+  outline: 2px solid var(--lit);
+  outline-offset: 2px;
+}
+
+/* ❗The mark is a real `<a href="/">` now — the way home, which the app did not have. It inherits
+   rather than taking link colour: it is the wordmark, and painting it blue would make the one piece
+   of permanent branding look like body text somebody linked by accident. The affordance is carried by
+   the hover and the pointer, which is the convention every logo on the web already uses. */
+.brand__home {
+  display: flex;
+  align-items: center;
+  gap: 0.18rem;
+  color: inherit;
+  text-decoration: none;
+  border-radius: 0.35rem;
+  padding: 0.1rem 0.3rem 0.1rem 0.1rem;
+  margin-left: -0.1rem;
+}
+
+.brand__home:hover {
+  background: var(--panel-lift);
+}
+
+/* Keyboard focus has to be visible on the first control in the tab order, or the one route home is
+   the one nobody without a mouse can find. */
+.brand__home:focus-visible {
+  outline: 2px solid var(--lit);
+  outline-offset: 1px;
+}
+
+/* The source is deliberately much larger than its drawn size so the hammered bell and sequencer
+   rim stay crisp. The lowercase word can be larger without making the top bar any taller. */
+.brand__mark {
+  flex: none;
+  width: 2.2rem;
+  height: 2.2rem;
+  margin: -0.4rem 0 -0.4rem -0.28rem;
+  object-fit: contain;
 }
 
 /* ── transport ──────────────────────────────────────────────────────────────────────────── */
@@ -1384,6 +1480,18 @@ kbd {
 
 .chip:hover {
   border-color: var(--lit);
+}
+
+/* ❗The song chip is an `<a href="/">` — the second way home, beside the brand mark. A chip is a
+   compact readout and an underline inside one is noise, so the border and the hover carry it, exactly
+   as they do for every chip that is still a button. */
+a.chip {
+  text-decoration: none;
+}
+
+a.chip:focus-visible {
+  outline: 2px solid var(--lit);
+  outline-offset: 1px;
 }
 
 /* Lit when the value is not the row's default — a matched spread, a span or a nudge. The colour is
@@ -2719,6 +2827,59 @@ kbd {
 }
 
 /**
+ * ❗**The shelf is a destination, so it is drawn as one** — `/` is home, and `Modal`'s `page` prop is
+ * where the behavioural half of that lives (no scrim dismissal, no `aria-modal`).
+ *
+ * The visual half is this: no dim, no shadow, no rounded card floating over the work. It starts below
+ * the header rather than over it, because the header is what says where you are — covering it with a
+ * full-bleed panel is how "I am lost" happens in the first place, and this whole change is the answer
+ * to *there is no way home*. What is behind stays visible at the edges and stays **audible**, which is
+ * P1: browsing your songs is not a reason for the music to stop.
+ */
+.modal__scrim--page {
+  background: var(--ground);
+  align-items: stretch;
+  /**
+   * ❗**The header's height, and the page starts under it rather than over it** — the header is what
+   * says where you are, and covering it is how "I am lost" happens, which this whole change exists to
+   * answer. `--top-bar-h` is an estimate of a flex row's height and it is *allowed* to be slightly
+   * wrong: `.top__bar` below is lifted above this scrim's stacking order, so an error moves the page's
+   * own title bar a few pixels and never hides the way home.
+   */
+  padding: var(--top-bar-h) 0 0;
+}
+
+/**
+ * ❗**`.modal.modal--page`, and the doubled class is load-bearing.** `.modal--wide` is declared
+ * *below* this rule and sets `width: 64rem`, so at equal specificity it won — and About, which asks
+ * for both, rendered as a 64rem strip of full-height borderless panel with the editor showing down
+ * both sides. Reported as "broken css", and it was: two modifiers of the same class disagreeing about
+ * one property, resolved by source order, which is the one thing about a stylesheet nobody reads.
+ */
+.modal.modal--page {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: none;
+}
+
+/* Give the prose and the list a real measure rather than letting a name run the full width of a wide
+   monitor with its date a metre away. `--wide` turns this into two columns; see below. */
+.modal.modal--page > .modal__title,
+.modal.modal--page > .modal__body {
+  width: min(72rem, 100%);
+  margin: 0 auto;
+}
+
+.modal.modal--page > .modal__body {
+  padding-bottom: 3rem;
+}
+
+/**
  * ❗**Wider is only an improvement together with columns**, and the reason is written two rules
  * down: a paragraph set to the full width of a 40rem box is one nobody finishes, so `.modal__body p`
  * caps the measure and spends the rest as margin. Widening the box alone would spend it as *line
@@ -2747,6 +2908,30 @@ kbd {
 
 .modal--wide .modal__flow h3 {
   break-after: avoid;
+}
+
+/* The same visual spelling as the page title. It spans both prose columns so the manual and about
+   page open with one quiet identity rather than dropping the mark into only whichever column
+   happens to balance first. */
+.modal__brand {
+  column-span: all;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  min-height: 5.1rem;
+  margin: 0 -0.2rem 0.25rem;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  font: 600 1.7rem/1 var(--mono);
+}
+
+.modal__brand-mark {
+  flex: none;
+  width: 4.8rem;
+  height: 4.8rem;
+  margin: -0.75rem 0 -0.75rem -0.8rem;
+  object-fit: contain;
 }
 
 .modal__title {
@@ -2920,16 +3105,27 @@ kbd {
   font: 0.85rem var(--mono);
   text-align: left;
   cursor: pointer;
+  /* It is an `<a>` now — see `Library.tsx`. Underlining a whole three-column row would draw a rule
+     across the list; the hover lift is the affordance, as it was when this was a button. */
+  text-decoration: none;
 }
 
-.lib__open:hover:not(:disabled) {
+.lib__open:hover:not(:disabled):not(.lib__open--here) {
   background: var(--panel-lift);
   border-color: var(--line);
 }
 
-/* ❗The open song's row is disabled — there is nothing to open — so it needs to say so rather than
-   looking like a button that stopped working. The default cursor is half the message. */
-.lib__open:disabled {
+.lib__open:focus-visible {
+  outline: 2px solid var(--lit);
+  outline-offset: -1px;
+}
+
+/* ❗The open song's row has nothing to open, so it needs to say so rather than looking like a control
+   that stopped working. The default cursor is half the message. It is a `<span>` rather than a
+   disabled anchor — there is no `disabled` on `<a>` — so both selectors are kept: `:disabled` for
+   any button that still uses this class, and the modifier for the row that is a span. */
+.lib__open:disabled,
+.lib__open--here {
   cursor: default;
   opacity: 0.75;
 }
@@ -2958,6 +3154,26 @@ kbd {
   color: var(--lit);
   text-transform: uppercase;
   letter-spacing: 0.06em;
+}
+
+/* How many songs are under a heading — §B2's grouping. Quiet, because the heading is the thing being
+   read and the number is what makes it worth scanning past. */
+.lib__count {
+  color: var(--ink-faint);
+  font-weight: 400;
+}
+
+/* ❗What a role adds to a row, and only when it adds something — `rowNote`. Deliberately *not* the
+   same colour as `.lib__here`: that says which song you are looking at, this says what you may do
+   with one, and two facts in one colour is one fact nobody reads. */
+.lib__note {
+  flex: none;
+  padding: 0.1rem 0.35rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--ink-dim);
+  font: 0.68rem var(--mono);
+  white-space: nowrap;
 }
 
 .lib__b {
@@ -3119,6 +3335,70 @@ kbd {
   margin: 0.4rem 0;
   color: var(--bad);
   font-size: 0.8rem;
+}
+
+/* ── who can reach this song — `Access.tsx` ──────────────────────────────────────────────────
+ *
+ * ❗**It borrows `.lib__*` for the list, the tools row and the refusal line**, rather than growing a
+ * parallel set of names for the same look. Two vocabularies for one panel shape is two things to
+ * keep in step, and the one that drifts is whichever gets edited second. What is its own here is
+ * what only this panel says: what you are on this project, and what a press is about to cost.
+ */
+.acc__you {
+  margin: 0.6rem 0 0.2rem;
+  color: var(--ink);
+  font-size: 0.85rem;
+}
+
+.panel__h {
+  margin: 1rem 0 0.3rem;
+  color: var(--ink-dim);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+/* ❗**`--lit`, not `--bad`, and the distinction is the sentence's meaning.** Nothing has gone wrong
+   and nothing is being refused: this is the consequence of a press that has not happened yet. Red
+   here would read as a failure to be fixed rather than a cost to be weighed, and this panel already
+   uses `.hist__bad` for the case where the server actually said no. */
+.acc__warn {
+  margin: 0.3rem 0;
+  color: var(--lit);
+  font-size: 0.8rem;
+}
+
+/* The same tag the log gives a person, so one actor looks like one actor on both surfaces. */
+.acc__who {
+  flex: none;
+  width: 9.5rem;
+  color: hsl(var(--actor-hue) 65% 68%);
+  text-align: center;
+  border-radius: 4px;
+  background: hsl(var(--actor-hue) 60% 50% / 0.14);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.acc__role {
+  flex: none;
+  padding: 0.15rem 0.3rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.78rem;
+}
+
+/* Declined while a change is in flight — a second press would send a second change against a state
+   that is already moving. Greyed rather than removed, per the `:disabled` rule. */
+.acc__role:disabled {
+  border-color: var(--line);
+  color: var(--ink-faint);
+  cursor: default;
 }
 
 /* ── zen ────────────────────────────────────────────────────────────────────────────────────
@@ -3287,6 +3567,7 @@ kbd {
 
 .room__leave,
 .room__log,
+.room__access,
 .room__sync,
 .room__copy {
   height: 1.25rem;
@@ -3301,6 +3582,7 @@ kbd {
 
 .room__leave:hover,
 .room__log:hover,
+.room__access:hover,
 .room__sync:hover,
 .room__copy:hover {
   border-color: var(--lit);
@@ -3316,6 +3598,70 @@ kbd {
  */
 .room__sync:disabled,
 .room__sync:disabled:hover {
+  border-color: var(--line);
+  color: var(--ink-faint);
+  cursor: default;
+}
+
+/**
+ * The account chip — S3's `SignIn.tsx`.
+ *
+ * ❗**The button inside `.account__button` is Google's, not ours.** The library renders its own markup
+ * into that node and it cannot be restyled without breaking Google's branding rules, so this styles
+ * only the space around it. The signed-in half *is* ours and matches `.room`'s chips deliberately:
+ * "who is here" and "who am I" are one readout at two scales and should not look like two features.
+ */
+.account {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.account__button {
+  display: inline-flex;
+  align-items: center;
+  /* Google's button is 32px at `size: medium`; reserving the height stops the transport row jumping
+     when the third-party script finally lands. */
+  min-height: 32px;
+}
+
+.account__who {
+  color: var(--ink-dim);
+  font: 11px/1 var(--sans);
+  max-width: 11rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account__why {
+  /* `--bad`, this stylesheet's error colour. A `var(--warn, …)` fallback was the first spelling and
+     `css.test.ts` refused it: an undeclared property with a fallback still reads as a token that
+     exists, which is exactly the misreading the guard is there to stop. */
+  color: var(--bad);
+  font: 11px/1 var(--sans);
+}
+
+.account__out {
+  height: 1.25rem;
+  padding: 0 0.35rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  background: var(--panel-lift);
+  color: var(--ink-dim);
+  font: 11px/1 var(--sans);
+  cursor: pointer;
+}
+
+.account__out:hover {
+  border-color: var(--lit);
+  color: var(--ink);
+}
+
+/* Disabled while a sign-in is in flight. Same rule as `.room__sync`: `:hover` still matches a
+   disabled element, so the hover has to be undone or it lights up and does nothing. */
+.account__out:disabled,
+.account__out:disabled:hover {
   border-color: var(--line);
   color: var(--ink-faint);
   cursor: default;

@@ -54,6 +54,17 @@ export interface CollaborationTransport {
   /** Presence, and nothing durable — invariant 10. A count, not a roster. */
   onPeers(fn: (count: number) => void): Unsubscribe;
   /**
+   * 🛑 **The room has been taken away** — the song went private, or this actor's grant was revoked,
+   * while the socket was open. `SONG-MANAGEMENT.md` §A2.
+   *
+   * ❗**A push, and there is no polling alternative that would do.** The socket stays connected: the
+   * server drops it out of the Socket.IO room and the batches simply stop, which is indistinguishable
+   * from a room where nobody is editing. Without this event a browser sits on a healthy connection
+   * with a document that has silently stopped being the one everybody else is looking at — and would
+   * go on offering edits, which the server refuses one at a time with no explanation of the pattern.
+   */
+  onEviction(fn: (why: { projectId: string; error: string }) => void): Unsubscribe;
+  /**
    * One clock round trip — `sync.ts`.
    *
    * ❗**Needs no room, and deliberately so.** A clock is not project state: it is the same clock
@@ -195,6 +206,17 @@ export function socketTransport(opts: TransportOptions): CollaborationTransport 
     },
     onPeers(fn) {
       return on<{ count: number }>('peers', (p) => fn(p.count));
+    },
+    onEviction(fn) {
+      // ❗Shaped, not trusted, and the fallback is a sentence rather than the empty string: this is
+      // the one message on this surface whose absence would leave a room chip saying nothing at all
+      // about why it stopped working.
+      return on<{ projectId?: unknown; error?: unknown }>('evicted', (why) =>
+        fn({
+          projectId: typeof why?.projectId === 'string' ? why.projectId : '',
+          error: typeof why?.error === 'string' ? why.error : 'this song is no longer shared with you',
+        }),
+      );
     },
     async sample() {
       // ❗`Date.now()` on both ends, not `performance.now()`. The offset this produces is applied to

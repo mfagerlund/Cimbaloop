@@ -20,7 +20,7 @@
  * comment describing `.hits__b:disabled`; `library.test.ts` matched the prose above the effect it
  * was policing). Every assertion below reads `POLICY`, never `RAW`.
  */
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -155,6 +155,25 @@ describe('what it claims about the database is what the schema holds', () => {
     'server_lock.holder',
     'server_lock.acquired_at',
     'server_lock.beat_at',
+    // S3. ❗These five are the *only* personal columns in the schema, and the policy's "Signing in"
+    // section is where each is accounted for. Adding them was a governed act: the page previously
+    // said "there is no table of people", which this made false, and the sentence was rewritten
+    // before the columns were allowed through here rather than afterwards.
+    'account.actor_id',
+    'account.email',
+    'account.name',
+    'account.created_at',
+    'account.seen_at',
+    // S3, the session half. ❗**Nothing here is personal and it still had to be declared**, which is
+    // the allow-list working as intended rather than an inconvenience: the policy's sentence is
+    // "that is the whole database", so a fourth table makes it false whatever the table contains.
+    // `session.key` is a hash of a random number the browser holds — the number itself is never
+    // sent to this table, so a stolen copy of the file is a set of records rather than a set of
+    // working credentials.
+    'session.key',
+    'session.actor_id',
+    'session.created_at',
+    'session.expires_at',
   ]);
 
   it('parsed a real schema, not an empty match', () => {
@@ -171,11 +190,29 @@ describe('what it claims about the database is what the schema holds', () => {
     expect(columns().filter((c) => !KNOWN.has(c))).toEqual([]);
   });
 
-  it('no column name suggests a person, as a second and independent read', () => {
-    // Belt and braces, and cheap: the allow-list above could be updated carelessly along with the
-    // schema, where this fires on the *kind* of thing being added regardless of the list.
-    const personal = /(email|password|phone|avatar|picture|given_name|family_name|full_name|display_name|real_name|address)/i;
-    expect(columns().filter((c) => personal.test(c))).toEqual([]);
+  it('personal columns exist only in the one table the policy accounts for', () => {
+    // ❗**This used to read "no column name suggests a person" and could not survive S3**, because
+    // the product now has accounts on purpose. Deleting it would have been the wrong repair — the
+    // guard's value was never "no personal data", it was "personal data cannot appear somewhere
+    // nobody looked". So it is narrowed rather than dropped: the *kind* check still fires on the
+    // kind, and `account` is the single table permitted to answer it. A `project_head.email` or an
+    // `account`-shaped column smuggled into `project_event` still fails, regardless of whether
+    // somebody remembered to update the allow-list above in the same commit.
+    const personal =
+      /(email|password|phone|avatar|picture|given_name|family_name|full_name|display_name|real_name|address)/i;
+    const offenders = columns().filter((c) => personal.test(c) && !c.startsWith('account.'));
+    expect(offenders).toEqual([]);
+  });
+
+  it('the control: the kind check still recognises a personal column', () => {
+    // ❗Or the narrowing above could have been a regex that matches nothing, which passes just as
+    // quietly. This asserts the predicate itself, since the real schema is now expected to contain
+    // matches and "found none" is no longer evidence that it works.
+    const personal =
+      /(email|password|phone|avatar|picture|given_name|family_name|full_name|display_name|real_name|address)/i;
+    expect(personal.test('project_head.email')).toBe(true);
+    expect(personal.test('project_event.display_name')).toBe(true);
+    expect(columns().filter((c) => personal.test(c))).toContain('account.email');
   });
 });
 
@@ -210,13 +247,37 @@ describe('the sign-in section is marked unbuilt, and must stop being so when it 
    */
   const SIGN_IN = /(accounts\.google\.com|VITE_GOOGLE_CLIENT_ID|google\.accounts\.id|GOOGLE_CLIENT_ID)/;
 
+  /**
+   * ❗**The server half is enumerated, not named — and the first version of this named it.** It read
+   * `['../../../server/src/actor.ts']`, chosen because that was where identity lived when the guard
+   * was written. S3 then put the entire Google verification in a *new* file, `google.ts`, and the
+   * scan looked straight past the one module that is unambiguously sign-in. That is the same shape
+   * as `euclid.ts` hiding two hops beneath a walk that named seven files, and as the door scan that
+   * went green when the files moved out from under it: **a list of inputs is a thing you can leave
+   * one off**, so the directory is the input and the listing is what gets read.
+   */
+  const serverSources = (): { text: string; files: string[] } => {
+    const dir = resolve(here, '../../../server/src');
+    const files = readdirSync(dir).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'));
+    return { text: files.map((f) => readFileSync(resolve(dir, f), 'utf8')).join('\n'), files };
+  };
+
   const clientSources = (): string =>
     ['./App.tsx', './session.ts', './identity.ts', './config.ts', './httpStore.ts']
       .map((f) => read(f))
       .join('\n');
 
+  it('the scan reads the whole server, including files added after it was written', () => {
+    // ❗A scan must assert what it looked at. An enumeration that silently shrinks is a guard that
+    // silently retires, and nothing about its output distinguishes that from a clean pass.
+    const { files } = serverSources();
+    expect(files.length).toBeGreaterThan(8);
+    expect(files).toContain('actor.ts');
+    expect(files).toContain('google.ts');
+  });
+
   it('says so plainly while it is not built', () => {
-    const built = SIGN_IN.test(clientSources()) || SIGN_IN.test(read('../../../server/src/actor.ts'));
+    const built = SIGN_IN.test(clientSources()) || SIGN_IN.test(serverSources().text);
     if (built) {
       expect(POLICY, 'sign-in exists — remove the "Not available yet" flag').not.toMatch(
         /Not available yet/i,
@@ -267,11 +328,24 @@ describe('the sign-in section is marked unbuilt, and must stop being so when it 
 
   it('scopes the "nothing is stored" claims to the signed-out world', () => {
     // ❗**The sentence that would become a lie without anybody editing it.** "No email addresses.
-    // No names." is true today and false the day sign-in ships, and nothing about shipping sign-in
-    // would draw anyone's eye to a paragraph three sections earlier. Scoped, it stays true in both
-    // states — so this asserts the qualifier, not the claim.
-    expect(POLICY).toMatch(/While there is no way to sign in/i);
-    expect(POLICY).toMatch(/While there are no accounts/i);
+    // No names." is false the moment one person signs in, and nothing about shipping sign-in would
+    // draw anyone's eye to a paragraph three sections earlier. So it must never be stated flat.
+    //
+    // ❗**The qualifier used to be temporal and is now conditional**, which is the S3 lesson in one
+    // line. "While there is no way to sign in — which is the case today" was true when written and
+    // decays on its own: it describes a moment, so somebody has to notice the moment passing. "If
+    // you have not signed in" describes a *reader*, and stays exactly as true after sign-in ships
+    // as before it. Same family as the history panel resolving a name from the present and applying
+    // it to the past — prose keyed to "now" is prose with an expiry date nobody diarised.
+    expect(POLICY).toMatch(/If you\s+have not signed in, there is no email address and no name/i);
+    expect(POLICY).toMatch(/If you have not signed in<\/strong>, there is no "delete my data"/i);
+  });
+
+  it('and never states them unconditionally', () => {
+    // ❗The control for the rule above: the scoping is only worth anything if the *unscoped* claim
+    // is absent. A page can carry both, and the flat one is the one a reader quotes back.
+    const flat = /(There are no email addresses|no names here at all|There is no table of people)/i;
+    expect(POLICY).not.toMatch(flat);
   });
 });
 

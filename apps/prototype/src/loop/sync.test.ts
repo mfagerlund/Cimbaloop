@@ -288,6 +288,7 @@ describe('a server that does not answer', () => {
         onEvent: none,
         onRejection: none,
         onPeers: none,
+        onEviction: none,
         join: () => new Promise(() => {}),
         submit: () => Promise.resolve(),
         close: () => {},

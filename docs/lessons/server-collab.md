@@ -1,0 +1,369 @@
+# The relay — collaboration, identity, persistence
+
+Two people, one document, one process. `apps/server/`, `apps/prototype/src/loop/session.ts` and its neighbours.
+
+Moved verbatim out of `CLAUDE.md` on 2026-08-08, where they were costing ~38k tokens a turn.
+**Nothing here is a preference.** Every entry is a failure that was observed, and most of them
+were silent — read the whole file before working in the area it covers.
+
+- **🛑 TWO TABS IS NOT TWO BROWSERS — THEY SHARE `localStorage`, WHICH WAS THE THING UNDER TEST.**
+  R4's relay was verified in "two browsers" that were two tabs of one Chrome profile: the peer count
+  went to 2, an edit crossed each way, and it proved nothing. The room is the open song's
+  `projectId`; a browser with no song of its own mints a starter beat with a fresh one; two tabs of
+  one profile read the *same* mirror and therefore boot the *same* id. In two genuinely separate
+  browsers each joined its own room, each correctly reported **just you**, and they showed different
+  music — reported within minutes of the first real attempt, and the cheap test could not have failed.
+  **When a test uses one instance to stand in for two, list what that instance is holding in common
+  before believing the result** — here it was the entire input to the thing being tested.
+  Two consequences worth keeping apart:
+  - **The fix is that the address carries the song**, `?song=<projectId>`, kept current by
+    `rememberSong` (`replaceState`, never `pushState` — switching songs is not navigation, and a back
+    button that rejoined every room you had visited is a worse answer to "go back" than none). The
+    shelf is the second route and already worked: with a server configured the library lists the
+    *server's* songs, so opening one is joining its room.
+  - ❗**`config.ts` had documented the false claim in prose** — *"open the same URL in Firefox and
+    Chrome and they are in the same room"* — and `Room.tsx`'s tooltip told people to *"send them this
+    page's address"*. Both were written before the feature existed and both read as descriptions of
+    it. **A docblock is not evidence**, and a tooltip that promises a capability is a spec somebody
+    will hold you to; the tooltip is now a `copy link` button, because an affordance is the only form
+    of that promise that cannot be wrong.
+  Guard: `config.test.ts`, which tests `requestedSong`/`rememberSong` and then scans `App.tsx` for the
+  two lines that connect them — the room seeded from the address, and the refusal to adopt a room that
+  is not this browser's own song (`save` writes under `mine.projectId`, so adopting into a room
+  somebody sent you writes a *different* project and rejoins the same empty one: a retry loop that
+  publishes your song as a side effect and never reports that the link points at nothing). Both
+  negative controls run, and the first one's regex was tightened after its control showed it matching
+  across lines.
+
+- **🛑 A FAILURE THE APP ANSWERS BY ITSELF MUST NOT ALSO BE REPORTED, AND `setError` ONLY EVER SETS.**
+  R4's first boot against a server: the browser holds a song the server has never seen, joins, is told
+  `missing`, writes the project, rejoins, and is live — two round trips, no user involvement, and
+  `session.ts` says so in as many words (*"`'missing'` is not an error to show; it is a question with
+  an obvious answer"*). `App` implemented that answer *and* pushed `collab.error` into the shared
+  banner in a one-line effect, so a completely healthy first boot came up with a red **no such
+  project** over it. The banner is one `useState` shared by the library, autosave, imports and the
+  Strudel log, so nothing clears it on recovery and nothing could: clearing it wholesale when
+  `collab.error` goes null would wipe an unrelated message. The fix is at the source — do not report
+  the one fault that has a recovery path, and keep reporting `unreadable`, which retrying cannot fix.
+  Three things worth carrying:
+  - **The suite could not see it.** The recovery works, the document is right, the socket is live, the
+    chip reads `just you`. Every assertion anyone would write about this path passes. It took opening
+    the page — the first time the React layer had ever run — and it was the *only* defect that first
+    run found, which is roughly the exchange rate this codebase keeps getting between a green suite
+    and a browser.
+  - **A write-only reporter needs a condition, not a clear.** Anything that pushes a transient
+    upstream failure into a persistent surface has to decide *at the push* whether the failure is
+    terminal, because by the time it is not, the message is somebody else's to erase.
+  - **The chip and the banner disagreed, and the banner was the liar.** Two surfaces derived from the
+    same session state at different moments — the `tieCells` lesson again, one layer out: the chip
+    reads the *current* status, the banner remembers a past one.
+  Guard: `library.test.ts`, "a project that does not exist yet is not reported as an error", a source
+  scan on a **comment-stripped** copy (the prose above the effect names every token it looks for), and
+  its negative control was run.
+
+- **🛑 A CROSS-ORIGIN FETCH CARRYING A CUSTOM HEADER IS REFUSED BEFORE IT IS SENT, AND NODE'S `fetch`
+  CANNOT SEE IT.** Reported from a running browser as *"the server is not answering — this song is
+  still saved in this browser (TypeError: NetworkError…)"*, against a relay answering every one of
+  those requests with a 200. `httpStore` sends `x-cimbaloop-actor` on **every** request; a custom
+  header makes the request **preflighted**, and `http.ts`'s allow list read `'authorization,
+  content-type'` — correct when written, never updated when R4 added the header. So the browser
+  refused each request *before sending it*, `fetch` rejected with a bare `TypeError`, and `httpStore`
+  classified that as `OFFLINE`. Now built from `ACTOR_HEADER`, so the constant and the allowance
+  cannot drift.
+  ❗**The suite was structurally blind, and the reason is the transferable part: every server test
+  drives the API with Node's `fetch`, which does not implement CORS at all.** It sends the header and
+  gets a 200, so the allow list affects no existing assertion — the mechanism only exists in a
+  browser. A same-origin deployment never preflights either, so the *only* configuration that
+  exercises it is a page on one port talking to a relay on another, which is exactly the development
+  setup and exactly what no automated test runs. Same family as `el.value = x` not driving a React
+  input: **a client that is not the real client does not exercise the rules the real client obeys.**
+  ❗**And it read as an environment problem because half the app stayed alive.** WebSockets are *not*
+  subject to CORS, so the socket connected, the room chip was healthy and peers counted correctly
+  while the shelf was dead — the chip-and-banner disagreement again, one layer down, with the
+  transport and the API disagreeing about whether the server exists. Guard: `cors.test.ts` asks the
+  preflight question the way a browser asks it, and its third test reads the header names out of
+  `httpStore`'s own builder so the *next* header fails by name. Both negative controls run.
+  ❗Unrelated but found in the same hour: **port 8787 is taken on `asus2024` by another project's
+  service** (`morex.cli serve`, bound to `127.0.0.1`). A `0.0.0.0` bind loses to a specific
+  `127.0.0.1` bind on Windows, so the relay started, logged its banner, and every request went to the
+  other process, which closed the connection without speaking HTTP. Use `PORT=8788`.
+
+- **🛑 CYCLE 0 IS THE MOMENT YOU PRESSED PLAY, so tempo is shared by construction and phase is shared
+  by nothing.** `Cyclist.start()` zeroes `num_ticks_since_cps_change` and `num_cycles_at_cps_change`,
+  and `stop()` zeroes `lastEnd`; `setPattern` touches none of them. `cps` is a field on the *song*, so
+  two instances run at the same rate without anything being done about it — and four seconds apart
+  for ever, with nothing in the system converging them. `songDoc`'s `origin` was already this fact
+  seen from one machine. Three things fall out of it that are not obvious in advance:
+  - **The correction is constant in time, which is why one measurement is enough and why it is a
+    button.** `δ = localCycle − canonical` where both terms advance at `cps`, so their difference
+    does not move; it moves only as the two *clocks* diverge, which is crystal drift. Continuous sync
+    would mean trimming playback rate against a reference — a much larger machine, running for ever,
+    on the thread the scheduler wakes on.
+  - **A local correction must never enter a shared document.** The `late` lives in `engine.ts`, not
+    in the `Doc`: written into the document it would send one person's clock error to everybody, and
+    the source readout would describe that machine rather than the music.
+  - **A tempo change invalidates a sync and nothing else does**, because the canonical position is
+    server-seconds × `cps` over a number around 1.8 × 10¹². The readout is dropped rather than left
+    standing, since a number that has quietly stopped being true is worse than no number.
+  ❗**And a measurement needs its own deadline, which the browser found and the suite could not.**
+  Pointed at a relay built before the `time` handler existed, the emit had nothing to answer it, so
+  five rounds at the ten-second *command* timeout left the button reading `syncing…` for nearly a
+  minute; every test had a server that answers. **A timeout that is right for a command is wrong for
+  a measurement** — an edit that took eight seconds still wants to land, while a clock round trip
+  slower than two seconds reports a ±1 000 ms tolerance, which is not a sync, so waiting for it is
+  waiting for nothing. Second half of the fix: **two consecutive failures is not a lost packet, it is
+  a server that is not answering**, so give up rather than wait out the arithmetic.
+
+- **🛑 A RETENTION WINDOW'S UNIT MUST MATCH WHAT IT PROTECTS AGAINST, and two windows over the same
+  set can honestly disagree about theirs.** `ProjectAuthority` retains an answer per command so a
+  retry is replayed rather than re-decided (invariant 4), and a room held that set for its whole
+  lifetime — ~36 000 batches an hour at the client's coalesced ceiling. Idle eviction bounds the rooms
+  people *leave*; the room somebody keeps open all day had no bound at all. Two constants now cover
+  the same set and are deliberately in different units: **`RELEARN` (512 rows)** is what a reopening
+  room reads off the tail — it bounds a **read**, and a read is priced in rows — while
+  **`REMEMBER_MS` (10 minutes)** is how long a live room keeps an answer, which bounds a **residency**
+  against a client that has been away, and *that* is a duration. A count there would give ten minutes
+  of cover to an idle project and **fifty seconds** to one somebody is dragging a filter through:
+  least protection exactly when there is most traffic to be cut off by. Note this is a *different*
+  argument from the checkpoint's time-vs-count below, which was about convergence — the shapes look
+  identical and the reasons are not.
+  Two things that fell out of building it. **`prune` takes a sequence, not a clock**: the authority
+  stamps each answer with the sequence it stood at, and `Room.prune` keeps a ~11-entry ruler of
+  `{at, sequence}` marks that turns "ten minutes ago" into a number — so the semantic core still reads
+  no wall clock and `collab.test.ts` still runs §11 with no timers. **The marks live on the `Room`,
+  not in a fourth map beside `live`**: state that dies with the room should be held by the room, and
+  then there is no cleanup path to leave incomplete.
+  ❗**And the hazard this was supposed to reintroduce is already closed, by a guard written for
+  something else.** Spec §7.2 records that a replica recovering while still holding a command the
+  snapshot has answered re-previews it with the *same* seeded ids — measured as two tracks sharing an
+  orbit, O8 exactly. Trimming `applied` makes that reachable again. But `decide` now runs `checkSong`
+  on its result (R3's adversarial-review fix), `checkSong` refuses a duplicate
+  track/part/section/occurrence id, and the replica's own `project` decides through the same function
+  — so the second application is `invalid_result` on both sides. What survives is only the commands
+  that re-apply *cleanly* and mean something else the second time: `soloTrack` is `!t.soloed`, so a
+  toggle flips back. Named in a test rather than left to be rediscovered. Generalisation: **before
+  pricing a weakening, check whether the failure it exposes is still reachable** — the guard that
+  closes it may have been added since the warning was written, and the warning does not update itself.
+  ❗A related trap in its own tests: the server-side reopen case **could not discriminate** the choice
+  it claimed to test, because a mark can never record a sequence below the one a room reopened at. Only
+  the negative control said so. The assertion stayed, relabelled as what it does prove, and the real
+  claim moved to the direct-call test where breaking it actually fails something.
+
+- **A time bound converges and a count does not — which is why the head write is deferred by seconds,
+  not by commands.** "Checkpoint every N commands" leaves a room that stops at N−1 stale for ever, and
+  `heads()` is what the shelf lists, so its `name` and `updated_at` would be permanently wrong for
+  every song anybody edited and walked away from. A room that is dirty at a tick is always written at
+  that tick, and what the window buys is bounded by how many commands arrive inside it — which the
+  client's drag coalescing already caps at ~10/s per editor, so the two multiply. Generalises past this
+  case: **a threshold on an accumulating quantity needs a flush on the transitions**, or the last
+  partial batch never lands. Note the *durability* question is separate and was never the constraint —
+  the event tail is written per command, so the head being behind costs a replay and nothing else.
+
+- **🛑 A NAME RESOLVED FROM THE PRESENT AND APPLIED TO THE PAST IS A LIE EXACTLY FOR THE COMMANDS THAT
+  CHANGED THE NAME.** The history viewer turns an id into something readable by looking it up in the
+  document on screen — a `Track` has no name, so `hh:1` is what it is *called today*. That is a
+  defensible approximation for 34 of the 36 commands and self-refuting for the other two:
+  `track.setVoice` renders as "set **sd:2** to sd", and `section.update`'s rename as "renamed
+  **bridge** to bridge", because by the time anybody reads the line the lookup returns the value that
+  very command wrote. Both arms take the value **off the command** instead, which is the one fact
+  about the past they hold. Generalisation, and it is not about names: **anything that annotates a
+  historical record with current state must exempt the entries that wrote the state it is reading**,
+  or the record describes its own effect and reads as a bug. Adjacent and already recorded from the
+  other direction — the chip and the banner disagreeing because they read the same session state at
+  different moments; this is the same disagreement across *time* rather than across surfaces.
+  ❗The lookup missing is fine and is the normal case: `track.remove`'s target is gone by definition,
+  so it degrades to "a track". A miss is honest; a hit can be the lie.
+
+- **A log's absences are plural, and collapsing them is how a reader learns to distrust it.** Three
+  different things reach the viewer as "no description": a row committed before `project_event.command`
+  existed (permanent — the intent was never written down and nothing recovers it), a row whose JSON
+  will not parse, and a `kind` this build has no wording for (a newer peer, or a forged one). `Told`
+  has three arms rather than a string plus a fallback sentence, because the tempting single answer —
+  "an edit" — **reads as information** and the log does not have it. Same rule the `:disabled` work
+  produced one layer along: a decline nobody drew is a bug report waiting, and an absence nobody named
+  is a fact nobody can check. The unknown `kind` is additionally the one string on that surface an
+  unknown peer chose, so it is filtered to `\w.-` and clamped to 32 characters before it is shown —
+  React escapes it, which is not the same as it being a sensible thing to put in a log line.
+
+- **🛑 A REDUNDANT GESTURE WAS AN ERROR ONLINE AND SILENT OFFLINE, and the surface it landed on
+  cannot take a message back.** Reported from the running app as a red `no_effect: row.update changed
+  nothing`. Grab any mixer slider, move it and come back inside one `DRAG_MS` window: supersession
+  rewrites the *held* command to the value the room already holds, the authority applies it, nothing
+  moves, and the rejection goes into the one shared banner — which nothing clears, because `setError`
+  only ever sets (the same write-only-reporter shape as the `missing` join). Offline the identical
+  wiggle is absorbed without a trace: every verb in `model.ts` declines by identity and a
+  `history.set` whose updater returns its input is a no-op. **Two implementations of "did anything
+  happen", agreeing only when something did** — and the local one was right.
+  `CollabSession.transmit` now withdraws a command its own basis refuses as `no_effect`, so the
+  round trip is not spent and the two sides agree about nothing.
+  ❗**The basis is not `visible`, and that is the whole difficulty.** `visible` is the projection of
+  the *entire* pending queue, so it already contains the command's own effect — asking whether the
+  command changes it asks whether applying a value twice differs from applying it once, which for
+  every scalar in the mixer is *no*. Judged that way every step of every drag looks pointless: the
+  negative control fails **13 of 21** drag tests, i.e. the mixer stops reaching the room at all.
+  `baseFor` is `confirmed` plus the commands queued **ahead** of it, which is what the authority will
+  actually be holding, and it is also why a command queued *behind* an unacknowledged one is still
+  correctly a change.
+  ❗**This is not the local filtering `replica.ts` refuses to do**, and the distinction is worth
+  keeping: that refusal is about *reachability* — a command dropped because a pending guess made it
+  look impossible is one the authority never gets to accept — where this is about a request that
+  resolves to nothing against the state the authority will decide it against. Nothing else is
+  intercepted, and after it a `no_effect` that does arrive means what the spec says it means.
+  Generalisation: **when one action has a local implementation and a remote one, check that they
+  agree about the null case**, not only about success — and a transient failure pushed into a
+  persistent surface has to be *worth* being permanent.
+
+- **🛑 TWO CREDENTIAL FORMATS IN ONE SLOT MUST HAVE DISJOINT SHAPES, AND THE COLLISION IS NOT AN
+  ERROR — IT IS BEING SOMEBODY ELSE.** S3's session secret travels where the anonymous secret already
+  did: `x-cimbaloop-actor`, and the socket's `auth.actor`. Spelled the same way — 32 hex — a session
+  secret is a perfectly valid input to `deriveActor`, which mints a perfectly good `a…` from it. So
+  the holder would be **signed in and simultaneously anonymous**: owning nothing, looking at an empty
+  shelf, with no failure anywhere to report. Hence the `cs1.` prefix, the version in it so a third
+  format is a third disjoint shape rather than a migration, and a test on each side asserting the
+  disjointness rather than reading it off the regexes — which are the thing that would be edited.
+  The same shape one layer out is **where the credential is read**: four doors used to call
+  `actorSecret(url)` directly, and leaving any one of them would have made that door a different,
+  anonymous person — the socket owning songs while the shelf shows none. `credential()` is the single
+  reading and `signin.test.ts` scans for the others on a comment-stripped copy, because the prose
+  explaining the rule names the token the scan looks for. Generalisation: **when one slot carries two
+  kinds of thing, "unrecognised" must be reachable** — if every input is valid to *some* reader, a
+  mistake is a silent reassignment rather than a refusal.
+  ❗And the credential became something that **changes while the page is open**, which retired the
+  argument for reading it inside an effect. `useCollab` justified `actorSecret(url)` on that line by
+  the synchronous-read rule; correct until signing in has to re-open the socket, at which point a
+  value React cannot see change is the engine-in-a-ref bug with a credential in it. It is a prop now.
+  ❗A third instance of the same family, found by the tests: the socket handshake read `Date.now()`
+  while the API read an injected clock, so an expired session was refused by one door and admitted by
+  the other. Harmless in production, where they are the same function — and exactly the "one fact
+  derived twice" shape that has already put two surfaces in this repo into honest disagreement.
+
+- **🛑 A CLIENT-ASSERTED IDENTITY IS A LOG OF SELF-REPORTED AUTHORSHIP, AND IT LOOKS EXACTLY LIKE A
+  REAL ONE.** Until R4's identity half, `CollabSession` minted `newId('a')` per page load and the
+  server wrote down whatever `actorId` arrived — so anybody past the shared token could sign an edit
+  as anybody, and the history panel R4.5 shipped was evidence about nothing. The fix is that a browser
+  holds a **128-bit secret** and never derives an id from it: the server derives `a` + 16 hex of
+  `SHA-256("cimbaloop/actor/1:" + secret)` in the handshake, pins it to the connection, tells the
+  client on the **join ack**, and refuses any envelope that disagrees. Four things worth carrying:
+  - **Derivation beats registration, and the reasons are not aesthetic.** A `POST /api/identity` is a
+    request that can fail with **no reconnect policy**, where the socket retries for ever — so a
+    server briefly down at page load would leave a browser with no identity and no route to one but a
+    reload. It is also a row per tab, which is a table of exactly what anonymous mode exists not to
+    keep, and one more door that hands out a credential. Derivation is the same guarantee with no
+    state: same secret, same actor, on any process, after any restart.
+  - **Refused, never re-signed.** Stamping the pinned id over a mismatched claim is the forgiving
+    option and breaks the sender silently: `session.ts` decides "was this batch mine" by comparing
+    `batch.actorId` with its own, so an edit committed under a different actor drops out of its undo
+    stack and flashes as somebody else's on its own screen. Also **the client no longer computes its
+    own id at all** — the join ack is the single source, so what it signs with cannot disagree with
+    what will be checked.
+  - **Identity and authorisation are two middlewares.** The token answers *may you talk to this
+    server*; the identity answers *who are you*, and it runs **whether or not a token is set** —
+    otherwise development, the configuration everything is written and demonstrated in, keeps
+    accepting whatever a client claims.
+  - **An assigned name is the whole moderation surface, and it is a pure function of the id.** Two
+    closed 64-word lists, so every peer computes the same words with nothing stored, nothing sent and
+    no column to review or delete — which is what lets anonymous be the default in a school. Names
+    collide (~0.4% for six people) and there is deliberately **no discriminator suffix**, because
+    `zesty otter 2` reads as a bug; `actorHue` is seeded **separately** so a shared name is not also a
+    shared colour. One hash sliced twice would have failed exactly when the tie-break is needed.
+  ❗`sessionStorage`, not `localStorage`, and it makes the *test* honest as well as the privacy: two
+  tabs of one browser share `localStorage`, so "two people are in the room" would have been provable
+  with one person — the `config.ts` lesson, one layer down.
+
+- **🛑 A PERMISSION MATRIX IS ONLY A MATRIX IF THE DEFAULT ROW IS ARGUED, AND THE DEFAULT IS THE ROW
+  NOBODY DESIGNS.** R4's signoff asked for owner/editor/viewer/visitor/unauthenticated "tested as
+  rules, not as hidden buttons" — the phrasing is a warning, since a UI that omits a delete button
+  implements nothing and the route is still there. So `access.ts` is a literal table with no database,
+  no request and no socket in it, both doors call it, and the test writes the table out **a second
+  time by hand** (reading `MATRIX` would agree with any table at all). What the five named roles do
+  not cover is every project that already exists, and getting that wrong is what breaks a running
+  deployment:
+  - **`custodian` — nobody owns it.** Every song written before ownership existed, and every song
+    written by a caller presenting no identity, has `ownerId: null`. Filed under `visitor` they become
+    permanently **undeletable**; fixed by giving `visitor` the delete instead, anybody you sent a link
+    to can destroy a song you own. They are genuinely different cases. It withholds `grant` alone —
+    which is *also* what prevents an unowned project going private, a one-way door with a song behind
+    it since `roleOf` then returns `stranger` for everybody and there is no owner to undo it. The
+    first draft had a second guard in the route for that; it was **unreachable**, and an unreachable
+    guard makes a reader conclude the table does not cover the case. Deleted, and the reason moved
+    into the matrix where it lives once.
+  - **`stranger` is not a synonym for `unauthenticated`.** One presented no credential, the other
+    presented a good one and has no business with this project — and they earn different answers.
+    A stranger asking about a private project gets **`404` with the byte-identical body a missing
+    project gets**, because a `403` is an existence oracle: ask about ids until one answers
+    differently and the different ones are real. The test asserts the *bodies match*, not merely that
+    both are 404 — a distinct message leaks exactly as well as a distinct status.
+  - **A grant is read before visibility**, or every grant on a link project is a no-op that reads as
+    if it worked. Configured, displayed and inert is the worst kind of permission bug.
+  - **Ownership is claimed at creation and never afterwards**, or a later writer holding a link locks
+    out everybody else holding the same link.
+  - **Permissions are re-read per request, never pinned at join.** A permission that only applies to
+    people who have not connected yet is not a permission, and a room somebody is sitting in is
+    exactly where a revocation matters.
+  ❗**`visitor.list = true`, and the elegant rule was rejected on measurement.** "An unlisted link is
+  unlisted, so it should not appear on your shelf" is coherent and makes a song somebody sent you
+  reachable only from the URL they sent — closing the tab loses it. Turning it off is one line and
+  eight failing tests, which is the right amount of friction for a change that empties every shelf.
+
+- **🛑 A CHECKPOINT READ RAW IS A STALE ANSWER, AND THE ONLY THING THAT HID IT WAS THE HAPPY PATH
+  WRITING THE CHECKPOINT ON THE WAY OUT.** `project_head` is a materialised view about a second
+  behind its tail, by design. `Rooms.open` replays the events after it; `store.read` — i.e.
+  `GET /api/projects/:id`, i.e. the shelf — asked a live room when there was one and otherwise read
+  the row **raw**. Ordinary running never showed it, because `left` checkpoints when the last person
+  leaves and `close` checkpoints at shutdown, so a cold project's head is current. It is wrong
+  exactly when the process stopped without reaching either: a crash, a `SIGKILL`, or a backup taken
+  mid-session and restored later. Measured by the restore drill on its **first run** — ten painted
+  steps, none of them in the restored copy's `GET`, while the same file opened as a *room* had all
+  ten. Fixed by extracting `materialise` from `Rooms.open` so both callers share it: **deriving one
+  fact twice is what lets two readers disagree**, and here the disagreement was between what the
+  shelf shows and what the room plays, differing silently by whatever the last checkpoint missed.
+  ❗**The drill is the lesson, not the bug.** `ROADMAP.md` had said out loud that "a backup exists"
+  is not an acceptance test and that documenting the command is not the drill — and the documented
+  command turned out to call `sqlite3`, which is **not installed on either development machine**, so
+  the written procedure could not be executed at all. Two defects, both found by running the thing
+  once. Now `restore.test.ts`, on every `npm test`, because an obligation discharged by remembering
+  to is what a signoff box exists to prevent.
+  Smaller, and it cost fifteen minutes: **a test whose failure prints two 2 000-character JSON
+  strings tells you nothing** — vitest truncates the middle, which is where the difference was.
+  Compare *values* with `toEqual`, not `JSON.stringify` with `toBe`.
+
+- **🛑 CLEARING STATE THAT HAS A FALLBACK BEHIND IT SHOWS SOMETHING OLDER, SILENTLY.** S2.5's first
+  draft handled `evicted` by setting `this.replica = null`. `useSong` resolves
+  `collab.song ?? history.value`, so the editor fell through to the offline history — the **boot
+  document** in a tab that never edited offline. Being removed from a song would have turned your
+  music into the starter beat, unexplained and uncorrectable with the transport gone. The replica is
+  left standing; only `status` moves. Control (re-add the `null`) fails by name. **`??` makes "no
+  value" a route to another value** — move a status, don't empty a source. `'removed'` is its own
+  status, not another `'failed'`: retrying is right for one and wrong for the other.
+
+- **🛑 A BOUND THAT IS ONLY STATED IS NOT A BOUND, AND THE FAILURE IT PERMITS NAMES THE SYMPTOM
+  RATHER THAN THE CAUSE.** "One process, one SQLite file" is what the whole durability argument rests
+  on — `decide → persist → broadcast` is uninterruptible only because `node:sqlite` is synchronous
+  and nothing else is deciding — and for months the only thing keeping it was a docblock saying so.
+  A second server pointed at a live database is one deploy script or one mistyped `CIMBALOOP_DB`
+  away, and what it produced was a `RoomFailed` per room reporting a **duplicate sequence**: loud,
+  correct, and describing the collision rather than the two servers. `server_lock` now takes the
+  bound at boot in a single `ON CONFLICT … WHERE` statement (one statement, for the same reason
+  `claim` is one — a read-then-write has a window in which two booting processes both see it free,
+  and a lock with a race in it is worse than none because it tells *both* they won).
+  Three things worth keeping:
+  - **Acquisition is the easy half.** A boot check stops the second server somebody *starts*; it does
+    nothing about the process that stalls past the stale window — a suspending laptop, a snapshotting
+    VM — loses the lock to a takeover and wakes up still holding in-memory rooms whose sequences the
+    new writer is now also issuing. So the heartbeat's `false` is not a retryable failure: retrying
+    would take the lock *back* and leave two writers. It fences, permanently, and the process exits.
+    **A heartbeat whose answer is ignored is a timer.**
+  - **The fence is one `run` wrapper, not a check per method**, because the methods are a list and a
+    list is a thing you can leave one off. `lock.test.ts` enumerates the `Db` interface **at runtime**
+    and requires each method to either throw or be *named a reader*, so one added later that reaches
+    its statement directly fails by name — the `song.test.ts` "every field of the mix is accounted
+    for" shape, one layer down. Negative control run: bypassing `run` in `setVisibility` fails with
+    `['setVisibility']`.
+  - ❗**A lock is a statement about a process, not about the data — so it must not travel in a
+    backup.** `VACUUM INTO` copies every table and `server_lock` is a table, so a backup taken from a
+    *running* server carried a warm lock held by a process still alive elsewhere. Restoring it was
+    refused for fifteen seconds, naming a holder on another machine, at exactly the moment somebody
+    is recovering from a disaster. Found while writing the lock, not after deploying it, and only
+    because the control was run: the failure message showed the restored copy naming the still-live
+    original. `backup.ts` clears it **on the copy**, which leaves the read-only-against-the-source
+    guarantee intact, and a second test asserts the source keeps its own.

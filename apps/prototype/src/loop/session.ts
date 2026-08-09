@@ -46,7 +46,15 @@ import { type Song, newId, newSeed } from '@cimbaloop/sequencer-model/song';
 import { type ClockSync, type TimeSample, clockSync } from './sync.ts';
 import { type CollaborationTransport, type InitialSync, TransportError } from './transport.ts';
 
-export type SessionStatus = 'connecting' | 'live' | 'offline' | 'failed';
+/**
+ * ❗**`'removed'` is its own status and not a flavour of `'failed'`**, because the two call for
+ * opposite behaviour and would otherwise be told apart by reading the error sentence. `'failed'`
+ * means the server would not have us — reconnecting is the remedy, and socket.io is already trying.
+ * `'removed'` means the server is perfectly well and this actor is no longer in the room: retrying is
+ * the *wrong* move, and a chip reading "no server" over a working server is a false report that sends
+ * somebody to check their wifi. See `transport.onEviction`.
+ */
+export type SessionStatus = 'connecting' | 'live' | 'offline' | 'failed' | 'removed';
 
 export interface SessionState {
   status: SessionStatus;
@@ -217,6 +225,24 @@ export class CollabSession {
       this.transport.onRejection((r) => this.refused(r)),
       this.transport.onPeers((n) => {
         this.peers = n;
+        this.announce();
+      }),
+      this.transport.onEviction((why) => {
+        // ❗**Ignored for a project this session is not in.** One socket is in at most one room, so
+        // this cannot normally arrive for anything else — but a notice about a song we have since
+        // left would otherwise stop the room we are in now, which is a worse failure than the one
+        // being reported.
+        if (why.projectId !== '' && why.projectId !== this.projectId) return;
+        // 🛑 **The replica is left standing, and the tempting `this.replica = null` is a bug.**
+        // `useSong` reads `collab.song ?? history.value`, and `history.value` is what the session
+        // *booted* with — so discarding the replica does not blank the editor, it silently rewinds
+        // the music to whatever this browser had before it ever joined, which is a far worse thing to
+        // do to somebody than telling them they have been removed. What is on screen is theirs to
+        // keep, and it is what `work offline` saves. `send` already gates on `status !== 'live'`, so
+        // nothing further is needed to stop edits.
+        this.status = 'removed';
+        this.error = why.error;
+        this.peers = 0;
         this.announce();
       }),
     );

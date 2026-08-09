@@ -19,7 +19,6 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SongCommand } from '@cimbaloop/sequencer-model/commands';
-import { actorSecret } from './identity.ts';
 import { NO_TOUCHES } from './presence.ts';
 import { CollabSession, type SessionState } from './session.ts';
 import type { ClockSync } from './sync.ts';
@@ -48,6 +47,14 @@ export interface CollabOptions {
   token?: string | undefined;
   /** Which project this session is in. `null` while the app has not decided. */
   projectId: string | null;
+  /**
+   * What to present in the handshake — `signin.ts`'s `credential`, which is a session secret when
+   * signed in and the anonymous one otherwise. `null` only when there is no server.
+   *
+   * ❗**A prop rather than a read**, so that signing in re-opens the socket as the account. See the
+   * effect below.
+   */
+  actor: string | null;
 }
 
 export interface Collab extends SessionState {
@@ -64,23 +71,25 @@ export interface Collab extends SessionState {
   sync: (rounds?: number) => Promise<ClockSync | null>;
 }
 
-export function useCollab({ url, token, projectId }: CollabOptions): Collab {
+export function useCollab({ url, token, projectId, actor }: CollabOptions): Collab {
   const [state, setState] = useState<SessionState>(LOCAL_ONLY);
   const session = useRef<CollabSession | null>(null);
 
   useEffect(() => {
-    if (url === null || projectId === null) {
+    if (url === null || projectId === null || actor === null) {
       session.current = null;
       setState(LOCAL_ONLY);
       return;
     }
     const live = new CollabSession({
-      // ❗**Read here rather than passed in, and it is a synchronous read on purpose.** `actorSecret`
-      // mints or recalls 128 bits from `sessionStorage`; it makes no request, so there is no promise
-      // to resume from and none of the "anything read after an `await` must be read from a live
-      // source" hazard this codebase has paid for four times. The id it stands for arrives from the
-      // server on the join ack.
-      transport: socketTransport({ url, token, actor: actorSecret(url) }),
+      // ❗**Passed in rather than read here, and S3 is why it moved.** It used to call
+      // `actorSecret(url)` on this line, on the argument that a synchronous read has no promise to
+      // resume from — true, and it stopped being the whole story once the credential can *change*
+      // while the page is open. Signing in has to re-open the socket as the account, and a value
+      // read inside the effect is one React cannot see change. As an argument it is a dependency,
+      // so the reconnection is a re-render rather than something to remember to trigger — the same
+      // fix as holding the engine in state instead of a ref.
+      transport: socketTransport({ url, token, actor }),
       projectId,
     });
     session.current = live;
@@ -93,7 +102,7 @@ export function useCollab({ url, token, projectId }: CollabOptions): Collab {
       // it gives while disconnected.
       if (session.current === live) session.current = null;
     };
-  }, [url, token, projectId]);
+  }, [url, token, projectId, actor]);
 
   const send = useCallback(
     (command: SongCommand, seed?: string): boolean =>

@@ -19,15 +19,28 @@ import { createPortal } from 'react-dom';
 export function Modal({
   title,
   wide,
+  page,
   onClose,
   children,
 }: {
   title: string;
   /** Two columns in a wider box — see `.modal--wide`. For prose only. */
   wide?: boolean | undefined;
+  /**
+   * ❗**A place rather than an interruption** — the shelf at `/`, which is home.
+   *
+   * The difference is not decoration. A dialog is modal: it dims what is behind, closes when you
+   * click away, and announces itself as `aria-modal`, all of which are correct for "answer this and
+   * get back to what you were doing" and wrong for "this is the page you asked for". Clicking away
+   * in particular: the shelf fills the screen, so a stray click on its own margin would navigate you
+   * out of the destination you just chose. It keeps the Escape key and the ✕, because both are
+   * *back*, and back is a real thing to want here.
+   */
+  page?: boolean | undefined;
   onClose: () => void;
   children: ReactNode;
 }): JSX.Element {
+  const asPage = page === true;
   useEffect(() => {
     /**
      * ❗**Capture phase, and it swallows every key, not just Escape.**
@@ -56,16 +69,16 @@ export function Modal({
    */
   return createPortal(
     <div
-      className="modal__scrim"
-      onPointerDown={onClose}
-      onContextMenu={(e) => e.preventDefault()}
+      className={`modal__scrim ${asPage ? 'modal__scrim--page' : ''}`}
+      onPointerDown={asPage ? undefined : onClose}
+      onContextMenu={asPage ? undefined : (e) => e.preventDefault()}
     >
       <div
-        className={`modal ${wide === true ? 'modal--wide' : ''}`}
-        role="dialog"
-        aria-modal="true"
+        className={`modal ${wide === true ? 'modal--wide' : ''} ${asPage ? 'modal--page' : ''}`}
+        role={asPage ? 'region' : 'dialog'}
+        aria-modal={asPage ? undefined : true}
         aria-label={title}
-        onPointerDown={(e) => e.stopPropagation()}
+        onPointerDown={asPage ? undefined : (e) => e.stopPropagation()}
       >
         <div className="modal__title">
           <span>{title}</span>

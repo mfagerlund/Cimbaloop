@@ -1,0 +1,111 @@
+/**
+ * The signed-in account as React state — S3's seam, the way `useSong` is R4's.
+ *
+ * ❗**The credential is state, not a read.** `signin.ts`'s `credential()` is a synchronous storage
+ * read and every door could simply call it — which is what `useCollab` and the shelf used to do with
+ * `actorSecret`. That works exactly until the credential can *change while the page is open*, which
+ * is what signing in is. Held in a ref or read inside an effect, the new credential is invisible to
+ * React: the socket stays open as the anonymous actor, the shelf keeps asking as somebody else, and
+ * nothing reports a fault because both are valid identities. So it is state, every consumer takes it
+ * as a **dependency**, and signing in re-opens the connections by being a render.
+ *
+ * This is the engine-in-`useState` lesson with a credential in it. That one cost four review rounds,
+ * each finding the address the previous fix had moved the bug to, and the generalisation recorded
+ * from it is exactly this: anything read after an await — or, here, anything that can change under a
+ * live connection — must be read from a source React can see move.
+ *
+ * ❗**`ready` is a third state, not a `me === null` shortcut.** "We have not asked yet" and "there is
+ * nobody signed in" have to be drawn differently, or the sign-in button flashes onto the screen on
+ * every load for the person who is already signed in — the same flash `useState(loadSong)` exists to
+ * prevent for the song itself.
+ */
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  type Me,
+  type ServerAddress,
+  type SignInResult,
+  credential,
+  signIn as postSignIn,
+  signOut as postSignOut,
+  whoAmI,
+} from './signin.ts';
+
+export interface Account {
+  /** What to present to this server. `null` only when no server is configured. */
+  actor: string | null;
+  /** The account, or `null` for anonymous. Meaningless until `ready`. */
+  me: Me | null;
+  /** Whether the first `/api/me` has answered. */
+  ready: boolean;
+  /** The Google client id this server accepts, or `null` for a server with no sign-in. */
+  clientId: string | null;
+  signIn: (googleCredential: string) => Promise<SignInResult>;
+  signOut: (everywhere?: boolean) => Promise<void>;
+}
+
+export function useAccount(server: { url: string | null; token?: string | undefined }): Account {
+  /**
+   * ❗**A counter, and it is the honest dependency.** What the doors actually depend on is the
+   * credential, and putting the secret itself in a dependency array would work — and would spread a
+   * bearer token through the render tree for no benefit. This changes exactly when the credential
+   * does, which is the only property anything downstream needs.
+   */
+  const [generation, setGeneration] = useState(0);
+  const [me, setMe] = useState<Me | null>(null);
+  const [ready, setReady] = useState(false);
+
+  const address = useMemo<ServerAddress | null>(
+    () => (server.url === null ? null : { url: server.url, token: server.token }),
+    [server.url, server.token],
+  );
+
+  const actor = useMemo(
+    () => (server.url === null ? null : credential(server.url)),
+    // ❗`generation` is the point of this memo: it is what makes the value move on sign-in.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [server.url, generation],
+  );
+
+  useEffect(() => {
+    if (address === null) {
+      setMe(null);
+      setReady(true);
+      return;
+    }
+    // ❗Guards the resumption, not the request — the `await` rule. A server changed under a flight
+    // must not have the old server's answer land as this one's.
+    let live = true;
+    setReady(false);
+    void whoAmI(address).then((said) => {
+      if (!live) return;
+      setMe(said);
+      setReady(true);
+    });
+    return () => {
+      live = false;
+    };
+  }, [address, generation]);
+
+  const signIn = useCallback(
+    async (googleCredential: string): Promise<SignInResult> => {
+      if (address === null) return { ok: false, why: 'unavailable' };
+      const out = await postSignIn(address, googleCredential);
+      // ❗Bumped on success only. A refused sign-in has changed no credential, and re-opening every
+      // connection to prove it would turn a wrong click into a visible reconnection.
+      if (out.ok) setGeneration((n) => n + 1);
+      return out;
+    },
+    [address],
+  );
+
+  const signOut = useCallback(
+    async (everywhere = false): Promise<void> => {
+      if (address === null) return;
+      await postSignOut(address, { everywhere });
+      setGeneration((n) => n + 1);
+    },
+    [address],
+  );
+
+  return { actor, me, ready, clientId: me?.signIn ?? null, signIn, signOut };
+}

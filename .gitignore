@@ -16,6 +16,27 @@ spikes/**/out/
 *.sqlite-wal
 *.sqlite-shm
 
+# Local environment files. The Google client id is public by design and can be committed, but
+# `CIMBALOOP_TOKEN` and anything Google hands back as a *secret* are not — and the two live in files
+# of the same shape, so the rule is on the shape. `.env.example` stays tracked as the documentation.
+.env
+.env.*
+!.env.example
+
+# ❗**These two are the deployment convention and belong in the repository.** Since 2026-08-09 every
+# build carries its own server — dev talks to `localhost:8787`, production to `https://cimbaloop.com`
+# — so that using the app does not mean typing a machine's address into the URL bar (`config.ts`).
+# An origin is public: it is in the address bar of every page served from it. The rule above is about
+# the *token*, which is never in either file — it is read from `/etc/cimbaloop.env` at build time on
+# the box, `DEPLOY.md` §4.1. Anything secret that ever wants to live here means the design has drifted.
+!apps/prototype/.env.development
+!apps/prototype/.env.production
+
+# A downloaded OAuth client credential, whichever directory it was dragged into. This flow never
+# needs one (§7.4 — ID-token mode, no client secret), so a file matching this name in the tree means
+# something has gone wrong rather than that it is time to ignore it quietly.
+client_secret_*.json
+
 # The opportunistic sample from GitHub — `tools/ingest/collect-wild.mjs`.
 # ❗Deliberately uncommitted, and not only for size. `corpus/` is a census with per-entry provenance
 # whose numbers are quoted in DECISIONS.md and pinned by tests; this is a differently-shaped

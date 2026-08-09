@@ -1,0 +1,397 @@
+/**
+ * S3 end to end — a Google credential in, a session out, and an owned song at the far end.
+ *
+ * ❗**Driven through the real routes with a real server**, not by calling `verifyGoogleToken` and
+ * asserting what would happen next. `google.test.ts` already covers the verifier in isolation; what
+ * is untested until here is the *exchange* — that the token is spent once, that what comes back
+ * works in the credential slot both doors read, and that the two credential formats sharing that
+ * slot cannot be confused for one another.
+ *
+ * ❗**The last test is the one `access.test.ts` said S3 owed.** Every permission test in that file has
+ * to seed ownership through `db`, because until now nothing could mint a named actor and so no
+ * caller could create an owned project by ordinary means. This creates one the way a browser does.
+ *
+ * The only thing faked is Google: a real RSA keypair signing real tokens, published as a real JWK
+ * set. Same discipline as `google.test.ts`, and for the same reason — stubbing the signature check
+ * would leave the file testing its own `if`s.
+ */
+import { generateKeyPairSync, sign } from 'node:crypto';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { io as connect } from 'socket.io-client';
+import { afterEach, describe, expect, test } from 'vitest';
+import { newSecret } from '../../prototype/src/loop/identity.ts';
+import { deriveActor } from './actor.ts';
+import { type Cimbaloop, createCimbaloop } from './app.ts';
+import { type Song, serialiseSong, starterSong } from './core.ts';
+import { type JwkSet, deriveNamedActor } from './google.ts';
+import { ACTOR_HEADER } from './http.ts';
+import { SESSION_MS, isSessionSecret, sessionKey } from './session.ts';
+
+const CLIENT_ID = '782654775927-j075u8v25i2mgk8j8n2dr9279h8m1dss.apps.googleusercontent.com';
+const KID = 'test-key-1';
+const SUB = '1174829301827364500';
+const AT = '2026-08-08T10:00:00.000Z';
+
+const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+const wrong = generateKeyPairSync('rsa', { modulusLength: 2048 });
+
+const jwks: JwkSet = {
+  keys: [{ ...(publicKey.export({ format: 'jwk' }) as object), kid: KID, alg: 'RS256' }],
+};
+
+const b64 = (v: unknown): string => Buffer.from(JSON.stringify(v), 'utf8').toString('base64url');
+
+/** Wall-clock seconds, because a JWT's `exp` is real and the server's `Date.now()` is not injected here. */
+const seconds = (): number => Math.floor(Date.now() / 1000);
+
+function mint(over: { payload?: Record<string, unknown>; key?: Parameters<typeof sign>[2] } = {}): string {
+  const header = { alg: 'RS256', kid: KID, typ: 'JWT' };
+  const payload = {
+    iss: 'https://accounts.google.com',
+    aud: CLIENT_ID,
+    sub: SUB,
+    email: 'mattias.fagerlund@carretera.se',
+    email_verified: true,
+    name: 'Mattias Fagerlund',
+    iat: seconds() - 30,
+    exp: seconds() + 3600,
+    ...over.payload,
+  };
+  const body = `${b64(header)}.${b64(payload)}`;
+  return `${body}.${sign('RSA-SHA256', Buffer.from(body, 'utf8'), over.key ?? privateKey).toString('base64url')}`;
+}
+
+const servers: Cimbaloop[] = [];
+const sockets: { close: () => void }[] = [];
+
+afterEach(async () => {
+  for (const s of sockets.splice(0)) s.close();
+  for (const server of servers.splice(0)) await server.close();
+});
+
+interface Rig {
+  server: Cimbaloop;
+  url: string;
+  clock: { ms: number };
+}
+
+async function start(
+  opts: { googleClientId?: string | null; database?: string } = {},
+): Promise<Rig> {
+  const clock = { ms: Date.now() };
+  const server = createCimbaloop({
+    database: opts.database ?? ':memory:',
+    token: null,
+    origins: '*',
+    idleMs: 60_000,
+    googleClientId: opts.googleClientId === undefined ? CLIENT_ID : opts.googleClientId,
+    fetchJwks: () => Promise.resolve(jwks),
+    nowMs: () => clock.ms,
+  });
+  servers.push(server);
+  return { server, url: `http://127.0.0.1:${await server.listen(0)}`, clock };
+}
+
+const post = (url: string, path: string, body?: unknown, secret?: string): Promise<Response> =>
+  fetch(`${url}${path}`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      ...(secret === undefined ? {} : { [ACTOR_HEADER]: secret }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+
+const get = (url: string, path: string, secret?: string): Promise<Response> =>
+  fetch(`${url}${path}`, { headers: secret === undefined ? {} : { [ACTOR_HEADER]: secret } });
+
+interface SignedIn {
+  actorId: string;
+  secret: string;
+  expiresAt: number;
+  name: string | null;
+  email: string | null;
+}
+
+async function signIn(url: string, token = mint()): Promise<SignedIn> {
+  const res = await post(url, '/api/signin', { credential: token });
+  expect(res.status, await res.clone().text()).toBe(200);
+  return (await res.json()) as SignedIn;
+}
+
+/** Resolves to the handshake's verdict — the connection, or the message it was refused with. */
+function handshake(url: string, actor: unknown): Promise<'connected' | string> {
+  const socket = connect(url, { auth: { actor }, transports: ['websocket'], reconnection: false });
+  sockets.push(socket);
+  return new Promise((resolve) => {
+    socket.on('connect', () => resolve('connected'));
+    socket.on('connect_error', (e: Error) => resolve(e.message));
+  });
+}
+
+// ── the exchange ────────────────────────────────────────────────────────────────────────────────
+
+describe('spending a Google token', () => {
+  test('yields a named actor, a session secret, and an account row', async () => {
+    const { server, url } = await start();
+    const me = await signIn(url);
+
+    expect(me.actorId).toBe(deriveNamedActor(SUB));
+    expect(me.actorId).toMatch(/^u[0-9a-f]{16}$/);
+    expect(isSessionSecret(me.secret)).toBe(true);
+    expect(me.name).toBe('Mattias Fagerlund');
+    expect(me.email).toBe('mattias.fagerlund@carretera.se');
+
+    const account = server.db.account(me.actorId);
+    expect(account?.name).toBe('Mattias Fagerlund');
+    expect(account?.email).toBe('mattias.fagerlund@carretera.se');
+  });
+
+  test('signing in twice is the same actor and a different session', async () => {
+    // ❗The property that makes derivation worth having: one person, one id, on any process, after
+    // any restart — while each device gets its own revocable credential.
+    const { url } = await start();
+    const first = await signIn(url);
+    const second = await signIn(url);
+    expect(second.actorId).toBe(first.actorId);
+    expect(second.secret).not.toBe(first.secret);
+    // Both still live: signing in on a phone must not sign you out on a laptop.
+    for (const s of [first.secret, second.secret]) {
+      expect(((await (await get(url, '/api/me', s)).json()) as { actorId: string }).actorId).toBe(
+        first.actorId,
+      );
+    }
+  });
+
+  test('a forged token is refused, and leaves nothing behind', async () => {
+    // ❗Negative control run: deleting the signature check in `google.ts` makes this return 200 and
+    // mints a session for a `sub` nobody proved they own.
+    const { server, url } = await start();
+    const res = await post(url, '/api/signin', { credential: mint({ key: wrong.privateKey }) });
+    expect(res.status).toBe(401);
+    // ❗And the account is not created as a side effect of trying. A refusal that had already
+    // written the row would leak the existence of the attempt into S8's attribution surface.
+    expect(server.db.account(deriveNamedActor(SUB))).toBeNull();
+  });
+
+  test('the refusal does not say which check failed', async () => {
+    // A caller learns that sign-in failed. Which check they got past is for the log only — see
+    // `signinRoute`. Two very different refusals, byte-identical answers.
+    const { url } = await start();
+    const forged = await post(url, '/api/signin', { credential: mint({ key: wrong.privateKey }) });
+    const stale = await post(url, '/api/signin', {
+      credential: mint({ payload: { exp: seconds() - 7200 } }),
+    });
+    expect(forged.status).toBe(stale.status);
+    expect(await forged.text()).toBe(await stale.text());
+  });
+
+  test('a token for somebody else’s Google app is refused', async () => {
+    // The `aud` check, at the route rather than in isolation. `google.test.ts` explains why this is
+    // the check that reads as paranoid and is not.
+    const { url } = await start();
+    const res = await post(url, '/api/signin', {
+      credential: mint({ payload: { aud: 'somebody-else.apps.googleusercontent.com' } }),
+    });
+    expect(res.status).toBe(401);
+  });
+
+  test('a server with no client id has no sign-in at all', async () => {
+    // `DEPLOY.md` §8's S9, the classroom switch — a supported configuration, not a broken one.
+    const { url } = await start({ googleClientId: null });
+    const res = await post(url, '/api/signin', { credential: mint() });
+    expect(res.status).toBe(501);
+    const me = (await (await get(url, '/api/me')).json()) as { signIn: string | null };
+    expect(me.signIn).toBeNull();
+  });
+
+  test('/api/me tells an anonymous caller who they are without an error', async () => {
+    const { url } = await start();
+    const secret = newSecret();
+    const me = (await (await get(url, '/api/me', secret)).json()) as {
+      actorId: string | null;
+      account: unknown;
+      signIn: string | null;
+    };
+    expect(me.actorId).toBe(deriveActor(secret));
+    expect(me.account).toBeNull();
+    expect(me.signIn).toBe(CLIENT_ID);
+  });
+});
+
+// ── the credential slot ─────────────────────────────────────────────────────────────────────────
+
+describe('two credential formats, one slot', () => {
+  test('🛑 the shapes are disjoint, in both directions', async () => {
+    /**
+     * The guard `session.ts`'s `SESSION_PREFIX` exists for. If a session secret were spelled like an
+     * anonymous one, `deriveActor` would mint a perfectly good `a…` from it and the holder would
+     * silently *be somebody else* — signed in, owning nothing, looking at an empty shelf, with no
+     * error anywhere. Asserted rather than read off the regexes, because the regexes are the thing
+     * that would be edited.
+     */
+    const { url } = await start();
+    const { secret } = await signIn(url);
+    expect(deriveActor(secret)).toBeNull();
+    expect(isSessionSecret(newSecret())).toBe(false);
+  });
+
+  test('a session secret identifies its holder on both doors', async () => {
+    const { url } = await start();
+    const me = await signIn(url);
+    const said = (await (await get(url, '/api/me', me.secret)).json()) as { actorId: string };
+    expect(said.actorId).toBe(me.actorId);
+    expect(await handshake(url, me.secret)).toBe('connected');
+  });
+
+  test('an anonymous secret still works, and is a different person', async () => {
+    const { url } = await start();
+    const me = await signIn(url);
+    const secret = newSecret();
+    const said = (await (await get(url, '/api/me', secret)).json()) as { actorId: string };
+    expect(said.actorId).toBe(deriveActor(secret));
+    expect(said.actorId).not.toBe(me.actorId);
+    expect(await handshake(url, secret)).toBe('connected');
+  });
+
+  test('a well-formed but unknown session secret is a lapsed sign-in, not junk', async () => {
+    // ❗The two refusals are worded apart because the client acts on the difference: an expired
+    // session drops back to anonymous and offers the button again; junk is a broken client.
+    const { url } = await start();
+    expect(await handshake(url, `cs1.${'0'.repeat(32)}`)).toBe('that sign-in has expired');
+    expect(await handshake(url, 'not-a-secret')).toBe('that is not an actor secret');
+    expect(await handshake(url, undefined)).toBe('this server needs an identity');
+  });
+});
+
+// ── expiry and ending a session ─────────────────────────────────────────────────────────────────
+
+describe('a session ends', () => {
+  test('when it expires, and the holder becomes nobody', async () => {
+    const { url, clock } = await start();
+    const me = await signIn(url);
+    expect(me.expiresAt).toBe(clock.ms + SESSION_MS);
+
+    clock.ms += SESSION_MS + 1;
+    const said = (await (await get(url, '/api/me', me.secret)).json()) as { actorId: string | null };
+    expect(said.actorId).toBeNull();
+    expect(await handshake(url, me.secret)).toBe('that sign-in has expired');
+  });
+
+  test('when it is signed out, on this device only', async () => {
+    const { url } = await start();
+    const laptop = await signIn(url);
+    const phone = await signIn(url);
+
+    expect((await post(url, '/api/signout', undefined, laptop.secret)).status).toBe(200);
+
+    const gone = (await (await get(url, '/api/me', laptop.secret)).json()) as { actorId: string | null };
+    expect(gone.actorId).toBeNull();
+    const still = (await (await get(url, '/api/me', phone.secret)).json()) as { actorId: string | null };
+    expect(still.actorId).toBe(phone.actorId);
+  });
+
+  test('everywhere, when asked', async () => {
+    const { url } = await start();
+    const laptop = await signIn(url);
+    const phone = await signIn(url);
+
+    expect((await post(url, '/api/signout?everywhere', undefined, laptop.secret)).status).toBe(200);
+    for (const s of [laptop.secret, phone.secret]) {
+      const said = (await (await get(url, '/api/me', s)).json()) as { actorId: string | null };
+      expect(said.actorId).toBeNull();
+    }
+  });
+
+  test('signing out says nothing about whether the session was there', async () => {
+    // ❗Or the route is an oracle for whether a guessed secret is live, which is exactly the question
+    // somebody holding a guess wants answered.
+    const { url } = await start();
+    const me = await signIn(url);
+    const real = await post(url, '/api/signout', undefined, me.secret);
+    const invented = await post(url, '/api/signout', undefined, `cs1.${'f'.repeat(32)}`);
+    const none = await post(url, '/api/signout');
+    expect(real.status).toBe(200);
+    const said = await real.text();
+    expect(await invented.text()).toBe(said);
+    expect(await none.text()).toBe(said);
+  });
+
+  test('expired rows are swept at the next sign-in', async () => {
+    const { server, url, clock } = await start();
+    const stale = await signIn(url);
+    clock.ms += SESSION_MS + 1;
+    await signIn(url);
+    // The row is gone rather than merely unreadable — the `WHERE` already hides it, so the sweep is
+    // what stops the table growing with every sign-in anybody ever made.
+    expect(server.db.sessionActor(sessionKey(stale.secret), 0)).toBeNull();
+  });
+});
+
+// ── what is on disk ─────────────────────────────────────────────────────────────────────────────
+
+test('🛑 the database holds no session secret and no Google subject', async () => {
+  /**
+   * ❗**Measured against the file's bytes, not against the row.** A `SELECT` shows what the code
+   * meant to store; the file shows what is actually recoverable from a backup or a stolen disk. The
+   * two things being looked for fail differently — the `sub` would be a privacy breach, a live
+   * secret would be a set of working credentials — and neither is visible in a schema.
+   */
+  const path = join(mkdtempSync(join(tmpdir(), 'cimbaloop-signin-')), 'db.sqlite');
+  const { server, url } = await start({ database: path });
+  const me = await signIn(url);
+  await server.close();
+  servers.length = 0;
+
+  const bytes = readFileSync(path).toString('binary');
+  expect(bytes).not.toContain(SUB);
+  expect(bytes).not.toContain(me.secret);
+  // ❗The controls. Without them this passes just as well against an empty file, which is the shape
+  // that has already retired one scan in this repo.
+  expect(bytes).toContain(me.actorId);
+  expect(bytes).toContain(sessionKey(me.secret));
+});
+
+// ── the thing S3 exists for ─────────────────────────────────────────────────────────────────────
+
+test('🛑 a signed-in caller owns the song they create, and an anonymous one does not', async () => {
+  /**
+   * The end-to-end version `access.test.ts` says S3 owes. Until sign-in existed, `isNamedActor(asker)`
+   * was false for every caller that could reach the door, so `db.claim` never fired in production and
+   * every owner-only route was dead code. Both arms are here because the anonymous one is the
+   * *repair* — `freeAnonymouslyOwned` exists because ordinary browsers used to claim songs with a
+   * `sessionStorage` identity that dies with the tab, leaving them undeletable by everybody.
+   */
+  const { server, url } = await start();
+  const me = await signIn(url);
+
+  const mine: Song = { ...starterSong(), name: 'signed in', createdAt: AT, updatedAt: AT };
+  const put = await fetch(`${url}/api/projects/${mine.projectId}`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json', [ACTOR_HEADER]: me.secret },
+    body: serialiseSong(mine, AT),
+  });
+  expect(put.status).toBe(200);
+  expect(server.db.access(mine.projectId)?.ownerId).toBe(me.actorId);
+
+  const theirs: Song = { ...starterSong(), name: 'anonymous', createdAt: AT, updatedAt: AT };
+  const put2 = await fetch(`${url}/api/projects/${theirs.projectId}`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json', [ACTOR_HEADER]: newSecret() },
+    body: serialiseSong(theirs, AT),
+  });
+  expect(put2.status).toBe(200);
+  expect(server.db.access(theirs.projectId)?.ownerId).toBeNull();
+
+  // ❗And ownership is what the matrix was waiting for: the owner may now grant, which no role
+  // reachable in production could do before today.
+  const access = await fetch(`${url}/api/projects/${mine.projectId}/access`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json', [ACTOR_HEADER]: me.secret },
+    body: JSON.stringify({ visibility: 'private' }),
+  });
+  expect(access.status).toBe(200);
+  expect(server.db.access(mine.projectId)?.visibility).toBe('private');
+});

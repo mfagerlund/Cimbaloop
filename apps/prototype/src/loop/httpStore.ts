@@ -211,6 +211,55 @@ function shapeAccess(body: unknown): AccessState {
   };
 }
 
+/**
+ * What this caller is on each shelf row — `GET /api/shelf`, `SONG-MANAGEMENT.md` §B2.
+ *
+ * ❗**Not `SongSummary` with fields added**, for the reason the route's own docblock gives: the
+ * summary is R1's contract shape and three of the four stores have no actor to derive a role from.
+ * This is the relay's own row, read by the relay's own function, and a browser with no server simply
+ * has none — which is why `Library` takes the detail as an *optional* map rather than as a field.
+ */
+export interface ShelfRow {
+  projectId: string;
+  role: AccessRole;
+  visibility: 'link' | 'private';
+  owned: boolean;
+}
+
+/**
+ * ❗**Shaped like everything else that crosses this boundary, and the closed value is `stranger`.**
+ * A row whose role will not read is one whose grouping is unknown; filing it under `owner` because
+ * the field was missing would put somebody else's song under *Yours*, which is the one heading a
+ * person acts on without re-reading.
+ */
+function shapeShelf(body: unknown): ShelfRow[] {
+  const rows = (body as { songs?: unknown })?.songs;
+  if (!Array.isArray(rows)) return [];
+  const out: ShelfRow[] = [];
+  for (const raw of rows) {
+    const r = (raw ?? {}) as Record<string, unknown>;
+    if (typeof r['projectId'] !== 'string') continue;
+    out.push({
+      projectId: r['projectId'],
+      role: ROLES.has(r['role'] as string) ? (r['role'] as AccessRole) : 'stranger',
+      visibility: r['visibility'] === 'private' ? 'private' : 'link',
+      owned: r['owned'] === true,
+    });
+  }
+  return out;
+}
+
+export async function serverShelf(opts: HttpStoreOptions): Promise<Outcome<ShelfRow[]>> {
+  const { call, headers, failed, unreachable } = requester(opts);
+  try {
+    const res = await call('/api/shelf', { headers: headers() });
+    if (!res.ok) return failed(res);
+    return { ok: true, value: shapeShelf(await res.json()) };
+  } catch (e) {
+    return unreachable(e);
+  }
+}
+
 export async function serverAccess(opts: HttpStoreOptions, projectId: string): Promise<Outcome<AccessState>> {
   const { call, headers, failed, unreachable } = requester(opts);
   try {

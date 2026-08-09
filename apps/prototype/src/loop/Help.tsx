@@ -248,6 +248,16 @@ export function SynthHelp(): JSX.Element {
 export function EditorHelp(): JSX.Element {
   return (
     <>
+      <div className="modal__brand">
+        <img
+          className="modal__brand-mark"
+          src="/cimbaloop-header-icon.png"
+          width="256"
+          height="256"
+          alt=""
+        />
+        <span>cimbaloop</span>
+      </div>
       {/* ❗The paragraph that used to be printed under the page title, verbatim, now that it is
           here instead. It was the last of three, kept out on the surface as the one thing a
           first-time player cannot do without — but a sentence printed permanently over an

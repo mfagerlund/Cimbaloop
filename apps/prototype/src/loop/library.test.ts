@@ -19,10 +19,12 @@ import { IDBFactory } from 'fake-indexeddb';
 import { type Song } from '@cimbaloop/sequencer-model/song';
 import { readSong, serialiseSong } from '@cimbaloop/sequencer-model/storage';
 import { DB_NAME, DB_VERSION, idbStore } from './idb.ts';
-import { nameOf, nextFree, size, when } from './Library.tsx';
+import { groupShelf, nameOf, nextFree, rowNote, size, when } from './Library.tsx';
+import { type ShelfRow } from './httpStore.ts';
 import { AT, LATER, named, runStoreContract } from '@cimbaloop/sequencer-model/store-contract';
 import {
   type ProjectStore,
+  type SongSummary,
   duplicateProject,
   fault,
   importedProject,
@@ -417,5 +419,81 @@ describe('an imported file', () => {
     // work was *recovered*, which is the wrong axis at exactly the moment somebody is recovering.
     expect(imported.createdAt).toBe(AT);
     expect(imported.updatedAt).toBe(LATER);
+  });
+});
+
+/**
+ * The shelf, grouped by what you are on each song — `SONG-MANAGEMENT.md` §B2.
+ *
+ * ❗The end-to-end half lives in `apps/server/src/httpStore.test.ts`, where a real server decides the
+ * roles: what is worth asserting there is that the field survives the route *and* the adapter, which
+ * is the pair §B2's correction is about. What is worth asserting here is the **rule** — every role
+ * lands somewhere, and the fallback claims the least.
+ */
+describe('grouping the shelf', () => {
+  const row = (id: string): SongSummary => ({
+    projectId: id,
+    name: id,
+    createdAt: AT,
+    updatedAt: AT,
+    bytes: 10,
+  });
+  const detail = (each: Record<string, ShelfRow['role']>): ReadonlyMap<string, ShelfRow> =>
+    new Map(
+      Object.entries(each).map(([id, role]) => [id, { projectId: id, role, visibility: 'link', owned: true }]),
+    );
+
+  test('no server, no headings — one flat list, which is what it has always been', () => {
+    expect(groupShelf([row('a')], null)).toBeNull();
+  });
+
+  test('the three groups, and every role in the matrix lands in one of them', () => {
+    const roles: ShelfRow['role'][] = [
+      'owner',
+      'editor',
+      'viewer',
+      'custodian',
+      'visitor',
+      'stranger',
+      'unauthenticated',
+    ];
+    const groups = groupShelf(
+      roles.map(row),
+      detail(Object.fromEntries(roles.map((r) => [r, r]))),
+    );
+    expect(groups?.map((g) => [g.key, g.rows.map((r) => r.projectId)])).toEqual([
+      ['yours', ['owner']],
+      ['shared', ['editor', 'viewer']],
+      ['everyone', ['custodian', 'visitor', 'stranger', 'unauthenticated']],
+    ]);
+    // ❗Nothing is dropped. A song filed under no heading is a song that has disappeared off the
+    // shelf, which is the one failure a *reading* order must not have.
+    expect(groups?.flatMap((g) => g.rows)).toHaveLength(roles.length);
+  });
+
+  test('an empty group is not drawn', () => {
+    // Three permanent headings over one song is a filing system pretending to be a library, and on a
+    // fresh server two of them are always empty.
+    expect(groupShelf([row('a')], detail({ a: 'owner' }))?.map((g) => g.key)).toEqual(['yours']);
+  });
+
+  test('🛑 a row the detail has not caught up with goes to “everyone’s”, never to “yours”', () => {
+    // The two readings are one request apart, so a song made in between arrives ungrouped. Guessing
+    // generously here would put somebody else's song under the one heading a person deletes from
+    // without looking twice — `shapeAccess`'s closed-value rule, one surface out.
+    expect(groupShelf([row('brand-new')], detail({}))?.map((g) => g.key)).toEqual(['everyone']);
+  });
+
+  test('a row says what a role adds, and stays quiet when it adds nothing', () => {
+    const at = (r: Partial<ShelfRow>): ShelfRow =>
+      ({ projectId: 'x', role: 'owner', visibility: 'link', owned: true, ...r });
+    expect(rowNote(undefined)).toBeNull();
+    expect(rowNote(at({}))).toBeNull();
+    expect(rowNote(at({ role: 'custodian' }))).toBeNull();
+    expect(rowNote(at({ visibility: 'private' }))).toBe('private');
+    expect(rowNote(at({ role: 'viewer' }))).toBe('listen only');
+    // ❗Private wins over the role, because it is the fact that changes what happens if you send
+    // somebody the link — and a row has space for one word.
+    expect(rowNote(at({ role: 'viewer', visibility: 'private' }))).toBe('private');
   });
 });

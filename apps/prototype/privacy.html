@@ -226,21 +226,42 @@
               <td>Whether a song is private, and which ids have been given access to it</td>
               <td>So permissions can be enforced.</td>
             </tr>
+            <tr>
+              <td>
+                <strong>Only if you sign in:</strong> an account row holding your account
+                identifier, your name and your email address
+              </td>
+              <td>
+                So that your songs are still yours tomorrow, on another machine. Described in full
+                under <em>Signing in</em> below. If you never sign in, this row never exists.
+              </td>
+            </tr>
+            <tr>
+              <td>
+                <strong>Only if you sign in:</strong> a row per signed-in device, holding your
+                account identifier and a date
+              </td>
+              <td>
+                So that you stay signed in without your password or your Google credential ever
+                being stored. It holds a scrambled form of a random number this browser keeps — not
+                the number itself — and it is deleted when you sign out or when it expires.
+              </td>
+            </tr>
           </tbody>
         </table>
       </div>
       <p>
-        That is the whole database. There is no table of people, because there are no people in it —
-        only songs, edits and ids.
+        That is the whole database: songs, edits, ids — and, for a person who has chosen to sign in,
+        one account row holding the three fields named above plus a row for each device they are
+        signed in on. Using Cimbaloop without signing in puts nothing there at all.
       </p>
 
       <h3>What is not stored</h3>
       <p>
-        <strong>While there is no way to sign in</strong> — which is the case today — there are no
-        email addresses and no names here at all. In every configuration, signed in or not: no
-        passwords, no IP address logs kept as a record of who visited, no analytics, no advertising
-        identifiers, no tracking pixels, and no third-party analytics service of any kind. Nothing
-        is sold or shared with anyone.
+        In every configuration, signed in or not: no passwords, no IP address logs kept as a record
+        of who visited, no analytics, no advertising identifiers, no tracking pixels, and no
+        third-party analytics service of any kind. Nothing is sold or shared with anyone. If you
+        have not signed in, there is no email address and no name here either.
       </p>
 
       <h2>What is stored in your own browser</h2>
@@ -253,8 +274,9 @@
           <code>sessionStorage</code> — the random number described above. Dies with the tab.
         </li>
         <li>
-          <code>localStorage</code> — which server you are connected to, and a copy of the song you
-          currently have open so it comes back instantly when you return.
+          <code>localStorage</code> — which server you are connected to, a copy of the song you
+          currently have open so it comes back instantly when you return, and — only if you have
+          signed in — a random number that keeps you signed in. Signing out deletes it.
         </li>
         <li>
           <strong>IndexedDB</strong> — your local library of songs, for working offline.
@@ -302,17 +324,19 @@
       <h2>Signing in</h2>
       <div class="flag">
         <p>
-          <strong>Not available yet.</strong> There is currently no way to sign in to Cimbaloop, and
-          this section describes what will happen when there is. It is written down in advance so
-          that the design is on the record before the code exists rather than after.
+          <strong>Being rolled out.</strong> Accounts are how Cimbaloop is meant to work — you
+          register if you want to, and your set of songs is then yours and stays online. The
+          sign-in button is not on the page yet, so nothing described here has happened to anybody
+          so far. It is written in the present tense deliberately: the commitment below binds from
+          the first person who signs in, not from whenever somebody remembers to revisit this page.
         </p>
       </div>
       <p>
-        Signing in with Google will let you <strong>own what you make</strong> — your songs stay
-        yours beyond the life of a browser tab, you decide whether each one is private, shared by
-        link or published, and published songs can carry your name and a licence you choose.
+        Signing in with Google lets you <strong>own what you make</strong> — your songs stay yours
+        beyond the life of a browser tab, you decide whether each one is private, shared by link or
+        published, and published songs can carry your name and a licence you choose.
       </p>
-      <p>When it arrives, this is what will be stored about you:</p>
+      <p>This is what is stored about you if you do:</p>
       <div class="wrap">
         <table>
           <thead>
@@ -325,15 +349,17 @@
             <tr>
               <td>An identifier for your Google account</td>
               <td>
-                So that signing in tomorrow reaches the same songs. It is derived from the account
-                id Google provides, not from your email address.
+                So that signing in tomorrow reaches the same songs. It is a hash of the account id
+                Google provides, not your email address — and the Google id itself is not kept. It
+                is read while checking that your sign-in is genuine, used to compute this
+                identifier, and discarded.
               </td>
             </tr>
             <tr>
               <td>Your name, as Google gives it</td>
               <td>
                 So a published song can say who made it, and so collaborators see a real name rather
-                than a generated one. You will be able to change it.
+                than a generated one. If Google does not give one, the account simply has no name.
               </td>
             </tr>
             <tr>
@@ -354,10 +380,10 @@
         your basic profile.
       </p>
       <p>
-        <strong>Signing out, or never signing in, will remain fully supported rather than a degraded
-        mode.</strong> Anonymous use is what the site does today and it is not going away. What you
-        give up by staying anonymous is durability and attribution — nobody can take your songs away
-        from you, because nothing knew they were yours in the first place.
+        <strong>Signing out, or never signing in, is fully supported rather than a degraded
+        mode.</strong> Anonymous use is what a signed-out visitor gets by default and it is not
+        going away. What you give up by staying anonymous is durability and attribution — nobody can
+        take your songs away from you, because nothing knew they were yours in the first place.
       </p>
       <p class="modal__aside">
         Deleting your account will delete your name, your email address and your account identifier.
@@ -382,18 +408,21 @@
         persist in a backup for up to that long before ageing out.
       </p>
       <p>
-        <strong>While there are no accounts</strong> — today — there is no "delete my data" that
-        could be honoured by identifying you, because there is nothing filed under you to find. What
-        you can do is delete the songs, which is the data. Once signing in exists, deleting your
-        account will be a thing you can do from the site, and it will remove what the table above
-        lists.
+        <strong>If you have not signed in</strong>, there is no "delete my data" that could be
+        honoured by identifying you, because there is nothing filed under you to find. What you can
+        do is delete the songs, which is the data. If you have an account, deleting it removes the
+        three fields the table above lists, and you will be asked what should happen to songs you
+        own. That control ships with the sign-in button — until it is on the page, no account exists
+        to delete, and you can ask at the address at the foot of this page.
       </p>
 
       <h2>Children</h2>
       <p>
-        Cimbaloop collects no personal information, so it can be used without an account and without
-        anybody providing any. If sign-in is added, it will remain optional for exactly this reason:
-        the anonymous mode is the default, not the fallback.
+        Cimbaloop can be used fully without an account and without anybody providing any personal
+        information — the anonymous mode is the default a signed-out visitor gets, not a fallback,
+        and signing in is optional for exactly this reason. A school or group that wants the
+        question not to arise at all can run a copy with sign-in switched off at the server, as
+        described above, where no account can be created rather than merely not being required.
       </p>
 
       <h2>Where this runs</h2>

@@ -31,6 +31,13 @@ All environment variables, all optional.
 | `CIMBALOOP_DB` | `cimbaloop.sqlite` | The database file. Created on first boot. |
 | `CIMBALOOP_TOKEN` | *unset* | The shared secret. **Unset means no authorisation at all**, and the boot banner says so. |
 | `CIMBALOOP_ORIGINS` | `*` | Comma-separated allowed origins for CORS and the socket handshake. |
+| `CIMBALOOP_GOOGLE_CLIENT_ID` | *unset* | The OAuth client id sign-in accepts. **Unset means no sign-in at all** — `/api/signin` answers `501`, no button is drawn, and everybody is anonymous. Announced at boot like the token. |
+
+❗**The client id is configured here and nowhere else.** It is public either way (it ships in the
+bundle by design), so this is not about secrecy: the id a browser offers a token under and the id the
+server checks `aud` against must be the **same value**, and two build-time variables in two places is
+the standard way for them to stop being. The client asks `/api/me`, which answers with the one this
+server will actually verify against.
 
 The client reads its token from `VITE_CIMBALOOP_TOKEN` at build time. It is deliberately **not**
 accepted from the URL: a token in a query string ends up in history, in referrers and in screen
@@ -49,14 +56,52 @@ Four mechanisms, and none of them is an account system:
 - **A permission matrix over that actor.** `access.ts`, below — owner, custodian, editor, viewer,
   visitor, stranger, unauthenticated. It answers *may you do this to this project*.
 
-❗**What is missing is accounts, and only accounts.** An actor is a tab-session, so while the
-`owner_id` row and every grant persist perfectly well, **nobody can be that actor again** once the
-tab closes — the matrix is real and enforced, and the identity it keys on is not durable. There is
-no way to say *this project is mine tomorrow as well*, and an owner who closes their tab leaves a
-private project nobody can grant on. That is
-the named half of R4's identity item and the one open box on its signoff. Until it lands, a private
-project is private from other people **in this session's sense**, which is the right amount for a
-handful of people who already share a secret and is not an access-control system for anything wider.
+- **A named tier, for people who ask for one.** S3, below. A Google credential is spent once for a
+  session secret of ours, which derives a `u…` actor that comes back tomorrow.
+
+❗**Accounts were the missing piece and they are now built** — this paragraph used to say so at
+length, and what it said is worth keeping as the reason the tier exists. An anonymous actor is a
+*tab-session*: the `owner_id` row and every grant persisted perfectly well, and **nobody could be
+that actor again** once the tab closed. So the matrix was real, enforced, and keyed on an identity
+that did not outlive an afternoon — there was no way to say *this project is mine tomorrow as well*,
+and an owner who closed their tab left a private project nobody could grant on. `db.ts`'s
+`freeAnonymouslyOwned` is the repair for the ones that had already happened.
+
+❗**What is still missing is the human half of the signoff.** R4's fourth box asks two *accounts* to
+share a private project, and that now needs two real Google accounts — a second tab, a second browser
+and a second machine all fail to answer it, since a signed-in identity is deliberately shared across
+tabs of one browser.
+
+## Sign-in — S3
+
+```
+POST /api/signin    {credential: "<google id token>"}  →  {actorId, secret, expiresAt, name, email}
+POST /api/signout   [?everywhere]                      →  {ok: true}
+GET  /api/me                                           →  {actorId, signIn, account}
+```
+
+`google.ts` verifies the token — signature against Google's published keys, `aud`, `iss`, `exp`, and
+`alg` against an allow-list rather than read from the token. Only then is the actor id derived from
+`sub`, under a domain label of its own, and the raw subject discarded: **the database never holds
+it.**
+
+What comes back is a **session secret** of ours, and `session.ts` is the argument for why the Google
+token is not simply presented on every request instead. Two reasons, one of them fatal: an ID token
+lives about an hour, so it would be a hard sign-out mid-session on a socket that then reconnects into
+a refusal loop; and verifying one needs the network, where the handshake is the one place an `await`
+sits upstream of `decide → persist → broadcast`. The exchange is async because it is a route; every
+identity read after it is a synchronous lookup.
+
+Both credential formats travel in the same slot — `x-cimbaloop-actor`, or the socket's `auth.actor` —
+and are told apart **by shape**: `[0-9a-f]{32}` is anonymous, `cs1.` + 32 hex is a session. 🛑 The
+prefix is load-bearing. A session secret spelled like an anonymous one would be derived into a
+perfectly valid `a…` id, and its holder would silently *be a different person* — signed in, owning
+nothing, looking at an empty shelf, with nothing failing anywhere.
+
+🛑 **The `session` row holds a hash of the secret, never the secret.** A table of bearer tokens
+verbatim would make the database file — and every backup, and every `VACUUM INTO` copy — a set of
+working credentials rather than a set of records. `signin.test.ts` measures that against the file's
+bytes rather than against a `SELECT`.
 
 ## Identity — anonymous, and it is the default on purpose
 
@@ -128,15 +173,35 @@ and edit it) or `private` (owner and grantees only). Four things worth knowing b
   in the room takes effect on their next command. A permission that only applies to people who have
   not connected yet is not a permission.
 
-`GET /api/projects/:id/access` needs `read` and answers `{role, visibility, owned}` — plus `grants`
-only for an owner, because a grant list is a roster of actor ids. `PUT` the same URL needs `grant` and
-takes `{visibility?, grants?}`, where a grant is `'editor'`, `'viewer'` or `null` to revoke, at most
-`MAX_GRANTS` (64) in one request.
+`GET /api/projects/:id/access` needs `read` and answers `{role, visibility, owned, can}` — plus
+`grants` only for a caller who may `grant`, because a grant list is a roster of actor ids. `PUT` the
+same URL needs `grant` and takes `{visibility?, grants?}`, where a grant is `'editor'`, `'viewer'` or
+`null` to revoke, at most `MAX_GRANTS` (64) in one request.
 
-❗**There is no UI for any of this yet, and that is deliberate rather than unfinished.** R4's signoff
-asks for the matrix "tested as rules, not as hidden buttons", so the rules are the deliverable and the
-tests are at the routes. The panel that lets somebody make a song private belongs with named accounts,
-which is what makes "share it with *that* person" a thing anybody can say.
+❗**`can` is the caller's whole row of the matrix, evaluated here.** It is not a permission *grant* —
+every value in it is already discoverable by trying the action and reading the status. What it buys is
+that the editor's refusal is drawn **before** the press rather than after, without a second copy of
+`MATRIX` living in a browser and deciding what people are offered. `Access.tsx` enables every control
+from it and `access.test.ts`'s client half scans for any control enabled by comparing a role instead.
+
+`GET /api/shelf` is `GET /api/projects` plus `{role, visibility, owned}` per row — the relay's own
+richer listing, on its own route. It is **not** a widening of `SongSummary`: that is R1's five-method
+contract kept by four stores, three of which have no actor to derive a role from. Same `list` cell as
+the filtered route, so the two surfaces cannot disagree about which songs exist.
+
+### 🛑 Losing a room while sitting in it
+
+Re-reading permissions per command revokes **writing**. Reading was a separate hole and is now closed:
+after any accepted change to visibility or grants, `HttpOptions.onAccessChanged` calls `io.ts`'s
+`reappraise`, which re-decides every socket subscribed to that project, emits **`evicted`** to the ones
+that may no longer `read`, and takes them out of the room. Without it a revoked viewer — or *everybody*,
+the instant a song goes private — kept receiving every batch until they happened to disconnect, which
+made the private toggle a label.
+
+Told **and then** removed, in that order: a client dropped silently keeps a healthy socket and a
+document that has quietly stopped being shared, and only rejoins on a reconnection it has no reason to
+attempt. `session.ts` turns the event into its own `removed` status — deliberately not `failed`, since
+"the server would not have us" recovers by retrying and this must not.
 
 ## Storage
 

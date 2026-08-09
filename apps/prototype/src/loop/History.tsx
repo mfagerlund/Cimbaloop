@@ -21,7 +21,6 @@ import { type CSSProperties, type JSX, useCallback, useEffect, useState } from '
 import { type HistoryEntry, type Names, type Told, describeCommand, logTime } from './chronicle.ts';
 import { type HttpStoreOptions, serverHistory } from './httpStore.ts';
 import { Modal } from './Info.tsx';
-import { actorSecret } from './identity.ts';
 import { actorHue, assignedName } from './presence.ts';
 
 /** How many entries to ask for. The server clamps at `MAX_HISTORY` (500) whatever this says. */
@@ -54,6 +53,14 @@ export function useChronicle(
    */
   url: string | null,
   token: string | undefined,
+  /**
+   * ❗**The credential, as a parameter.** This used to be `credential(url)` read inside the effect,
+   * justified by the synchronous-read rule — correct until S3 made the credential something that
+   * changes while the page is open. A value React cannot see move leaves this panel asking as
+   * whoever the browser was when the effect last ran, which for a *private* project's owner is a
+   * refusal of their own log. See `useAccount`.
+   */
+  actor: string | null,
   projectId: string | null,
   enabled: boolean,
 ): Chronicle {
@@ -68,8 +75,8 @@ export function useChronicle(
     // anybody who may not open the song, and an unidentified request is not its owner.
     const server: HttpStoreOptions = {
       url,
-      actor: actorSecret(url),
       ...(token === undefined ? {} : { token }),
+      ...(actor === null ? {} : { actor }),
     };
     // ❗Guards the resumption, not the request: a panel closed or a song switched while the fetch was
     // in flight must not have the answer land in it. The `await` rule — anything read after one is
@@ -91,7 +98,7 @@ export function useChronicle(
     return () => {
       live = false;
     };
-  }, [url, token, projectId, enabled, nonce]);
+  }, [url, token, actor, projectId, enabled, nonce]);
 
   const reload = useCallback(() => setNonce((n) => n + 1), []);
   return { entries, ready, error, reload };
@@ -123,13 +130,19 @@ export function History({ entries, ready, error, actorId, names, onRefresh, onCl
           route back — undo is the way to take something out, and it is a new edit like any other.
         </p>
         {/* ❗Said before anyone reads a name off a line and concludes something about a person. The
-            name is real in the sense that matters — the server derived it from a secret only that
-            tab holds, so nobody can write an edit under somebody else's — and it is *not* an
-            account: the same human across two visits is two of them. Both halves have to be said,
-            because the first one on its own reads as "we know who did this". */}
+            name is real in the sense that matters — the server derived it from a credential only its
+            holder has, so nobody can write an edit under somebody else's — and how far it reaches
+            depends on which credential that was. Both halves have to be said, because the first one
+            on its own reads as "we know who did this".
+
+            ❗**This paragraph used to open "Nobody is signed in yet", which was true when it was
+            written and false the day S3 shipped** — the same defect as `config.ts`'s room-sharing
+            claim and `Library.tsx`'s storage sentence, in the third surface to have it. It is now
+            worded to be true under both tiers rather than to describe the one that existed. */}
         <p className="lib__where">
-          Nobody is signed in yet. Each name is one <em>tab’s session</em> — assigned, not chosen,
-          and gone when the tab closes — so it says which browser made an edit and not which person.
+          A name is <em>assigned</em> from the id the server derived, never chosen. Signed in, that
+          id is the same person on every machine and every visit; anonymous, it lasts as long as the
+          tab — so a line then says which browser made an edit and not which person.
         </p>
 
         <div className="lib__tools">

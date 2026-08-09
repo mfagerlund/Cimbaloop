@@ -826,3 +826,38 @@ describe('a declined control looks declined', () => {
     }
   });
 });
+
+/**
+ * ❗**Two modifiers of one class disagreeing about one property, resolved by source order.**
+ *
+ * `About` and `how it works` ask for `page` *and* `wide`. `.modal--wide { width: 64rem }` is declared
+ * below `.modal--page`, so at equal specificity it won, and a full-bleed page rendered as a 64rem
+ * strip of borderless full-height panel with the editor showing down both sides. Reported as "broken
+ * css" — which it was, and nothing about either rule looks wrong on its own.
+ *
+ * The fix is `.modal.modal--page`, and this is the guard: the page rules must out-specify the width
+ * they are overriding, not merely follow it. Source order is the one thing about a stylesheet nobody
+ * reads.
+ */
+describe('a full-bleed page beats the width it overrides', () => {
+  const pageRules = [...BODY.matchAll(/(^|\})\s*([^{}]*\.modal--page[^{}]*)\{/gm)].map((m) => m[2]!.trim());
+
+  test('there are page rules to check, and they were found', () => {
+    // Asserts what was scanned. A selector rename would otherwise empty this list and pass.
+    expect(pageRules.length, 'no .modal--page rules in the stylesheet at all').toBeGreaterThan(2);
+  });
+
+  test('none of them sets a property on a bare .modal--page', () => {
+    // `.modal__scrim--page` is a different class and is allowed; what must not appear is
+    // `.modal--page` qualifying `.modal` with the same one-class weight `.modal--wide` has.
+    const bare = pageRules.filter((s) => /(^|[\s,>])\.modal--page\b/.test(s));
+    expect(bare, 'a one-class .modal--page rule loses to .modal--wide, which is declared later').toEqual([]);
+  });
+
+  test('and the width override is actually present', () => {
+    expect(pageRules.some((s) => s.includes('.modal.modal--page'))).toBe(true);
+    const doubled = /\.modal\.modal--page\s*\{([^}]*)\}/.exec(BODY);
+    expect(doubled, 'the doubled-class block is gone').not.toBeNull();
+    expect(doubled![1], 'the whole point is beating width: 64rem').toMatch(/max-width:\s*none/);
+  });
+});

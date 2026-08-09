@@ -11,7 +11,10 @@
  * this adapter that means a fresh process's worth of state. It is why `make` was allowed to be async.
  */
 import { afterEach, describe, expect, test } from 'vitest';
-import { httpStore } from '../../prototype/src/loop/httpStore.ts';
+import { changeAccess, httpStore, serverAccess, serverShelf } from '../../prototype/src/loop/httpStore.ts';
+import { groupShelf } from '../../prototype/src/loop/Library.tsx';
+import { newSecret } from '../../prototype/src/loop/identity.ts';
+import { deriveActor } from './actor.ts';
 import { runStoreContract, AT, named } from '@cimbaloop/sequencer-model/store-contract';
 import type { ProjectStore } from '@cimbaloop/sequencer-model/library';
 import { type Cimbaloop, createCimbaloop } from './app.ts';
@@ -94,5 +97,199 @@ describe('what only a networked store can get wrong', () => {
     });
     const out = await store.read('gwhatever');
     expect(out.ok).toBe(false);
+  });
+});
+
+/**
+ * The shelf, grouped by what you are on each row — `SONG-MANAGEMENT.md` §B2.
+ *
+ * ❗**§B2 is a *correction*, and this is the gate it asks for.** The plan originally said grouping
+ * needed "no new data". It needed two things: `GET /api/projects` uses `roleOf` only to **filter** and
+ * sends bare `SongSummary` rows, and `httpStore.list` reconstructs exactly those five fields and drops
+ * anything else — so the field neither left the server nor survived the client. Both halves fail
+ * silently, which is why the gate is "exercise all three groups **and** prove the adapter did not
+ * shape the role away", and why this test runs the real route through the real reader rather than
+ * asserting on a fixture.
+ */
+describe('the shelf knows what you are on each row', () => {
+  test('🛑 all three groups, end to end, with the roles the matrix decided', async () => {
+    const url = await serve();
+    const db = running.at(-1)!.db;
+    const alice = newSecret();
+    const bob = newSecret();
+    const aliceId = deriveActor(alice)!;
+    const bobId = deriveActor(bob)!;
+    const hers = httpStore({ url, actor: alice, timeoutMs: 4_000 });
+
+    const mine = named('hers alone');
+    const shared = named('hers, shared with him');
+    const commons = named('nobody’s');
+    for (const song of [mine, shared, commons]) expect((await hers.write(song, AT)).ok).toBe(true);
+    // Two of them get an owner; the third stays unowned, which is what every song on the running
+    // deployment is until somebody signs in before making one.
+    expect(db.claim(mine.projectId, aliceId)).toBe(true);
+    expect(db.claim(shared.projectId, aliceId)).toBe(true);
+    await changeAccess({ url, actor: alice, timeoutMs: 4_000 }, shared.projectId, {
+      grants: { [bobId]: 'viewer' },
+    });
+
+    const out = await serverShelf({ url, actor: bob, timeoutMs: 4_000 });
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    const roleOn = new Map(out.value.map((r) => [r.projectId, r.role]));
+    expect(roleOn.get(mine.projectId), 'a link song somebody owns makes you a visitor').toBe('visitor');
+    expect(roleOn.get(shared.projectId), 'the grant did not survive the wire').toBe('viewer');
+    expect(roleOn.get(commons.projectId), 'an unowned song is the commons').toBe('custodian');
+
+    // ❗And the same three rows read from the other side, or "the role arrived" would be satisfied by
+    // a server that sends one constant.
+    const mineOut = await serverShelf({ url, actor: alice, timeoutMs: 4_000 });
+    expect(mineOut.ok && new Map(mineOut.value.map((r) => [r.projectId, r.role]))).toEqual(
+      new Map([
+        [mine.projectId, 'owner'],
+        [shared.projectId, 'owner'],
+        [commons.projectId, 'custodian'],
+      ]),
+    );
+
+    // The three headings the panel draws, from exactly these rows.
+    const listed = await hers.list();
+    expect(listed.ok).toBe(true);
+    if (!listed.ok) return;
+    const groups = groupShelf(listed.value, new Map(out.value.map((r) => [r.projectId, r])));
+    expect(groups?.map((g) => [g.key, g.rows.length])).toEqual([
+      ['shared', 1],
+      ['everyone', 2],
+    ]);
+  });
+
+  test('visibility and ownership come back too, so the list can mark a locked song', async () => {
+    const url = await serve();
+    const secret = newSecret();
+    const store = httpStore({ url, actor: secret, timeoutMs: 4_000 });
+    const song = named('locked');
+    expect((await store.write(song, AT)).ok).toBe(true);
+    expect(running.at(-1)!.db.claim(song.projectId, deriveActor(secret)!)).toBe(true);
+    await changeAccess({ url, actor: secret, timeoutMs: 4_000 }, song.projectId, { visibility: 'private' });
+
+    const out = await serverShelf({ url, actor: secret, timeoutMs: 4_000 });
+    expect(out.ok && out.value).toEqual([
+      expect.objectContaining({ projectId: song.projectId, visibility: 'private', owned: true }),
+    ]);
+  });
+
+  test('a private song stays off a stranger’s shelf', async () => {
+    // ❗The other direction, and it is the one that matters: the richer route must not become a way
+    // to enumerate what the filtered one hides. It applies the same `list` cell.
+    const url = await serve();
+    const secret = newSecret();
+    const store = httpStore({ url, actor: secret, timeoutMs: 4_000 });
+    const song = named('not for you');
+    expect((await store.write(song, AT)).ok).toBe(true);
+    expect(running.at(-1)!.db.claim(song.projectId, deriveActor(secret)!)).toBe(true);
+    await changeAccess({ url, actor: secret, timeoutMs: 4_000 }, song.projectId, { visibility: 'private' });
+
+    const out = await serverShelf({ url, actor: newSecret(), timeoutMs: 4_000 });
+    expect(out.ok && out.value).toEqual([]);
+    // The control: it is still on its owner's.
+    const owner = await serverShelf({ url, actor: secret, timeoutMs: 4_000 });
+    expect(owner.ok && owner.value).toHaveLength(1);
+  });
+});
+
+/**
+ * The access panel's data path — `SONG-MANAGEMENT.md` S1.
+ *
+ * ❗**Against the real matrix, because that is the only version of it there is.** `Access.tsx`
+ * enables every control from `can`, and `can` is `access.ts` evaluated on the server — so the thing
+ * worth testing is not that the panel reads a field, it is that the field arrives with the server's
+ * own answer in it and survives `shapeAccess`. `access.test.ts` walks the table; this walks the wire.
+ */
+describe('who can reach this song, as the browser asks it', () => {
+  test('an unowned song reports the commons, and declines the one control that would lock it', async () => {
+    // The status quo on the running deployment: every song was made without an account, so nobody
+    // owns any of them and everybody is a `custodian` — which may delete but may **not** grant. That
+    // withholding is what stops an unowned project going private, a one-way door with a song behind
+    // it, and it is exactly what the panel has to draw as declined.
+    const url = await serve();
+    const store = httpStore({ url, timeoutMs: 4_000 });
+    const song = named('the commons');
+    expect((await store.write(song, AT)).ok).toBe(true);
+
+    const out = await serverAccess({ url, timeoutMs: 4_000 }, song.projectId);
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    expect(out.value.role).toBe('custodian');
+    expect(out.value.owned).toBe(false);
+    expect(out.value.can.delete).toBe(true);
+    expect(out.value.can.grant).toBe(false);
+    // ❗**Absent, not empty.** The roster is withheld from anybody who may not grant, and `null` is
+    // how the panel tells "nobody has a role here" from "you are not allowed to see who does".
+    expect(out.value.grants).toBeNull();
+  });
+
+  test('🛑 an owner is told what they may do, and the roster comes with it', async () => {
+    const url = await serve();
+    const secret = newSecret();
+    const mine = deriveActor(secret)!;
+    const store = httpStore({ url, actor: secret, timeoutMs: 4_000 });
+    const song = named('mine');
+    expect((await store.write(song, AT)).ok).toBe(true);
+    // Ownership belongs to a *named* actor and no test file mints one, so it is recorded directly —
+    // `access.test.ts` argues this at length. The wire is what is under test here.
+    expect(running.at(-1)!.db.claim(song.projectId, mine)).toBe(true);
+
+    const opts = { url, actor: secret, timeoutMs: 4_000 };
+    const out = await serverAccess(opts, song.projectId);
+    expect(out.ok && out.value.role).toBe('owner');
+    expect(out.ok && out.value.can.grant).toBe(true);
+    expect(out.ok && out.value.grants).toEqual({});
+
+    const guest = deriveActor(newSecret())!;
+    const granted = await changeAccess(opts, song.projectId, { grants: { [guest]: 'viewer' } });
+    expect(granted.ok && granted.value.grants).toEqual({ [guest]: 'viewer' });
+    // ❗`changeAccess` re-reads rather than shaping the `PUT` body, which answers only
+    // `{visibility, grants}` — shaping that alone would report `can` as all-false and grey out every
+    // control in the panel the instant somebody used one.
+    expect(granted.ok && granted.value.can.grant).toBe(true);
+
+    const revoked = await changeAccess(opts, song.projectId, { grants: { [guest]: null } });
+    expect(revoked.ok && revoked.value.grants).toEqual({});
+
+    const hidden = await changeAccess(opts, song.projectId, { visibility: 'private' });
+    expect(hidden.ok && hidden.value.visibility).toBe('private');
+  });
+
+  test('somebody else’s private song is a missing song, on this path too', async () => {
+    const url = await serve();
+    const secret = newSecret();
+    const store = httpStore({ url, actor: secret, timeoutMs: 4_000 });
+    const song = named('secret');
+    expect((await store.write(song, AT)).ok).toBe(true);
+    expect(running.at(-1)!.db.claim(song.projectId, deriveActor(secret)!)).toBe(true);
+    await changeAccess({ url, actor: secret, timeoutMs: 4_000 }, song.projectId, { visibility: 'private' });
+
+    const stranger = { url, actor: newSecret(), timeoutMs: 4_000 };
+    const out = await serverAccess(stranger, song.projectId);
+    const absent = await serverAccess(stranger, 'gdeadbeefdeadbeef');
+    expect(out.ok).toBe(false);
+    // The existence-oracle rule reaching the client: two different questions, one answer.
+    expect(out).toEqual(absent);
+  });
+
+  test('a refused change is reported and changes nothing', async () => {
+    const url = await serve();
+    const secret = newSecret();
+    const store = httpStore({ url, actor: secret, timeoutMs: 4_000 });
+    const song = named('not yours');
+    expect((await store.write(song, AT)).ok).toBe(true);
+    expect(running.at(-1)!.db.claim(song.projectId, deriveActor(secret)!)).toBe(true);
+
+    const other = { url, actor: newSecret(), timeoutMs: 4_000 };
+    const out = await changeAccess(other, song.projectId, { visibility: 'private' });
+    expect(out.ok).toBe(false);
+    // ❗And the song is still reachable — a refusal that half-applied would be worse than either
+    // answer, since the caller is told no and the door is shut anyway.
+    expect((await serverAccess({ url, actor: secret, timeoutMs: 4_000 }, song.projectId)).ok).toBe(true);
   });
 });
