@@ -73,7 +73,13 @@ export const DOC_LIMITS: DocLimits = {
  * carry mini-notation structure past the graph's own vocabulary check.
  */
 const STEP_NAME = /^[A-Za-z0-9_#'^+-]+$/;
-const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+/**
+ * ❗**Exported so the edit core can refuse a name this file would refuse, at the point it is
+ * minted rather than at the point it is emitted.** A track id becomes a layer id, so a song whose
+ * track id fails this is a song no peer can evaluate — and a second copy of the grammar in
+ * `song.ts` would be a copy that rots. One definition, imported.
+ */
+export const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 
 /**
  * ❗Every name inherited from `Object.prototype` or `Function.prototype`, refused wherever the

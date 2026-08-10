@@ -129,19 +129,31 @@ export function useAccess(
     (patch: AccessPatch) => {
       if (url === null || projectId === null) return;
       setBusy(true);
-      void changeAccess(asking(url, token, actor), projectId, patch).then((out) => {
-        if (about.current !== projectId) return;
-        setBusy(false);
-        if (out.ok) {
-          setState(out.value);
-          setError(null);
-        } else {
-          // ❗Kept, here, and this is the opposite of the read above on purpose. A refused *change*
-          // leaves the state it failed to change perfectly valid and worth going on drawing; what
-          // must not be lost is why the press did nothing.
-          setError(out.error);
-        }
-      });
+      void changeAccess(asking(url, token, actor), projectId, patch)
+        .finally(() => {
+          // 🛑 **THE FLAG IS RELEASED BEFORE THE STALENESS GUARD, NOT AFTER IT.** `setBusy(false)`
+          // used to live inside the `then` *below* `if (about.current !== projectId) return`, so a
+          // change that completed after the panel had moved to another song returned early and left
+          // `busy` true — for ever. Every control here carries `disabled={busy}` **including the
+          // refresh button**, and the only other `setBusy` is in this callback, so nothing reachable
+          // could clear it: every share panel opened for the rest of the session drew fully
+          // disabled, with no error and no way back short of a reload. The guard's job is to stop a
+          // stale *answer* landing in a new panel; it is not a reason to keep a flag set. `Room.tsx`
+          // had this shape right first.
+          setBusy(false);
+        })
+        .then((out) => {
+          if (about.current !== projectId) return;
+          if (out.ok) {
+            setState(out.value);
+            setError(null);
+          } else {
+            // ❗Kept, here, and this is the opposite of the read above on purpose. A refused
+            // *change* leaves the state it failed to change perfectly valid and worth going on
+            // drawing; what must not be lost is why the press did nothing.
+            setError(out.error);
+          }
+        });
     },
     [url, token, actor, projectId],
   );

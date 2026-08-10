@@ -143,8 +143,23 @@ export function decide(song: Song, env: CommandEnvelope): Decision {
   const gone = missing(song, env.command);
   if (gone !== null) return no('target_missing', `${gone} is no longer in the song`);
 
-  if (env.command.kind === 'undo' && !matches(song, env.command.expect)) {
-    return no('stale_target', 'somebody else has changed what this undo would put back');
+  // ❗**Inside a try, for the same reason `applyCommand` is.** `matches` walks the client-supplied
+  // `expect` array reading `e.kind`, `e.track.id`, `Object.entries(e.patch)` — and `wire.ts` checks
+  // only that `expect` is an array of at most 512 things, never what those things are. So an `undo`
+  // carrying `expect: [{kind:'track.set'}]` (a `track.set` with no `track`), or `[null]`, or a
+  // non-array, threw a `TypeError` **out of `decide`** — which is the one thing this function's
+  // contract says it never does: "a rejection is a value, never a throw". On the socket that became
+  // a generic error string instead of a typed rejection, and `replica.project`'s pure `decide` has
+  // no catch at all. The precondition was written before the shape check moved in around it and was
+  // left on the outside.
+  if (env.command.kind === 'undo') {
+    let stale: boolean;
+    try {
+      stale = !matches(song, env.command.expect);
+    } catch (err) {
+      return no('malformed', `undo carries an event this song cannot read: ${(err as Error).message}`);
+    }
+    if (stale) return no('stale_target', 'somebody else has changed what this undo would put back');
   }
 
   // ❗**Applying is inside the `try`, and it was not before R4.** Every caller in R3 was a typed one,
@@ -184,8 +199,28 @@ export function decide(song: Song, env: CommandEnvelope): Decision {
   // `checkSong` is a linear structural walk — no evaluation, no engine — so running it twice is
   // still affordable at gesture rate.
   try {
-    const before = new Set(checkSong(song));
-    const introduced = checkSong(next).filter((p) => !before.has(p));
+    // 🛑 **COUNTED, NOT MEMBERSHIP — "already broken" is a number, not a yes.** This was a `Set` of
+    // message strings and a `filter(p => !before.has(p))`, which reads "a problem is pre-existing if
+    // *one like it* was there before". Several of `checkSong`'s messages carry no id, deliberately:
+    // "the arrangement names a section that is gone" is the same string for every dangling
+    // occurrence, and a section's message names it by a name that is explicitly allowed to repeat.
+    // So a base holding **one** dangling occurrence made the whole class free: a forged `undo`
+    // adding two more was accepted, the count went 1 → 3, and `decide` reported `ok` — in the guard
+    // whose entire job is to notice a command making the document worse.
+    //
+    // A multiset difference keeps every property the base comparison was for. A pre-existing
+    // problem is still not a lock-out, a validator that grows still cannot refuse a document stored
+    // under the looser version, and a repair that *reduces* a count is still accepted. What is no
+    // longer possible is multiplying a problem that already exists.
+    const before = new Map<string, number>();
+    for (const p of checkSong(song)) before.set(p, (before.get(p) ?? 0) + 1);
+    const seen = new Map<string, number>();
+    const introduced: string[] = [];
+    for (const p of checkSong(next)) {
+      const n = (seen.get(p) ?? 0) + 1;
+      seen.set(p, n);
+      if (n > (before.get(p) ?? 0)) introduced.push(p);
+    }
     if (introduced.length > 0) return no('invalid_result', introduced.join('; '));
 
     const events = diff(song, next);

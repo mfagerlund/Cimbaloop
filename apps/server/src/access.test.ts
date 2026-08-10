@@ -370,6 +370,58 @@ describe('the HTTP door', () => {
       expect((await alice.put(at, body)).status, note).toBe(400);
     }
   });
+
+  /**
+   * 🛑 **A URL the router matched but the decoder could not read.** `%` is a percent-escape with
+   * nothing after it: `decodeURIComponent` raises `URIError`, and the dispatcher awaited the
+   * handler with a `.then` that had no rejection branch — so the request hung with no response and
+   * Node's default for an unhandled rejection terminated the relay. Anybody past the perimeter
+   * could end the room for everybody in it with one request.
+   *
+   * The second call is the point of the test rather than the status code: a server that answered
+   * and then died would pass the first assertion.
+   */
+  test('a malformed escape in the path is answered, and the server survives it', async () => {
+    const { url } = await start();
+    const alice = caller(url);
+    expect((await alice.get('/api/projects/%')).status).toBe(400);
+    expect((await alice.get('/api/projects/%zz')).status).toBe(400);
+    // Still serving — the assertion the crash would fail.
+    expect((await alice.get('/api/health')).status).toBe(200);
+  });
+
+  /**
+   * 🛑 **A rejected access change must not have changed access**, and the two halves of the patch
+   * are what made that hard: visibility was written the moment it parsed, while grants could still
+   * answer `400` afterwards. The request then reported failure over an already-private project, and
+   * because the failure returns early nobody was evicted — a policy in force that nothing enforced.
+   *
+   * The `400` is not what this test is about; the state after it is. Asserted through the public
+   * door rather than the table, because a caller can only ever see what `GET` returns.
+   */
+  test('a rejected access change leaves nothing behind', async () => {
+    const { server, url } = await start();
+    const alice = caller(url);
+    const song = await own(server, alice, 'mine');
+    const at = `/api/projects/${song.projectId}/access`;
+
+    const state = async (): Promise<unknown> => (await alice.get(at)).json();
+    expect(await state()).toMatchObject({ visibility: 'link' });
+
+    // Valid visibility, invalid grant: the half that used to commit is the half named first.
+    const res = await alice.put(at, { visibility: 'private', grants: { 'not an actor': 'viewer' } });
+    expect(res.status).toBe(400);
+
+    expect(await state(), 'the project went private on a request that reported failure').toMatchObject({
+      visibility: 'link',
+      grants: {},
+    });
+
+    // The control: the same change without the bad grant does take, or "leaves nothing behind" is
+    // satisfied by a door that never writes at all.
+    expect((await alice.put(at, { visibility: 'private' })).status).toBe(200);
+    expect(await state()).toMatchObject({ visibility: 'private' });
+  });
 });
 
 describe('the socket door', () => {

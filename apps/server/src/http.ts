@@ -33,7 +33,7 @@ import {
   may,
   roleOf,
 } from './access.ts';
-import { isActorId, isNamedActor } from './actor.ts';
+import { isActorId, isNamedActor, sameSecret } from './actor.ts';
 import { type ProjectId, MAX_BUNDLE, bundleNameFor, readSong, serialiseBundle } from './core.ts';
 import type { Db } from './db.ts';
 import { type JwkSet, cachedJwks, deriveNamedActor, verifyGoogleToken } from './google.ts';
@@ -87,7 +87,7 @@ export interface HttpOptions {
    * Google's current signing keys. Injected for the reason `google.ts` gives: a module that reaches
    * for the network directly is one whose tests either hit the internet or prove nothing.
    */
-  fetchJwks?: () => Promise<JwkSet>;
+  fetchJwks?: (force?: boolean) => Promise<JwkSet>;
   /** Epoch milliseconds. Separate from `now` because session expiry is arithmetic, not a record. */
   nowMs?: () => number;
   /**
@@ -102,6 +102,15 @@ export interface HttpOptions {
    * A required callback would make every one of them wire a server they are not testing.
    */
   onAccessChanged?: (projectId: string) => void;
+  /**
+   * Every session this actor held has just been ended — close their live connections.
+   *
+   * ❗Separate from `onAccessChanged` because it is a different question about a different subject:
+   * that one asks *who may still be in this room*, this one says *this credential is no longer
+   * anybody*. Folding them together would mean walking every project to end one sign-in. Default is
+   * a no-op for the same reason as above — most tests here have no socket layer.
+   */
+  onSessionsEnded?: (actorId: string) => void;
 }
 
 /**
@@ -143,17 +152,6 @@ const sendText = (res: ServerResponse, status: number, text: string, filename: s
   });
   res.end(text);
 };
-
-/**
- * ❗**Timing-safe, because the token is the whole authorisation model.** A `===` on a secret leaks
- * its prefix to anyone willing to measure, and there is no second factor behind this one.
- */
-function sameSecret(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i += 1) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
 
 /**
  * Every request header this API can be sent, so a browser's preflight allows all of them.
@@ -211,6 +209,7 @@ export function httpApi(opts: HttpOptions) {
   const googleClientId = opts.googleClientId ?? null;
   const fetchJwks = opts.fetchJwks ?? cachedJwks();
   const onAccessChanged = opts.onAccessChanged ?? ((): void => {});
+  const onSessionsEnded = opts.onSessionsEnded ?? ((): void => {});
 
   const authorised = (req: IncomingMessage): boolean => {
     if (token === null) return true;
@@ -323,7 +322,15 @@ export function httpApi(opts: HttpOptions) {
       const key = sessionKey(offered);
       if (url.searchParams.has('everywhere')) {
         const actorId = db.sessionActor(key, nowMs());
-        if (actorId !== null) db.endSessions(actorId);
+        if (actorId !== null) {
+          db.endSessions(actorId);
+          // 🛑 **And the connections, because a row is not a session that is already open.** The
+          // socket middleware reads `sessionActor` once, at the handshake, and pins the identity for
+          // the connection's life — so deleting the rows left a connected tab editing as the named
+          // actor until it happened to drop. That is precisely the case this action exists for: the
+          // device is gone and its tab is still open. See `Attached.dropActor`.
+          onSessionsEnded(actorId);
+        }
       }
       db.endSession(key);
     }
@@ -368,6 +375,8 @@ export function httpApi(opts: HttpOptions) {
     access: ProjectAccess | null,
     role: Role,
     refuse: (action: Action) => boolean,
+    /** Who asked, as decided *before* the body — re-derived below, and that is the whole point. */
+    asker: string | null,
   ): Promise<boolean> {
     if (access === null) {
       send(res, 404, { error: 'no such project' });
@@ -421,36 +430,66 @@ export function httpApi(opts: HttpOptions) {
       send(res, 400, { error: 'an access change must be an object' });
       return true;
     }
+
+    /**
+     * 🛑 **The same window as `PUT /api/projects/:id`, and this door had no re-check at all.**
+     * `asker`, `access` and `role` were decided before `readBody`, so signing out everywhere during
+     * a slow body left the ended credential able to make somebody's song private — the *one* action
+     * whose whole point is that the device is no longer yours. A deletion in the same window is
+     * refused rather than written back onto a project that no longer exists.
+     */
+    const nowAsker = whoIs(req);
+    if (nowAsker !== asker) {
+      send(res, 401, { error: 'that sign-in ended while the request was in flight' });
+      return true;
+    }
+    const stillThere = db.access(projectId);
+    if (stillThere === null) {
+      send(res, 404, { error: 'no such project' });
+      return true;
+    }
+    if (!may(roleOf(nowAsker, stillThere), 'grant')) {
+      send(res, 403, { error: 'this song is not yours to share' });
+      return true;
+    }
     const patch = body as { visibility?: unknown; grants?: unknown };
 
-    if (patch.visibility !== undefined) {
-      if (patch.visibility !== 'link' && patch.visibility !== 'private') {
-        send(res, 400, { error: "visibility is 'link' or 'private'" });
-        return true;
-      }
-      // ❗**An unowned project can never reach here, and that is the matrix's doing rather than a
-      // check of its own.** `custodian` — the role everybody holds over an unowned link project — has
-      // `grant: false`, so `refuse('grant')` above has already answered `403`. A second guard here
-      // would be a second place the rule lives, and the first version of this file had one: it read
-      // well, it was unreachable, and a reader would have concluded the matrix did not cover the
-      // case. What it prevents is real — private with no owner is a one-way door with a song behind
-      // it, since `roleOf` then returns `stranger` for everybody and nobody can undo it.
-      db.setVisibility(projectId, patch.visibility);
+    /**
+     * 🛑 **Every check before every write, across both halves of the patch — not per half.**
+     *
+     * The grants block already validated all of its entries before writing any of them. Visibility
+     * did not join that discipline: it was written the moment it parsed, and the grants block below
+     * can still answer `400`. So `{"visibility":"private","grants":{"bad":"viewer"}}` returned a
+     * failure that had *already made the project private*, and because the failure returns early,
+     * `onAccessChanged` never ran and nobody was evicted — the request reported "nothing happened"
+     * while leaving a changed policy that was not being enforced. Measured: the visitor kept
+     * receiving the owner's subsequent private edits.
+     *
+     * A partial commit is worse here than either outcome it sits between, because the caller's only
+     * signal says to retry — and the retry is what people do after a `400`.
+     */
+    if (patch.visibility !== undefined && patch.visibility !== 'link' && patch.visibility !== 'private') {
+      send(res, 400, { error: "visibility is 'link' or 'private'" });
+      return true;
     }
+    // Narrowed here rather than at the write: a narrowing does not survive into a closure, and the
+    // writes below now happen inside one.
+    const visibility: 'link' | 'private' | undefined = patch.visibility;
 
+    let grants: [string, unknown][] = [];
     if (patch.grants !== undefined) {
       if (typeof patch.grants !== 'object' || patch.grants === null || Array.isArray(patch.grants)) {
         send(res, 400, { error: 'grants must be an object of actor id to role' });
         return true;
       }
-      const entries = Object.entries(patch.grants as Record<string, unknown>);
+      grants = Object.entries(patch.grants as Record<string, unknown>);
       // ❗A bound on the *count*, not only on the bytes. `MAX_BODY` is two megabytes, which is tens of
       // thousands of grants — each one a write — from a single request.
-      if (entries.length > MAX_GRANTS) {
+      if (grants.length > MAX_GRANTS) {
         send(res, 400, { error: `at most ${MAX_GRANTS} grants in one change` });
         return true;
       }
-      for (const [actorId, role_] of entries) {
+      for (const [actorId, role_] of grants) {
         // ❗**Checked at the authority, not at the renderer.** An actor id reaches the history panel,
         // the presence flash and the room chip; a value that is not one would be drawn by all three.
         if (!isActorId(actorId)) {
@@ -462,10 +501,30 @@ export function httpApi(opts: HttpOptions) {
           return true;
         }
       }
-      for (const [actorId, role_] of entries) {
+    }
+
+    // ── from here nothing can answer 400, so the writes commit together ──────────────────────
+    //
+    // ❗**"Nothing can answer 400" is not "nothing can fail".** Validation is complete above, which
+    // closes the door bad input came through; a disk error part-way down the grant loop would still
+    // leave a committed visibility change, some committed grants, a 500, and `onAccessChanged`
+    // unreached. One transaction is the difference between a policy that half-exists and one that
+    // does not exist yet.
+    db.transact(() => {
+      if (visibility !== undefined) {
+        // ❗**An unowned project can never reach here, and that is the matrix's doing rather than a
+        // check of its own.** `custodian` — the role everybody holds over an unowned link project —
+        // has `grant: false`, so `refuse('grant')` above has already answered `403`. A second guard
+        // here would be a second place the rule lives, and the first version of this file had one:
+        // it read well, it was unreachable, and a reader would have concluded the matrix did not
+        // cover the case. What it prevents is real — private with no owner is a one-way door with a
+        // song behind it, since `roleOf` then returns `stranger` for everybody and nobody can undo it.
+        db.setVisibility(projectId, visibility);
+      }
+      for (const [actorId, role_] of grants) {
         db.setGrant(projectId, actorId, role_ as Grant | null, now());
       }
-    }
+    });
 
     const after = db.access(projectId);
     send(res, 200, { visibility: after?.visibility ?? access.visibility, grants: after?.grants ?? {} });
@@ -615,7 +674,20 @@ export function httpApi(opts: HttpOptions) {
       send(res, 404, { error: 'no such route' });
       return true;
     }
-    const raw = decodeURIComponent(match[1]!);
+    // ❗**`decodeURIComponent` throws, and a throw here is not a 400 — it is the process.** `%` is a
+    // percent-escape with nothing after it, so `GET /api/projects/%` raised `URIError` out of the
+    // handler, and `app.ts` dispatched that handler with a `.then` and no rejection branch: the
+    // request never received a response *and* Node's default for an unhandled rejection is to
+    // terminate. One malformed URL, from anybody past the perimeter, ends the relay for the room.
+    // The general guard is in `app.ts`; this is the specific one, because a bad escape has an
+    // obvious right answer and 500 is not it.
+    let raw: string;
+    try {
+      raw = decodeURIComponent(match[1]!);
+    } catch {
+      send(res, 400, { error: 'that is not a project id' });
+      return true;
+    }
     if (!isProjectId(raw)) {
       send(res, 400, { error: 'that is not a project id' });
       return true;
@@ -649,7 +721,7 @@ export function httpApi(opts: HttpOptions) {
     };
 
     if (match[2] === '/access') {
-      const done = await accessRoute(req, res, projectId, access, role, refuse);
+      const done = await accessRoute(req, res, projectId, access, role, refuse, asker);
       if (done) return true;
     } else if (match[2] === '/history') {
       /**
@@ -696,6 +768,36 @@ export function httpApi(opts: HttpOptions) {
         send(res, 400, { error: found.error });
         return true;
       }
+      /**
+       * 🛑 **Asked again — all three questions, because the answers were given before the upload
+       * began.** `asker`, `access` and `role` are all read at the top of the handler; `readBody` is
+       * the one `await` on this path and a body is seconds wide on a slow connection.
+       *
+       * The first version of this re-check re-read the *access* and kept the *actor*, which closed
+       * one door and left two open:
+       *
+       *  - **The credential.** Signing out everywhere during the upload deletes the session, and the
+       *    stale `asker` still evaluated as the owner — so the ended credential wrote the song. The
+       *    socket learned this lesson at `dropActor`; the HTTP door had not.
+       *  - **The deletion.** `nowAccess ?? OPEN_ACCESS` reads a *deleted* project as an open one, so
+       *    a delayed body was authorised as a **creation** and resurrected the song somebody had
+       *    just removed. That is the `?? OPEN_ACCESS` collapse from `reappraise`, reappearing in the
+       *    fix for a different bug — "not created yet" and "deleted" are still two facts.
+       */
+      const nowAsker = whoIs(req);
+      if (nowAsker !== asker) {
+        send(res, 401, { error: 'that sign-in ended while the upload was in flight' });
+        return true;
+      }
+      const nowAccess = db.access(projectId);
+      if (access !== null && nowAccess === null) {
+        send(res, 409, { error: 'this song was deleted while your upload was in flight' });
+        return true;
+      }
+      if (!may(roleOf(nowAsker, nowAccess ?? OPEN_ACCESS), 'write')) {
+        send(res, 403, { error: 'this song is not yours to change' });
+        return true;
+      }
       const out = await store.writeUnlessLive({ ...found.song, projectId }, now());
       // ❗**Ownership is claimed at creation and only then**, which is why this is inside the success
       // arm and guarded on the project not having existed. `claim` refuses a project that already has
@@ -715,7 +817,11 @@ export function httpApi(opts: HttpOptions) {
       // private toggle, so flipping it and closing the tab would have made the song a 404 for
       // everybody, for ever, with no owner left to undo it. Ownership therefore belongs only to a
       // credential that can come back.
-      if (access === null && isNamedActor(asker) && 'ok' in out && out.ok) db.claim(projectId, asker);
+      // ❗`nowAccess`, not `access` — the same staleness as the permission above. Two named creators
+      // racing on one id both saw `null` at the top of the handler; `claim`'s statement is
+      // conditional so the database stays correct either way, and the loser's `false` is dropped
+      // deliberately: the 200 asserts only that the document was written, which is true for both.
+      if (nowAccess === null && isNamedActor(asker) && 'ok' in out && out.ok) db.claim(projectId, asker);
       if ('live' in out) {
         // ❗Not a lock and not a conflict to retry — a statement that this project is being edited
         // through the other door. See `store.ts`: a whole-document write and a live room are
@@ -734,6 +840,12 @@ export function httpApi(opts: HttpOptions) {
       const out = await store.remove(projectId);
       if (!out.ok) send(res, 500, { error: out.error });
       else send(res, 200, { ok: true });
+      // 🛑 **Deleting a song is losing a room, and this was the one door that did not say so.**
+      // `PUT /access` learned it in S2.5 — §A2's "I revoked the link and they are still editing" —
+      // and `DELETE` is the same loss taken to its limit: the readers were left subscribed to a
+      // project that no longer exists, their next command answered `no such project` with no reason
+      // anybody could act on. After the answer and only on success, exactly as the access change is.
+      if (out.ok) onAccessChanged(projectId);
       return true;
     }
 

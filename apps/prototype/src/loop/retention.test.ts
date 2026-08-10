@@ -30,7 +30,11 @@ const env = (command: SongCommand, baseSequence = 0): CommandEnvelope => {
   return envelope(command, {
     commandId: `k-${nth}`,
     actorId: 'a-one',
-    seed: `s-${nth}`,
+    // ❗Alphanumeric, because `wire.ts`'s `SEED` is: a seed is concatenated into every id the
+    // command mints and an id is an IR layer id, so `s-1` mints the track `ts-10` and no peer can
+    // evaluate the result. `checkSong` now refuses that document, which is what made this fixture
+    // fail — it was carrying a seed the server would never have let through.
+    seed: `s${nth}`,
     baseSequence,
   });
 };

@@ -129,16 +129,41 @@ export function idbStore(factory: IDBFactory | undefined = globalThis.indexedDB)
         error: 'another tab updated the library — reload this page to use it again',
       };
     }
+    let tx: IDBTransaction;
     let store: IDBObjectStore;
     try {
-      store = (await db()).transaction(SONGS, mode).objectStore(SONGS);
+      tx = (await db()).transaction(SONGS, mode);
+      store = tx.objectStore(SONGS);
     } catch (e) {
       // Opening is the one failure that means *this browser will not store anything* — a private
       // window, a blocked origin, storage switched off — as opposed to this write going wrong.
       return { ok: false, fault: 'unavailable', error: unavailable(e) };
     }
+    /**
+     * 🛑 **A REQUEST'S SUCCESS IS NOT A COMMIT.** `promise(req)` resolves on `req.onsuccess`, which
+     * IndexedDB fires *before* the containing transaction commits — and a transaction can still
+     * abort afterwards, most plausibly on quota at commit time. So `write` returned `{ok: true}`,
+     * the shelf said the song was saved, and the row was not there after a reload: the one failure
+     * this store exists to report, reported as a success. `promise`'s own comment already noted
+     * that quota failures arrive on the *transaction* and then read only `req.transaction?.error`
+     * from the request's error path, which is the half that fires when the request itself fails.
+     *
+     * ❗**Awaited only for a writer.** A `readonly` transaction has nothing to lose by aborting
+     * after its reads resolved, and waiting for `complete` on every read would put an extra
+     * round of the event loop between the shelf and its rows.
+     */
+    const done =
+      mode === 'readonly'
+        ? Promise.resolve()
+        : new Promise<void>((resolve, reject) => {
+            tx.oncomplete = () => resolve();
+            tx.onabort = () => reject(tx.error ?? new Error('the write was rolled back'));
+            tx.onerror = () => reject(tx.error ?? new Error('the write failed'));
+          });
     try {
-      return { ok: true, value: await body(store) };
+      const value = await body(store);
+      await done;
+      return { ok: true, value };
     } catch (e) {
       return fault(e);
     }
@@ -168,9 +193,25 @@ export function idbStore(factory: IDBFactory | undefined = globalThis.indexedDB)
       const text = got.value?.text;
       if (typeof text !== 'string') return { ok: true, value: null };
       const found = readSong(text);
-      return found.ok
-        ? { ok: true, value: found.song }
-        : { ok: false, fault: 'failed', error: `that song would not load: ${found.error}` };
+      if (!found.ok) return { ok: false, fault: 'failed', error: `that song would not load: ${found.error}` };
+      /**
+       * 🛑 **The key and the document have to agree, and nothing was checking.** A row filed under A
+       * whose text is song B returned B — `readSong` validates the *shape* and has no idea which key
+       * it was fetched with. Offline that is the address/document disagreement the route effect
+       * exists to prevent, arriving from underneath it: `/s/A` adopts B and then autosaves edits
+       * under B, so the URL and the music disagree and the disagreement is written down.
+       *
+       * Reachable without an attacker — `readSong` remints a malformed `projectId`, so any row whose
+       * stored id failed the grammar comes back as a *different* song than the one asked for.
+       */
+      if (found.song.projectId !== projectId) {
+        return {
+          ok: false,
+          fault: 'failed',
+          error: `that row holds ${found.song.projectId}, not ${projectId}`,
+        };
+      }
+      return { ok: true, value: found.song };
     },
 
     write: async (song, at) => {

@@ -112,3 +112,22 @@ export function sameActor(a: string, b: string): boolean {
   const y = Buffer.from(b, 'utf8');
   return x.length === y.length && timingSafeEqual(x, y);
 }
+
+/**
+ * Whether an offered secret is the expected one — **the perimeter token, on either door.**
+ *
+ * ❗**One implementation, because there were two and they were not the same.** `http.ts` compared
+ * the bearer token with a hand-rolled constant-time loop, written because "the token is the whole
+ * authorisation model"; `io.ts` compared the handshake token with `offered === token`, which returns
+ * as soon as two bytes differ. The socket is a full-privilege door — join a room, submit commands —
+ * so the side channel the project deliberately closes on one door stood open on the other, and the
+ * two lines were far enough apart that neither read as a decision.
+ *
+ * ❗**Length is compared first and separately**, which does leak the length. `timingSafeEqual`
+ * throws on differing lengths, so there is no way to avoid that with it; a token's length is not the
+ * secret and this is the same trade `sameActor` makes above.
+ */
+export function sameSecret(offered: unknown, expected: string): boolean {
+  if (typeof offered !== 'string') return false;
+  return sameActor(offered, expected);
+}

@@ -41,7 +41,7 @@
 import type { Server as HttpServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
 import { type Action, OPEN_ACCESS, may, roleOf } from './access.ts';
-import { sameActor } from './actor.ts';
+import { sameActor, sameSecret } from './actor.ts';
 import { actorFrom, isSessionSecret } from './session.ts';
 import type { ProjectId } from './core.ts';
 import type { Db } from './db.ts';
@@ -108,6 +108,19 @@ export interface Attached {
    * removed, which is the number the caller can report and a test can assert.
    */
   reappraise: (projectId: string) => number;
+  /**
+   * Disconnect every live socket holding this identity. Returns how many.
+   *
+   * 🛑 **Because identity is pinned at the handshake for the connection's whole life**, ending a
+   * session in the database does not end a session that is already connected. `db.sessionActor` is
+   * consulted once, in the middleware, and never again — which is right for every request but wrong
+   * for the one action whose entire purpose is that the device is no longer yours.
+   *
+   * The connection has to be closed rather than marked, because there is nowhere to mark: a socket
+   * that stays open never re-asks who it is. Closing it forces a fresh handshake, and that
+   * handshake now fails.
+   */
+  dropActor: (actorId: string) => number;
 }
 
 export function attachIo(http: HttpServer, opts: IoOptions): Attached {
@@ -127,7 +140,9 @@ export function attachIo(http: HttpServer, opts: IoOptions): Attached {
   io.use((socket, next) => {
     if (token === null) return next();
     const offered = (socket.handshake.auth as { token?: unknown } | undefined)?.token;
-    next(typeof offered === 'string' && offered === token ? undefined : new Error('unauthorised'));
+    // ❗`sameSecret`, not `===`. See `actor.ts` — the HTTP door was constant-time and this one was
+    // not, on the same secret.
+    next(sameSecret(offered, token) ? undefined : new Error('unauthorised'));
   });
 
   /**
@@ -235,7 +250,28 @@ export function attachIo(http: HttpServer, opts: IoOptions): Attached {
   const reappraise = (projectId: string): number => {
     const subscribed = io.sockets.adapter.rooms.get(projectId);
     if (subscribed === undefined) return 0;
-    const access = db.access(projectId) ?? OPEN_ACCESS;
+    /**
+     * 🛑 **A project that is gone is not a project that is open, and `?? OPEN_ACCESS` said it was.**
+     * `db.access` returns `null` for two different facts — "not created yet", which is real because
+     * `PUT` is how a project begins, and "deleted", which is not the same thing at all. Collapsing
+     * them meant `DELETE` on an occupied song evicted nobody: every reader passed `may(read)` under
+     * the open default and stayed subscribed to a song that no longer existed.
+     *
+     * Nobody can be *in* a room for a project that was never created — `join` opens it first, and
+     * `materialise` answers `missing` — so a null here, with sockets present, is the deletion.
+     */
+    const access = db.access(projectId);
+    if (access === null) {
+      let gone = 0;
+      for (const id of [...subscribed]) {
+        const socket = io.sockets.sockets.get(id);
+        if (socket === undefined) continue;
+        socket.emit('evicted', { projectId, error: 'this song has been deleted' });
+        part(socket);
+        gone++;
+      }
+      return gone;
+    }
     let removed = 0;
     for (const id of [...subscribed]) {
       const socket = io.sockets.sockets.get(id);
@@ -255,7 +291,30 @@ export function attachIo(http: HttpServer, opts: IoOptions): Attached {
   };
 
   io.on('connection', (socket) => {
-    socket.on('join', (raw: unknown, ack?: (reply: unknown) => void) => {
+    /**
+     * 🛑 **Socket.IO does not catch what a listener throws, so an exception here is the process.**
+     * `app.ts` grew this guard for HTTP after `GET /api/projects/%` took the relay down with an
+     * unhandled rejection; this is the same class one door over, and it was found by a different
+     * throw — a single unparseable `project_event` row made every `join` fatal, and fatal again on
+     * every restart, taking every other room on the box with it.
+     *
+     * ❗The specific parse is fixed where it happens (`room.ts`). This exists because the next throw
+     * will be somewhere else: a guard belongs on the path the traffic takes, and every socket
+     * message takes this one. The reply is deliberately vague and the detail goes to the log —
+     * whoever sent it should not learn the shape of the failure from the answer.
+     */
+    const guarded =
+      (what: string, handler: (raw: unknown, ack?: (reply: unknown) => void) => void) =>
+      (raw: unknown, ack?: (reply: unknown) => void): void => {
+        try {
+          handler(raw, ack);
+        } catch (e) {
+          console.error(`unhandled error in '${what}' from ${socket.id}`, e);
+          (ack ?? ((): void => {}))({ ok: false, error: 'the server failed to answer' });
+        }
+      };
+
+    socket.on('join', guarded('join', (raw: unknown, ack?: (reply: unknown) => void) => {
       const reply = ack ?? ((): void => {});
       const body = (raw ?? {}) as { projectId?: unknown; afterSequence?: unknown };
       if (!isProjectId(body.projectId)) {
@@ -299,16 +358,35 @@ export function attachIo(http: HttpServer, opts: IoOptions): Attached {
       // the client's own `connect` handler, and the join is the first thing that handler does.
       const actorId = whoIs(socket);
       const tail = after === 0 ? [] : opened.room.eventsAfter(after);
-      const contiguous = after > 0 && (tail.length === 0 || tail[0]!.sequence === after + 1);
-      if (contiguous && tail.length <= tailLimit) {
-        reply({ ok: true, actorId, kind: 'tail', sequence: opened.room.snapshot().sequence, events: tail });
+      const head = opened.room.snapshot().sequence;
+      /**
+       * ❗**An empty tail is not proof of being up to date; it is only the absence of events after a
+       * number.** The predecessor read `tail.length === 0` as contiguous on its own, which is true
+       * for the case it was written for — the client is at the head — and false for the one that
+       * matters: the client is *ahead* of it. That happens for real after the restore drill, where
+       * the database goes back to an earlier sequence while browsers keep the replicas they had.
+       * Asking from 999 against a head of 0 returned `{kind:'tail', sequence:0, events:[]}`;
+       * `CollabSession.apply` compares no sequence and replaces no replica, so the tab stayed on its
+       * stale document and read every later real event as a duplicate. Silent, permanent, and cured
+       * only by a reload nobody knows to perform.
+       *
+       * `null` is the other new answer: the log will not parse (`room.ts`), and a snapshot is always
+       * correct where a gappy tail would be a lie the client cannot detect.
+       */
+      const contiguous =
+        tail !== null &&
+        after > 0 &&
+        after <= head &&
+        (tail.length === 0 ? after === head : tail[0]!.sequence === after + 1);
+      if (contiguous && tail !== null && tail.length <= tailLimit) {
+        reply({ ok: true, actorId, kind: 'tail', sequence: head, events: tail });
       } else {
         reply({ ok: true, actorId, kind: 'snapshot', snapshot: opened.room.snapshot() });
       }
       announce(body.projectId);
-    });
+    }));
 
-    socket.on('command', (raw: unknown, ack?: (reply: unknown) => void) => {
+    socket.on('command', guarded('command', (raw: unknown, ack?: (reply: unknown) => void) => {
       const reply = ack ?? ((): void => {});
       const at = where.get(socket);
       if (at === undefined) {
@@ -364,7 +442,7 @@ export function attachIo(http: HttpServer, opts: IoOptions): Attached {
       reply({ ok: true });
       if ('sequence' in result) io.to(at.projectId).emit('event', result);
       else socket.emit('rejected', result);
-    });
+    }));
 
     // ❗**The clock, and it is the one handler that needs neither a room nor a body.** A peer asks
     // what time it is so it can put its own phase where everybody else's is (`sync.ts`); the answer
@@ -377,13 +455,27 @@ export function attachIo(http: HttpServer, opts: IoOptions): Attached {
     // millisecond here, because `DatabaseSync` is why this whole server is one synchronous process
     // and nothing can interleave between them. Reporting both anyway is what stops the *client's*
     // estimate from silently assuming it, on the day that stops being true.
-    socket.on('time', (_raw: unknown, ack?: (reply: unknown) => void) => {
+    // Guarded like the other two: not because this one can throw — it reads a clock — but because
+    // "which handlers are wrapped" is not a judgement anybody should have to make again. Every
+    // listener on this socket, or the rule is a habit rather than a rule.
+    socket.on('time', guarded('time', (_raw: unknown, ack?: (reply: unknown) => void) => {
       const t1 = Date.now();
       (ack ?? ((): void => {}))({ ok: true, t1, t2: Date.now() });
-    });
+    }));
 
-    socket.on('leave', () => part(socket));
-    socket.on('disconnect', () => part(socket));
+    // ❗These two take no acknowledgement, so `guarded`'s reply has nowhere to go — but a throw is
+    // still the process, and `disconnect` in particular runs on a path nobody is waiting on, which
+    // is the worst place to discover an exception. Logged and swallowed: there is no caller left to
+    // tell, and leaving a room is not an operation anybody can retry.
+    const leaving = (why: string) => (): void => {
+      try {
+        part(socket);
+      } catch (e) {
+        console.error(`unhandled error in '${why}' from ${socket.id}`, e);
+      }
+    };
+    socket.on('leave', leaving('leave'));
+    socket.on('disconnect', leaving('disconnect'));
   });
 
   // ❗**Two jobs, one interval, and they are the same job.** Eviction bounds the rooms nobody is in;
@@ -417,5 +509,23 @@ export function attachIo(http: HttpServer, opts: IoOptions): Attached {
     clearInterval(checkpoint);
   });
 
-  return { io, reappraise };
+  /** See `Attached.dropActor`. Closes the connection, because identity is pinned to it. */
+  const dropActor = (actorId: string): number => {
+    let dropped = 0;
+    for (const socket of io.sockets.sockets.values()) {
+      if ((socket.data as Partial<Who>).actorId !== actorId) continue;
+      // Told before it is closed, so a tab that is open in front of somebody says why rather than
+      // reconnecting silently and failing the handshake with a message nobody reads.
+      socket.emit('evicted', { projectId: where.get(socket)?.projectId ?? null, error: 'this sign-in was ended' });
+      part(socket);
+      // ❗`true` — close the underlying connection, not just the Socket.IO session. A soft
+      // disconnect lets the client resume without a new handshake, which is the one thing this must
+      // not allow: the handshake is where the ended session is noticed.
+      socket.disconnect(true);
+      dropped++;
+    }
+    return dropped;
+  };
+
+  return { io, reappraise, dropActor };
 }

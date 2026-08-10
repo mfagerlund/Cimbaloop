@@ -49,7 +49,20 @@ export interface Library {
   error: string | null;
   dismiss: () => void;
   refresh: () => void;
-  read: (projectId: ProjectId) => Promise<Song | null>;
+  /**
+   * A stored song.
+   *
+   * ❗**`{ok:false}` and `{song:null}` are different facts and used to be the same `null`.** The
+   * store failing — IndexedDB unavailable, a private window, a quota refusal — and the browser
+   * genuinely not holding this song are answers to different questions, and the caller has to say
+   * different things about them. Collapsed, an unreadable store reported "that song is not on this
+   * device", which is a claim nobody checked and is usually false.
+   *
+   * A failure is already bannered by `report`; a miss is the caller's to describe, which is why
+   * this no longer sets an error of its own — the sentence it used ("no longer in this browser's
+   * library") is wrong for a link to a song this browser never had.
+   */
+  read: (projectId: ProjectId) => Promise<{ ok: true; song: Song | null } | { ok: false }>;
   save: (song: Song, at: string) => Promise<Outcome<Song>>;
   duplicate: (song: Song, at: string, name?: string) => Promise<Song | null>;
   remove: (projectId: ProjectId) => Promise<void>;
@@ -92,7 +105,39 @@ export function useLibrary({
    * It is created in the initialiser rather than an effect because `idbStore` opens lazily — this
    * costs nothing and touches no browser API until the first call.
    */
-  const [store] = useState<ProjectStore>(() => injected ?? idbStore());
+  const [store, setStore] = useState<ProjectStore>(() => injected ?? idbStore());
+  /**
+   * 🛑 **A ONE-SHOT INITIALISER IS NOT A SUBSCRIPTION, AND THE STORE IS ONE.** This was
+   * `const [store] = useState(() => injected ?? idbStore())`, and the docblock above reasons
+   * carefully about state-versus-ref while missing the thing that actually broke: a `useState`
+   * initialiser runs **once**, so a *changed* `injected` on any later render was silently dropped.
+   *
+   * `App` rebuilds the HTTP store whenever the credential changes — `useMemo(() => httpStore({url,
+   * token, actor: account.actor ?? undefined}), [server, account.actor])` — precisely because
+   * signing in has to make the library act as the account. That new store was created, passed in,
+   * and thrown away on every render after the first, so for the whole session the library kept the
+   * credential the page booted with. Signed in: the song you just made is created by the anonymous
+   * actor, so you cannot make your own song private, and your private songs stay off the shelf
+   * until a reload. Signed **out**: the browser goes on sending the ended session's secret on every
+   * list, read and write — which is the direction that matters on a shared machine. It is the
+   * failure `signin.ts` names as the reason `credential()` exists, arriving in a spelling that
+   * file's source scan cannot see, because the stale credential comes through a frozen object
+   * rather than through a call.
+   *
+   * ❗Guarded by identity so an offline caller (`injected === undefined`, stable) never re-renders,
+   * and so a caller that memoises correctly costs one comparison.
+   */
+  useEffect(() => {
+    if (injected === undefined) return;
+    setStore((prev) => (prev === injected ? prev : injected));
+  }, [injected]);
+  /**
+   * ❗**The pre-R1 migration runs once per session, not once per store.** `tick === 0` used to mean
+   * that on its own, because `store` could not change; now that it can, a sign-in would re-run the
+   * migration against the new credential. A ref, because this is a fact about this hook's lifetime
+   * rather than anything a render should see.
+   */
+  const migrated = useRef(false);
   const [rows, setRows] = useState<SongSummary[]>([]);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -169,7 +214,8 @@ export function useLibrary({
   useEffect(() => {
     let live = true;
     void (async () => {
-      if (tick === 0) {
+      if (tick === 0 && !migrated.current) {
+        migrated.current = true;
         const at = hooks.current.now();
         const moved = await migrate(store, hooks.current.mirror(), at);
         if (!live) return;
@@ -248,14 +294,13 @@ export function useLibrary({
   );
 
   const read = useCallback(
-    async (projectId: ProjectId): Promise<Song | null> => {
+    async (projectId: ProjectId): Promise<{ ok: true; song: Song | null } | { ok: false }> => {
       const out = await store.read(projectId);
-      if (!report(out)) return null;
-      if (out.value === null) {
-        setError('that song is no longer in this browser’s library');
-        refresh();
-      }
-      return out.value;
+      if (!report(out)) return { ok: false };
+      // The shelf may be drawing a row for a song that is gone; the list is refreshed either way and
+      // the *message* is left to whoever asked, who knows why they were asking.
+      if (out.value === null) refresh();
+      return { ok: true, song: out.value };
     },
     [store, report, refresh],
   );

@@ -37,6 +37,7 @@ import {
   type OccurrenceId,
   SECTION_BARS,
   type Section,
+  MAX_SECTION_NAME,
   type SectionId,
   type Song,
   type SongEdit,
@@ -75,7 +76,25 @@ interface Drag {
   to: number;
   /** Horizontal centre of every block, in client coordinates, as the strip was when the drag began. */
   mids: number[];
+  /**
+   * 🛑 **The arrangement as it was when the block was picked up.**
+   *
+   * `from`, `to` and `mids` are all indices into *that* list, and nothing was watching whether it
+   * was still the list. Press ctrl+Z mid-drag — a window listener, live through pointer capture,
+   * which is the exact scenario the track grid was hardened for — or let a peer insert a pass, and
+   * the preview lifts the wrong block, the frozen mids point at slots that no longer exist, and the
+   * release commits `by: to − from`, a distance measured in the old list and applied to the new
+   * one. It is not refused anywhere: the occurrence id still resolves, so the pass simply lands
+   * somewhere nobody asked for. `reorder.ts`'s `stillTheSame` is the same guard for the track grid,
+   * and its note applies here too — a length check is not enough, because undo can produce the same
+   * blocks in a different order.
+   */
+  was: readonly OccurrenceId[];
 }
+
+/** Whether the arrangement is still the one a drag was measured against — ids, in order. */
+const stillTheSame = (was: readonly OccurrenceId[], now: readonly OccurrenceId[]): boolean =>
+  was.length === now.length && was.every((id, i) => id === now[i]);
 
 /** Where an insertion at `x` lands, expressed as the index the held block would end up at. */
 function slotAt(mids: number[], from: number, x: number): number {
@@ -101,7 +120,10 @@ export function Sections(props: SectionsProps): JSX.Element {
   /* Compared by id rather than by index, because during a drag the drawn order is the *preview* and
      the index of the sounding pass is a fact about the real one. */
   const playingId = props.playing === null ? null : (placed[props.playing]?.occurrence.id ?? null);
-  const order = drag && drag.to !== drag.from ? reordered(placed, drag.from, drag.to) : placed;
+  const live = drag !== null && stillTheSame(drag.was, placed.map((b) => b.occurrence.id));
+  // ❗A drag whose list changed underneath draws **nothing** rather than a stale preview: the
+  // insertion line would be pointing at a position that no longer means what it meant.
+  const order = live && drag.to !== drag.from ? reordered(placed, drag.from, drag.to) : placed;
 
   /**
    * ❗**Picking up a block selects it immediately, and only the reorder waits for the release.**
@@ -119,7 +141,7 @@ export function Sections(props: SectionsProps): JSX.Element {
       return (r.left + r.right) / 2;
     });
     e.currentTarget.setPointerCapture(e.pointerId);
-    setDrag({ id: p.occurrence.id, from: i, to: i, mids });
+    setDrag({ id: p.occurrence.id, from: i, to: i, mids, was: placed.map((b) => b.occurrence.id) });
   };
 
   const over = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -134,7 +156,9 @@ export function Sections(props: SectionsProps): JSX.Element {
   /* Read from the closure, not from a `setDrag` updater — an updater may run more than once, and
      committing the reorder twice would move the block twice. */
   const drop = () => {
-    if (drag && drag.to !== drag.from) {
+    // ❗Re-checked at the release rather than trusted from the press — the whole point is that the
+    // document can change between the two. Commits nothing when it has.
+    if (drag && drag.to !== drag.from && stillTheSame(drag.was, placed.map((b) => b.occurrence.id))) {
       props.onEdit({ kind: 'song.reorder', occurrenceId: drag.id, by: drag.to - drag.from });
     }
     setDrag(null);
@@ -357,6 +381,10 @@ function SectionChip({
         onChange={(e) => rename(e.target.value)}
         onFocus={onSelect}
         size={Math.max(1, draft.length)}
+        // ❗The limit the store keeps, shown before it is applied rather than after. Without it the
+        // input accepted any length, `section.update` clamped to a different number, and the next
+        // autosave cut the name the owner had just typed — with no edit and no event to explain it.
+        maxLength={MAX_SECTION_NAME}
         aria-label="section name"
         title="What this section is called. Two sections may share a name — it is a label, not an identity."
       />

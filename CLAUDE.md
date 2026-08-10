@@ -20,9 +20,12 @@ countersigned lives there — this table is only what is true *now*.
 | **S3** Google sign-in | **BUILT** 2026-08-08 | ❗**untested against real Google** |
 | **S1 · S2.5 · B2** song administration | **BUILT** 2026-08-08 | ❗**never opened in a browser** — tests, a live HTTP probe and `npm run build` only |
 
-❗**The privacy page changed with S3 and is not deployed.** `DEPLOY.md` §7.6 — deploy the page
-**before** setting `CIMBALOOP_GOOGLE_CLIENT_ID`. Unset is a real mode (S9's classroom switch) and the
-boot banner says which.
+**The privacy page is deployed and current** — verified 2026-08-09 by fetching
+`https://cimbaloop.com/privacy` and diffing it against `apps/prototype/privacy.html`: identical but
+for line endings, and the S3 section naming what a Google account stores is live. That was the
+prerequisite `DEPLOY.md` §7.6 puts **before** setting `CIMBALOOP_GOOGLE_CLIENT_ID`, so the remaining
+step there is the variable itself. Unset is a real mode (S9's classroom switch) and the boot banner
+says which.
 
 Read before touching the thing they describe: `docs/R3-FINDINGS.md`, `docs/R4-FINDINGS.md`,
 `apps/server/README.md`, `docs/SONG-MODEL.md`, `docs/LOAD.md`.
@@ -58,7 +61,7 @@ vendored `corpus/` makes it load-bearing.
 
 ```
 npm install                          # npm workspaces: packages/*, apps/*, spikes
-npm test                             # vitest, whole workspace (1 892 as of 2026-08-08)
+npm test                             # vitest, whole workspace (1 960 as of 2026-08-09)
 npm run typecheck                    # tsc --noEmit over everything
 npm run check                        # typecheck + test
 npx vitest run packages/loopgraph    # one package
@@ -89,6 +92,7 @@ node tools/ingest/sound-census.mjs                        # → corpus/sound-cen
 | `apps/server/` | The relay. `db.ts` the schema (`project_head` the materialised document **as of its own `sequence`** · `project_event` the tail and the durable record · `server_lock` the writer lock plus the `fence`) · `room.ts` one authority per open project, `checkpoint`, `prune` · `wire.ts` the envelope check · `io.ts` the socket · `http.ts` the library API · `core.ts` the **only** file naming `@cimbaloop/sequencer-model` · `actor.ts` identity · `access.ts` the **permission matrix**, a literal table called by both doors · `backup.ts`+`restore.test.ts` the restore drill, run on every `npm test` · `lock.test.ts`. `README.md` covers running, configuring, deploying | **`server-collab`** |
 | `apps/prototype/src/soak/` | R0's browser soak, `npm run soak`. Mounts the **real editor** and drives its real markup, counting `skip query: too late`. The cache toggle is the control run and is **expected to fail**. `peer.mts` is a separate node process, since two tabs share the thread under test | `editor-ui`, `guards-and-tests` |
 | `apps/prototype/` (rest) | Phase 0's vertical prototype. `tiles.ts` is the board's model — every edit a pure `Chain → Chain`, so `tiles.test.ts` tests it without a browser; `level.test.ts` runs P3's winnability gate headlessly. `board/` is React | `loopgraph-equiv` |
+| `scripts/` | `deploy.sh` the deploy on the box (§10 of `DEPLOY.md`) · `deploy-drill.sh` its rollback, drilled against stub commands · `smoke.mjs` **the editor in a real browser** — headless Chrome over CDP with real key events. ❗The only thing in this repo that renders `App`; every vitest file runs with no DOM |
 | `corpus/` | The vendored Strudel corpus + `manifest`/`filter-report`/`period-histogram`/`sound-census` JSON. **Generated** — read `corpus/README.md`, never hand-edit | `loopgraph-equiv` |
 | `tools/ingest/` | `extract-corpus` (text only) · `period-histogram` (executes patterns, hardened child) · `strudel-node-resolver` · `extract-samples` (→ `sample-pack.ts`) · `sound-census` (→ what the corpus actually *plays*; tunes and docs counted apart) | `loopgraph-equiv` |
 | `spikes/` | `a-headless/` Spike A + period differentials + `07-eval-differential` (D12's evidence) + `08-equiv-vectors` (`equiv.md` §10 against the real engine) · `c-parsing/` Spike C · `{b-hotswap,d-orbits,s1-kill}/` the browser spikes, **run 2026-08-03**, all three answered | `loopgraph-equiv` |
@@ -109,6 +113,19 @@ Toolchain per D7: TypeScript + Vite, npm workspaces, vitest, React. The spine st
 tested headlessly. ❗`main.tsx` deliberately does **not** use `StrictMode`: its double-invoked effects
 would boot a second `AudioContext` and a second scheduler, so the one thing the prototype measures
 would be measured against a rig unlike the product.
+
+❗**The editor has now been rendered, and the thing that renders it is not vitest.**
+`scripts/smoke.mjs` drives headless Chrome over CDP with real key events — `node scripts/smoke.mjs`,
+or `node scripts/smoke.mjs http://localhost:5188/` against a dev server already up. It boots the
+editor, asserts no uncaught exception, no `console.error` and no dropped scheduler tick, and then
+presses keys. It exists because round 6 found two affordances that render, look right and do
+nothing, invisible to 1 953 passing tests and to five rounds of reading the source.
+
+❗**`jsdom` exists as of 2026-08-09, and is opted into per file** (`// @vitest-environment jsdom`, see
+`route.dom.test.ts`) — every other test still runs with no DOM. It is for the History API and nothing
+else: mounting `App` would fail on Strudel and `AudioContext`, so **the editor has still never been
+rendered anywhere**. Injectable dependencies remain the rule; this only covers what a fake `Nav`
+cannot, which is `popstate` and the back button.
 
 **Decisions a new session should not relitigate:** D7 toolchain · D8 **Cimbaloop is the settled
 internal and external project name**; the rename was performed 2026-08-03 (npm scope is
@@ -173,7 +190,7 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
 
 ## Things that bite
 
-**97 observed failures are written up in `docs/lessons/`, and they are the most expensive thing in
+**150 observed failures are written up in `docs/lessons/`, and they are the most expensive thing in
 this repo.** Nearly all of them were *silent* — green suite, plausible readout, wrong music — so they
 are not rediscoverable by trying. They were moved out of this file on 2026-08-08 because loading
 123 KB of them on every turn cost ~30k tokens a turn to answer questions that were mostly about
@@ -186,10 +203,10 @@ above names which file governs which directory.
 |---|---|---|
 | `docs/lessons/strudel-engine.md` (19) | `runtime.ts`, `audio.ts`, anything emitting a chain | `.scale()` consumes `n`, so `.s("moog:3")` before it plays the wrong note on the wrong voice · a cold sample's first hit is **discarded**, not delayed · not emitting is a *meaning* (`room > 0` gates the whole reverb block) · a sample pack's key is a folder name, so `cr` is a ride · superdough modulo-wraps `:n` and plays the **wrong** sample |
 | `docs/lessons/loopgraph-equiv.md` (18) | `packages/loopgraph/`, `spikes/`, `tools/ingest/`, `docs/specs/` | D12's four escapes, all "the whitelist was consulted, and then something else decided what ran" · `equiv` is two relations · `period()` errs upward or it is worthless, and has failed that twice · `queryArc` swallowing exceptions reports the *best possible* answer |
-| `docs/lessons/editor-ui.md` (21) | `apps/prototype/src/loop/*.tsx`, `loop.css`, the hooks, `src/soak/` | the scheduler shares the main thread and losing that race stops the music · `el.value = x` does not drive a React input · reordering a keyed list blurs the control that did it, **downwards only** · a custom property is a name in a namespace shared by every scope · an effect cleanup is not a teardown |
-| `docs/lessons/song-model.md` (17) | `packages/sequencer-model/src/` | a command is untrusted input, and checking its targets is not checking its **result** · a pure function that mints an id is not deterministic · widening a field's type breaks every key derived from it, silently · AGPL §13 and why the edit core links no engine |
-| `docs/lessons/server-collab.md` (14) | `apps/server/`, `session.ts` and its neighbours | two tabs is not two browsers · a cross-origin fetch with a custom header is refused before it is sent, and Node's `fetch` cannot see it · a client-asserted identity looks exactly like a real one · the permission matrix's **default row** is the one nobody designs · a bound that is only stated is not a bound |
-| `docs/lessons/guards-and-tests.md` (5) | any source scan, benchmark, or periodicity fixture | a source scan goes green when the files move out from under it · a benchmark measures its own garbage unless each measurement gets a process · **run the negative control** — it is what caught four of these |
+| `docs/lessons/editor-ui.md` (36) | `apps/prototype/src/loop/*.tsx`, `loop.css`, the hooks, `src/soak/` | the scheduler shares the main thread and losing that race stops the music · `el.value = x` does not drive a React input · reordering a keyed list blurs the control that did it, **downwards only** · a custom property is a name in a namespace shared by every scope · an effect cleanup is not a teardown |
+| `docs/lessons/song-model.md` (32) | `packages/sequencer-model/src/` | a command is untrusted input, and checking its targets is not checking its **result** · a pure function that mints an id is not deterministic · widening a field's type breaks every key derived from it, silently · AGPL §13 and why the edit core links no engine |
+| `docs/lessons/server-collab.md` (27) | `apps/server/`, `session.ts` and its neighbours | two tabs is not two browsers · a cross-origin fetch with a custom header is refused before it is sent, and Node's `fetch` cannot see it · a client-asserted identity looks exactly like a real one · the permission matrix's **default row** is the one nobody designs · a bound that is only stated is not a bound |
+| `docs/lessons/guards-and-tests.md` (18) | any source scan, benchmark, or periodicity fixture | a source scan goes green when the files move out from under it · a benchmark measures its own garbage unless each measurement gets a process · **run the negative control** — it is what caught four of these |
 
 ### The few that must fire without opening a file
 

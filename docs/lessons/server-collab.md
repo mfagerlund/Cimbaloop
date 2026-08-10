@@ -367,3 +367,83 @@ were silent — read the whole file before working in the area it covers.
     because the control was run: the failure message showed the restored copy naming the still-live
     original. `backup.ts` clears it **on the copy**, which leaves the read-only-against-the-source
     guarantee intact, and a second test asserts the source keeps its own.
+
+- **🛑 SOCKET.IO DOES NOT CATCH WHAT A LISTENER THROWS, SO AN UNGUARDED HANDLER IS THE PROCESS.** One
+  `project_event` row that would not parse threw out of `join`: `uncaughtException`, relay gone, every
+  *other* room on the box with it, and gone again on the next start — a permanent crash loop from one
+  bad row. `materialise` had guarded its replay and said why; `toEnvelope` parses the rows *at or
+  below* the checkpoint, which that guard never covers. The same class had already been met on the
+  HTTP side, where `GET /api/projects/%` raised `URIError` into a `.then` with no rejection branch:
+  the request hung *and* Node terminated. Both specific parses are fixed where they happen, and both
+  doors now have a dispatch-level catch, because the next throw will be somewhere else.
+- **🛑 A REQUEST THAT CAN STILL FAIL MUST NOT HAVE WRITTEN ANYTHING YET.** `PUT /access` wrote
+  `visibility` the moment it parsed and validated `grants` afterwards, so
+  `{"visibility":"private","grants":{"bad":"viewer"}}` returned 400 over an *already private* project
+  — and because the failure returns early, `onAccessChanged` never ran and nobody was evicted. A
+  policy in force that nothing enforced, reported to the caller as "nothing happened", whose only
+  sensible response is to retry. All validation now precedes all writes, inside one `db.transact`.
+- **`?? OPEN_ACCESS` collapsed two different facts.** `db.access` returns `null` both for "not created
+  yet" — real, because `PUT` is how a project begins — and for "deleted". Reading the second as the
+  first meant `DELETE` on an occupied song evicted nobody: every reader passed `may(read)` under the
+  open default and stayed subscribed to a song that no longer existed.
+- **A credential is not re-read after the handshake.** Identity is pinned to the connection for its
+  whole life, so `endSessions` deleted rows and touched no socket: "sign out everywhere" — the
+  stolen-device action — left the stolen tab editing as the named actor until the connection happened
+  to drop. The fix has to *close the connection*, not mark it, because a socket that stays open never
+  asks who it is again.
+
+- **🛑 A WHOLE-DOCUMENT WRITE OVER A STALE CHECKPOINT IS UNDONE BY REPLAYING THE TAIL, AND NOTHING
+  REPORTS A CONFLICT.** `putHead` without a `sequence` keeps the head's existing one — correct for a
+  checkpoint, wrong for a replacement. The head is a checkpoint and `materialise` replays every event
+  *after* it, so a whole-document `PUT` landed in front of an old tail: the write returned the new
+  name and the next read returned the previous one. Measured: `current: "tail-name"`, `written:
+  "whole-write-name"`, `reread: "tail-name"`. The state that produces it is the ordinary one after a
+  crash — a head at 0 and an uncheckpointed event at 1 — not an exotic one. The head is now advanced
+  to the tail it supersedes, inside `transact`, with the read of the tail inside the transaction too.
+  Advanced rather than deleted: the events are the durable record, and "behind the checkpoint" is
+  exactly what "already included" means.
+- **Replay validated everything about a row except that it follows the one before it.** `materialise`
+  checked the JSON, the evolved song and the final sequence's shape, and never the gap: a log with
+  sequence 1 missing was promoted to a plausible authoritative state at 2, the missing edit silently
+  gone, and the room carried on issuing 3, 4, 5. `appendEvent` accepts any sequence, so an older
+  build, a partial restore or one `DELETE` is enough. Refusing as `unreadable` is a sentence somebody
+  can act on; a document quietly missing an edit is not.
+- **The writer lock fenced every statement except the ones that ran before it was taken.** `openDb`
+  executed `PRAGMAS`, `SCHEMA`, `migrate` and the anonymous-owner repair on the way in, and
+  `createCimbaloop` called `takeLock` *after* it returned — so a second process started against a
+  database a running server owned would `ALTER TABLE` it and relink its projects, and only then be
+  refused as `DatabaseBusy`. `SCHEMA` has to stay ahead of the lock (`takeLock` needs the
+  `server_lock` table to be able to refuse anything) and everything that writes now runs behind it.
+  ❗The interface's fence-coverage test is what forced the new `migrate()` method to declare itself:
+  it runs `ALTER TABLE` through `db.exec`, which `run`'s fence cannot see, so the guard is by hand
+  and the enumeration is what asked for it.
+- **A failed `listen` left the lock warm.** The lock is taken before anything binds a port, and
+  release lives only in `close` — so an `EADDRINUSE` (a supervisor restarting on top of itself)
+  rejected out of `listen`, the entry point exited, and the row stayed. The next start, with a free
+  port and the same file, was refused as `DatabaseBusy` until the staleness window expired: a delay
+  whose cause is a port and whose message is about a database. The staleness window is the *crash*
+  path; a failure this process watched happen is not a crash.
+- **One secret, two doors, two comparisons.** `http.ts` compared the bearer token with a hand-rolled
+  constant-time loop, written because "the token is the whole authorisation model"; `io.ts` compared
+  the handshake token with `offered === token`. The socket is a full-privilege door — join a room,
+  submit commands — so the side channel the project deliberately closes on one door stood open on the
+  other, and the two lines were far enough apart that neither read as a decision. There is one
+  `sameSecret` now, beside `sameActor`, called by both.
+- **A cache miss whose trigger is attacker-chosen is not a cache miss, it is an amplifier.**
+  `verifyGoogleToken` forced a JWKS refetch whenever a token's `kid` was not in the cached set, on the
+  reasoning that this is the key-rotation case. It is also the made-up-`kid` case, and nothing can
+  tell them apart before the signature is checked — which needs the key. So a three-segment token
+  with `kid: whatever-N` was one outbound request to Google per inbound request, at whatever rate
+  they arrive. The comment beside it named that exact hazard as the thing it must not do. Bounded by
+  time rather than by count: one forced refetch a minute picks a real rotation up quickly and makes
+  any volume of invented kids cost one fetch.
+- **A frozen field has to be frozen in both places it is stored.** The head upsert deliberately omits
+  `created_at` from its update list so a second write cannot move it — and stores
+  `excluded.document` unchanged, which carries whatever `createdAt` the caller sent. The server then
+  had two authoritative answers for when a project was made, chosen by which read path you used:
+  `list()` off the column, `read()` out of the document.
+- **A document must be the project it was asked for, and the third door is the one that forgets.**
+  `materialise` compares `song.projectId` with the row key, `idb.ts` compares it with the store key,
+  and `httpStore.read` did not — so a response carrying B under a request for A came back as a
+  successful read of A, the route drew B at `/s/A`, and every autosave from then on filed B's
+  document under A's id. A rule applied per site instead of per boundary is a rule with a hole in it.

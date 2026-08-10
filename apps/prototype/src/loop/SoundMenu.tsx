@@ -56,6 +56,7 @@ import {
   rootMidi,
 } from '@cimbaloop/sequencer-model/instruments';
 import { type Row, cutoffNow } from '@cimbaloop/sequencer-model/model';
+import { underAModal } from './modality.ts';
 
 /**
  * Floor on the gap between two auditions.
@@ -262,6 +263,8 @@ export function SoundMenu({
    */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // A modal is on top of this panel; its keys are not ours. See `modality.ts`.
+      if (underAModal()) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       // ❗Space and Enter belong to whatever is focused. Swallowing them on `window` made every
       // button in this panel keyboard-dead — pressing Space on the focused `hush` button

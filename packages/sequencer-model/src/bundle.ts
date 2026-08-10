@@ -29,7 +29,7 @@
  * reported by name, and the caller decides.
  */
 import { type Outcome, type ProjectStore, importedProject } from './library.ts';
-import { type Song, SCHEMA_VERSION } from './song.ts';
+import { MAX_SONG_NAME, type Song, SCHEMA_VERSION } from './song.ts';
 import { type ReadResult, readSong } from './storage.ts';
 
 export const BUNDLE_FORMAT = 'cimbaloop.bundle';
@@ -144,7 +144,22 @@ export function readBundle(text: string): BundleResult {
 
   const songs: Song[] = [];
   const refused: { name: string; error: string }[] = [];
-  for (const [i, entry] of (raw['songs'] as unknown[]).entries()) {
+  const entries = raw['songs'] as unknown[];
+  // 🛑 **`MAX_BUNDLE` IS ENFORCED ON EXPORT AND WAS NOT ON IMPORT.** The bound is documented as how
+  // many songs one bundle carries, and the *reading* side — the untrusted one — never looked. A
+  // file of `{"songs":[null, null, …]}` with a few hundred thousand entries is a few megabytes and
+  // costs one `JSON.stringify`, one `readSong` and one refusal object each, synchronously, on the
+  // thread the audio scheduler wakes on: the music stops, which is the invariant this editor makes
+  // its one promise about. Byte size is not the work bound, because the cheapest entry to write is
+  // the most expensive per byte.
+  if (entries.length > MAX_BUNDLE) {
+    return {
+      songs: [],
+      refused: [],
+      error: `that file holds ${entries.length} songs, and a bundle carries at most ${MAX_BUNDLE}`,
+    };
+  }
+  for (const [i, entry] of entries.entries()) {
     // ❗Re-serialised rather than passed as an object, because `readSong` takes **text** — it is the
     // JSON boundary as well as the shape one, and handing it a parsed object would be a second entry
     // point into it with one of its two jobs skipped.
@@ -161,7 +176,7 @@ function nameIn(entry: unknown): string | null {
   const body = isRecord(entry['song']) ? entry['song'] : entry;
   const name = body['name'];
   // Clamped and filtered: this is a string from a file, rendered into a list of what went wrong.
-  return typeof name === 'string' && name.trim() !== '' ? name.replace(/[^\w .:'-]/g, '').slice(0, 60) : null;
+  return typeof name === 'string' && name.trim() !== '' ? name.replace(/[^\w .:'-]/g, '').slice(0, MAX_SONG_NAME) : null;
 }
 
 /** `cimbaloop-2026-08-08.bundle.json` — dated, because you will end up with several. */
@@ -177,6 +192,15 @@ export interface Exported {
   count: number;
   /** How many the cap left behind. Zero normally; the file says so too. */
   truncated: number;
+  /**
+   * How many were listed but **could not be read**, and are therefore missing from the file.
+   *
+   * ❗Separate from `truncated`, because they are different sentences to say to somebody taking a
+   * backup: one is "there were more than the cap", the other is "the disk would not give me these".
+   * Collapsed into `truncated` — which is what happened — the second was reported as zero and the
+   * export announced itself complete.
+   */
+  unreadable: number;
 }
 
 /**
@@ -202,12 +226,23 @@ export async function exportLibrary(
   if (!listed.ok) return listed;
   const wanted = listed.value.slice(0, cap);
   const songs: Song[] = [];
+  /**
+   * 🛑 **A song the store could not read is a song that is not in the backup, and the count said it
+   * was.** Skipping is right — an export is a rescue operation and one bad entry must not lose the
+   * other forty — but the *reporting* was wrong in the one place it matters: `truncated` counted
+   * only the `cap`, so a disk failure on song A produced `{count:1, truncated:0}` and the UI said
+   * "Saved 1 song." while the file itself recorded `truncated: 1`. The person taking a backup was
+   * told it was complete, and the song they most needed saved was the one that had failed to read.
+   *
+   * A rescue operation is exactly where silent partial success is least acceptable.
+   */
+  let unreadable = 0;
   for (const summary of wanted) {
     const found = await store.read(summary.projectId);
-    // ❗A song that disappeared between the listing and the read is **skipped, not fatal**. An export
-    // is a rescue operation, and handing back nothing because one entry went is the strictness that
-    // loses work — the same call `readBundle` makes on the way in.
     if (found.ok && found.value !== null) songs.push(found.value);
+    else if (!found.ok) unreadable++;
+    // A song that vanished between the listing and the read is neither saved nor a failure: it is
+    // gone, and saying "1 could not be read" about a deletion would be its own wrong sentence.
   }
   return {
     ok: true,
@@ -215,6 +250,7 @@ export async function exportLibrary(
       text: serialiseBundle(songs, exportedAt, listed.value.length),
       count: songs.length,
       truncated: listed.value.length - wanted.length,
+      unreadable,
     },
   };
 }

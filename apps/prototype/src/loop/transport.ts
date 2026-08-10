@@ -72,7 +72,8 @@ export interface CollaborationTransport {
    * reasons that have nothing to do with time. It is still behind the token, because everything on
    * this socket is.
    */
-  sample(): Promise<TimeSample>;
+  /** `null` when the reply carried no usable stamps — a missing clock, not a clock reading zero. */
+  sample(): Promise<TimeSample | null>;
   close(): void;
 }
 
@@ -226,7 +227,18 @@ export function socketTransport(opts: TransportOptions): CollaborationTransport 
       const t0 = Date.now();
       const reply = await emit('time', {}, Math.min(timeout, SAMPLE_TIMEOUT_MS));
       const t3 = Date.now();
-      return { t0, t1: reply['t1'] as number, t2: reply['t2'] as number, t3 };
+      /**
+       * ❗**Shaped, not cast — `as number` is a claim about a value that came off a socket.** An
+       * `{ok:true}` with no stamps produced `t1`/`t2` of `undefined`, and every arithmetic step
+       * downstream turned that into `NaN`: `clockSync` returned a *non-null* result whose offset,
+       * round trip and tolerance were all `NaN`, `syncPhase` applied a shift of `0` and reported
+       * success, and the room button read `±NaN ms`. A missing clock has to look like a missing
+       * clock, which is what `null` is for here.
+       */
+      const t1 = reply['t1'];
+      const t2 = reply['t2'];
+      if (!Number.isFinite(t1) || !Number.isFinite(t2)) return null;
+      return { t0, t1: t1 as number, t2: t2 as number, t3 };
     },
     close() {
       socket.close();

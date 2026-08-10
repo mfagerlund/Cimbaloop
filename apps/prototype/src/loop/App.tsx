@@ -69,6 +69,7 @@ import { Room } from './Room.tsx';
 import { History, useChronicle } from './History.tsx';
 import { AccessPanel, useAccess } from './Access.tsx';
 import { namesOf } from './chronicle.ts';
+import { underAModal } from './modality.ts';
 
 /**
  * The play button's three states.
@@ -178,10 +179,24 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
    */
   const [entry] = useState<Route>(() => upgradedRoute() ?? currentRoute());
   // `goTo` is a no-op when the address already says this, so the common case writes nothing.
+  //
+  // ❗**Except an unknown one, which has no canonical form to be corrected to.** `pathFor` answers
+  // `/` for `unknown` — it has to answer something — so normalising here rewrote a mistyped address
+  // to the shelf before the "No such page" branch could ever render. That made the branch dead code
+  // in the only situation that can produce it: every in-app `Link` mints a valid route, so a cold
+  // load is the sole source of `unknown`. It also reinstated, one layer up, exactly the silent
+  // repair `parseRoute` distinguishes `unknown` from `shelf` to prevent.
   useEffect(() => {
-    goTo(entry, 'replace');
+    if (entry.kind !== 'unknown') goTo(entry, 'replace');
   }, [entry]);
   const route = useRoute();
+  // Read during render rather than stored: `route` changing is what re-renders, so this is current
+  // whenever it is shown, and there is no second copy of the address to keep in step with the first.
+  const here = globalThis.location?.pathname ?? '';
+  /** The project id an offline load is already in flight for — see the effect below `adoptSong`. */
+  const asked = useRef<string | null>(null);
+  /** Offline: an address naming a song this browser does not hold. `null` is the ordinary case. */
+  const [missing, setMissing] = useState<string | null>(null);
   const [roomId, setRoomId] = useState<string>(() =>
     entry.kind === 'song' ? entry.projectId : booted.projectId,
   );
@@ -220,6 +235,23 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
     collab,
     onSwitch: (next) => goTo({ kind: 'song', projectId: next.projectId, panel: null }, 'replace'),
   });
+  /**
+   * 🛑 **The document a *completion* must read, as opposed to the one its effect closed over.**
+   *
+   * The offline route effect starts an IndexedDB read for the song in the address and adopts it
+   * when the read resolves — and `switchTo` saves the outgoing song on the way out. It was saving
+   * `song` from the render the effect ran in, so anything painted **while the read was in flight**
+   * — and the grid is still showing the outgoing song for exactly that long, with somebody's hands
+   * on it — was written nowhere: the shelf and the mirror both got the pre-read copy, and the
+   * pending one-second autosave for it was cancelled by the document changing. `switchTo`'s own
+   * docblock says it saves immediately *because* switching makes the debounce lossy; saving a stale
+   * copy reopens the loss it exists to close.
+   *
+   * This is the standing rule — anything read after an `await` is read from a live source, not from
+   * a closure — applied to the document itself. Assigned during render, so it is never behind.
+   */
+  const now = useRef(song);
+  now.current = song;
   /** Which section the grid is editing. Not necessarily the one sounding — see `Sections`. */
   const [sectionId, setSectionId] = useState(() => song.sections[0]!.id);
   const [transport, setTransport] = useState<Transport>('section');
@@ -915,12 +947,18 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
     void library.exportAll().then((out) => {
       if (out === null) return;
       download(out.text, bundleNameFor(new Date().toISOString()));
+      // ❗Two different shortfalls and they need two different sentences — see `Exported`. A song
+      // the store could not read was counted as nothing at all, so a failed backup of the one song
+      // that mattered announced itself as "Saved 1 song."
+      const short: string[] = [];
+      if (out.truncated > 0) short.push(`${out.truncated} did not fit in one file`);
+      if (out.unreadable > 0) short.push(`${out.unreadable} could not be read from this browser`);
       setTransfer(
-        out.truncated === 0
+        short.length === 0
           ? `Saved ${out.count} ${out.count === 1 ? 'song' : 'songs'} to a file.`
           : // ❗Said out loud, and the file says it too. A short export looks exactly like a whole
             // one, and the person who needed the missing songs finds out much later.
-            `Saved ${out.count} songs — ${out.truncated} more did not fit in one file.`,
+            `Saved ${out.count} ${out.count === 1 ? 'song' : 'songs'} — ${short.join(', and ')}.`,
       );
     });
   };
@@ -934,10 +972,25 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
    * touching what is on screen — replacing the open document with an arbitrary one of forty is not
    * something anybody asked for at the moment they are recovering work.
    */
+  /**
+   * 🛑 **Which file selection is the current one.** `restoreFile` starts an independent promise
+   * chain per selection, the input is cleared and re-enabled immediately, and nothing compared the
+   * two — so choosing a large file and then a small one opened the small one, let you start
+   * editing it, and then had the *older* read finish and replace it along with those edits. Which
+   * document you end up with was decided by disk speed rather than by the last thing you clicked.
+   * A generation counter, not a flag: two obsolete reads can be outstanding at once.
+   */
+  const chose = useRef(0);
+
   const restoreFile = (file: File) => {
+    chose.current += 1;
+    const mine = chose.current;
     file
       .text()
       .then(async (text) => {
+        // ❗Read after the `await`, before anything is shown or written. A later selection has
+        // already had its say; this one has nothing left to add.
+        if (chose.current !== mine) return;
         const read = readBundle(text);
         if (read.error !== undefined) {
           setTransfer(`${file.name}: ${read.error}`);
@@ -977,6 +1030,8 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
    */
   const switchTo = (next: Song) => {
     const at = new Date().toISOString();
+    // ❗From the ref, not the closure — see `now`. A completion is not a render.
+    const song = now.current;
     if (next.projectId !== song.projectId) {
       // ❗The outgoing song to the shelf, and only when it is *going* — an offline session opening
       // the song it already has would otherwise write it twice for no reason, and an online one
@@ -991,6 +1046,17 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
     saveSong(next, at);
     replaceSong(next);
     setSectionId(next.sections[0]!.id);
+    // 🛑 **A DIFFERENT SONG STARTS AT ITS OWN BAR 1.** `origin` is which absolute cycle the
+    // arrangement's bar 1 sits on, and it was set only by the **song** button — so opening another
+    // song while the arrangement was playing kept the *previous* song's origin and heard the new one
+    // from `(now − origin) mod newTotal`. Two songs almost never share a length, so that is an
+    // arbitrary number of cycles in: the arrangement begins mid-chorus, off no gesture, and the
+    // strip's sweep agrees with it, which is what makes it read as deliberate. `origin`'s own
+    // docblock names that outcome as the semantics this state was added to prevent.
+    //
+    // ❗Only when the *song* changes. Re-opening the song already on screen is not a restart, and
+    // making it one would move the playhead under somebody who pressed nothing.
+    if (next.projectId !== song.projectId) fromTheTop();
   };
 
   /**
@@ -1000,16 +1066,125 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
    * run of switches, and a picker that closed on the first one would make trying a second one a
    * three-click job. Closing panels is what *this* route means, not what switching means.
    */
-  const openSong = (next: Song) => {
+  /**
+   * The document half of opening a song: put it on screen and put the panels away, **without
+   * touching the address**.
+   *
+   * ❗Split out because the shelf's rows are `Link`s, and a `Link` has already navigated by the time
+   * this runs. `onOpen` called `openSong`, which pushes — so a click pushed `/s/B` twice, once from
+   * the anchor and once from the asynchronous read completing, and the first Back press then landed
+   * on the entry it had just come from and looked like it did nothing. The rule that falls out:
+   * whoever owns the gesture owns the navigation, and a completion is not a gesture.
+   */
+  const adoptSong = (next: Song) => {
     switchTo(next);
     setPreset('');
     setMenu(null);
+  };
+
+  const openSong = (next: Song) => {
     // ❗**A push, and the one navigation in this app that genuinely is one.** Opening a song from the
     // shelf is the gesture the back button should undo — which is also what closes the shelf, because
     // the shelf is `/`. `config.ts` argued against `pushState` when the address was a query parameter
     // being rewritten under people; a click on a song in a list is the case it was not arguing about.
+    //
+    // 🛑 **BEFORE `adoptSong`, AND THE ORDER IS THE WHOLE FIX.** Online, `adoptSong → switchTo →
+    // replaceSong` calls `useSong.replace`, which reports the switch through `onSwitch` — and
+    // `onSwitch` is `goTo(…, 'replace')`. So by the time this line ran the address was *already*
+    // `/s/<new>`, `goTo`'s identical-URL early return fired, and the push never happened: pressing
+    // **new song** at the shelf replaced `/` instead of pushing over it, and Back then skipped the
+    // shelf entirely — out of the app on a cold load. Offline `onSwitch` is not called, so the
+    // gesture behaved as documented and only a configured server showed it, which is why no
+    // headless test could.
+    //
+    // Pushing first makes the model's replace a no-op against the URL it wanted anyway, so both
+    // paths agree and neither has to know about the other.
     goTo({ kind: 'song', projectId: next.projectId, panel: null }, 'push');
+    adoptSong(next);
   };
+
+  /**
+   * 🛑 **Offline, changing the address changed nothing.** The route effect above sets `roomId`, and
+   * online that is the whole job — `roomId` drives the join and the joined document becomes
+   * `collab.song`. Offline there is no join: `useSong` returns `history.value` whatever `roomId`
+   * says, so the only thing that ever loaded a document was `openSong`, which runs on a *click*.
+   * Back, Forward and a cold load do not click anything. The address read `/s/A` while the editor
+   * went on displaying, playing, editing and autosaving B — the worst shape available, because the
+   * autosave means the disagreement is written down.
+   *
+   * ❗Below `adoptSong` because the dependency array is evaluated **during render**, which is the
+   * temporal-dead-zone trap this file already records at `useLibrary`. And `adoptSong`, not
+   * `openSong`: `openSong` pushes, so the route would drive a push that drove the route. Not bare
+   * `switchTo` either — arriving by Back at a different song with the previous song's preset chip
+   * still lit, and its sound browser still open over the new grid, is the same disagreement one
+   * layer up. The click path clears both; the history path has to as well.
+   *
+   * ❗`cancelled` is not ceremony. The read is asynchronous and the user can navigate again while it
+   * is in flight, so its completion has to be checked against the route that is current *then* —
+   * the same staleness that lets a pending shelf read undo a Back press.
+   *
+   * ❗**`asked` is what stops the shelf reading the same song twice.** A row is a `Link`, so one
+   * click both navigates (waking this effect) and calls `onOpen` (its own read). Two reads of one
+   * song resolve into two `adoptSong` calls with two distinct objects, and the later one discards
+   * anything typed between them.
+   */
+  useEffect(() => {
+    if (collab.enabled || route.kind !== 'song' || route.projectId === song.projectId) return;
+    /**
+     * 🛑 **`asked` means "a read is in flight for this id", not "this id was once asked for", and
+     * the first version meant the second.** It was set and never cleared, so one cancelled read
+     * poisoned the address for the rest of the session: press Back while a shelf read is resolving,
+     * click the same song again, and the effect returned at this guard while `onOpen` — now offline
+     * gated — returned too. Nothing loaded, nothing was said, and the editor went on autosaving the
+     * previous song under the new address. That is precisely the defect this effect exists to
+     * remove, reintroduced by its own memory.
+     *
+     * Cleared on completion and on cancellation, compared **by value** rather than by identity — so
+     * A → B → A can have a cancelled first read clear the third run's marker. That costs at most one
+     * redundant IndexedDB read and can never cause a wrong adopt, because adoption is behind
+     * `cancelled` and the effect's cleanup runs before any re-run, so **only one read closure is
+     * ever live**. Said precisely because the first version of this comment claimed identity, which
+     * the code does not do; a comment that overstates its code is how the next reader is misled.
+     */
+    const want = route.projectId;
+    if (asked.current === want) return;
+    asked.current = want;
+    // ❗**Cleared when the read *starts*, not only when it succeeds.** Set-on-failure and
+    // clear-on-success left it stale across a retry: visit an absent song, go home, break the store,
+    // come back — the old `missing` reopened "not on this device" instantly, and the `{ok:false}`
+    // branch returns without touching it, so the false modal sat beside the true storage banner. The
+    // distinction between "absent" and "unreadable" was recovered in `useLibrary` and then thrown
+    // away here. A message about a state has to be re-earned every time the state is asked about.
+    setMissing(null);
+    let cancelled = false;
+    void library.read(want).then((out) => {
+      if (asked.current === want) asked.current = null;
+      if (cancelled) return;
+      // ❗A store that could not be read is not a song this browser lacks, and `report` has already
+      // said so in its own words. Claiming "not on this device" here would be a guess.
+      if (!out.ok) return;
+      const found = out.song;
+      if (found !== null) {
+        // ❗**And clear `missing`.** It was set and never unset, so after a backup restore put the
+        // song back, clicking it loaded and played it *underneath* a modal saying it was not on
+        // this device — whose close button then navigated away from the song that had just
+        // arrived. A message about a state has to end when the state does.
+        setMissing(null);
+        adoptSong(found);
+      }
+      // ❗**Said, not swallowed.** A `null` here is a valid-looking address for a song this browser
+      // does not hold — a link from another machine, or one whose song was deleted. Doing nothing
+      // left the address naming it for ever while the editor played and autosaved something else.
+      else setMissing(want);
+    });
+    return () => {
+      cancelled = true;
+      if (asked.current === want) asked.current = null;
+    };
+    // `switchTo` and `library` are rebuilt every render; the address and the document are what this
+    // watches. Listing them would re-run the read on every keystroke.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [route, collab.enabled, song.projectId]);
 
   /**
    * ❗Undo and redo are on the window, not on the buttons alone. Ctrl+Z is not a shortcut for a
@@ -1019,6 +1194,13 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
    */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // ❗**Undo stays out of a modal, and that is a decision rather than an accident.** It was an
+      // accident until 2026-08-09: `Modal` swallowed every key on `window`, so ctrl+Z under a panel
+      // did nothing for the same reason Enter and Escape did nothing. Removing the swallow makes it
+      // reachable, and it should not be — the shelf, the history panel and the access panel are
+      // places, and rolling back twenty painted steps from a place that shows none of them is a
+      // gesture with no visible target. Stated, now, where it can be read.
+      if (underAModal()) return;
       if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'z') return;
       const el = document.activeElement;
       if (el !== null && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
@@ -1488,7 +1670,20 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
               // has always meant saving the outgoing song before the debounce loses it. The old
               // shape put the previous song one ctrl+Z away, which is the thing the import rule was
               // written to forbid.
-              switchTo(songFromLoop(found, PRESETS.find((p) => p.id === id)?.name ?? 'preset'));
+              // ❗**And navigate, because a preset is a different song with a different id.**
+              // `switchTo` deliberately does not close the picker — auditioning is a run of
+              // switches — but it also does not touch the address, so the document changed under a
+              // URL still naming the old song. That was already a lie (a reload restored the preset
+              // at the previous song's address); once the offline route effect existed it became a
+              // revert, because "the address disagrees with the document" is exactly that effect's
+              // trigger and its answer is to reload what the address says.
+              //
+              // `replace`, not `push`: auditioning six presets should not put six entries in the
+              // back stack. The rule this restores is the one the room seam already states —
+              // everything that wants a different document navigates.
+              const chosen = songFromLoop(found, PRESETS.find((p) => p.id === id)?.name ?? 'preset');
+              switchTo(chosen);
+              goTo({ kind: 'song', projectId: chosen.projectId, panel: null }, 'replace');
             }
           }}
           onShowText={setShowText}
@@ -1517,7 +1712,20 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
             closePanel();
           }}
           onOpen={(id) => {
-            void library.read(id).then((found) => found !== null && openSong(found));
+            // ❗**Online only, because offline the address already does this.** A row is a `Link`:
+            // one click navigates *and* calls this, so both the route effect and this handler read
+            // the same song. Two reads resolve into two `adoptSong` calls with two distinct
+            // documents, and the later one silently discards whatever was typed between them.
+            // Online the effect stands down (the join supplies the document), so this is the only
+            // reader and is still needed to put the song up while the join is in flight.
+            if (!collab.enabled) return;
+            // The route re-checked on completion: the read is asynchronous, and a Back press while
+            // it is in flight would otherwise be undone by a stale completion putting its song back
+            // on screen. By then the address is the authority, not the click that started this.
+            void library.read(id).then((out) => {
+              const now = currentRoute();
+              if (out.ok && out.song !== null && now.kind === 'song' && now.projectId === id) adoptSong(out.song);
+            });
           }}
           // ❗A new song is `starterSong`, not an empty grid — the same thing a first-ever boot puts
           // on screen. Four silent rows are a worse invitation than a beat you can immediately
@@ -1534,8 +1742,9 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
           onRename={(id, name) => {
             if (id === song.projectId) command({ kind: 'song.update', patch: { name } });
             else {
-              void library.read(id).then((found) => {
-                if (found === null) return;
+              void library.read(id).then((got) => {
+                if (!got.ok || got.song === null) return;
+                const found = got.song;
                 void library.save(renameProject(found, name), new Date().toISOString()).then((out) => {
                   // ❗`save` does not banner a `live` refusal — see `useLibrary`. Here it is terminal
                   // and worth a sentence: the rename did not happen, and a decline nobody drew is
@@ -1580,6 +1789,42 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
       {route.kind === 'page' && route.page === 'how' && (
         <Modal title="How the loop editor works" page wide onClose={closePanel}>
           <EditorHelp />
+        </Modal>
+      )}
+
+      {/* ❗**`unknown` was parsed and then nobody read it.** `parseRoute` distinguishes "you typed a
+          bad URL" from "you asked for home" precisely so this case can be answered, and the editor
+          rendered underneath regardless — so `/s/<id>/typo`, which the scoped SPA fallback does
+          serve, showed whatever song the session had booted with. A mistyped shared link therefore
+          looked like a working link to somebody else's music. Said rather than repaired: silently
+          rewriting the address to the shelf is the same collapse one layer along. */}
+      {route.kind === 'unknown' && (
+        <Modal title="No such page" page onClose={() => goTo(HOME, 'replace')}>
+          <p>
+            <code>{here}</code> is not an address in this app. It may have been mistyped, or the song
+            it named may have been renamed or removed.
+          </p>
+          <p>
+            <Link to={HOME}>Go to your songs</Link>
+          </p>
+        </Modal>
+      )}
+
+      {/* ❗The offline twin of the branch above, and a different sentence because it is a different
+          fact: the address is well formed and names a song *this browser* has never held. Saying
+          nothing left the address pointing at it for ever while the editor played something else —
+          the disagreement this app autosaves, which is what made it worth a page rather than a
+          banner. Tied to the current route so it clears itself on navigation. */}
+      {route.kind === 'song' && missing === route.projectId && (
+        <Modal title="That song is not on this device" page onClose={() => goTo(HOME, 'replace')}>
+          <p>
+            <code>{here}</code> names a song this browser does not have. Songs live on the machine
+            that made them until a server is connected, so a link from another device — or from a
+            browser whose storage has been cleared — cannot be opened here.
+          </p>
+          <p>
+            <Link to={HOME}>Go to your songs</Link>
+          </p>
         </Modal>
       )}
 

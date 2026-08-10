@@ -360,6 +360,14 @@ export interface Db {
    * statement genuinely atomic where the pair would only look it.
    */
   claim(projectId: string, ownerId: string): boolean;
+  /**
+   * Run several writes as one, so a failure part-way through leaves none of them.
+   *
+   * `PUT /access` is the caller: a visibility change plus up to `MAX_GRANTS` grant statements is a
+   * single policy decision, and half of one committed under a 500 is worse than either outcome it
+   * sits between — the caller's only signal says retry.
+   */
+  transact<T>(fn: () => T): T;
   setVisibility(projectId: string, visibility: 'link' | 'private'): void;
   /** `role: null` revokes. */
   setGrant(projectId: string, actorId: string, role: Grant | null, at: string): void;
@@ -415,6 +423,13 @@ export interface Db {
    * fired and forgotten.
    */
   takeLock(holder: string, at: string, nowMs: number, staleMs: number): { ok: true } | { ok: false; held: LockHolder };
+  /**
+   * Bring the schema up to date and run the boot repairs — **only after `takeLock` has said yes.**
+   *
+   * ❗Additive and idempotent, so calling it twice is not a hazard; calling it *before* the lock is.
+   * See `openDb`'s `defer`.
+   */
+  migrate(): void;
   /**
    * Say we are still here, and find out whether anybody still agrees.
    *
@@ -567,11 +582,26 @@ function freeAnonymouslyOwned(db: DatabaseSync): void {
  */
 const ANONYMOUS_OWNER = /^a[0-9a-f]{16}$/;
 
-export function openDb(path: string): Db {
+/**
+ * Open the file and hand back the interface.
+ *
+ * ❗**`defer` exists so the writer lock can be taken before anything writes.** `server_lock` fences
+ * every mutating statement on this object — and boot ran `migrate` and the anonymous-owner repair
+ * *inside* `openDb`, which happens before `app.ts` has called `takeLock`. So a second process
+ * started against a database a running server owns would `ALTER TABLE` it and relink its projects,
+ * and only then be refused as `DatabaseBusy`: the enforced "one process, one SQLite file" bound
+ * began one step too late, and the step it skipped is the one that changes the schema. `SCHEMA`
+ * itself stays here because `takeLock` needs the `server_lock` table to exist to be able to refuse
+ * anything, and `CREATE TABLE IF NOT EXISTS` on a database that already has the table is not a
+ * write.
+ *
+ * Every other caller (the tests, the restore drill) wants the old behaviour and gets it by default.
+ */
+export function openDb(path: string, opts: { defer?: boolean } = {}): Db {
   const db = new DatabaseSync(path);
   db.exec(PRAGMAS);
   db.exec(SCHEMA);
-  migrate(db);
+  if (opts.defer !== true) migrate(db);
 
   const selectHead = db.prepare(`SELECT ${HEAD_COLUMNS} FROM project_head WHERE project_id = ?`);
   const selectHeads = db.prepare(`SELECT ${HEAD_COLUMNS} FROM project_head ORDER BY updated_at DESC`);
@@ -665,6 +695,35 @@ export function openDb(path: string): Db {
     return stmt.run(...args);
   };
 
+  /**
+   * Run several writes as one, so a failure part-way leaves none of them.
+   *
+   * ❗**The fence is checked first and deliberately outside the transaction.** A fenced database must
+   * not open one at all — `BEGIN` is itself a write, and starting one only to have the first `run`
+   * throw `Fenced` would leave an open transaction on a connection this process no longer owns.
+   *
+   * ❗Not nestable, and it does not need to be: SQLite refuses a nested `BEGIN`, and the one caller
+   * is `PUT /access`, whose writes are otherwise a `setVisibility` followed by up to `MAX_GRANTS`
+   * separate statements — a policy change that could commit half of itself on a disk error and
+   * answer 500, telling the caller to retry something that had partly happened.
+   */
+  const transact = <T>(fn: () => T): T => {
+    if (fenced !== null) throw new Fenced(fenced);
+    db.exec('BEGIN');
+    try {
+      const out = fn();
+      db.exec('COMMIT');
+      return out;
+    } catch (e) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        /* the transaction was already gone; the original error is the one that matters */
+      }
+      throw e;
+    }
+  };
+
   const heldBy = (): LockHolder | null => {
     const row = selectLock.get() as Record<string, unknown> | undefined;
     return row === undefined ? null : { holder: String(row['holder']), since: String(row['acquired_at']) };
@@ -689,6 +748,7 @@ export function openDb(path: string): Db {
    * could quietly rewrite when the music was made. The column keeps the first answer.
    */
   return {
+    transact,
     head(projectId) {
       const row = selectHead.get(projectId) as Record<string, unknown> | undefined;
       return row === undefined ? null : toHead(row);
@@ -798,6 +858,16 @@ export function openDb(path: string): Db {
     },
     pruneSessions(nowMs) {
       return Number(run(deleteExpired, nowMs).changes);
+    },
+    migrate() {
+      // ❗Fenced like every other writer, and by hand because `migrate` runs `ALTER TABLE` through
+      // `db.exec` rather than through a prepared statement — so `run`'s fence cannot see it. A
+      // process that has lost the lock must not change the schema of a file it no longer owns, and
+      // "it only runs at boot" is not an argument: `lock.test.ts` enumerates this interface and
+      // requires every method to be fenced or declared a reader, precisely so that the reasoning
+      // does not have to be repeated per method.
+      if (fenced !== null) throw new Fenced(fenced);
+      migrate(db);
     },
     takeLock(holder, at, nowMs, staleMs) {
       const changed = Number(takeLock.run(holder, at, nowMs, nowMs - staleMs).changes) > 0;

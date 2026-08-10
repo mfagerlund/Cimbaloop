@@ -175,9 +175,18 @@ function list(items: readonly string[]): string {
   return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]!}`;
 }
 
-/** The controls a patch names, in the panel's words. Unknown keys are shown as themselves. */
+/**
+ * The controls a patch names, in the panel's words. Unknown keys are shown as themselves.
+ *
+ * ❗**`Object.hasOwn`, because `CONTROLS[k]` walks the prototype chain.** A patch key of
+ * `constructor` made this lookup return `Object`'s constructor rather than `undefined`, so the
+ * `?? k` fallback never ran and the history line read "set the volume and function Object() {
+ * [native code] }". `toString` printed the native function and `__proto__` printed `[object
+ * Object]`. `SAY` in this same file already uses `hasOwn` at the identical boundary — this nested
+ * lookup is the copy that did not. A record indexed by an untrusted string is never a safe read.
+ */
 const named = (patch: Record<string, unknown> | null): string[] =>
-  patch === null ? [] : Object.keys(patch).map((k) => CONTROLS[k] ?? k);
+  patch === null ? [] : Object.keys(patch).map((k) => (Object.hasOwn(CONTROLS, k) ? CONTROLS[k]! : k));
 
 /**
  * A patch that flips one switch, said as the switch rather than as a write.
@@ -298,9 +307,11 @@ const SAY: { [K in SongCommand['kind']]: Say } = {
     if (patch !== null && typeof patch['bars'] === 'number') return `made ${section(r, n)} ${patch['bars']} bars`;
     return `changed ${section(r, n)}`;
   },
+  // ❗The empty case is `partId: null`, and `setPart` *clears* the slot and shelves what was there —
+  // the opposite of what this said. Reported as "gave it its own part" while the track fell silent.
   'section.setPart': (r, n) =>
     r.str('partId', '') === ''
-      ? `gave ${track(r, n)} its own part in ${section(r, n)}`
+      ? `silenced ${track(r, n)} in ${section(r, n)}`
       : `pointed ${track(r, n)} at another part in ${section(r, n)}`,
   'section.silence': (r, n) =>
     r.bool('silent')
@@ -318,7 +329,15 @@ const SAY: { [K in SongCommand['kind']]: Say } = {
     if (typeof patch['name'] === 'string') return `renamed the song to “${patch['name']}”`;
     // `cps` is cycles per second; the transport shows it as the bpm of a four-beat bar (`menus.tsx`).
     if (typeof patch['cps'] === 'number') return `set the tempo to ${Math.round(patch['cps'] * 60 * 4)} bpm`;
-    if (typeof patch['key'] === 'string') return `set the key to ${patch['key']}`;
+    // ❗**`Song.key` is `{tonic, mode}`, never a string**, so this test could not be true and every
+    // key change fell through to "changed the song" — the durable command recorded exactly what
+    // happened and the history refused to say it. A type that moved and a reader that did not.
+    const key = patch['key'];
+    if (key !== null && typeof key === 'object') {
+      const k = key as { tonic?: unknown; mode?: unknown };
+      if (typeof k.tonic === 'string' && typeof k.mode === 'string') return `set the key to ${k.tonic} ${k.mode}`;
+      return 'set the key';
+    }
     return 'changed the song';
   },
 

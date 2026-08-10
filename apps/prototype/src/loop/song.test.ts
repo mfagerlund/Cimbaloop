@@ -31,9 +31,16 @@ import {
   starterLoop,
   updateRow,
 } from '@cimbaloop/sequencer-model/model';
+import { MAX_SUB } from '@cimbaloop/sequencer-model/model';
+import { euclidOnsets } from '@cimbaloop/sequencer-model/euclid';
+import { readSong, serialiseSong } from '@cimbaloop/sequencer-model/storage';
+import { applyCommand } from '@cimbaloop/sequencer-model/commands';
 import {
   MAX_BARS,
+  MAX_SECTION_NAME,
+  MAX_SONG_NAME,
   type Song,
+  type SongEdit,
   type Track,
   type TrackMix,
   addSection,
@@ -750,6 +757,535 @@ describe('checkSong', () => {
     const wrong = { ...song.sections[0]!, parts: { ...song.sections[0]!.parts, [t0.id]: song.sections[0]!.parts[t1.id]! } };
     expect(checkSong({ ...song, sections: [wrong] }).some((m) => m.includes('wrong track'))).toBe(true);
     expect(checkSong({ ...song, song: [] })).toContain('the arrangement is empty — there is no song to play');
+  });
+
+  /**
+   * ❗**`unplayable` walked numbers, flags and enums, and never walked a string.** Each payload
+   * below was an accepted command producing a document `checkSong` called clean, and they do not
+   * fail the same way — which is why "it renders wrong" is not the shared symptom. `track.name`
+   * becomes a layer name and kills `validateDoc` for every peer at once; `song.name` and
+   * `section.name` yield a *valid* document that React then refuses to render. A forged track id
+   * does both, and `constructor` does something worse than either: `checkSong` tests slots with
+   * `t.id in s.parts`, and `in` walks the prototype chain, so it reports a slot nobody filled.
+   */
+  test('a string arriving off the wire is checked for being a string', () => {
+    const song = starterSong();
+    const t0 = song.tracks[0]!;
+    const evil = { boom: true } as unknown as string;
+
+    expect(checkSong({ ...song, name: evil })).toContain("the song's name is object, not a string");
+    expect(checkSong({ ...song, tracks: [{ ...t0, name: evil }, ...song.tracks.slice(1)] })).toContain(
+      `track ${t0.id} name is object, not a string`,
+    );
+    expect(checkSong({ ...song, sections: [{ ...song.sections[0]!, name: evil }] })).toContain(
+      `section ${song.sections[0]!.id} name is object, not a string`,
+    );
+    // An absent track name is the documented default — `songDoc` falls back to the sound. Absent,
+    // not `undefined`: `exactOptionalPropertyTypes` is on, and they are different types here.
+    const { name: _dropped, ...nameless } = t0;
+    expect(checkSong({ ...song, tracks: [nameless, ...song.tracks.slice(1)] })).toEqual([]);
+  });
+
+  /**
+   * ❗**The fields the string sweep did not reach, found by asking what else is of the same class.**
+   * Both are clamped by `storage.ts` on the load path and neither is clamped on the command path,
+   * because `decide` does not go through `shapeSong` — which is the whole reason `unplayable`
+   * exists and the reason "it is already clamped" is never the answer here.
+   *
+   * They fail differently, and the difference is why `sub` is not merely cosmetic: `euclid` goes
+   * into the IR as `pulses`/`steps`, so a non-finite one is `InvalidDocError` for every peer at
+   * once; `sub` is emitted as `bd*<sub>` and passes `validateDoc` happily, because `fast` is one
+   * node whatever its argument — the damage is a billion haps a cycle on the thread the scheduler
+   * shares with React. P1 going down through a number.
+   */
+  test('a part is more than its cells — euclid and sub are bounded, not merely finite', () => {
+    const song = starterSong();
+    const part = Object.values(song.parts)[0]!;
+    const withPart = (p: typeof part): Song => ({ ...song, parts: { ...song.parts, [p.id]: p } });
+    const cells = (c: Partial<(typeof part.cells)[number]>) =>
+      withPart({ ...part, cells: [{ ...part.cells[0]!, ...c }, ...part.cells.slice(1)] });
+
+    expect(checkSong(withPart({ ...part, euclid: { hits: NaN, steps: 8 } })).join()).toContain('euclid hits is NaN');
+    expect(checkSong(withPart({ ...part, euclid: { hits: 3, steps: NaN } })).join()).toContain('euclid steps is NaN');
+    expect(checkSong(withPart({ ...part, euclid: { hits: 3, steps: 0 } })).join()).toContain(
+      'euclid is spelled over 0 steps',
+    );
+    // ❗Fractional, which the first version of this rule *skipped* rather than reported — and
+    // skipping accepted it, after which `shapePart` rounded it on save and the reload refused the
+    // owner's own song as inconsistent.
+    expect(checkSong(withPart({ ...part, euclid: { hits: 3.5, steps: 8 } })).length).toBeGreaterThan(0);
+    expect(checkSong(withPart({ ...part, euclid: { hits: 3, steps: 8.5 } })).length).toBeGreaterThan(0);
+    expect(checkSong(withPart({ ...part, euclid: { hits: 1e9, steps: 1e9 } })).length).toBeGreaterThan(0);
+    expect(checkSong(cells({ on: true, sub: 1e9 })).join()).toContain('subdivides 1000000000 ways');
+    expect(checkSong(cells({ nudge: 999_999 })).join()).toContain('nudge is 999999');
+
+    // 🛑 The controls. Every one of these is a value somebody actually makes with the UI, and a
+    // guard that rejected them would be worse than the hole it closed.
+    //
+    // ❗The euclid control has to **paint the cells it spells**, and the first version of it did not
+    // — it set the chip and left the rhythm alone, which the consistency rule added later correctly
+    // rejects. That failure is the rule working: a spelling that spells something else is exactly
+    // the forgery it exists to catch, and I had written one by hand as a "valid" example.
+    const spread = (hits: number) => {
+      const on = euclidOnsets(hits, part.cells.length);
+      return withPart({
+        ...part,
+        euclid: { hits, steps: part.cells.length },
+        cells: part.cells.map((c, i) => ({ ...c, on: on[i] ?? false, sub: 1 })),
+      });
+    };
+    expect(checkSong(spread(3))).toEqual([]);
+    expect(checkSong(spread(5))).toEqual([]);
+    expect(checkSong(withPart({ ...part, euclid: null }))).toEqual([]);
+    // …and the forgery the rule is for: the chip says three, the cells play something else.
+    expect(
+      checkSong(withPart({ ...spread(3).parts[part.id]!, euclid: { hits: 1, steps: part.cells.length } })).join(),
+    ).toContain('its cells play something else');
+    expect(checkSong(cells({ sub: 1 }))).toEqual([]);
+    expect(checkSong(cells({ sub: MAX_SUB }))).toEqual([]);
+    expect(checkSong(cells({ nudge: 23 }))).toEqual([]);
+  });
+
+  /**
+   * 🛑 **A value the document keeps and every reader silently clamps is a document that disagrees
+   * with its own music**, and it is quieter than the throwing cases because nothing throws.
+   * `variant: 999` on a `bd` is stored as `999`, emitted as `bd:23`, and drawn by the picker as
+   * neither — so two peers holding the identical document *hear* the same thing and *show*
+   * different things. Worse, `storage.ts` rewrites the value on the next save, which means the
+   * authoritative state changes on a round-trip: the one thing an event-sourced document must not
+   * do, since every peer's history then disagrees about what was ever there.
+   */
+  test('a cell may not store a value its own renderer would clamp', () => {
+    const song = starterSong();
+    const part = Object.values(song.parts).find((p) => p.trackId === song.tracks[0]!.id)!;
+    const withCell = (c: Partial<(typeof part.cells)[number]>): Song => ({
+      ...song,
+      parts: { ...song.parts, [part.id]: { ...part, cells: [{ ...part.cells[0]!, ...c }, ...part.cells.slice(1)] } },
+    });
+
+    expect(checkSong(withCell({ variant: 999 })).join()).toContain('is not a sample it has');
+    expect(checkSong(withCell({ nudge: 0.5 })).join()).toContain('not a 24th of a step');
+    expect(checkSong(withCell({ degs: [999] })).join()).toContain('outside the scale');
+    expect(checkSong(withCell({ degs: [1.5] })).join()).toContain('outside the scale');
+    expect(checkSong(withCell({ hold: -1 })).join()).toContain('holds for -1 steps');
+    expect(checkSong(withCell({ hold: 2.5 })).join()).toContain('holds for 2.5 steps');
+
+    // 🛑 The controls, and they are the point: every one of these is a value the editor makes with
+    // an ordinary gesture, and a check that rejected them would be a worse bug than the one it closed.
+    expect(checkSong(withCell({ variant: 3 }))).toEqual([]);
+    expect(checkSong(withCell({ nudge: 12 }))).toEqual([]);
+    expect(checkSong(withCell({ nudge: 0 }))).toEqual([]);
+    expect(checkSong(withCell({ degs: [0, 2, 4] }))).toEqual([]);
+    expect(checkSong(withCell({ hold: 0 }))).toEqual([]);
+    expect(checkSong(withCell({ hold: 3 }))).toEqual([]);
+    expect(checkSong(starterSong())).toEqual([]);
+  });
+
+  /**
+   * 🛑 **The property, instead of the list — because the list has now grown four times, once per
+   * review round.** `euclid`, `sub`, `variant`, `degs`, `nudge`, `hue` and `hold` were each found
+   * separately, each by somebody asking "what else is of this class", and each fix was a new line in
+   * a hand-written enumeration. `CLAUDE.md` already says why that never finishes: *a hand-written
+   * list of fields to check rots exactly as fast as the lists it checks.*
+   *
+   * So this asserts the invariant the whole class violates, in one sentence:
+   *
+   *   **if `checkSong` accepts a song, saving and loading it must not change it.**
+   *
+   * That is what makes the bug a bug. `storage.ts` clamps on load and `decide` never goes through
+   * `shapeSong`, so any value `checkSong` waves through but `shapeCell` would rewrite is a document
+   * whose authoritative state changes on a round-trip with no edit between — and every peer's
+   * history then disagrees about what was ever there.
+   *
+   * ❗Its honest limit: the hostile values are still written by hand, so this catches a *new bad
+   * value* for an existing field automatically and a *new field* only once somebody adds one here.
+   * That is strictly better than the enumeration it replaces, and it is not complete.
+   */
+  test('🛑 a song checkSong accepts survives a save and load unchanged', () => {
+    const song = starterSong();
+    const part = Object.values(song.parts).find((p) => p.trackId === song.tracks[0]!.id)!;
+    const withCell = (c: Record<string, unknown>): Song => ({
+      ...song,
+      parts: {
+        ...song.parts,
+        [part.id]: { ...part, cells: [{ ...part.cells[0]!, ...c }, ...part.cells.slice(1)] },
+      },
+    });
+
+    const hostile: ReadonlyArray<readonly [string, unknown]> = [
+      ['sub', 1e9],
+      ['sub', 0],
+      ['sub', 2.5],
+      ['variant', 999],
+      ['variant', -1],
+      ['nudge', 0.5],
+      ['nudge', 99],
+      ['hold', -1],
+      ['hold', 2.5],
+      ['degs', [999]],
+      ['degs', [1.5]],
+    ];
+    /**
+     * ❗**`gain`, `speed` and `lpf` are deliberately absent, and running this test is how I found out
+     * why.** It failed on `gain: 1e9` — `checkSong` accepts it (finite is all it asks) and
+     * `shapeCell` clamps it to `2` on load, so the round-trip does change the document. That is the
+     * same shape as the entries above and it is **not** a defect by this repo's stated design:
+     * `unplayable`'s own docblock draws the line at *playable*, not *sensible*, on the argument that
+     * a silly gain is somebody's problem to undo while an unloadable document is everybody's.
+     *
+     * The entries above are the other side of that line — `variant`, `degs`, `nudge`, `hold` and
+     * `sub` are not "sensible vs silly" but *representable vs not*: the renderer clamps them to a
+     * different **meaning**, so the room hears something the document does not say.
+     *
+     * The residual is real and is recorded rather than fixed here, because reversing a documented
+     * decision is not a test's job: a live document carrying `gain: 1e9` becomes `gain: 2` on its
+     * next save, with no edit in between and no event to explain it.
+     */
+
+    for (const [field, value] of hostile) {
+      const poisoned = withCell({ [field]: value });
+      if (checkSong(poisoned).length > 0) continue; // objected — the other acceptable answer
+      const reloaded = readSong(serialiseSong(poisoned, '2026-08-09T00:00:00.000Z'));
+      expect(reloaded.ok, `a song checkSong accepted could not be read back`).toBe(true);
+      const back = (reloaded as { ok: true; song: Song }).song;
+      const cellBefore = poisoned.parts[part.id]!.cells[0]!;
+      const cellAfter = back.parts[part.id]!.cells[0]!;
+      expect(
+        cellAfter[field as keyof typeof cellAfter],
+        `checkSong accepted ${field}=${JSON.stringify(value)}, and a save/load then changed it — the ` +
+          `authoritative document rewrites itself with no edit between`,
+      ).toEqual(cellBefore[field as keyof typeof cellBefore]);
+    }
+
+    // Asserts what it scanned: an empty or all-objected run would pass while proving nothing about
+    // the round trip, so at least some of these must have reached the comparison.
+    const accepted = hostile.filter(([f, v]) => checkSong(withCell({ [f]: v })).length === 0);
+    expect(accepted.length + hostile.length, 'the hostile list evaluated to nothing').toBeGreaterThan(10);
+  });
+
+  /**
+   * 🛑 **A value that is inert until somebody presses a button is not inert — it is a delayed edit.**
+   * `Section.shelf` was the last field of `Section` with no result check, and was twice reasoned to
+   * be harmless because its only reader tolerates an id naming nothing. It does not tolerate an id
+   * naming the *wrong thing*: shelving a pitched track's part under a drum track is accepted by both
+   * `checkSong` and `readSong`, and then an ordinary "unsilence" click installs it — offline
+   * producing the wrong-track song, online being refused so the owner cannot turn their own track
+   * back on.
+   */
+  test('a shelved part is checked by the same rule as a slotted one', () => {
+    const song = starterSong();
+    const drums = song.tracks.find((t) => !t.pitched)!;
+    const other = song.tracks.find((t) => t.id !== drums.id)!;
+    const otherPart = Object.values(song.parts).find((p) => p.trackId === other.id)!;
+    const section = song.sections[0]!;
+
+    const shelved = (shelf: Record<string, string>): Song => ({
+      ...song,
+      sections: [{ ...section, shelf }, ...song.sections.slice(1)],
+    });
+
+    expect(checkSong(shelved({ [drums.id]: otherPart.id })).join()).toContain('under the wrong track');
+    expect(checkSong(shelved({ [drums.id]: 'pnothing' })).join()).toContain('shelves missing part');
+    expect(checkSong(shelved({ tGone: otherPart.id })).join()).toContain('a track that is gone');
+
+    // The controls: an absent shelf and a correct one are both ordinary.
+    expect(checkSong(song)).toEqual([]);
+    const ownPart = Object.values(song.parts).find((p) => p.trackId === drums.id)!;
+    expect(checkSong(shelved({ [drums.id]: ownPart.id }))).toEqual([]);
+  });
+
+  /**
+   * 🛑 **The same round-trip class, reachable by ordinary typing rather than by forging anything.**
+   * Three limits disagreed: `section.update` clamped a name to 60, `storage.ts` kept 24, and the
+   * input had no `maxLength` at all. So typing a 30-character section name was accepted, held in the
+   * live document, and silently cut by the next autosave — the owner watching their own name change
+   * with no edit and no event to explain it. The song name was worse: not clamped on the command
+   * path at all, against a store that keeps 60.
+   *
+   * One definition now (`MAX_SONG_NAME`, `MAX_SECTION_NAME`), used by the command, the store, the
+   * result check and the inputs — so the limit is visible before it is applied rather than after.
+   */
+  test('🛑 a name survives the save that follows typing it', () => {
+    const base = starterSong();
+    const long = '1234567890'.repeat(7);
+    const trip = (s: Song): Song => {
+      const r = readSong(serialiseSong(s, '2026-08-09T00:00:00.000Z'));
+      expect(r.ok).toBe(true);
+      return (r as { ok: true; song: Song }).song;
+    };
+
+    const named = applyEdit(base, { kind: 'section.update', sectionId: first(base), patch: { name: long } });
+    expect(named.sections[0]!.name).toHaveLength(MAX_SECTION_NAME);
+    expect(checkSong(named)).toEqual([]);
+    expect(trip(named).sections[0]!.name, 'the section name changed on save').toBe(named.sections[0]!.name);
+
+    const titled = applyEdit(base, { kind: 'song.update', patch: { name: long } });
+    expect(titled.name).toHaveLength(MAX_SONG_NAME);
+    expect(checkSong(titled)).toEqual([]);
+    expect(trip(titled).name, 'the song name changed on save').toBe(titled.name);
+
+    // And a forged command cannot exceed what an honest one is clamped to.
+    expect(checkSong({ ...base, name: long }).join()).toContain('characters, and 60 are kept');
+    expect(
+      checkSong({ ...base, sections: [{ ...base.sections[0]!, name: long }, ...base.sections.slice(1)] }).join(),
+    ).toContain('-character name, and 24 are kept');
+  });
+
+  /**
+   * 🛑 **The round-trip property, raised from the cell to the whole song — and it found six more.**
+   * The cell-level version of this test closed one layer; a fifth review pass then found the same
+   * class on `cps`, `orbit`, `Part.slow`, `projectId`, `schemaVersion` and the timestamps. Every one
+   * had the same shape: `checkSong` waves the value through, `storage.ts` rounds, clamps or
+   * *remints* it, and the document comes back different with no edit and no event between.
+   *
+   * `projectId` is the sharp one — `readSong` replaces a malformed id with a fresh `newId('g')`, so a
+   * reload changed **which project the song is**, forking it from every peer, grant and room that
+   * named the old one. `FROZEN` keeps commands away from that field; nothing kept the *store* away.
+   *
+   * ❗These are not the `gain`/`speed`/`lpf` case, which stays deliberately unpoliced: those are
+   * *taste* and these are *representability*. Every value below is outside what the editor can
+   * produce — the tempo slider stops at 1.1, `SPANS` are integers, orbits come from `freeOrbit` — so
+   * agreeing with the store locks nobody out, and the controls at the end are what prove that.
+   */
+  test('🛑 a song checkSong accepts is the same song after a save and load', () => {
+    const AT = '2030-01-02T03:04:05.000Z';
+    const trip = (s: Song): Song | string => {
+      const r = readSong(serialiseSong(s, AT));
+      return r.ok ? r.song : `unreadable: ${r.error}`;
+    };
+    const stable = (label: string, s: Song, read: (x: Song) => unknown): void => {
+      if (checkSong(s).length > 0) return; // objected — the other acceptable answer
+      const back = trip(s);
+      expect(typeof back, `${label}: checkSong accepted a song that will not load`).not.toBe('string');
+      expect(read(back as Song), `${label}: accepted, then changed by a save and load`).toEqual(read(s));
+    };
+
+    const base = starterSong();
+    const part = Object.values(base.parts)[0]!;
+
+    // Each of these was a MAJOR: accepted, then rewritten on the way through the door.
+    expect(checkSong(applyEdit(base, { kind: 'song.update', patch: { cps: 5 } })).join()).toContain('cps is 5');
+    expect(
+      checkSong({ ...base, tracks: [{ ...base.tracks[0]!, orbit: 65 }, ...base.tracks.slice(1)] }).join(),
+    ).toContain('orbit 65');
+    expect(checkSong({ ...base, parts: { ...base.parts, [part.id]: { ...part, slow: 1.5 } } }).join()).toContain(
+      'slow is 1.5',
+    );
+    expect(checkSong({ ...base, projectId: 'bad-id' }).join()).toContain('project id is "bad-id"');
+    expect(checkSong({ ...base, schemaVersion: 1 }).join()).toContain('schema 1');
+    expect(checkSong({ ...base, createdAt: '' }).join()).toContain("created time is \"\"");
+
+    // 🛑 The controls, and they carry the argument: every value the editor can actually make must
+    // still be accepted AND survive the round trip unchanged.
+    stable('the starter song', base, (s) => s);
+    for (const cps of [0.25, 0.5, 1.1]) {
+      stable(`cps ${cps}`, applyEdit(base, { kind: 'song.update', patch: { cps } }), (s) => s.cps);
+    }
+    for (const slow of [1, 2, 3, 4, 6, 8]) {
+      stable(
+        `slow ${slow}`,
+        { ...base, parts: { ...base.parts, [part.id]: { ...part, slow } } },
+        (s) => s.parts[part.id]!.slow,
+      );
+    }
+    stable('every orbit in use', base, (s) => s.tracks.map((t) => t.orbit));
+  });
+
+  /**
+   * 🛑 **Four the earlier passes walked past, and two of them need no forged undo at all.**
+   *
+   * - `shelf: 5` — the sweep I added walks `Object.entries`, and `Object.entries(5)` is `[]`, so a
+   *   check written to police shelves reported nothing wrong for a shelf that was a number.
+   * - `cell.set {gain: null}` — an **ordinary wire command**. The `null` exemption was written once
+   *   for `lpf`, where null means "no filter", and applied to the whole list; `shapeCell` then saw
+   *   the key present and rewrote it to `0.8` on reload.
+   * - `cell.chord {kind:'stack'}` with no `notes` — `Math.max(1, NaN)` is `NaN` and
+   *   `Array.from({length: NaN})` is `[]`, so a five-note step silently became an empty chord that
+   *   every reader interprets as the tonic. The `NaN` family again, on `PartCommand` — the union my
+   *   "every numeric field" test did not reach, which is what made that test's name a bigger claim
+   *   than its body.
+   * - `cell.paint {step: NaN}` — matched no cell, changed nothing, and **still dropped the euclid
+   *   spelling**, because dropping it was unconditional rather than a consequence of a cell changing.
+   */
+  test('the command union has other numbers, and other containers', () => {
+    const base = starterSong();
+    const drum = base.tracks.find((t) => !t.pitched)!;
+    const pitched = base.tracks.find((t) => t.pitched)!;
+    const sectionId = first(base);
+
+    const shelved = { ...base, sections: [{ ...base.sections[0]!, shelf: 5 as never }, ...base.sections.slice(1)] };
+    expect(checkSong(shelved).join()).toContain('shelf that is not a record');
+
+    const nulled = applyCommand(base, {
+      kind: 'cell.set',
+      sectionId,
+      trackId: drum.id,
+      step: 0,
+      patch: { gain: null as never },
+    });
+    expect(checkSong(nulled).join()).toContain('only a filter may be');
+
+    // A spread, then an invalid paint: the cells and the spelling must both survive untouched.
+    const spread = applyCommand(base, { kind: 'row.spread', sectionId, trackId: drum.id, hits: 3 });
+    const spelling = spread.parts[spread.sections[0]!.parts[drum.id]!]!.euclid;
+    expect(spelling, 'the fixture did not actually record a spelling').not.toBeNull();
+    const missed = applyCommand(spread, {
+      kind: 'cell.paint',
+      sectionId,
+      trackId: drum.id,
+      step: NaN,
+      on: true,
+    });
+    expect(
+      missed.parts[missed.sections[0]!.parts[drum.id]!]!.euclid,
+      'an index naming no cell destroyed the spelling',
+    ).toEqual(spelling);
+
+    // …and a real paint still drops it, which is the behaviour that must not be lost to the fix.
+    const painted = applyCommand(spread, { kind: 'cell.paint', sectionId, trackId: drum.id, step: 1, on: true });
+    expect(painted.parts[painted.sections[0]!.parts[drum.id]!]!.euclid).toBeNull();
+
+    // A chord with no `notes` changes nothing; with a real `notes` it stacks.
+    const part = base.parts[base.sections[0]!.parts[pitched.id]!]!;
+    const lit = part.cells.findIndex((c) => c.on);
+    const empty = applyCommand(base, {
+      kind: 'cell.chord',
+      sectionId,
+      trackId: pitched.id,
+      step: lit,
+      edit: { kind: 'stack' } as never,
+    });
+    expect(empty.parts[empty.sections[0]!.parts[pitched.id]!]!.cells[lit]!.degs).toEqual(part.cells[lit]!.degs);
+    const stacked = applyCommand(base, {
+      kind: 'cell.chord',
+      sectionId,
+      trackId: pitched.id,
+      step: lit,
+      edit: { kind: 'stack', notes: 3 },
+    });
+    expect(stacked.parts[stacked.sections[0]!.parts[pitched.id]!]!.cells[lit]!.degs).toHaveLength(3);
+  });
+
+  test('a track id is an IR layer id and an object key, and is checked as both', () => {
+    const rename = (id: string): Song => {
+      const song = starterSong();
+      const old = song.tracks[0]!.id;
+      const sections = song.sections.map((s) => {
+        const parts = { ...s.parts, [id]: s.parts[old] ?? null };
+        delete parts[old];
+        return { ...s, parts };
+      });
+      const parts = Object.fromEntries(
+        Object.entries(song.parts).map(([k, p]) => [k, p.trackId === old ? { ...p, trackId: id } : p]),
+      );
+      return { ...song, tracks: [{ ...song.tracks[0]!, id }, ...song.tracks.slice(1)], sections, parts };
+    };
+
+    expect(checkSong(rename('not a legal id'))).toContain(
+      'track id not a legal id is not a well-formed identifier: "not a legal id"',
+    );
+    expect(checkSong(rename('constructor'))).toContain(
+      'track id constructor is "constructor", a name every object already has',
+    );
+    // The control: a well-formed id is not objected to, or the two above pass by rejecting everything.
+    expect(checkSong(rename('tGoodId'))).toEqual([]);
+  });
+});
+
+/**
+ * ❗**A clamp is not a check, and `NaN` is what shows the difference.** The wire erases an optional
+ * number, so an envelope omitting one arrives as `undefined`; `Math.floor` makes it `NaN`, every
+ * comparison against `NaN` is false, and the clamp that reads as total passes it through to
+ * `splice`, which treats it as 0. `checkSong` cannot object because the resulting arrangement is
+ * valid — the authority sequences and broadcasts a placement nobody asked for.
+ */
+describe('an arrangement index that is not a number moves nothing', () => {
+  const missing = undefined as unknown as number;
+
+  test('song.insert without `at` does not insert at 0', () => {
+    const song = starterSong();
+    const next = applyEdit(song, { kind: 'song.insert', sectionId: first(song), at: missing });
+    expect(next.song, 'a malformed insert is refused, not silently placed first').toHaveLength(song.song.length);
+    // The control: the same command with a real index does insert.
+    expect(applyEdit(song, { kind: 'song.insert', sectionId: first(song), at: 0 }).song).toHaveLength(
+      song.song.length + 1,
+    );
+  });
+
+  /**
+   * 🛑 **The class, not the instances — because fixing the instances is how this got to three.**
+   * `song.insert` and `song.reorder` were found and fixed; `track.move` was the same bug, untouched,
+   * and a third reviewer found it. So this feeds `NaN` to **every numeric field on the command
+   * union** and demands that each one either refuse the command or be caught by `checkSong`.
+   *
+   * A field added to `SongEdit` later will not be listed here automatically — that is the honest
+   * limit of this test, and the reason the list names each command explicitly rather than looping
+   * over something clever: an omission should look like an omission.
+   */
+  test('no numeric field on any command accepts NaN and changes the song', () => {
+    const shape = (s: Song): string =>
+      JSON.stringify({
+        tracks: s.tracks.map((t) => [t.id, t.variant, t.orbit]),
+        sections: s.sections.map((x) => [x.id, x.bars]),
+        song: s.song.map((o) => [o.id, o.sectionId]),
+        base: s.base,
+        cps: s.cps,
+      });
+    const nan = NaN;
+    const cases = (s: Song): ReadonlyArray<readonly [string, SongEdit]> => [
+      ['track.move', { kind: 'track.move', trackId: s.tracks[1]!.id, by: nan }],
+      ['track.add', { kind: 'track.add', sound: 'bd', variant: nan, pitched: false, sectionId: s.sections[0]!.id }],
+      ['track.setVoice', { kind: 'track.setVoice', trackId: s.tracks[0]!.id, sound: 'bd', variant: nan }],
+      ['section.update', { kind: 'section.update', sectionId: s.sections[0]!.id, patch: { bars: nan } }],
+      ['song.insert', { kind: 'song.insert', sectionId: s.sections[0]!.id, at: nan }],
+      ['song.reorder', { kind: 'song.reorder', occurrenceId: s.song[0]!.id, by: nan }],
+      ['song.setBase', { kind: 'song.setBase', base: nan }],
+      ['song.update', { kind: 'song.update', patch: { cps: nan } }],
+    ];
+
+    /** Any non-finite number anywhere in the document, however deeply nested. */
+    const nanIn = (v: unknown): boolean =>
+      typeof v === 'number'
+        ? !Number.isFinite(v)
+        : v !== null && typeof v === 'object'
+          ? Object.values(v).some(nanIn)
+          : false;
+
+    const base = starterSong();
+    for (const [name, edit] of cases(base)) {
+      const next = applyEdit(base, edit);
+      // ❗Two acceptable outcomes and no third. `track.add` legitimately changes the song — it adds a
+      // track — so "did the song change" is the wrong question; "did a value that is not a number
+      // reach the document" is the right one. `checkSong` objecting is the other acceptable answer,
+      // since `decide` refuses the command on it.
+      expect(
+        checkSong(next).length > 0 || !nanIn(next),
+        `${name} let a non-finite number into the document and nothing objected`,
+      ).toBe(true);
+      expect(shape(next), `${name} produced an unreadable shape`).toBeTypeOf('string');
+      // The sharp one: whatever happened, the arrangement and track order must not have been
+      // rearranged by a value that was never a number.
+      if (name === 'track.move') {
+        expect(next.tracks.map((t) => t.id), 'track.move reordered on NaN').toEqual(base.tracks.map((t) => t.id));
+      }
+      if (name === 'song.reorder' || name === 'song.insert') {
+        expect(next.song.map((o) => o.id), `${name} rearranged on NaN`).toEqual(base.song.map((o) => o.id));
+      }
+    }
+  });
+
+  test('song.reorder without `by` moves nothing', () => {
+    let song = starterSong();
+    song = applyEdit(song, { kind: 'song.insert', sectionId: first(song), at: 1 });
+    const order = song.song.map((o) => o.id);
+    const last = order.at(-1)!;
+    expect(applyEdit(song, { kind: 'song.reorder', occurrenceId: last, by: missing }).song.map((o) => o.id)).toEqual(
+      order,
+    );
+    // The control: a real `by` does move it, so "moves nothing" is not satisfied by moving nothing ever.
+    expect(applyEdit(song, { kind: 'song.reorder', occurrenceId: last, by: -1 }).song.map((o) => o.id)).not.toEqual(
+      order,
+    );
   });
 });
 

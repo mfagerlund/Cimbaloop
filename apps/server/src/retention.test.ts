@@ -139,9 +139,72 @@ describe('nothing durable moves', () => {
     // ❗`Room.eventsAfter` reads the **database**, and its docblock says why: after a restart the
     // in-memory log is empty while the project has a full history. Pruning is that restart, in
     // miniature — so if the two were ever wired to the same source this is the test that fails.
-    expect(room.eventsAfter(0).map((b) => b.sequence)).toEqual([1, 2, 3, 4, 5]);
+    // ❗`null` is "these rows will not parse" and would satisfy any `?.` written here — asserted
+    // apart from the sequences so that a log which stopped parsing reads as a failure rather than
+    // as an empty history.
+    const tail = room.eventsAfter(0);
+    expect(tail, 'the event log did not parse').not.toBeNull();
+    expect(tail!.map((b) => b.sequence)).toEqual([1, 2, 3, 4, 5]);
     expect(db.eventsAfter(room.projectId, 0)).toHaveLength(5);
     db.close();
+  });
+
+  /**
+   * 🛑 **One unparseable row was a crash button on the whole relay, not on one project.**
+   *
+   * `materialise` guards its replay — its docblock says exactly why, naming an older build or a
+   * `sqlite3` shell as the source. `toEnvelope` parses the same column with no guard, and the rows
+   * it reads are the ones `materialise` never touches: `recentEvents` is the answered-command log at
+   * or *below* the checkpoint. So the throw came out of the `Room` constructor, through `open`, and
+   * out of a Socket.IO listener — which does not catch, making it an `uncaughtException`. Node exits.
+   * Every other room on the box goes with it, and the next start dies on the same row.
+   *
+   * A refusal is the whole fix: `unreadable` is already what a head that will not parse produces.
+   */
+  test('a row that will not parse refuses the room instead of ending the process', () => {
+    const db = openDb(':memory:');
+    const song = seed(db, 'corrupt');
+    db.appendEvent(song.projectId, {
+      sequence: 1,
+      commandId: 'k-1',
+      actorId: 'a-one',
+      events: 'not json',
+      command: null,
+      committedAt: AT,
+    });
+    // 🛑 **At the checkpoint, not above it — and the first version of this test got that wrong and
+    // passed anyway.** `materialise` replays only what is *after* the head's sequence and guards
+    // that replay, so a bad row above the checkpoint is caught there and never reaches the
+    // constructor: the test went green against the unfixed code. The rows `toEnvelope` parses are
+    // the answered-command log at or *below* the checkpoint, which is why moving the head to 1 is
+    // the whole repro. The negative control is what said so.
+    db.putHead({
+      projectId: song.projectId,
+      sequence: 1,
+      schemaVersion: song.schemaVersion,
+      name: song.name,
+      createdAt: AT,
+      updatedAt: AT,
+      bytes: serialiseSong(song, AT).length,
+      document: serialiseSong(song, AT),
+    });
+
+    const rooms = new Rooms(db);
+    let opened: ReturnType<Rooms['open']>;
+    // ❗The assertion is that this *returns*. Before the fix it threw, and a throw here is the relay.
+    expect(() => {
+      opened = rooms.open(song.projectId);
+    }, 'opening a project with one bad row threw instead of refusing').not.toThrow();
+    expect(opened!.ok).toBe(false);
+    expect(opened!.ok === false && opened!.reason).toBe('unreadable');
+
+    // The control: the same rig without the bad row opens perfectly, so "refuses" is not "refuses
+    // everything".
+    const clean = openDb(':memory:');
+    const ok = new Rooms(clean).open(seed(clean, 'fine').projectId);
+    expect(ok.ok, 'the guard now refuses a healthy project too').toBe(true);
+    db.close();
+    clean.close();
   });
 
   test('a pruned room still checkpoints the document it has', () => {

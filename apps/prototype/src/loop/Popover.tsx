@@ -12,6 +12,7 @@
  */
 import type { JSX, ReactNode } from 'react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { underAModal } from './modality.ts';
 
 export interface Anchor {
   x: number;
@@ -133,6 +134,10 @@ export function Popover({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // ❗**Escape closes the modal alone, not the modal *and* the popover underneath it.** Both
+      // listeners are bubble-phase on `window`, so neither can preempt the other by position;
+      // `modality.ts` is what decides, and it decides by what is on top.
+      if (underAModal()) return;
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);

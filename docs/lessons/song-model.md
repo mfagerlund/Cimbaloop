@@ -228,3 +228,116 @@ were silent — read the whole file before working in the area it covers.
   each naming `room`. Generalisation: **where the type system cannot enumerate for you, enumerate
   from the type at runtime** — a hand-written list of fields to test rots exactly as fast as the
   hand-written lists it is testing.
+
+- **🛑 A CLAMP IS NOT A CHECK, BECAUSE `NaN` SURVIVES `floor`, `min` AND `max`.** The wire erases an
+  optional number, so an envelope omitting one arrives as `undefined`; `Math.floor` makes it `NaN`,
+  every comparison against `NaN` is false, and the clamp that reads as total hands it to `splice`,
+  which treats it as 0. `song.insert` placed the occurrence first, `song.reorder` and `track.move`
+  moved to the front — a *valid* document, so `checkSong` cannot object, and the authority sequences
+  and broadcasts a placement nobody asked for. **Found three times**: two were reported and fixed and
+  the class was not swept, which is how the third survived to a later review. The test now feeds
+  `NaN` to every numeric field on the command union.
+- **🛑 A VALUE THE DOCUMENT KEEPS AND EVERY READER SILENTLY CLAMPS IS A DOCUMENT THAT DISAGREES WITH
+  ITS OWN MUSIC.** Quieter than the throwing cases because nothing throws: `variant: 999` on a `bd` is
+  stored as `999`, emitted as `bd:23` and drawn by the picker as neither, so two peers holding the
+  identical document *hear* the same thing and *show* different things. Worse, `storage.ts` rewrites
+  it on the next save — the authoritative state changes on a round-trip, which is the one thing an
+  event-sourced document must not do. Same shape for `degs`, `nudge` (whose unit is 24ths of a step,
+  so `0.5` is not a position) and `euclid`, where the grid draws `cells` while `rowTree` emits the
+  spelling: the room sees two hits and hears one.
+- **`unplayable` walked numbers, flags and enums and never walked a string.** `song.name`,
+  `track.name` and `section.name` accepted `{boom:true}`, and they do not fail alike — `track.name`
+  becomes a layer name and kills `validateDoc` for every peer, while the other two make a *valid*
+  document that React then refuses to render. A sweep of a type is only finished when it is finished
+  field by field: the first pass missed `euclid`, `sub`, `variant`, `degs`, `nudge` and `hue`, and
+  each was found by a later reviewer asking "what else is of this class".
+- **A track id is two things at once** — the layer id in the emitted document, and a key in
+  `Section.parts`. The first is why it must match the graph's `IDENTIFIER` (imported, never copied);
+  the second is why `PROTOTYPE_TRAPS` matters here, since `checkSong` tests slots with `t.id in
+  s.parts` and `in` walks the prototype chain, so a track called `constructor` reports a slot nobody
+  filled.
+
+- **🛑 TWO LIMITS FOR ONE FIELD MEANS THE SHORTER ONE WINS SILENTLY, LATER.** `section.update` clamped
+  a name to 60, `storage.ts` kept 24, and the input had no `maxLength` — so typing a 30-character
+  section name was accepted, held in the live document, and cut by the next autosave, with no edit and
+  no event to explain it. The song name was the same shape with the clamp missing entirely against a
+  store keeping 60. Reachable by ordinary typing, not by forging anything. One definition now
+  (`MAX_SONG_NAME`, `MAX_SECTION_NAME`) used by the command, the store, `checkSong` and the inputs, so
+  the limit is visible *before* it is applied. Generalisation: **wherever two layers both truncate,
+  they are one rule with two spellings, and one of them is wrong.**
+
+- **🛑 "THE STORE REWRITES IT" IS TWO DIFFERENT BUGS AND ONLY ONE OF THEM IS A BUG.** The round-trip
+  property — *`checkSong` clean ⇒ save/load is identity* — found eleven violations across two review
+  rounds, and forcing it to a conclusion is what finally separated them. **Representability**: the
+  store cannot hold the value (`slow: 1.5` where an integer is stored, a `projectId` that fails the
+  grammar and is silently *reminted*, a stale `schemaVersion`, an empty frozen timestamp). Those are
+  refused now. **Taste**: the store holds a different value because it clamps a range (`gain: -5`,
+  `octave: 99`, `lpf: 1e9`). Those are deliberately allowed and `commands-cover.test.ts` asserts it,
+  "so that `unplayable` cannot quietly grow into a taste police". `octave` sits on the seam: `3.5` is
+  refused, `99` is not. ❗The sharpest of the eleven was `projectId` — a reload changed **which project
+  the song is**, forking it from every peer, grant and room that named the old id. `FROZEN` keeps
+  commands off that field and nothing kept the *store* off it.
+- **Adding a rule to `checkSong` obliges you to add the clamp to every verb that produces a result.**
+  The section-name length rule went in without `section.add` learning it, so a legal member of the
+  command union started returning `invalid_result` — a model verb made unusable by its own result
+  check, and a lockout is worse than the forgery it prevents.
+
+- **🛑 TWO RANGES FOR ONE FIELD MEANS THE STORE'S WINS, SILENTLY, ON THE NEXT RELOAD.** `checkSong`
+  tolerates a value outside its preferred range on purpose — a forged or legacy document is not
+  something to lock a room out over, and a test pins `octave: 99` as accepted so `unplayable` cannot
+  grow into a taste police. `storage.ts` clamps one on purpose — `shapeTrack` reads `octave` as
+  `int(v, 3, 0, 8)`, because a song out of range is an audible oddity, not a document that cannot be
+  built. Both decisions are right and between them sat this: `track.update {octave: 99}` was an
+  **accepted command**, `checkSong` reported nothing, and the next checkpoint or server restart made
+  it 8 — the music changed with no edit, no event and nothing to attribute it to. `gain: -3` became
+  0 and `speed: 50` became 8 the same way. The property that must hold is narrower than "any
+  accepted song round-trips" (the store *may* clamp a hand-edited file) and it is this: **for every
+  document a command can produce, `readSong(serialiseSong(x))` is `x`**. One table, `CONTROL_RANGE`,
+  read by the command boundary and asserted against the store by `roundtrip.test.ts`, so a drift
+  fails by field name rather than by a song sounding different tomorrow.
+- **The command union that was never swept was the one carrying most of the traffic.** The "every
+  numeric field on the command union" sweep enumerated `SongEdit` and stopped there — `PartCommand`,
+  the cell and row vocabulary, kept every hazard the sweep existed to close. `deg: null` reached
+  `Math.round(null) || 0` and became degree 0, turning a note off; `step: 1.5` reached an array
+  index; a fractional `by` was truncated by `splice`, so the authority executed a *different* move
+  from the one requested and broadcast it as the request. All accepted, all producing structurally
+  valid documents, which is the one class result validation cannot see. It is a table read at
+  runtime now, with `row.length` deliberately outside it because its clamp is documented and tested.
+- **🛑 A VALIDATOR MUST NOT DO WORK PROPORTIONAL TO A NUMBER IT IS ABOUT TO CALL IMPOSSIBLE — AND THE
+  VERB IS A LAYER EARLIER THAN THE VALIDATOR.** The `euclidOnsets` precheck closed this in
+  `checkSong`; `chordDegrees` had the identical shape and ran *inside* `decide`, before `checkSong`
+  is ever reached. `cell.chord {kind:'stack', notes: 1e9}` passed a lower-bound-only guard and
+  allocated a billion elements in order to be told on the next line that the chord is out of range —
+  ~330 ms per million, so `1e8` blocks the single-threaded authority for half a minute and `1e9`
+  aborts the process, which `decide`'s try cannot catch. The bound is derived from the range check
+  rather than invented: a stack of `n` reaches `low + 2(n − 1)`.
+- **A `Set` of message strings is membership, and "already broken" is a count.** `decide` computed
+  introduced problems as `checkSong(next).filter(p => !before.has(p))`. Several `checkSong` messages
+  carry no id, deliberately — "the arrangement names a section that is gone" is the same string for
+  every dangling occurrence — so a base holding **one** made the whole class free: a forged `undo`
+  adding two more was accepted and the count went 1 → 3, in the guard whose entire job is to notice a
+  command making the document worse. A multiset difference keeps every property the base comparison
+  was for (a pre-existing problem is still not a lock-out, a growing validator still cannot refuse an
+  older document) and removes the only one nobody wanted.
+- **A precondition checked outside the try is a throw out of a function whose contract is that it
+  never throws.** `decide` moved `applyCommand` inside a `try` because "a socket can hand it anything
+  that survived a shape check" — and left `matches(song, expect)` on the outside. `wire.ts` checks
+  that `expect` is an array of at most 512 things and never what those things are, so an `undo`
+  carrying `[{kind:'track.set'}]` threw a `TypeError` past every rejection path: a generic error
+  string on the socket, and nothing at all in `replica.project`'s pure `decide`.
+- **An exhaustive switch's fall-through arm is whatever the last `else` happens to be.** `chordDegrees`
+  ended `: edit.dir > 0 ? … : …`, and `edit.kind` is a TypeScript assumption that does not survive
+  the wire — so `cell.chord {edit: {kind: 'bogus'}}` took the inversion arm, read a missing `dir` as
+  not-greater-than-zero, and moved the note down a fifth. Accepted, valid, and audible.
+- **The door with the runtime filter and the door without it were next to each other.**
+  `row.update` rebuilt its patch from `ROW_FIELDS` with a careful comment about type erasure;
+  `cell.set` passed `cmd.patch` straight into an object spread. So `{on: false}` deleted a note
+  through the command that only sets controls, `cell.clearControl {control: 'degs'}` flattened a
+  chord, and an unknown key — `{gain: 0.1, smuggled: 'x'}` — lived on an accepted document, passed
+  `checkSong`, and **vanished on the next checkpoint**, because `readSong` rebuilds a cell from known
+  fields.
+- **A boolean consumed as control flow leaves no evidence in the result.** `section.silence` did
+  `edit.silent ? silence : unsilence`, and `'false'` off a wire is truthy — so the command silenced
+  the track and the section it produced was perfectly valid, with nothing for `checkSong` to object
+  to. Unlike a wrong-typed field that is *stored*, this one disappears into the branch it chose.
+  `=== true` and `=== false`, so anything else declines rather than picking a side.

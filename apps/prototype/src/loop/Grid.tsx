@@ -83,6 +83,7 @@ import { type Move, type MoveClick, type Resize, Roll, type RollDrag, resizeStep
 import { SoundMenu } from './SoundMenu.tsx';
 import { melodicHint, melodicVariantCount } from '@cimbaloop/sequencer-model/instruments';
 import { sampleFile, soundHint, variantCount } from '@cimbaloop/sequencer-model/samples';
+import { underAModal } from './modality.ts';
 
 export interface GridProps {
   loop: Loop;
@@ -399,6 +400,11 @@ export function Grid(props: GridProps): JSX.Element {
   // means that step.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // ❗**A digit typed into a panel on top of this grid must not paint a cell underneath it.**
+      // That used to be enforced from the other end, by `Modal` stopping propagation for every key
+      // on `window` in the capture phase — which also killed every React handler in the app. The
+      // relationship is stated here instead: `modality.ts`.
+      if (underAModal()) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const target: Hover | null =
         menu?.kind === 'cell'

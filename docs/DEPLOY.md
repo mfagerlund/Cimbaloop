@@ -663,3 +663,76 @@ already takes toward songs — **reachable by address, not advertised**:
   I will drop them from the production build unless you want them reachable.
 
 None of this is security. It is not pretending to be.
+
+---
+
+## 10 · `scripts/deploy.sh` — the second and every later deploy
+
+The first deploy was §1–§7 by hand, and that was right: a checklist you have executed once is the
+only kind you can automate honestly. From here it is one command, run **on the box**:
+
+```bash
+ssh root@89.167.123.78 'bash /srv/cimbaloop/app/scripts/deploy.sh'
+```
+
+It is §4.1 and §5 written down, plus the two things a hand-run deploy skips when it is going well:
+the neighbour baseline, and the rollback.
+
+| Step | Why it is in the script rather than in your head |
+|---|---|
+| Read `CIMBALOOP_TOKEN` from `/etc/cimbaloop.env` | A build without it ships a client that cannot talk to the relay, and the page still loads |
+| `VACUUM INTO` a pre-deploy backup | `cp` on a WAL database catches the main file and the `-wal` at different instants. Not a substitute for §6's daily job — insurance against *this* deploy |
+| `git fetch` + `reset --hard origin/main` | Records the previous commit first; that is what the rollback is |
+| `npm ci` + `npm run build` | ❗The relay reads its source at start, the client does not. A restart without a build leaves people on yesterday's editor against today's server |
+| `systemctl restart cimbaloop.service` | `migrate()` runs here — additively, idempotently |
+| §5's checks, plus `/privacy` and `/s/<id>` | `/privacy` is outside the SPA fallback, so it answers when the bundle is broken; `/s/<id>` is the fallback itself, which is what a Caddy that has not learned the routes gets wrong |
+| Compare the other five sites against their baseline | 🛑 This box is not ours alone |
+
+**It never deploys the database.** The schema is `migrate()`'s to change; nothing in the script
+copies, restores, moves or deletes `/var/lib/cimbaloop/cimbaloop.sqlite`. A deploy that shipped a
+`.sqlite` would overwrite everything anyone had made since that file was built, and the daily backup
+would faithfully record the overwrite.
+
+**It never touches `/etc/caddy/Caddyfile`.** It only reads Caddy, by asking the neighbours whether
+they still answer as they did. A Caddy change stays a deliberate, backed-up, `caddy validate`d,
+`systemctl reload`ed act.
+
+### 10.1 The rollback, and why there is a drill
+
+If any check fails, the script resets to the previous commit, **rebuilds**, restarts and re-verifies,
+then exits non-zero saying which of the two happened: rolled back to something that works, or rolled
+back and that failed too.
+
+❗**That branch only runs when the site is already broken**, which is not a state anyone will
+manufacture on production to find out whether the recovery works — so it would be the one path that
+ships untested. `scripts/deploy-drill.sh` runs it: two real git repositories in a temporary
+directory, stub `systemctl`/`npm`/`curl` on `PATH`, and a `curl` **whose answer depends on which
+commit is checked out**, so a bad commit fails its checks and the same checks pass again once the
+script has put the good one back. Three cases and their controls — a good commit, a bad one, and a
+neighbour that moved while ours all passed.
+
+```bash
+bash scripts/deploy-drill.sh     # 16 assertions, touches nothing real
+```
+
+It has already earned it twice. It caught `grep -oP` — the spelling §4.1 gives by hand — refusing to
+run under a non-UTF-8 locale, which is exactly the environment a cron entry or a bare ssh session
+hands you; the script uses `sed` now. And the first version of the drill flipped a neighbour's status
+code after `sleep 1`, a race it can lose in *both* directions, so the flip is keyed to which probe is
+running rather than to when it happened.
+
+Checks can also be run alone, against any origin, which is how you find out they can go red:
+
+```bash
+bash scripts/deploy.sh verify                                   # production
+CIMBALOOP_ORIGIN=https://tremoriq.com bash scripts/deploy.sh verify   # must fail
+```
+
+### 10.2 Why not GitHub Actions
+
+The repo is private, the box already has a read-only deploy key, and the build must happen **on the
+box** because `VITE_CIMBALOOP_TOKEN` comes out of `/etc/cimbaloop.env` — a runner would need that
+secret copied into GitHub, which is a second place for it to live and a second place to leak from.
+An Action would also have to reach the box to restart the service, which means either a deploy
+credential in GitHub or a webhook listener. Both are more moving parts than one ssh command, for a
+project with one deployer. Revisit it when there are two.

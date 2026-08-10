@@ -213,10 +213,18 @@ describe('the fence', () => {
     endSession: (db) => db.endSession('k'),
     endSessions: (db) => db.endSessions('u0123456789abcdef'),
     pruneSessions: (db) => db.pruneSessions(1),
+    // ❗A writer, and one `run` cannot fence: `migrate` is `ALTER TABLE` through `db.exec`, so its
+    // fence is by hand. Which is exactly why this enumeration exists — the method was added with a
+    // hand-written guard and this test is what asked for it.
+    migrate: (db) => db.migrate(),
     takeLock: (db) => db.takeLock('h', 'a', 1, 1),
     beatLock: (db) => db.beatLock('h', 1),
     releaseLock: (db) => db.releaseLock('h'),
     lockHolder: (db) => db.lockHolder(),
+    // ❗A writer, and fenced *before* `BEGIN` rather than by the statements inside it. Opening a
+    // transaction on a database this process no longer owns and then having the first write throw
+    // would leave the transaction open on the connection.
+    transact: (db) => db.transact(() => 0),
     fence: (db) => db.fence('again'),
     close: () => undefined, // exercised by every other test; calling it here would end the fixture
   };

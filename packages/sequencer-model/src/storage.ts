@@ -40,7 +40,13 @@ import {
 import { MODES, TONICS } from './instruments.ts';
 import {
   MAX_BARS,
+  MAX_CPS,
+  MAX_ORBIT,
+  MAX_SECTION_NAME,
+  MAX_SLOW,
+  MAX_SONG_NAME,
   MAX_TRACKS,
+  MIN_CPS,
   SCHEMA_VERSION,
   SECTION_HUES,
   type Occurrence,
@@ -180,7 +186,7 @@ function shapeFilter(v: unknown): Filter {
     shape,
     from: num(v['from'], 300, 20, 20000),
     to: num(v['to'], 4000, 20, 20000),
-    slow: int(v['slow'], 8, 1, 64),
+    slow: int(v['slow'], 8, 1, MAX_SLOW),
   };
 }
 
@@ -206,7 +212,7 @@ function shapeTrack(v: unknown): Track | null {
   if (trackId === null || typeof v['sound'] !== 'string') return null;
   const track: Track = {
     id: trackId,
-    orbit: int(v['orbit'], 1, 1, 64),
+    orbit: int(v['orbit'], 1, 1, MAX_ORBIT),
     sound: v['sound'],
     variant: int(v['variant'], 0, 0, 999),
     gain: num(v['gain'], 0.8, 0, 2),
@@ -246,7 +252,7 @@ function shapePart(v: unknown): Part | null {
       ? { hits: int(e['hits'], 1, 0, MAX_LENGTH), steps: int(e['steps'], 1, 1, MAX_LENGTH) }
       : null,
     rev: bool(v['rev']),
-    slow: int(v['slow'], 1, 1, 64),
+    slow: int(v['slow'], 1, 1, MAX_SLOW),
     shift: num(v['shift'], 0, -1, 1),
   };
 }
@@ -284,7 +290,9 @@ function shapeSection(v: unknown, index: number): Section | null {
   }
   const section: Section = {
     id: sectionId,
-    name: typeof v['name'] === 'string' ? v['name'].slice(0, 24) : '?',
+    // ❗`MAX_SECTION_NAME`, not a literal — this clamp and `section.update`'s disagreed (24 here,
+    // 60 there), so an ordinary rename was accepted whole and cut by the next autosave.
+    name: typeof v['name'] === 'string' ? v['name'].slice(0, MAX_SECTION_NAME) : '?',
     /**
      * ❗**Repaired from the position, never refused, and this is the one place position is allowed
      * to decide a hue.** A file written before sections had colours is otherwise perfectly good
@@ -373,8 +381,8 @@ function shapeSong(v: Record<string, unknown>, savedAt: string | undefined): Son
   return {
     schemaVersion: SCHEMA_VERSION,
     ...stamps(v, savedAt),
-    name: typeof v['name'] === 'string' ? v['name'].slice(0, 60) : 'untitled',
-    cps: num(v['cps'], 0.5, 0.05, 4),
+    name: typeof v['name'] === 'string' ? v['name'].slice(0, MAX_SONG_NAME) : 'untitled',
+    cps: num(v['cps'], 0.5, MIN_CPS, MAX_CPS),
     base: int(v['base'], 8, 1, 64),
     // ❗**Clamped to the vocabulary, like every other field here — and it was the one that was
     // not.** It used to pass whatever strings it found straight through, which was harmless while

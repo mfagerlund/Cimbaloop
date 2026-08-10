@@ -91,7 +91,15 @@ export interface VerifyOptions {
   /** Our OAuth client id — `VITE_GOOGLE_CLIENT_ID`, and the `aud` every real token carries. */
   readonly clientId: string;
   /** Returns Google's current key set. Called at most once per verification. */
-  readonly fetchJwks: () => Promise<JwkSet>;
+  /**
+   * The key set. `force` asks for a *fresh* one, bypassing any cache.
+   *
+   * ❗Google rotates keys, and the cache's own docblock claimed the failure mode of a stale one was
+   * "a refused sign-in that succeeds on retry". It was not: nothing invalidated the cache, so every
+   * retry received the identical stale promise until the one-hour TTL expired. A rotation therefore
+   * blocked **every** sign-in for up to an hour. `force` is what makes the documented recovery real.
+   */
+  readonly fetchJwks: (force?: boolean) => Promise<JwkSet>;
   /** Seconds since the epoch. Injected so expiry is testable without waiting. */
   readonly now?: () => number;
 }
@@ -160,8 +168,28 @@ export async function verifyGoogleToken(token: unknown, opts: VerifyOptions): Pr
   } catch {
     return { ok: false, why: 'unknown-key' };
   }
-  const jwk = (set?.keys ?? []).find((k) => k.kid === kid && (k.alg === undefined || k.alg === ALG));
-  if (jwk === undefined) return { ok: false, why: 'unknown-key' };
+  // ❗**The fetch is caught and its *result* was trusted.** This function's contract is that it never
+  // throws — the route turns a `Refusal` into a 401 — but `(set?.keys ?? []).find(…)` throws for
+  // `{keys: {}}` (no `.find`) and for `{keys: [null]}` (reading `.kid` of null). A malformed answer
+  // from Google or from a proxy in front of it therefore became a dispatch-level 500 instead of the
+  // documented refusal. Shape-checked, because "I fetched it" is not "it is what I expected".
+  const pick = (from: JwkSet | undefined) =>
+    (Array.isArray(from?.keys) ? from.keys : []).find(
+      (k) => k !== null && typeof k === 'object' && k.kid === kid && (k.alg === undefined || k.alg === ALG),
+    );
+  let jwk = pick(set);
+  if (jwk === undefined) {
+    // ❗**Exactly one forced refetch, and only when the kid is unknown.** That is the rotation case
+    // and nothing else: a token signed with a key Google published after our cache was filled. Any
+    // other outcome must not reach the network, or an attacker with a made-up `kid` would have a
+    // free way to make this server hammer Google once per request.
+    try {
+      jwk = pick(await opts.fetchJwks(true));
+    } catch {
+      return { ok: false, why: 'unknown-key' };
+    }
+    if (jwk === undefined) return { ok: false, why: 'unknown-key' };
+  }
 
   let signed = false;
   try {
@@ -241,14 +269,37 @@ const USER_DOMAIN = 'cimbaloop/user/1';
  * network failure for the whole hour, so the slot is cleared on the way out and the next caller
  * tries again.
  */
+/**
+ * The floor between two *forced* refetches — see the guard inside `cachedJwks`.
+ *
+ * One minute rather than one hour: a key rotation must not lock every sign-in out for the rest of
+ * the TTL, and one minute is short enough that nobody notices while being long enough that a flood
+ * of invented `kid`s is one request, not thousands.
+ */
+export const FORCE_MIN_MS = 60_000;
+
 export function cachedJwks(
   url: string = GOOGLE_JWKS_URL,
   ttlMs = 60 * 60 * 1000,
   nowMs: () => number = () => Date.now(),
 ): () => Promise<JwkSet> {
   let held: { at: number; keys: Promise<JwkSet> } | null = null;
-  return () => {
-    if (held !== null && nowMs() - held.at < ttlMs) return held.keys;
+  return (force = false) => {
+    // 🛑 **A FORCED REFETCH IS RATE-LIMITED, BECAUSE ITS TRIGGER IS ATTACKER-CHOSEN.**
+    //
+    // `verifyGoogleToken` forces a refetch when a token's `kid` is not in the cached set, on the
+    // reasoning that this is the key-rotation case. It is *also* the made-up-`kid` case, and nothing
+    // downstream can tell them apart before the signature is checked — which cannot happen without
+    // the key. So the unconditional force made "post a three-segment token with `kid: whatever-N`"
+    // into one outbound request to Google per inbound request, at whatever rate they are sent. The
+    // docblock beside it named that exact hazard as the thing it must not do, and then did it.
+    //
+    // ❗**Bounded by time, not by count.** A counter would have to be reset by something, and every
+    // reset is another trigger to reason about. One forced refetch per `FORCE_MIN_MS` means a real
+    // rotation is picked up within a minute — against the hour the TTL would otherwise cost — while
+    // any volume of invented kids costs one fetch a minute in total.
+    if (force && held !== null && nowMs() - held.at < FORCE_MIN_MS) return held.keys;
+    if (!force && held !== null && nowMs() - held.at < ttlMs) return held.keys;
     const keys = fetch(url)
       .then(async (r) => {
         if (!r.ok) throw new Error(`${url} answered ${r.status}`);

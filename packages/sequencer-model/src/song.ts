@@ -39,8 +39,9 @@
  */
 import type { Chain, Doc } from '@cimbaloop/loopgraph/ir';
 import { chain, doc, layer, lit, op, section, signal, call } from '@cimbaloop/loopgraph/build';
-import { validateDoc } from '@cimbaloop/loopgraph/validate';
-import { type Key, MODES, TONICS } from './instruments.ts';
+import { validateDoc, IDENTIFIER, PROTOTYPE_TRAPS } from '@cimbaloop/loopgraph/validate';
+import { euclidOnsets } from './euclid.ts';
+import { type Key, MAX_DEGREE, MIN_DEGREE, MODES, TONICS } from './instruments.ts';
 import {
   type Cell,
   type Filter,
@@ -48,9 +49,11 @@ import {
   type Row,
   BASES,
   MAX_LENGTH,
+  MAX_SUB,
   SWEEP_SHAPES,
   applySpread,
   cell,
+  clampControl,
   clampVariant,
   emptyPitchedRow,
   emptyRow,
@@ -276,6 +279,39 @@ export const SCHEMA_VERSION = 2;
 /** How long a section is, and what the picker offers. Bars here are cycles. */
 export const SECTION_BARS = [1, 2, 4, 8, 12, 16, 24, 32];
 export const MAX_BARS = 64;
+/**
+ * How long a name may be — **one definition, because there were three and they disagreed.**
+ *
+ * ❗`section.update` clamped to 60, `storage.ts` kept 24, and the input had no `maxLength`: typing a
+ * 30-character section name was accepted, held in the live document, and silently cut to 24 by the
+ * next autosave. `song.update` did not clamp at all against a store that keeps 60. Both are ordinary
+ * typing, not forged commands — the owner watches their own name change under them, with no edit and
+ * no event to explain it, which is the same round-trip class as the forged values `unplayable` now
+ * refuses and is reachable without any of the forging.
+ *
+ * The store's numbers win, because persistence is what everyone eventually agrees with. `checkSong`
+ * enforces them so a forged command cannot exceed what an honest one is clamped to, and the inputs
+ * carry them as `maxLength` so the limit is visible before it is applied.
+ */
+export const MAX_SONG_NAME = 60;
+export const MAX_SECTION_NAME = 24;
+/**
+ * The ranges `storage.ts` can actually **represent**, shared so `checkSong` agrees with them.
+ *
+ * ❗**Not a second opinion about taste.** `unplayable` deliberately does not police `gain`, `speed`
+ * or `lpf` — its line is *playable, not sensible*, and a silly gain is somebody's to undo. These are
+ * different: the store rounds or clamps them, so a value `checkSong` waves through comes back
+ * changed, and the document rewrites itself on save with no edit and no event. `cps: 5` reloads as
+ * `4` — a different tempo; `slow: 1.5` reloads as `2` — different timing; `orbit: 65` reloads on a
+ * different effects bus, which is P9's whole subject.
+ *
+ * Every one is outside what the editor can produce (the tempo slider stops at 1.1, `SPANS` are
+ * integers, orbits come from `freeOrbit`), so agreeing with the store locks nobody out.
+ */
+export const MAX_ORBIT = 64;
+export const MIN_CPS = 0.05;
+export const MAX_CPS = 4;
+export const MAX_SLOW = 64;
 export const MAX_TRACKS = 32;
 export const MAX_SECTIONS = 32;
 /** Occurrences in the arrangement. A song longer than this is a different product (§9). */
@@ -1138,7 +1174,13 @@ export function applyEdit(song: Song, edit: SongEdit, ids: Ids = newId): Song {
       const from = edit.patch as unknown as Record<string, unknown>;
       for (const key of MIX_FIELDS) {
         if (!Object.hasOwn(from, key)) continue;
-        (next as unknown as Record<string, unknown>)[key] = from[key];
+        // 🛑 **CLAMPED TO WHAT THE STORE CAN HOLD.** `checkSong` tolerates a value outside its
+        // preferred range on purpose, and `shapeTrack` clamps one on purpose — so an accepted
+        // `{octave: 99}` passed every check and then quietly became 8 on the next checkpoint, with
+        // the music changing off no edit and no event. `gain: -3` and `speed: 50` the same. One
+        // table now answers for both sides: `CONTROL_RANGE`.
+        const held = clampControl(key, from[key]);
+        (next as unknown as Record<string, unknown>)[key] = held ?? from[key];
       }
       return sameTrack(track, next)
         ? song
@@ -1156,7 +1198,7 @@ export function applyEdit(song: Song, edit: SongEdit, ids: Ids = newId): Song {
       // wire. `{parts: {}}` and `{id: …}` happen to be caught downstream by `checkSong`; `{hue}`
       // and `{shelf}` were not caught by anything.
       const patch: Partial<Pick<Section, 'name' | 'bars'>> = {};
-      if (typeof edit.patch.name === 'string') patch.name = edit.patch.name.slice(0, 60);
+      if (typeof edit.patch.name === 'string') patch.name = edit.patch.name.slice(0, MAX_SECTION_NAME);
       if (edit.patch.bars !== undefined && Number.isFinite(edit.patch.bars)) {
         patch.bars = Math.max(1, Math.min(MAX_BARS, Math.floor(edit.patch.bars)));
       }
@@ -1169,13 +1211,30 @@ export function applyEdit(song: Song, edit: SongEdit, ids: Ids = newId): Song {
     case 'section.setPart':
       return setPart(song, edit.sectionId, edit.trackId, edit.partId);
     case 'section.silence':
-      return edit.silent
-        ? setPart(song, edit.sectionId, edit.trackId, null)
-        : unsilenceTrack(song, edit.sectionId, edit.trackId, ids);
+      // ❗**`=== true`, not truthiness, and the difference is a whole opposite action.** `silent`
+      // arrives off a wire where the boolean type is gone, so `'false'` — a string, and the one a
+      // hand-built client is most likely to send — is truthy and *silenced* the track. Unlike a
+      // wrong-typed field that is stored and later caught by `checkSong`, this one is consumed as
+      // control flow and leaves no trace in the result for a validator to object to. `=== false`
+      // for the other arm, so anything that is neither boolean declines rather than picking a side.
+      if (edit.silent === true) return setPart(song, edit.sectionId, edit.trackId, null);
+      if (edit.silent === false) return unsilenceTrack(song, edit.sectionId, edit.trackId, ids);
+      return song;
     case 'song.insert': {
       if (song.song.length >= MAX_OCCURRENCES) return song;
       if (!song.sections.some((s) => s.id === edit.sectionId)) return song;
-      const at = Math.max(0, Math.min(song.song.length, Math.floor(edit.at)));
+      // ❗**A clamp is not a check, because `NaN` survives all three of `floor`, `min` and `max`.**
+      // The wire erases `at`, so an envelope omitting it arrives as `undefined`; `Math.floor` makes
+      // it `NaN`, both comparisons in the clamp are false, and `splice(NaN, …)` inserts **at 0**.
+      // The authority then sequences and broadcasts a placement the sender never asked for — and
+      // `checkSong` cannot object, because the resulting arrangement is perfectly valid. That is
+      // what makes this an input check and not a result one.
+      // ❗**Integral, not merely finite.** `Math.floor` below would take `2.7` to 2 — a placement
+      // the sender did not ask for, in a document that is perfectly valid afterwards, which is the
+      // same silence the `NaN` case had. A fractional index is not a near-miss to be rounded; it is
+      // a request this vocabulary cannot express.
+      if (!Number.isInteger(edit.at)) return song;
+      const at = Math.max(0, Math.min(song.song.length, edit.at));
       const next = [...song.song];
       next.splice(at, 0, { id: ids('o'), sectionId: edit.sectionId });
       return { ...song, song: next };
@@ -1188,6 +1247,11 @@ export function applyEdit(song: Song, edit: SongEdit, ids: Ids = newId): Song {
         : { ...song, song: song.song.filter((o) => o.id !== edit.occurrenceId) };
     case 'song.reorder': {
       const at = song.song.findIndex((o) => o.id === edit.occurrenceId);
+      // Same `NaN` door as `song.insert`, and it opens wider: `at + undefined` is `NaN`, so **both**
+      // range comparisons below are false and the guard reads as satisfied rather than skipped.
+      // ❗Integral: `splice` coerces `1.5` to 1, so the authority would execute a *different* move
+      // from the one requested and broadcast it as though it were the request. See `song.insert`.
+      if (!Number.isInteger(edit.by)) return song;
       const to = at + edit.by;
       if (at < 0 || to < 0 || to >= song.song.length) return song;
       const next = [...song.song];
@@ -1210,7 +1274,10 @@ export function applyEdit(song: Song, edit: SongEdit, ids: Ids = newId): Song {
       const patch: Partial<Pick<Song, 'cps' | 'key' | 'name'>> = {};
       if (edit.patch.cps !== undefined) patch.cps = edit.patch.cps;
       if (edit.patch.key !== undefined) patch.key = edit.patch.key;
-      if (edit.patch.name !== undefined) patch.name = edit.patch.name;
+      // Clamped like the section's, and it was not clamped at all — against a store that keeps 60.
+      if (edit.patch.name !== undefined) {
+        patch.name = typeof edit.patch.name === 'string' ? edit.patch.name.slice(0, MAX_SONG_NAME) : edit.patch.name;
+      }
       return { ...song, ...patch };
     }
   }
@@ -1316,6 +1383,15 @@ export function soloTrack(song: Song, trackId: TrackId): Song {
  */
 export function moveTrack(song: Song, trackId: TrackId, by: number): Song {
   const at = song.tracks.findIndex((t) => t.id === trackId);
+  // ❗**The third instance of one bug, and the reason to say so here.** `song.insert` and
+  // `song.reorder` were fixed for exactly this and `track.move` was not, because two were reported
+  // and the *class* was not swept. `NaN` fails every comparison, so both range checks below read as
+  // satisfied rather than skipped, and `splice(NaN, …)` moves the track to the front. The result is
+  // a perfectly valid song, so `checkSong` cannot object — reordering somebody's tracks is a real
+  // edit, just not the one that was sent. Every numeric field on the command union has now been fed
+  // `NaN` and this was the only survivor; the others clamp or are caught downstream.
+  // ❗And integral, for `splice`'s coercion — see `song.reorder`.
+  if (!Number.isInteger(by)) return song;
   const to = at + by;
   if (at < 0 || to < 0 || to >= song.tracks.length) return song;
   const tracks = [...song.tracks];
@@ -1379,7 +1455,12 @@ export function addSection(
   return {
     song: {
       ...song,
-      sections: [...song.sections, name === undefined ? s : { ...s, name }],
+      // ❗Clamped here too, and its absence was a lockout I created: adding the length rule to
+      // `checkSong` without adding the clamp to *every* verb that sets a name made `section.add`
+      // with a long name a command `decide` refuses as `invalid_result` — a legal member of the
+      // command union rendered unusable by its own result check. A rule enforced on the result has
+      // to be applied on every path that produces one.
+      sections: [...song.sections, name === undefined ? s : { ...s, name: name.slice(0, MAX_SECTION_NAME) }],
       song: [...song.song, { id: ids('o'), sectionId: id }],
     },
     sectionId: id,
@@ -1612,7 +1693,31 @@ export function checkSong(song: Song): string[] {
   // ❗A project with no id is a library entry with no key: it would be written under `undefined`,
   // and the *second* such song would silently replace the first. Cheaper to refuse here than to
   // explain a song that vanished when another was saved.
-  if (song.projectId === '') bad.push('the song has no project id');
+  /**
+   * 🛑 **`=== ''` was not the rule; the rule is the grammar, and the store enforces it by *reminting*.**
+   * A malformed `projectId` passes this check, and then `readSong` — which applies `IDENTIFIER` and
+   * replaces a failure with `newId('g')` — hands back a song with a **different identity**. A reload
+   * therefore changes which library entry the song *is*, silently forking it from every peer, every
+   * grant and every room that named the old one. `projectId` is in `FROZEN` precisely so no command
+   * can change it; nothing stopped the *store* changing it.
+   */
+  if (typeof song.projectId !== 'string' || !IDENTIFIER.test(song.projectId)) {
+    bad.push(`the song's project id is ${JSON.stringify(song.projectId)}`);
+  }
+  /**
+   * The other two the store rewrites without an edit: a stale `schemaVersion` becomes the current one
+   * and an empty timestamp becomes the moment of the save — both fields `FROZEN` keeps commands away
+   * from, both changed on the way through the door instead.
+   */
+  if (song.schemaVersion !== SCHEMA_VERSION) {
+    bad.push(`the song says schema ${String(song.schemaVersion)} and this is ${SCHEMA_VERSION}`);
+  }
+  for (const [what, when] of [
+    ['created', song.createdAt],
+    ['updated', song.updatedAt],
+  ] as const) {
+    if (typeof when !== 'string' || when === '') bad.push(`the song's ${what} time is ${JSON.stringify(when)}`);
+  }
   const trackIds = new Set<TrackId>();
   const orbits = new Set<number>();
   for (const t of song.tracks) {
@@ -1620,7 +1725,9 @@ export function checkSong(song: Song): string[] {
     trackIds.add(t.id);
     if (orbits.has(t.orbit)) bad.push(`two tracks share orbit ${t.orbit} — that is O8`);
     orbits.add(t.orbit);
-    if (!Number.isInteger(t.orbit) || t.orbit < 1) bad.push(`track ${t.id} has orbit ${t.orbit}`);
+    if (!Number.isInteger(t.orbit) || t.orbit < 1 || t.orbit > MAX_ORBIT) {
+      bad.push(`track ${t.id} has orbit ${t.orbit}`);
+    }
     if (t.variant !== clampVariant(t.sound, t.variant)) {
       bad.push(`track ${t.id} wants ${t.sound}:${t.variant}, which wraps to a different sample`);
     }
@@ -1650,6 +1757,32 @@ export function checkSong(song: Song): string[] {
       // ❗§2.1: a part playing on the wrong track is a well-formed document that plays a drone of
       // tonics. Nothing downstream errors, so this check is the only thing that ever says so.
       else if (p.trackId !== trackId) bad.push(`part ${partId} is on the wrong track in ${s.name}`);
+    }
+    /**
+     * 🛑 **The shelf is checked by the same rule as the slots, because it becomes one.**
+     *
+     * It was the last member of `Section` with no result check, and was twice called harmless on the
+     * grounds that its only reader tolerates a stale id. It does not tolerate a *wrong* one: a forged
+     * `section.set` can shelve a pitched track's part under a silenced drum track, `checkSong` and
+     * `readSong` both accept the document, and then an ordinary click on "unsilence" installs it —
+     * offline producing exactly the wrong-track song the check above exists to name, and online being
+     * refused as `invalid_result`, so the owner simply cannot turn their track back on again.
+     *
+     * A value that is inert until somebody presses a button is not inert. It is a delayed edit.
+     */
+    // ❗**The container, before its entries.** The sweep below walks `Object.entries`, and
+    // `Object.entries(5)` is `[]` — so `shelf: 5` was accepted by a check written to police shelves,
+    // then silently dropped by `shapeSection` on the next save. A guard that iterates a value has
+    // to establish that the value is iterable, or it reports "nothing wrong" for anything that is
+    // not a record at all.
+    if (s.shelf !== undefined && (typeof s.shelf !== 'object' || s.shelf === null || Array.isArray(s.shelf))) {
+      bad.push(`section ${s.name} has a shelf that is not a record`);
+    }
+    for (const [trackId, partId] of Object.entries(s.shelf ?? {})) {
+      if (!trackIds.has(trackId)) bad.push(`section ${s.name} shelves a part for a track that is gone`);
+      const p = song.parts[partId];
+      if (p === undefined) bad.push(`section ${s.name} shelves missing part ${partId}`);
+      else if (p.trackId !== trackId) bad.push(`section ${s.name} shelves ${partId} under the wrong track`);
     }
   }
   const occIds = new Set<OccurrenceId>();
@@ -1695,6 +1828,30 @@ function unplayable(song: Song): string[] {
   const flag = (v: unknown, what: string): void => {
     if (typeof v !== 'boolean') bad.push(`${what} is not a boolean`);
   };
+  /**
+   * ❗**`unplayable` walked numbers, flags and enums and never once walked a string**, and the
+   * three fields it skipped fail in two different ways. `track.name` is emitted as a layer name, so
+   * `{boom:true}` makes `validateDoc` throw and the room is dead for everyone at once — the same
+   * shape as the forged track id above. `song.name` and `section.name` produce a *valid* document
+   * and are rendered as React children, so `Objects are not valid as a React child` takes every
+   * client's UI down instead. Both are accepted commands persisted by the authority and replayed
+   * by every peer, which is what makes a type check here and not at one door the fix.
+   */
+  const text = (v: unknown, what: string): void => {
+    if (typeof v !== 'string') bad.push(`${what} is ${typeof v}, not a string`);
+  };
+  /**
+   * ❗A track id is two things at once: the **layer id** in the emitted document, and a **key** in
+   * `Section.parts`. The first is why it must match the graph's grammar — imported, never copied.
+   * The second is why `PROTOTYPE_TRAPS` is not decoration here: `checkSong` tests slots with
+   * `t.id in s.parts`, and `in` walks the prototype chain, so a track called `constructor` reports
+   * a slot nobody ever filled.
+   */
+  const identifier = (v: unknown, what: string): void => {
+    if (typeof v !== 'string') return void bad.push(`${what} is ${typeof v}, not a string`);
+    if (!IDENTIFIER.test(v)) bad.push(`${what} is not a well-formed identifier: ${JSON.stringify(v)}`);
+    else if (PROTOTYPE_TRAPS.has(v)) bad.push(`${what} is ${JSON.stringify(v)}, a name every object already has`);
+  };
   const filter = (f: Filter, what: string): void => {
     if (f === null) return;
     if (typeof f === 'number') return finite(f, what);
@@ -1703,10 +1860,13 @@ function unplayable(song: Song): string[] {
     }
     finite(f.from, `${what} from`);
     finite(f.to, `${what} to`);
-    finite(f.slow, `${what} rate`);
+    // ❗Integral, because `shapeFilter` stores it with `int()`: a sweep set to 1.5 cycles live
+    // becomes 2 after a reload. The last member of the representability class, found by walking
+    // every clamp in `storage.ts` rather than by waiting for a sixth review round.
+    if (!Number.isInteger(f.slow) || f.slow < 1 || f.slow > MAX_SLOW) bad.push(`${what} rate is ${f.slow}`);
   };
 
-  if (!Number.isFinite(song.cps) || song.cps <= 0) bad.push(`cps is ${song.cps}`);
+  if (!Number.isFinite(song.cps) || song.cps < MIN_CPS || song.cps > MAX_CPS) bad.push(`cps is ${song.cps}`);
   // ❗`BASES`, not merely "an integer ≥ 1". The `song.setBase` command clamps to `BASES`, but a
   // forged `undo` carries a `fields.set` straight past it — measured, `base: 4096` was accepted and
   // then minted a 4 096-cell part on the next paint into a silent slot. A clamp on one door is not
@@ -1719,6 +1879,30 @@ function unplayable(song: Song): string[] {
   // downstream.
   if (!TONICS.includes(song.key.tonic)) bad.push(`the key's tonic is ${String(song.key.tonic)}`);
   if (!MODES.some((m) => m.name === song.key.mode)) bad.push(`the key's mode is ${String(song.key.mode)}`);
+  text(song.name, "the song's name");
+  // Length as well as type, or the store truncates what this accepted — see `MAX_SONG_NAME`.
+  if (typeof song.name === 'string' && song.name.length > MAX_SONG_NAME) {
+    bad.push(`the song's name is ${song.name.length} characters, and ${MAX_SONG_NAME} are kept`);
+  }
+  for (const s of song.sections) {
+    identifier(s.id, `section id ${String(s.id)}`);
+    text(s.name, `section ${String(s.id)} name`);
+    if (typeof s.name === 'string' && s.name.length > MAX_SECTION_NAME) {
+      bad.push(`section ${String(s.id)} has a ${s.name.length}-character name, and ${MAX_SECTION_NAME} are kept`);
+    }
+    // ❗The last section field with no result check. It reaches no document — only `String(hue)` into
+    // a CSS custom property — so the failure is a wrong colour rather than a throw, and it is here
+    // because "every field is checked" is the claim, and a sweep with one hole is a sweep nobody can
+    // rely on the next time this question is asked.
+    finite(s.hue, `section ${String(s.id)} hue`);
+  }
+  for (const p of Object.values(song.parts)) identifier(p.id, `part id ${String(p.id)}`);
+  for (const o of song.song) identifier(o.id, `occurrence id ${String(o.id)}`);
+  for (const t of song.tracks) {
+    identifier(t.id, `track id ${String(t.id)}`);
+    // Optional — `songDoc` falls back to the sound — so absent is fine and wrong-typed is not.
+    if (t.name !== undefined) text(t.name, `track ${String(t.id)} name`);
+  }
   for (const t of song.tracks) {
     for (const [key, v] of [
       ['gain', t.gain],
@@ -1728,10 +1912,17 @@ function unplayable(song: Song): string[] {
       ['lpattack', t.lpattack],
       ['room', t.room],
       ['delay', t.delay],
-      ['octave', t.octave],
     ] as const) {
       finite(v, `track ${t.id} ${key}`);
     }
+    // ❗**Integral only, and the range deliberately left alone.** `shapeTrack` stores it with
+    // `int(…, 0, 8)`, so both a fractional octave and an out-of-range one drift on reload — but
+    // `commands-cover.test.ts` explicitly asserts that `octave: 99` is *allowed*, "so that
+    // `unplayable` cannot quietly grow into a taste police". That is a decision with a test on it,
+    // and a review pass is not the place to reverse it. `3.5` is a different thing from `99`: it is
+    // not a value anybody meant, it is a value nothing can store, so only that half is refused here.
+    // The residual — `99` reloading as `8` — is the same open question as `gain`.
+    if (!Number.isInteger(t.octave)) bad.push(`track ${t.id} octave is ${t.octave}`);
     filter(t.lpf, `track ${t.id} lpf`);
     filter(t.hpf, `track ${t.id} hpf`);
     flag(t.muted, `track ${t.id} muted`);
@@ -1739,15 +1930,80 @@ function unplayable(song: Song): string[] {
     flag(t.pitched, `track ${t.id} pitched`);
   }
   for (const p of Object.values(song.parts)) {
+    // The track this part plays on — its sound is what a cell's variant is bounded against, and a
+    // part whose track is gone is already reported by `checkSong`'s structural pass.
+    const t = song.tracks.find((x) => x.id === p.trackId);
     finite(p.slow, `part ${p.id} slow`);
     finite(p.shift, `part ${p.id} shift`);
-    if (p.slow <= 0) bad.push(`part ${p.id} slow is ${p.slow}`);
+    // Integral and bounded, because `storage.ts` rounds it: a part spanning 1.5 cycles live spans
+    // 2 after a reload, so the music changes with no edit between.
+    if (!Number.isInteger(p.slow) || p.slow < 1 || p.slow > MAX_SLOW) bad.push(`part ${p.id} slow is ${p.slow}`);
     flag(p.rev, `part ${p.id} rev`);
     // ❗Size, because a `part.set` on a forged `undo` bypasses every clamp `setLength` and
     // `repeatRow` apply. Measured: 200 000 cells reached `songFits` as `Maximum call stack size
     // exceeded`, and an empty part is `poly … needs at least 1 child`.
     if (p.cells.length < 1 || p.cells.length > MAX_LENGTH) {
       bad.push(`part ${p.id} has ${p.cells.length} steps`);
+    }
+    /**
+     * ❗**`euclid` is emitted straight into the IR and was the one part field nothing walked.**
+     * `rowTree` puts `hits` and `steps` in as mini `pulses`/`steps`, so `{hits: NaN}` is
+     * `InvalidDocError` for every peer at once — the forged-track-id shape again, on the field
+     * beside the two (`slow`, `shift`) that were already checked.
+     *
+     * ❗This is a **result** check even though `storage.ts` clamps the same values, and the reason is
+     * the reason the whole of `unplayable` exists: `decide` does not go through `shapeSong`. A clamp
+     * on the load path is not a rule; a forged `part.set` never passes it.
+     */
+    if (p.euclid !== null) {
+      finite(p.euclid.hits, `part ${p.id} euclid hits`);
+      finite(p.euclid.steps, `part ${p.id} euclid steps`);
+      // ❗**Integral, and reported rather than skipped — the first version only skipped.** A
+      // fractional `3.5` passed the finite and range checks, and the `sane` gate below then declined
+      // to compare the spelling against the cells, so it was *accepted*. `shapePart` rounds it to
+      // `4` on the next save, and the reload then refuses the song as inconsistent, because the
+      // cells still spell three. A check that stays quiet about a value it cannot handle turns a
+      // forgery into a document its own owner is locked out of — strictly worse than the divergence
+      // it was added to prevent.
+      if (!Number.isInteger(p.euclid.steps) || p.euclid.steps < 1 || p.euclid.steps > MAX_LENGTH) {
+        bad.push(`part ${p.id} euclid is spelled over ${p.euclid.steps} steps`);
+      }
+      if (!Number.isInteger(p.euclid.hits) || p.euclid.hits < 0 || p.euclid.hits > MAX_LENGTH) {
+        bad.push(`part ${p.id} euclid has ${p.euclid.hits} hits`);
+      }
+      /**
+       * 🛑 **A spelling that spells something else.** `litCells` states the rule — "the cells *are*
+       * the rhythm; a euclid chip only changes how it is spelled" — and every legitimate gesture
+       * keeps it: `applySpread` paints the cells it records, and a cell edit drops the spelling. A
+       * forged `part.set` can keep one and rewrite the other, and then the two readers disagree in
+       * the worst possible way: the grid draws `cells` and `rowTree` **emits the euclid branch**, so
+       * the room *sees* two hits and *hears* one. Nothing throws and nothing looks wrong.
+       *
+       * Only on a non-pitched track, because that is the only place the spelling is emitted —
+       * `applySpread` deliberately leaves `euclid` null on a pitched row, since `n("0(3,8)")` would
+       * collapse every note to one degree.
+       */
+      // ❗**Only once the bounds above have passed**, and this cost a heap. `euclidOnsets` allocates
+      // an array of `steps`, so running it on the very value the line above rejected turned a
+      // `1e9`-step forgery from "reported" into `JavaScript heap out of memory` — a check that
+      // became the denial of service it was added to prevent. A validator must never do work
+      // proportional to a number it has already called impossible.
+      const sane =
+        Number.isInteger(p.euclid.steps) &&
+        p.euclid.steps >= 1 &&
+        p.euclid.steps <= MAX_LENGTH &&
+        Number.isInteger(p.euclid.hits) &&
+        p.euclid.hits >= 0 &&
+        p.euclid.hits <= MAX_LENGTH;
+      if (sane && t !== undefined && !t.pitched) {
+        const on = euclidOnsets(p.euclid.hits, p.euclid.steps);
+        const lit = p.cells.map((c) => c.on === true);
+        if (on.length !== lit.length || on.some((v, i) => v !== lit[i])) {
+          bad.push(
+            `part ${p.id} is spelled (${p.euclid.hits},${p.euclid.steps}) but its cells play something else`,
+          );
+        }
+      }
     }
     // ❗**Cells, which `unplayable` did not walk at all.** Every per-step override becomes mini
     // source or a control pattern, so the same non-finite and bad-name classes live one nesting
@@ -1756,19 +2012,72 @@ function unplayable(song: Song): string[] {
     for (const [i, c] of p.cells.entries()) {
       const at = `part ${p.id} step ${i}`;
       flag(c.on, `${at} on`);
+      // ❗**Bounded, not merely finite, and that is the difference between wrong and fatal.** `sub`
+      // is emitted as `bd*<sub>`, so `1e9` is a billion haps a cycle: `validateDoc` passes it
+      // happily — `fast` is one node whatever its argument — and the scheduler, which shares the
+      // main thread, stops. That is P1 going down through a number rather than a name, the twin of
+      // the `bd*999999999` case `isName` already refuses.
       finite(c.sub, `${at} sub`);
+      if (!Number.isInteger(c.sub) || c.sub < 1 || c.sub > MAX_SUB) bad.push(`${at} subdivides ${c.sub} ways`);
+      /**
+       * 🛑 **A value the document keeps and every reader silently clamps is a document that
+       * disagrees with the music.** This is the class the three checks below share, and it is
+       * quieter than the `InvalidDocError` ones above precisely because nothing throws: `variant:
+       * 999` on a `bd` is stored as `999`, emitted as `bd:23`, and shown by the picker as neither.
+       * Two peers with the same document then hear the same thing and *display* different things,
+       * and a round-trip through `storage.ts` rewrites the stored value — so the authoritative
+       * state changes on save, which is the one thing an event-sourced document must not do.
+       *
+       * Integral as well as bounded: `nudge: 0.5` is accepted, emits the same source as `1`, and
+       * `shapeCell` rounds it to `1` on the next load. The unit is 24ths of a step, and half of a
+       * 24th is not a position anything can represent.
+       */
+      if (c.nudge !== undefined && c.nudge !== null && (!Number.isInteger(c.nudge) || c.nudge < 0 || c.nudge > 23)) {
+        bad.push(`${at} nudge is ${c.nudge}, which is not a 24th of a step`);
+      }
+      if (c.variant !== undefined && c.variant !== null) {
+        // The effective sound, exactly as `voiceOf` resolves it — a cell that names its own sound
+        // does not inherit the row's variant, and `bd:17` existing says nothing about `cb:17`.
+        const sound = c.sound ?? t?.sound;
+        if (sound !== undefined && c.variant !== clampVariant(sound, c.variant)) {
+          bad.push(`${at} wants ${sound}:${c.variant}, which is not a sample it has`);
+        }
+      }
+      for (const d of c.degs ?? []) {
+        if (!Number.isInteger(d) || d < MIN_DEGREE || d > MAX_DEGREE) {
+          bad.push(`${at} plays degree ${d}, which is outside the scale`);
+        }
+      }
+      /**
+       * 🛑 **`null` was exempted from every one of these, and only `lpf` is allowed to be null.**
+       * The skip was written once for `lpf` — where `null` means "no filter" — and then applied to
+       * the whole list. So `cell.set {patch:{gain:null}}`, an **ordinary wire command** needing no
+       * forged undo, was accepted; `setCell` stored the null; and `shapeCell`, seeing the key
+       * present, rewrote it to the fallback `0.8` on reload. Same for `variant → 0`, `speed → 1`,
+       * `nudge → 0`. A blanket exemption is how one field's rule becomes four fields' hole.
+       */
+      if (c.lpf !== undefined && c.lpf !== null) finite(c.lpf, `${at} lpf`);
       for (const [key, v] of [
         ['gain', c.gain],
         ['speed', c.speed],
-        ['lpf', c.lpf],
         ['nudge', c.nudge],
         ['variant', c.variant],
       ] as const) {
-        if (v !== undefined && v !== null) finite(v, `${at} ${key}`);
+        if (v === undefined) continue;
+        if (v === null) bad.push(`${at} ${key} is null, and only a filter may be`);
+        else finite(v, `${at} ${key}`);
       }
       if (c.sound !== undefined && !isName(c.sound)) bad.push(`${at} names ${c.sound}`);
-      if (c.hold !== undefined) finite(c.hold, `${at} hold`);
-      for (const d of c.degs ?? []) finite(d, `${at} degree`);
+      // The same class as `variant`, `degs` and `nudge`, one field further along: a tie is a whole
+      // number of steps, `slotsOf` clamps a negative one to a one-step note, and `shapeCell` rewrites
+      // it to `0` on the next load — so the stored value, the music and the reloaded document are
+      // three different things and no edit was made between them.
+      if (c.hold !== undefined) {
+        finite(c.hold, `${at} hold`);
+        if (!Number.isInteger(c.hold) || c.hold < 0 || c.hold > MAX_LENGTH) {
+          bad.push(`${at} holds for ${c.hold} steps`);
+        }
+      }
     }
   }
   for (const t of song.tracks) if (!isName(t.sound)) bad.push(`track ${t.id} names ${t.sound}`);

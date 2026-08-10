@@ -58,7 +58,17 @@ function loadGis(): Promise<GoogleId | null> {
     // ❗Resolves to `null` rather than rejecting on a blocked script. An ad blocker, a locked-down
     // school network or an offline laptop all land here, and none of them is an error to shout
     // about — the editor works signed out. The button simply says it could not load.
-    el.onload = () => resolve(gis() ?? null);
+    el.onload = () => {
+      const loaded = gis();
+      // ❗**The cache is cleared here too, and it was cleared only on `onerror`.** A script that
+      // loads but does not expose `google.accounts.id` — a blocker substituting a stub, a partial
+      // response — resolved `null` into a promise that is then held for ever, so signing out and
+      // back in, or any later render of this effect, read the cached `null` and the button said
+      // "sign-in could not load" until a full reload. The same one-way latch as the access panel's
+      // `busy`, one size smaller: a failure remembered past the thing that failed.
+      if (loaded === undefined) loading = null;
+      resolve(loaded ?? null);
+    };
     el.onerror = () => {
       loading = null;
       resolve(null);

@@ -78,6 +78,27 @@ describe('reading an address', () => {
     expect(parseRoute('/s')).toEqual({ kind: 'unknown' });
   });
 
+  test('an empty segment is a malformed path, not one to be repaired', () => {
+    // ❗Dropping *every* empty segment is canonicalisation, and it silently repaired a mangled URL
+    // into a working page: `/s//<id>` opened that song. `/s/*` reaches the app under the scoped SPA
+    // fallback, so this is exactly where a typo stops 404ing and starts looking deliberate.
+    expect(parseRoute(`/s//${ID}`)).toEqual({ kind: 'unknown' });
+    expect(parseRoute('//about')).toEqual({ kind: 'unknown' });
+    expect(parseRoute(`///s///${ID}///history`)).toEqual({ kind: 'unknown' });
+    expect(parseRoute(`/s/${ID}//share`)).toEqual({ kind: 'unknown' });
+    // ❗**`//` is deliberately not in this list**, and a reviewer read that as an inconsistency. It
+    // is the root with a trailing slash, which the test above already settles as the shelf — the
+    // leading trim takes one slash and the trailing trim the other, so no empty segment is left.
+    // `///` has one, and is unknown. Recorded because the next reader will ask the same question.
+    expect(parseRoute('//')).toEqual({ kind: 'shelf' });
+    expect(parseRoute('///')).toEqual({ kind: 'unknown' });
+    // The controls: the leading slash and one trailing slash are still the ordinary spelling.
+    expect(parseRoute(`/s/${ID}`)).toEqual({ kind: 'song', projectId: ID, panel: null });
+    expect(parseRoute(`/s/${ID}/`)).toEqual({ kind: 'song', projectId: ID, panel: null });
+    expect(parseRoute('/')).toEqual({ kind: 'shelf' });
+    expect(parseRoute('')).toEqual({ kind: 'shelf' });
+  });
+
   test('a panel name is not read off a prototype', () => {
     // D12's shape, one layer down: `PANELS[parts[2]]` is a lookup on an object literal, and
     // `constructor`/`toString`/`__proto__` are the names that walk the chain.
@@ -170,6 +191,42 @@ describe('the three standing links are in the header', () => {
     expect(header![1], 'the policy must not be routed through the app').not.toMatch(
       /to=\{[^}]*[Pp]rivacy/,
     );
+  });
+
+  /**
+   * ❗**A `Route` case that nothing reads is a parser being precise into a void.** `parseRoute`
+   * returns `unknown` so a mistyped address can be told apart from a request for home, and `App`
+   * rendered the editor either way — so `/s/<id>/typo`, which the scoped SPA fallback does serve,
+   * showed whatever song the session booted with and a broken shared link looked like a working
+   * one. Scanned rather than rendered because there is no jsdom here; asserted against the
+   * comment-stripped source for the reason recorded above this block.
+   */
+  test('every Route kind is answered by something', () => {
+    for (const kind of ['shelf', 'song', 'page', 'unknown']) {
+      expect(app, `nothing in App.tsx reads the '${kind}' route`).toContain(`'${kind}'`);
+    }
+    // The one that was missing, named specifically: a branch, not a mention in a type.
+    expect(app, 'an unknown address renders the editor as though it were a valid one').toMatch(
+      /route\.kind === 'unknown'/,
+    );
+  });
+
+  /**
+   * 🛑 **The branch above was dead the day it was written, and the reason was three lines away.**
+   * Boot normalises the address with `goTo(entry, 'replace')`, and `pathFor` answers `/` for
+   * `unknown` — it has to answer something. So a cold load of `/s/<id>/typo`, the *only* way an
+   * unknown route can arise (every in-app `Link` mints a valid one), was rewritten to the shelf
+   * before the page could render. That is the silent repair `parseRoute` distinguishes `unknown`
+   * from `shelf` to prevent, reinstated one layer up.
+   *
+   * Scanned because there is no way to render `App` here — `runtime.ts` imports Strudel and
+   * `audio.ts` boots an `AudioContext`. `pathFor(unknown) === '/'` is pinned below so the collision
+   * cannot come back by the other side moving instead.
+   */
+  test('boot does not normalise an address it could not parse', () => {
+    const guard = /if \(entry\.kind !== 'unknown'\) goTo\(entry, 'replace'\)/.exec(app);
+    expect(guard, 'boot replaces an unknown address, so the No-such-page branch never renders').not.toBeNull();
+    expect(pathFor({ kind: 'unknown' }), 'the collision this guard exists for has moved').toBe('/');
   });
 });
 

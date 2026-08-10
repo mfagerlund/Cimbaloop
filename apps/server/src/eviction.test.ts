@@ -248,6 +248,43 @@ describe('a song going private empties its room', () => {
   });
 });
 
+/**
+ * 🛑 **Deleting a song is losing a room, and `DELETE` was the door that never said so.**
+ *
+ * `PUT /access` learned this in S2.5 and `DELETE` did not, but the interesting half is *why*
+ * routing the delete through the same hook was not enough on its own: `reappraise` read
+ * `db.access(projectId) ?? OPEN_ACCESS`, and a deleted project has no access row — so it evaluated
+ * as an **open** project and every reader passed `may(read)`. The `??` collapsed two different
+ * facts, "not created yet" and "deleted", and only one of them means everybody may look.
+ */
+describe('a deleted song empties its room', () => {
+  test('🛑 a visitor is told, rather than left holding a song that no longer exists', async () => {
+    const { server, url } = await start();
+    const alice = caller(url);
+    const bob = caller(url);
+    const song = await own(server, alice, 'briefly ours');
+
+    const owner = watcher(url, alice.secret);
+    await owner.connected;
+    await owner.call('join', { projectId: song.projectId, afterSequence: 0 });
+    const visitor = watcher(url, bob.secret);
+    await joinedAndFed(visitor, owner, alice.actorId, song, 1);
+
+    const deleted = await fetch(`${url}/api/projects/${song.projectId}`, {
+      method: 'DELETE',
+      headers: { [ACTOR_HEADER]: alice.secret },
+    });
+    expect(deleted.status).toBe(200);
+
+    await visitor.settle();
+    expect(visitor.evictions, 'the reader was left subscribed to a deleted song').toHaveLength(1);
+    expect(visitor.evictions[0]?.projectId).toBe(song.projectId);
+    // The owner is removed too — unlike a privacy change, there is nothing left for anybody.
+    await owner.settle();
+    expect(owner.evictions, 'the owner is still in a room whose song is gone').toHaveLength(1);
+  });
+});
+
 describe('a revoked grant empties one seat', () => {
   test('🛑 “I revoked it and they are still editing” — the case §A2 names', async () => {
     const { server, url } = await start();

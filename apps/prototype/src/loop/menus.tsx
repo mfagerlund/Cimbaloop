@@ -14,6 +14,7 @@ import { Info } from './Info.tsx';
 import { type Anchor, Field, OfTrack, PanelAction, Popover } from './Popover.tsx';
 import { SoundOptions } from './SoundOptions.tsx';
 import { euclidOnsets, spreadName } from '@cimbaloop/sequencer-model/euclid';
+import { MAX_SONG_NAME } from '@cimbaloop/sequencer-model/song';
 import { PRESETS } from './presets.ts';
 import { sampleFile, soundHint, variantCount } from '@cimbaloop/sequencer-model/samples';
 import {
@@ -1345,6 +1346,9 @@ export function LoopMenu({
           className="pick pick--name"
           value={name}
           onChange={(e) => onName(e.target.value)}
+          // Same reason as the section name: `Library.tsx` already caps its rename inputs at 60, and
+          // this one — the input that renames the *open* song — did not.
+          maxLength={MAX_SONG_NAME}
           aria-label="song name"
         />
       </Field>

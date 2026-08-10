@@ -305,6 +305,45 @@ describe('a session ends', () => {
     }
   });
 
+  /**
+   * 🛑 **The stolen-device action has to reach the stolen device.**
+   *
+   * Identity is pinned at the socket handshake for the connection's whole life — `db.sessionActor`
+   * is read once, in the middleware, and never again. That is right for every request and wrong for
+   * this one: `endSessions` deleted the rows and touched no socket, so the tab still open on the
+   * lost laptop went on editing as the named actor, over the keepalives, until the connection
+   * happened to drop. `/api/me` said signed-out while the socket said otherwise.
+   *
+   * The assertion is on the **connection**, not on the row: a soft disconnect would let the client
+   * resume without a new handshake, and the handshake is the only place an ended session is noticed.
+   */
+  test('🛑 signing out everywhere closes the connection it was stolen with', async () => {
+    const { url } = await start();
+    const laptop = await signIn(url);
+
+    const socket = connect(url, { transports: ['websocket'], forceNew: true, auth: { actor: laptop.secret } });
+    await new Promise<void>((resolve, reject) => {
+      socket.on('connect', () => resolve());
+      socket.on('connect_error', (e) => reject(e));
+    });
+    expect(socket.connected).toBe(true);
+
+    const closed = new Promise<void>((resolve) => socket.on('disconnect', () => resolve()));
+    expect((await post(url, '/api/signout?everywhere', undefined, laptop.secret)).status).toBe(200);
+    await closed;
+    expect(socket.connected, 'the connection outlived the sign-in it was made with').toBe(false);
+
+    // …and it cannot simply come back: the handshake now has nothing to derive an identity from.
+    const again = connect(url, { transports: ['websocket'], forceNew: true, auth: { actor: laptop.secret } });
+    const refused = await new Promise<string>((resolve) => {
+      again.on('connect', () => resolve('connected'));
+      again.on('connect_error', (e) => resolve(e.message));
+    });
+    expect(refused, 'the ended session still opens a socket').not.toBe('connected');
+    again.close();
+    socket.close();
+  });
+
   test('signing out says nothing about whether the session was there', async () => {
     // ❗Or the route is an oracle for whether a guessed secret is live, which is exactly the question
     // somebody holding a guess wants answered.

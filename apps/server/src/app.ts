@@ -33,7 +33,7 @@ export interface ServerOptions {
    */
   googleClientId?: string | null;
   /** Google's signing keys. Injected so a test can sign its own — see `google.ts`. */
-  fetchJwks?: () => Promise<JwkSet>;
+  fetchJwks?: (force?: boolean) => Promise<JwkSet>;
   nowMs?: () => number;
   /**
    * What to do on discovering another process has taken this database's writer lock. Defaults to
@@ -82,7 +82,11 @@ export interface Cimbaloop {
 }
 
 export function createCimbaloop(opts: ServerOptions): Cimbaloop {
-  const db = openDb(opts.database);
+  // ❗**Deferred, so nothing writes before the lock is held.** `openDb` used to run `migrate`
+  // and the anonymous-owner repair on the way in, which is before `takeLock` below has said
+  // whether this process may write at all — so a second server started against a database a
+  // running one owns would `ALTER TABLE` it and relink its projects, and only then be refused.
+  const db = openDb(opts.database, { defer: true });
 
   // ❗**Before anything else is built.** A refusal here must leave nothing behind — no rooms, no
   // sockets, and above all no open handle on a database this process has just been told is not its
@@ -93,6 +97,9 @@ export function createCimbaloop(opts: ServerOptions): Cimbaloop {
     db.close();
     throw new DatabaseBusy(opts.database, taken.held.holder, taken.held.since);
   }
+
+  // Now, and not before: the schema change is a write like any other.
+  db.migrate();
 
   const onFenced =
     opts.onFenced ??
@@ -115,11 +122,15 @@ export function createCimbaloop(opts: ServerOptions): Cimbaloop {
    * that the server throws inside a committed change.
    */
   let reappraise: (projectId: string) => number = () => 0;
+  // Same late-binding as `reappraise` above and for the same reason: the HTTP door is built before
+  // the socket layer it has to reach, and neither can be constructed after the other.
+  let dropActor: (actorId: string) => number = () => 0;
 
   const api = httpApi({
     store,
     db,
     onAccessChanged: (projectId) => void reappraise(projectId),
+    onSessionsEnded: (actorId) => void dropActor(actorId),
     token: opts.token,
     origins: opts.origins,
     ...(opts.now === undefined ? {} : { now: opts.now }),
@@ -129,15 +140,36 @@ export function createCimbaloop(opts: ServerOptions): Cimbaloop {
   });
 
   const http = createServer((req, res) => {
-    void api(req, res).then((handled) => {
-      // ❗Socket.IO installs its own listener for `/socket.io/`, and an unhandled request must fall
-      // through to it rather than be answered here. Answering everything would work until the
-      // handshake, which is the one request that arrives before anything else.
-      if (!handled && !(req.url ?? '').startsWith('/socket.io/')) {
-        res.writeHead(404, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: 'no such route' }));
-      }
-    });
+    void api(req, res)
+      .then((handled) => {
+        // ❗Socket.IO installs its own listener for `/socket.io/`, and an unhandled request must fall
+        // through to it rather than be answered here. Answering everything would work until the
+        // handshake, which is the one request that arrives before anything else.
+        if (!handled && !(req.url ?? '').startsWith('/socket.io/')) {
+          res.writeHead(404, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ error: 'no such route' }));
+        }
+      })
+      .catch((err: unknown) => {
+        /**
+         * 🛑 **A `.then` with no rejection branch is not error handling, it is a process-level
+         * crash with a delay.** Node's default for an unhandled rejection is to terminate, so any
+         * throw inside `api` — measured with `GET /api/projects/%`, a `URIError` out of
+         * `decodeURIComponent` — took the relay down and left the request hanging until the client
+         * gave up. One request, from anybody past the perimeter, ends the room for everybody in it.
+         *
+         * ❗The guard belongs **here**, on the path every request takes, and not only on the decode
+         * that was found: the next throw will be somewhere else. Fixing only the `URIError` would
+         * have closed one door in a wall that had none.
+         */
+        console.error('unhandled error answering', req.method, req.url, err);
+        if (!res.headersSent) {
+          res.writeHead(500, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ error: 'the server failed to answer' }));
+        } else {
+          res.end();
+        }
+      });
   });
 
   const attached = attachIo(http, {
@@ -151,6 +183,7 @@ export function createCimbaloop(opts: ServerOptions): Cimbaloop {
   });
   const io = attached.io;
   reappraise = attached.reappraise;
+  dropActor = attached.dropActor;
 
   /**
    * Say we are still here, once a second, and act on the answer.
@@ -182,7 +215,20 @@ export function createCimbaloop(opts: ServerOptions): Cimbaloop {
     rooms,
     listen(port, host = '127.0.0.1') {
       return new Promise((resolve, reject) => {
-        http.once('error', reject);
+        http.once('error', (e) => {
+          // 🛑 **A FAILED LISTEN GIVES THE LOCK BACK.** The lock is taken in `createCimbaloop`,
+          // before anything binds a port — so a start that lost the race for the port (`EADDRINUSE`
+          // is the ordinary case: a supervisor restarting on top of itself) rejected here, the
+          // entry point exited, and nothing released `server_lock`. Process teardown closes SQLite
+          // and leaves the row. The next start, with a free port and the same file, is then
+          // refused as `DatabaseBusy` until `LOCK_STALE_MS` expires — a delay whose cause is a port
+          // and whose message is about a database. The staleness window is the *crash* path; a
+          // failure this process saw happen is not a crash.
+          clearInterval(beat);
+          db.releaseLock(holder);
+          db.close();
+          reject(e);
+        });
         http.listen(port, host, () => {
           const address = http.address();
           resolve(typeof address === 'object' && address !== null ? address.port : port);

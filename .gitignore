@@ -43,3 +43,7 @@ client_secret_*.json
 # population gathered without licence or author. Keeping it out of the tree is what stops a number
 # taken from it turning up in a document as though it came from the corpus.
 wild/
+
+# Review scratch — audit reports and throwaway probes from codex/agent runs. Regenerated, never
+# read by anything, and full of deliberately malformed songs.
+scratch/

@@ -33,7 +33,7 @@
  *    command must stay the request, or it cannot be rebased onto a base it was not composed
  *    against. Both objects are needed and they are different objects.
  */
-import type { CellControl, ChordEdit, Filter } from './model.ts';
+import type { Cell, CellControl, ChordEdit, Filter } from './model.ts';
 import { type SongEvent, evolve } from './events.ts';
 import {
   type Ids,
@@ -47,7 +47,9 @@ import {
   newId,
 } from './song.ts';
 import {
+  CELL_CONTROLS,
   ROW_FIELDS,
+  clampControl,
   applySpread,
   chordRow,
   chordStep,
@@ -247,6 +249,73 @@ export const addedSection = (before: Song, after: Song): SectionId | null =>
   after.sections.find((s) => !before.sections.some((b) => b.id === s.id))?.id ?? null;
 
 /**
+ * Every `PartEdit` field that means **a whole number**, by kind.
+ *
+ * 🛑 **THE COMMAND UNION NOBODY SWEPT.** The "every numeric field on the command union" sweep
+ * enumerated `SongEdit` and stopped there, so `PartCommand` — the cell and row vocabulary, which is
+ * most of what a session sends — kept every hazard the sweep was written to close. `deg: null`
+ * became degree 0 through `Math.round(null) || 0` and turned a note off; `step: 1.5` reached an
+ * array index; a fractional `by` was truncated by `splice` so the authority executed a different
+ * move from the one requested, and the result was structurally valid so `checkSong` could not see
+ * it. All of them are *accepted* commands producing *plausible* documents, which is the one class
+ * result validation cannot catch.
+ *
+ * ❗**A table, read at runtime, rather than a check per branch.** The switch below has eighteen arms
+ * and a hand-written check in each is eighteen places to forget one — which is how this got here.
+ * `commands-cover.test.ts` walks this table against the type, so a new numeric field on a new kind
+ * fails by name rather than by silence.
+ *
+ * ❗**Whole numbers only, and `degs` is a list of them.** Nothing in this vocabulary means a
+ * fraction: steps, degrees, subdivisions, lengths, repeats and offsets are all counts. `gain` and
+ * `speed` are fractional and are *not* here — they arrive through `cell.set`'s patch, which
+ * `checkSong` finiteness-checks on the result.
+ */
+const WHOLE: Readonly<Record<string, readonly string[]>> = {
+  'cell.paint': ['step'],
+  'cell.sub': ['step', 'sub'],
+  'cell.degrees': ['step'],
+  'cell.toggleDegree': ['step', 'deg'],
+  'cell.dragNote': ['step', 'from', 'to'],
+  'cell.transpose': ['step', 'by'],
+  'cell.hold': ['step', 'steps'],
+  'cell.chord': ['step'],
+  'cell.set': ['step'],
+  'cell.clearControl': ['step'],
+  'cell.reset': ['step'],
+  'row.transpose': ['by'],
+  'row.chord': [],
+  'row.update': [],
+  // ❗**Not here, deliberately.** `row.length` has its own clamp — 0 and −5 become 1, anything over
+  // `MAX_LENGTH` becomes `MAX_LENGTH`, and `3.7` becomes 3 — and `commands-cover.test.ts` pins all
+  // four. A clamp that names its own floor and ceiling is a different thing from a value truncated
+  // by `splice` on the way past: the length is the *result* the command asked for, and the caller
+  // can see it. Adding it here would refuse a case the codebase has already decided to accept.
+  'row.length': [],
+  'row.repeat': ['times'],
+  'row.spread': [],
+  'row.clear': [],
+};
+
+const whole = (v: unknown): boolean => typeof v === 'number' && Number.isInteger(v);
+
+/** Whether every whole-number field this kind carries really is one. `null` and `NaN` are not. */
+function wholeNumbers(cmd: PartCommand): boolean {
+  const c = cmd as unknown as Record<string, unknown>;
+  for (const field of WHOLE[cmd.kind] ?? []) if (!whole(c[field])) return false;
+  // The three that are not plain scalars, each spelled out because each declines differently.
+  if (cmd.kind === 'cell.degrees') return Array.isArray(cmd.degs) && cmd.degs.every(whole);
+  // ❗Optional: `cell.paint`'s `degs` is absent for a drum row and present for a pitched one, so
+  // "missing" is legal and "present but not a list of whole numbers" is not.
+  if (cmd.kind === 'cell.paint' && cmd.degs !== undefined) {
+    return Array.isArray(cmd.degs) && cmd.degs.every(whole);
+  }
+  if (cmd.kind === 'cell.chord' && cmd.root !== undefined) return whole(cmd.root);
+  // `row.spread`'s `hits` is `number | null` — `null` is the verb that *removes* the spelling.
+  if (cmd.kind === 'row.spread') return cmd.hits === null || whole(cmd.hits);
+  return true;
+}
+
+/**
  * Apply one command. The pure semantic core — no sequence, no authority, no transport.
  *
  * Declines by **identity**: a command the model refuses returns the same `Song` object, which is
@@ -259,6 +328,7 @@ export function applyCommand(song: Song, cmd: SongCommand, ids: Ids = newId): So
   // question. A replica reaches this only through `decide` — see `replica.ts`'s `project`.
   if (cmd.kind === 'undo') return evolve(song, cmd.inverse);
   if (!isPart(cmd)) return applyEdit(song, cmd, ids);
+  if (!wholeNumbers(cmd)) return song;
   const { sectionId, trackId } = cmd;
   const at = (f: (l: Parameters<typeof paint>[0], id: string) => ReturnType<typeof paint>): Song =>
     editRow(song, sectionId, trackId, f, ids);
@@ -282,10 +352,38 @@ export function applyCommand(song: Song, cmd: SongCommand, ids: Ids = newId): So
       return at((l, r) => holdOver(l, r, cmd.step, cmd.steps));
     case 'cell.chord':
       return at((l, r) => chordStep(l, r, cmd.step, cmd.edit, cmd.root));
-    case 'cell.set':
-      return at((l, r) => setCell(l, r, cmd.step, cmd.patch));
-    case 'cell.clearControl':
-      return at((l, r) => clearCellControl(l, r, cmd.step, cmd.control));
+    case 'cell.set': {
+      // 🛑 **THE SAME WIRE FILTER AS `row.update`, AND IT WAS MISSING HERE.** `CellPatch` is erased
+      // before this arrives and `setCell` spreads the whole object onto the cell, so `cell.set`
+      // accepted every field the type excludes: `{on: false}` deleted a note through the door that
+      // only sets controls, and `hold`, `sub` and `degs` were writable the same way. Worse, a key
+      // the schema does not know — `{gain: 0.1, smuggled: 'x'}` — lived on the accepted document,
+      // passed `checkSong`, and then **vanished on the next checkpoint**, because `readSong`
+      // rebuilds a cell from known fields. An accepted authoritative document that changes when the
+      // server restarts is the round trip broken from the one door nobody filtered.
+      //
+      // ❗Rebuilt from the runtime list rather than deleted from the input: a deny-list of fields to
+      // strip rots as fast as the type it mirrors, and `CELL_CONTROLS` is the definition both the
+      // cell and the panel already read.
+      const from = cmd.patch as Record<string, unknown>;
+      const clean: Partial<Cell> = {};
+      for (const key of CELL_CONTROLS) {
+        if (!Object.hasOwn(from, key)) continue;
+        // ❗And clamped, for the same reason as the row and the track: a per-cell `gain: -3` was an
+        // accepted command that the next reload turned into 0. `lpf` is `number | null` and its
+        // `null` is a *meaning* (no filter), so it is passed through rather than clamped.
+        (clean as Record<string, unknown>)[key] = clampControl(key, from[key]) ?? from[key];
+      }
+      return at((l, r) => setCell(l, r, cmd.step, clean));
+    }
+    case 'cell.clearControl': {
+      // ❗And the same on the way out. `delete next[key]` took whatever string arrived, so
+      // `control: 'degs'` cleared a chord back to the tonic and `control: 'sub'` erased a
+      // subdivision — through a command whose name says it clears a *control*.
+      const control = cmd.control as string;
+      if (!(CELL_CONTROLS as readonly string[]).includes(control)) return song;
+      return at((l, r) => clearCellControl(l, r, cmd.step, control as CellControl));
+    }
     case 'cell.reset':
       return at((l, r) => clearCell(l, r, cmd.step));
     case 'row.transpose':
@@ -299,7 +397,12 @@ export function applyCommand(song: Song, cmd: SongCommand, ids: Ids = newId): So
       // the editor actually uses. See `ROW_FIELDS`.
       const from = cmd.patch as Record<string, unknown>;
       const clean: Record<string, unknown> = {};
-      for (const key of ROW_FIELDS) if (Object.hasOwn(from, key)) clean[key] = from[key];
+      for (const key of ROW_FIELDS) {
+        if (!Object.hasOwn(from, key)) continue;
+        // Clamped to what the store can hold — see `CONTROL_RANGE`. A row's `gain`, `speed`,
+        // `room`, `delay`, `octave`, `slow` and the filter-envelope trio all pass through here.
+        clean[key] = clampControl(key, from[key]) ?? from[key];
+      }
       return at((l, r) => updateRow(l, r, clean));
     }
     case 'row.length':

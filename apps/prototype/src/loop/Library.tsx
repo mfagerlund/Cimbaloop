@@ -367,7 +367,15 @@ export function Library({
                 onChange={(e) => setFresh(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') commit();
-                  if (e.key === 'Escape') setNaming(null);
+                  if (e.key === 'Escape') {
+                    // 🛑 **Escape here means "not this name", never "not this shelf".** `Modal`'s
+                    // own Escape listener is bubble-phase on `window`, which is precisely so a
+                    // child can get in first — but only if it says so. Without this the key cancels
+                    // the naming *and* closes the list, which is the loss `Naming` above exists to
+                    // prevent. See `modality.ts` for why the modal no longer swallows keys.
+                    e.stopPropagation();
+                    setNaming(null);
+                  }
                 }}
               />
               <button type="button" className="add__b add__b--drum" onClick={commit} disabled={!canName}>
@@ -436,9 +444,14 @@ export function Library({
 
                 {busy === 'rename' && (
                   <>
-                    {/* ❗Enter commits and Escape abandons, because this input is inside a modal that
-                        swallows keys — a rename field with no keyboard route is one you can only
-                        leave by mousing to a button, in the one place a keyboard is already in use. */}
+                    {/* ❗Enter commits and Escape abandons — a rename field with no keyboard route
+                        is one you can only leave by mousing to a button, in the one place a keyboard
+                        is already in use. ❗This comment used to say the handlers existed *because*
+                        the modal swallows keys, and that was exactly backwards: the swallow was a
+                        capture-phase `stopPropagation` on `window`, above this input in the
+                        propagation path, so it made these handlers unreachable rather than
+                        necessary. They were dead from the day they were written until 2026-08-09.
+                        `modality.ts`. */}
                     <input
                       className="lib__input"
                       value={draft}
@@ -448,7 +461,11 @@ export function Library({
                       onChange={(e) => setDraft(e.target.value)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') rename();
-                        if (e.key === 'Escape') setMode(null);
+                        if (e.key === 'Escape') {
+                          // Cancels the rename, not the shelf — see the naming field above.
+                          e.stopPropagation();
+                          setMode(null);
+                        }
                       }}
                     />
                     <button type="button" className="lib__b" onClick={rename}>

@@ -300,3 +300,111 @@ were silent — read the whole file before working in the area it covers.
   safety net; it is an extra way to fail.** Guarded by a source scan (`library.test.ts`, "nothing
   closes the store as a React cleanup"), because reproducing it needs a DOM *plus* a hot update and
   would then be asserting React's own semantics.
+
+- **🛑 A REF OR FLAG THAT IS SET AND NEVER CLEARED IS WRITE-ONLY MEMORY, AND IT FAILS LATER THAN THE
+  BUG IT WAS ADDED FOR.** The offline route→document effect used `asked` to dedupe a read and never
+  reset it, so one *cancelled* read poisoned that address for the session: press Back while the read
+  resolves, click the same song again, and nothing loads and nothing is said — the exact defect the
+  effect existed to remove, reintroduced by its own memory. Its sibling `missing` was never cleared on
+  success, so after a backup restore the song loaded and played *underneath* a modal saying it was not
+  on this device, whose close button then navigated away from it. Both were written the same hour as
+  the fix they broke. A marker means "in flight", and only the closure that set it may clear it.
+- **`pushState` does not fire `popstate`, and only a real browser can tell you the rest.** The router
+  was tested against an injected `Nav`, which proves intent and cannot prove wiring. A per-file jsdom
+  environment settled three things argument could not: a push really does not fire `popstate` (so the
+  listener list is not a double-notify), the back button really does, and `history.back()` lands where
+  the mark in `history.state` says. It also refuted a review claim of mine — pushing the address you
+  are already at is *not* a second history entry, because `goTo` returns early when the URL matches.
+- **Whoever owns the gesture owns the navigation; a completion is not a gesture.** A shelf row is a
+  `Link`, so a click both navigates and starts an asynchronous read. Having the completion navigate
+  too meant a Back press during the read was undone by the read landing. And the reverse rule: a
+  gesture that changes the document must navigate — `onPreset` changed it without, so the address
+  named the old song and the route effect dutifully reloaded it, reverting every preset.
+
+- **🛑 A CAPTURE-PHASE `stopPropagation()` ON `window` KILLS EVERY REACT HANDLER IN THE APPLICATION,
+  INCLUDING THE ONES INSIDE THE COMPONENT THAT ADDED IT.** `Modal` swallowed every key on `window`
+  in the capture phase so that `Grid`'s digit painting and `Popover`'s Escape could not act under it.
+  Window is the *first* node in the capture path, so the stop flag also suppressed dispatch to
+  `document.body`, to the React root container — where React attaches all of its listeners — and to
+  the focused input itself. Observed: on the shelf, typing a name and pressing Enter did nothing, and
+  Escape ran the modal's own handler and closed the whole list, discarding the draft. The rename
+  field's comment said its handlers existed *because* the modal swallows keys; they had been
+  unreachable since the day they were written, and nothing about the panel looked broken — text still
+  typed (a default action, not a listener) and every button still clicked. The relationship being
+  expressed was never "no key may travel", it was "*these* listeners must not act while something is
+  on top of them", and it is stated now (`modality.ts`) instead of achieved as a side effect of
+  propagation order. The modal's own Escape moved to the **bubble** phase, which is what lets a child
+  preempt it with `stopPropagation()` in its own handler — under capture-on-window no child could
+  ever get in first.
+- **A one-shot `useState` initialiser is not a subscription, and a prop that can change is one.**
+  `useLibrary` took its store as `const [store] = useState(() => injected ?? idbStore())`. `App`
+  rebuilds that store whenever the credential changes — exactly as the sign-in comments demand — and
+  every rebuild after the first was created, passed and dropped. Signed in, a new song was created by
+  the anonymous actor and the account's private songs stayed off the shelf; signed **out**, the
+  browser went on sending the ended session's secret on every list, read and write. The hook's
+  docblock reasons carefully about state-versus-ref and never about *replacement*, which is the axis
+  that broke. Same family as the engine-in-a-ref lesson: the value's change was invisible to React
+  because the hook deliberately stopped watching it.
+- **A flag set before an `await` must be cleared before the staleness guard, not after it.** The
+  access panel's `change` did `setBusy(true)`, then `.then(out => { if (stale) return; setBusy(false)
+  … })`. A change that completed after the panel had moved to another song returned early and left
+  `busy` true for ever — and every control there, *including the refresh button*, is
+  `disabled={busy}`, so no gesture could reach a reset. The guard's job is to stop a stale answer
+  landing in a new panel; it is not a reason to keep a flag set. `.finally` is where a release
+  belongs. `Room.tsx` had this right first, which is what made the difference visible.
+- **A gesture that owns a navigation must navigate before it changes the model, not after.**
+  `openSong` adopted the document and then pushed — but online, adopting calls `useSong.replace`,
+  which reports the switch through `onSwitch`, which is a `goTo(…, 'replace')`. By the time the push
+  ran the address was already there and `goTo`'s identical-URL early return fired: **new song** at
+  the shelf replaced `/` instead of pushing over it, and Back then skipped the shelf entirely. Only
+  the online path was wrong, because offline `onSwitch` is not called — so no headless test could see
+  it. Pushing first makes the model's replace a no-op against the URL it wanted anyway.
+- **A drag holds indices into a list that can change under it, and only one of two surfaces was
+  guarded.** The track grid has `stillTheSame`; the arrangement strip snapshotted `from`, `to` and
+  the block midpoints at the press and never re-checked them. Press ctrl+Z mid-drag — a *window*
+  listener, live through pointer capture — or let a peer insert a pass, and the release commits a
+  delta measured in the old list and applied to the new one. Nothing declines: the occurrence id
+  still resolves, so the block simply lands somewhere nobody asked for. A length check is not enough;
+  undo produces the same blocks in a different order.
+- **Switching the document did not reset the transport's origin, so a new song started mid-chorus.**
+  `origin` is which absolute cycle the arrangement's bar 1 sits on, and only the **song** button ever
+  set it. Opening another song while the arrangement played kept the previous song's origin, and two
+  songs almost never share a length — so the new one was heard from an arbitrary number of cycles in,
+  off no gesture, with the strip's sweep agreeing. `origin`'s own docblock names that outcome as the
+  semantics it exists to prevent.
+- **A completion is not a render, so it must read the document from a live ref.** The offline route
+  effect starts an IndexedDB read and adopts the result; `switchTo` saves the *outgoing* song on the
+  way out, from the render closure the effect ran in. The grid goes on showing the outgoing song for
+  the length of the read with somebody's hands on it, so anything painted in that window was written
+  nowhere: the shelf and the mirror both got the pre-read copy, and the pending autosave was
+  cancelled by the document changing. `switchTo`'s docblock says it saves immediately *because*
+  switching makes the debounce lossy — saving a stale copy reopens the loss it exists to close.
+- **An IndexedDB request's `success` is not a commit.** `promise(req)` resolved on `req.onsuccess`,
+  which fires before the containing transaction commits — and the transaction can still abort
+  afterwards, most plausibly on quota at commit time. So `write` returned `{ok:true}`, the shelf said
+  the song was saved, and the row was absent after a reload: the one failure the store exists to
+  report, reported as a success. The file's own comment already noted that quota failures arrive on
+  the *transaction*, and then read that only from the request's error path. Writers await
+  `transaction.oncomplete`; readers do not, because a `readonly` transaction has nothing to lose.
+- **A boolean that suppresses a duplicate also discards the only notification a retry will get.**
+  `session.rejoin` returned early while `joining`, which is correct for two overlapping joins and
+  wrong for a *reconnection*: lose the socket after `join` was emitted, reconnect inside the join
+  timeout, and `onOpen` fired into the early return; when the obsolete join finally timed out,
+  `connected` was already true, so it read as a refusal and the session went `failed`. A healthy
+  socket, a permanently uneditable room, and nothing that would ever try again. The suppression has
+  to *remember* what it suppressed.
+- **A record indexed by an untrusted string is never a safe read — and the second lookup in the file
+  is the one that forgets.** `chronicle`'s `named` resolved control labels with `CONTROLS[k]`, so a
+  patch key of `constructor` returned `Object`'s constructor rather than `undefined`, the `?? k`
+  fallback never ran, and the history line read "set the volume and function Object() { [native code]
+  }". `SAY` in the same file uses `Object.hasOwn` at the identical boundary.
+- **A cached failure needs the same reset as a cached error.** `loadGis` cleared its promise cache on
+  `onerror` and not on the load-that-exposed-nothing path, so a script that loaded without defining
+  `google.accounts.id` left a permanent cached `null`: the button said sign-in could not load until a
+  full page reload, through sign-outs and account changes alike. Same one-way latch as the access
+  panel's `busy`, one size smaller.
+- **A defensive branch whose only output is overwritten two lines later protects nothing.** The
+  session's "catch-up for a document this session never had" set `this.error` and returned normally —
+  and `rejoin` then ran `status = 'live'; error = null`, so the session reported live with no
+  document, permanently uneditable, with a green chip and nothing said. The sibling case four lines
+  up throws, precisely so the catch reports it.

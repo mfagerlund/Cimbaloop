@@ -193,6 +193,13 @@ export class CollabSession {
   private waiting: EventEnvelope[] = [];
   private joining = false;
   /**
+   * A reconnection that arrived while a join was still outstanding — see `rejoin`.
+   *
+   * ❗A boolean and not a count: any number of reconnections while one join is in flight need
+   * exactly one join afterwards, against whatever the connection is by then.
+   */
+  private rejoinWanted = false;
+  /**
    * The drag whose command is written but not yet sent — see `DRAG_MS`.
    *
    * ❗**Null the instant it is transmitted**, which is what makes supersession safe: `replica.ts`'s
@@ -456,7 +463,10 @@ export class CollabSession {
     let missed = 0;
     for (let i = 0; i < rounds && missed < 2; i += 1) {
       try {
-        samples.push(await this.transport.sample());
+        // A reply with no usable stamps is dropped rather than averaged: `bestSample` picks the
+        // smallest round trip, and a `NaN` one would win every comparison it is part of.
+        const sample = await this.transport.sample();
+        if (sample !== null) samples.push(sample);
         missed = 0;
       } catch {
         missed += 1;
@@ -473,7 +483,17 @@ export class CollabSession {
   }
 
   private async rejoin(): Promise<void> {
-    if (this.joining) return;
+    // 🛑 **A RECONNECT ARRIVING MID-JOIN IS REMEMBERED, NOT DROPPED.** `joining` correctly stops two
+    // joins overlapping, and it also discarded the *only* notification a reconnection gets. Lose the
+    // socket after `join` was emitted but before its ack, reconnect inside the ten-second join
+    // timeout, and `onOpen` fired into this early return; when the obsolete join finally timed out,
+    // `connected` was already true, so the catch below read it as a refusal and set `failed`. The
+    // result is a healthy socket, a permanently uneditable room, and nothing that will ever try
+    // again short of another disconnect or a reload.
+    if (this.joining) {
+      this.rejoinWanted = true;
+      return;
+    }
     this.joining = true;
     this.status = 'connecting';
     this.announce();
@@ -496,6 +516,13 @@ export class CollabSession {
       this.joining = false;
       this.drain();
       this.announce();
+      // ❗After `announce`, so the state the listeners saw is the one that was true when the old
+      // join ended — and then the queued reconnection runs, from the top, with the confirmed
+      // sequence as it stands now rather than as it stood when the dead socket was opened.
+      if (this.rejoinWanted) {
+        this.rejoinWanted = false;
+        void this.rejoin();
+      }
     }
   }
 
@@ -526,8 +553,14 @@ export class CollabSession {
     if (this.replica === null) {
       // A tail with no replica cannot be applied: there is no base. Only reachable if a caller
       // joined with a non-zero sequence it did not get from a snapshot.
-      this.error = 'the server sent a catch-up for a document this session never had';
-      return;
+      //
+      // ❗**Thrown, and it used to be assigned.** Setting `this.error` and returning normally let
+      // `rejoin` carry straight on to `this.status = 'live'; this.error = null` two lines later —
+      // so the diagnostic was written and erased by the same join, and the session reported `live`
+      // with no document, permanently uneditable (`canEdit` needs a replica), with a green chip and
+      // nothing said. The `actorId` case a few lines up throws for exactly this reason; this one
+      // was the copy that did not.
+      throw new Error('the server sent a catch-up for a document this session never had');
     }
     for (const batch of sync.events) this.absorb(batch);
   }

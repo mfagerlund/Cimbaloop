@@ -76,7 +76,18 @@ const PAGES = new Map<string, Page>([
 ]);
 
 export function parseRoute(pathname: string): Route {
-  const parts = pathname.split('/').filter((p) => p !== '');
+  /**
+   * ❗**Only the leading and trailing slash are dropped, because `filter(p => p !== '')` dropped
+   * every empty segment and that is canonicalisation, not parsing.** `/s//<id>`, `//about` and
+   * `///s///<id>///history` all collapsed onto valid routes. The scoped SPA fallback in
+   * `DEPLOY.md` §4.2 is what makes that matter: `/s/*` reaches the app, so a mangled path was
+   * silently *repaired* into somebody's song instead of 404ing, and two addresses that are not the
+   * same string became the same page. An interior empty segment is a malformed path and gets the
+   * answer every other malformed path gets.
+   */
+  const trimmed = pathname.replace(/^\//, '').replace(/\/$/, '');
+  const parts = trimmed === '' ? [] : trimmed.split('/');
+  if (parts.some((p) => p === '')) return { kind: 'unknown' };
   if (parts.length === 0) return { kind: 'shelf' };
   if (parts.length === 1) {
     const page = PAGES.get(parts[0]!);

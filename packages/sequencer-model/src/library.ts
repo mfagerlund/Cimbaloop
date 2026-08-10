@@ -23,7 +23,7 @@
  *    not weaken because the bytes came from us*. So `read` goes through `readSong`, and there is no
  *    path into this app for a stored song that skips `checkSong`.
  */
-import { type Song, type ProjectId, newId } from './song.ts';
+import { MAX_SONG_NAME, type Song, type ProjectId, newId } from './song.ts';
 import { type ReadResult, readSong, serialiseSong } from './storage.ts';
 
 /** What the library list needs, without reading a whole song to draw a row. */
@@ -100,7 +100,7 @@ export function byRecency(a: SongSummary, b: SongSummary): number {
  * chances to drop one. What must differ is the key the library files it under, and that is all.
  */
 export function duplicateProject(song: Song, at: string, name = `${song.name} copy`): Song {
-  return { ...song, projectId: newId('g'), name: name.slice(0, 60), createdAt: at, updatedAt: at };
+  return { ...song, projectId: newId('g'), name: name.slice(0, MAX_SONG_NAME), createdAt: at, updatedAt: at };
 }
 
 /**
@@ -118,7 +118,7 @@ export function importedProject(song: Song, at: string): Song {
   return { ...song, projectId: newId('g'), updatedAt: at };
 }
 
-export const renameProject = (song: Song, name: string): Song => ({ ...song, name: name.slice(0, 60) });
+export const renameProject = (song: Song, name: string): Song => ({ ...song, name: name.slice(0, MAX_SONG_NAME) });
 
 /**
  * Is this the browser's storage saying *full*?

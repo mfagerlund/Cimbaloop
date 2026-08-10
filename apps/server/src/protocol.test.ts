@@ -12,7 +12,7 @@
  * So this file uses `socketTransport` and `CollabSession` — the code the browser runs — rather than a
  * test double. A harness that reimplemented the client would prove the server talks to the harness.
  */
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -322,6 +322,18 @@ describe('catching up', () => {
     expect(near.kind === 'tail' && near.events.map((e) => e.sequence)).toEqual([3, 4]);
     // Three behind is past the limit, so the whole document is cheaper than the history.
     expect((await probe.join(song.projectId, 1)).kind).toBe('snapshot');
+    // ❗**Ahead of the head is a snapshot**, and it used to be an empty tail. `eventsAfter` returns
+    // nothing for a sequence past the end, and "no events after you" was read as "you are current".
+    // This is the restore drill's shape — the database goes back, the browsers do not — and the tab
+    // that received `{kind:'tail', sequence:4, events:[]}` at base 99 kept its stale replica and
+    // treated every later real event as a duplicate.
+    expect((await probe.join(song.projectId, 99)).kind, 'a client ahead of the server kept its stale replica').toBe(
+      'snapshot',
+    );
+    // The control: at the head exactly, an empty tail is still the right answer.
+    const current = await probe.join(song.projectId, 4);
+    expect(current.kind).toBe('tail');
+    expect(current.kind === 'tail' && current.events).toEqual([]);
     probe.close();
   });
 
@@ -541,3 +553,42 @@ function socketRaw(url: string, actor = newSecret()) {
     close: () => socket.close(),
   };
 }
+
+/**
+ * 🛑 **Socket.IO does not catch what a listener throws, so an unguarded handler is a crash button.**
+ *
+ * Measured this way once already: one unparseable `project_event` row threw out of `join`, and the
+ * relay died — on every join, and again on every restart, taking every other room on the box with
+ * it. `app.ts` had already learned the same lesson on the HTTP side.
+ *
+ * Scanned rather than exercised because the point is *coverage*, and coverage is the one property a
+ * behavioural test cannot demonstrate: passing for the three handlers somebody thought of says
+ * nothing about the fourth. Comment-stripped first — a docblock quoting `socket.on(` is how a scan
+ * in this repo has already read its own explanation and passed.
+ */
+describe('every socket handler is guarded', () => {
+  const io_ts = readFileSync(new URL('./io.ts', import.meta.url), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/^\s*\/\/.*$/gm, ' ');
+
+  test('no listener can throw into the process', () => {
+    const handlers = [...io_ts.matchAll(/socket\.on\(\s*'([a-z]+)'\s*,\s*([A-Za-z]+)/g)].map((m) => ({
+      event: m[1]!,
+      wrappedIn: m[2]!,
+    }));
+
+    // Asserts what it scanned — `guards-and-tests.md`'s first entry. A regex that stopped matching
+    // would otherwise report perfect coverage of nothing.
+    expect(handlers.length, 'the scan found no socket handlers at all').toBeGreaterThanOrEqual(5);
+    for (const e of ['join', 'command', 'time', 'leave', 'disconnect']) {
+      expect(
+        handlers.map((h) => h.event),
+        `the '${e}' handler is no longer registered where this scan looks`,
+      ).toContain(e);
+    }
+
+    // `guarded` wraps the three that acknowledge; `leaving` wraps the two that cannot reply.
+    const bare = handlers.filter((h) => h.wrappedIn !== 'guarded' && h.wrappedIn !== 'leaving');
+    expect(bare, 'a socket handler is registered without a catch — a throw there ends the relay').toEqual([]);
+  });
+});

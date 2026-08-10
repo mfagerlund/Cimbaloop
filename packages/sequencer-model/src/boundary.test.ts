@@ -55,9 +55,33 @@ const MODULES = readdirSync(fileURLToPath(HERE)).filter((f) => /\.m?ts$/.test(f)
  * next apostrophe, reporting a fragment of arithmetic as an import. That is the third time in this
  * repo a preprocessing step has consumed more than it meant to (`css.test.ts`, `vocabulary.test.ts`)
  * and it fails the same way every time: **it does not error, it silently inspects the wrong text.**
+ *
+ * ❗**`from` is not what makes something an import, and requiring it left three doors open.** The
+ * predecessor matched only `… from '…'` in single quotes, so `import '@strudel/core';` —
+ * side-effect, no binding, no `from` — linked the engine and scanned clean, as did
+ * `await import('…')` and any double-quoted specifier. The negative control did not catch it
+ * because the control planted only the one form the scan could see: it proved the scan matches what
+ * it matches. Every form below is now planted.
+ *
+ * `from` is therefore optional, `"` is allowed, and a second pattern picks up call-syntax
+ * `import(…)` which is not statement-anchored. The quote classes stay closed (`[^;'"]`) so the
+ * `v['from']` over-consumption above cannot come back through the widened door.
  */
-const importsOf = (src: string): string[] =>
-  [...src.matchAll(/^\s*(?:import|export)\b[^;]*?\bfrom\s*'([^'\n]+)'/gm)].map((m) => m[1]!);
+const STATEMENT = /^[ \t]*(?:import|export)\b(?:[^;'"]*?\bfrom)?[ \t\n]*['"]([^'"\n]+)['"]/gm;
+/**
+ * ❗**Widened twice, and the second time by a reviewer rather than by me.** The first version of this
+ * pattern required the quote to follow `import(` immediately, so two ordinary spellings walked past
+ * it: `import(/* webpackIgnore: true *␟/ '@strudel/core')`, which is how a bundler directive is
+ * written, and `` import(`@strudel/core`) ``, a no-substitution template literal. Both are valid
+ * dynamic imports and both link the engine. A comment or backtick between the paren and the
+ * specifier is not an exotic case — it is what tooling emits.
+ */
+const CALL = /\bimport[ \t]*\(\s*(?:\/\*[\s\S]*?\*\/\s*)?['"`]([^'"`\n]+)['"`]/g;
+
+const importsOf = (src: string): string[] => [
+  ...[...src.matchAll(STATEMENT)].map((m) => m[1]!),
+  ...[...src.matchAll(CALL)].map((m) => m[1]!),
+];
 
 /**
  * The one dependency the model is allowed: the IR it compiles a song into.
@@ -108,6 +132,7 @@ describe('the edit core does not link the engine', () => {
     // other side. So even the word `from` is concatenated in — anything less and the control is
     // inside the scan it is controlling.
     const F = `fr${'om'}`;
+    const I = `imp${'ort'}`;
     const line = (spec: string): string => `import { x } ${F} '${spec}';`;
     const engine = `@${'strudel'}/core`;
     const escape = `..${'/'}../apps/runtime.ts`;
@@ -116,6 +141,40 @@ describe('the edit core does not link the engine', () => {
     expect(offending([line('@cimbaloop/loopgraph/build'), line('./song.ts'), line('node:crypto')].join('\n'))).toEqual(
       [],
     );
+
+    // ❗**One spelling per way of linking, because the scan used to see exactly one of them.** Each
+    // of these links the engine as hard as the named form; three were invisible. Asserted one at a
+    // time so a failure names the spelling that regressed rather than a diff of five.
+    const spellings: ReadonlyArray<readonly [string, string]> = [
+      ['side-effect', `import '${engine}';`],
+      ['side-effect, double-quoted', `import "${engine}";`],
+      ['named, double-quoted', `import { x } ${F} "${engine}";`],
+      ['namespace', `import * as e ${F} '${engine}';`],
+      ['re-export', `export { x } ${F} '${engine}';`],
+      ['re-export all', `export * ${F} '${engine}';`],
+      // ❗`I` is assembled for the same reason `F` is, and it is not the same reason. The statement
+      // pattern is line-anchored, so a planted `import … from` sitting inside a template literal is
+      // out of its reach; the call pattern cannot be anchored — `import(…)` is an expression — so a
+      // literal `import('@strudel/core')` here IS a match in a scanned file. Written out, this
+      // control fails the suite by planting a violation rather than by detecting one.
+      ['dynamic', `const e = await ${I}('${engine}');`],
+      ['dynamic, double-quoted', `const e = await ${I}("${engine}");`],
+      // The two a reviewer found still walking past the widened pattern — both are what tooling
+      // writes, not exotica.
+      ['dynamic, with a bundler comment', `const e = await ${I}(/${'*'} webpackIgnore ${'*'}/ '${engine}');`],
+      // ❗Dynamic only. A *static* import's specifier must be a string literal — `import x from
+      // \`mod\`` is a SyntaxError, verified with `node --input-type=module` — so demanding the
+      // statement pattern catch a backtick would be demanding it catch code that cannot exist.
+      ['dynamic, template literal', `const e = await ${I}(\`${engine}\`);`],
+      ['type-only', `import type { X } ${F} '${engine}';`],
+      ['multi-line', `import {\n  x,\n  y,\n} ${F} '${engine}';`],
+    ];
+    for (const [how, src] of spellings) {
+      expect(offending(src), `a ${how} import of the engine is invisible to the scan`).toEqual([engine]);
+    }
+
+    // The widened door did not reopen the old one: a quoted key is still not an import.
+    expect(offending(`const v = { a: 1 };\nconst k = v['${F}'];\nexport const n = 'plain';`)).toEqual([]);
   });
 
   test('the package declares only the IR — the statement the scan above is what enforces', () => {

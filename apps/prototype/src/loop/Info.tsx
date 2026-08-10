@@ -15,6 +15,7 @@
  */
 import { type JSX, type ReactNode, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { enterModal } from './modality.ts';
 
 export function Modal({
   title,
@@ -41,24 +42,36 @@ export function Modal({
   children: ReactNode;
 }): JSX.Element {
   const asPage = page === true;
+  /**
+   * 🛑 **Registering as open is what suppresses the listeners underneath — not `stopPropagation`.**
+   *
+   * This used to be a capture-phase listener on `window` that stopped propagation on *every* key,
+   * so that `Grid`'s digit painting and `Popover`'s Escape could not act on a key typed into a panel
+   * on top of them. Window is the first node in the capture path, so it also suppressed dispatch to
+   * `document.body`, to the React root container where React attaches all of its listeners, and to
+   * the focused input itself: **every React `onKeyDown` in the app was dead while a modal was open,
+   * including the ones inside the modal.** On the shelf that meant Enter never committed a name and
+   * Escape discarded the draft and closed the whole list. Measured in a real browser, not reasoned
+   * about — `scripts/smoke.mjs`, which now asserts both.
+   *
+   * `modality.ts` states the relationship instead. See its docblock for why the counter, and why
+   * this listener is bubble-phase.
+   */
+  useEffect(() => enterModal(), []);
   useEffect(() => {
     /**
-     * ❗**Capture phase, and it swallows every key, not just Escape.**
-     *
-     * Two window-level `keydown` listeners are already up: `Grid`'s, which paints the hovered cell
-     * on <kbd>1</kbd>–<kbd>9</kbd> and ties it on <kbd>T</kbd>, and `Popover`'s, which closes the
-     * panel on Escape. Both are bubble-phase on `window`, so stopping propagation from a
-     * capture-phase listener on that same node means the event never reaches either: Escape closes
-     * the modal alone rather than the modal *and* the popover underneath it, and a digit typed while
-     * reading cannot quietly edit the loop behind. `stopPropagation` blocks JS listeners and not the
-     * browser, so Tab still moves focus.
+     * ❗**Bubble phase, and that is the whole point.** React's listeners live on the root container,
+     * which is below `window` — so a child that wants Escape for itself (the shelf's naming field,
+     * a rename) calls `stopPropagation()` in its own `onKeyDown` and this never runs. Under
+     * capture-on-window no child could ever get in first, which is why the rename field's handler
+     * carried a comment explaining that it exists *because* the modal swallows keys, while being
+     * unable to fire.
      */
     const onKey = (e: KeyboardEvent) => {
-      e.stopPropagation();
       if (e.key === 'Escape') onClose();
     };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
   /**

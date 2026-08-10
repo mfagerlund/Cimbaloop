@@ -275,8 +275,23 @@ export class Room {
    * empty while the project has a full history, so a client asking for everything after sequence 40
    * would be told there is nothing and would sit for ever one batch behind.
    */
-  eventsAfter(sequence: number): EventEnvelope[] {
-    return this.db.eventsAfter(this.projectId, sequence).map(toEnvelope);
+  /**
+   * ❗**`null` means "these rows will not parse", and the caller must send a snapshot instead.**
+   * `toEnvelope` calls `JSON.parse` on a column, and a column is disk — the same untrusted source
+   * `materialise`'s replay is guarded against. It was guarded there and not here, so one bad row
+   * threw straight out of the `join` handler, which Socket.IO does not catch: `uncaughtException`,
+   * process gone, every *other* room on the relay with it, and again on the next start.
+   *
+   * Not `[]`, and not the parseable rows filtered out of it. An empty or gappy tail is a lie the
+   * client cannot detect — it would apply a non-contiguous batch and diverge silently, which is the
+   * failure this whole file is arranged to prevent. A snapshot is always correct and merely bigger.
+   */
+  eventsAfter(sequence: number): EventEnvelope[] | null {
+    try {
+      return this.db.eventsAfter(this.projectId, sequence).map(toEnvelope);
+    } catch {
+      return null;
+    }
   }
 }
 
@@ -315,6 +330,19 @@ export function materialise(db: Db, projectId: ProjectId): Materialised {
   // bytes came from us — they were written by an older build, or by a hand with a sqlite3 shell.
   const found = readSong(head.document);
   if (!found.ok) return { ok: false, reason: 'unreadable', detail: found.error };
+  /**
+   * 🛑 **The document must say it is the project it was filed under.** `readSong` validates the
+   * shape and cannot know which row it came from — and it *remints* a `projectId` that fails the
+   * grammar, so a head for A holding a song that claims to be B was returned as B while the room,
+   * every event row and every access row stayed keyed under A. A join to `/s/A` would then receive
+   * and edit a document claiming to be B, with routing and authorisation attached to the other id.
+   *
+   * The client has the identical check in `idb.ts` for the identical reason: a store key and a
+   * document identity are two facts, and nothing had ever required them to be one.
+   */
+  if (found.song.projectId !== projectId) {
+    return { ok: false, reason: 'unreadable', detail: `the stored document says it is ${found.song.projectId}` };
+  }
 
   // ❗**The head is a checkpoint, not the present.** Everything committed after it is in the tail,
   // and replaying it here is what lets `Room.execute` skip the head write. Normally this is a
@@ -326,6 +354,32 @@ export function materialise(db: Db, projectId: ProjectId): Materialised {
   // room is refused for a reason nobody can read and the project is unopenable rather than
   // reported. `unreadable` is already the answer for a head that will not parse; a tail that will
   // not parse is the same answer.
+  /**
+   * 🛑 **THE TAIL MUST BE CONTIGUOUS, OR IT IS NOT A HISTORY.**
+   *
+   * The replay validated the JSON, the evolved song and the final sequence's shape, and never that
+   * each row follows the one before it. So a log missing sequence 1 — an older build, a partial
+   * restore, a `sqlite3` shell, a `DELETE` that took one row — was promoted to a plausible
+   * authoritative state at sequence 2: the missing edit is silently *gone*, the document looks
+   * whole, and the room carries on issuing 3, 4, 5 as though it had been applied. The rest of this
+   * function is careful about exactly that class ("checked, not trusted"), and the gap between two
+   * rows was the one thing it took on faith.
+   *
+   * ❗Refusing is the right answer rather than replaying what is there: the project is reported
+   * `unreadable`, which is a sentence somebody can act on, instead of a document that is quietly
+   * missing an edit nobody will ever know to look for.
+   */
+  let want = head.sequence + 1;
+  for (const row of ahead) {
+    if (row.sequence !== want) {
+      return {
+        ok: false,
+        reason: 'unreadable',
+        detail: `the log jumps from ${want - 1} to ${row.sequence}`,
+      };
+    }
+    want += 1;
+  }
   try {
     for (const row of ahead) song = evolve(song, JSON.parse(row.events) as SongEvent[]);
   } catch (e) {
@@ -376,14 +430,26 @@ export class Rooms {
     const current = materialise(this.db, projectId);
     if (!current.ok) return current;
 
-    const room = new Room(
-      projectId,
-      this.db,
-      current.song,
-      current.sequence,
-      this.db.recentEvents(projectId, RELEARN),
-      { sequence: current.head.sequence, touched: current.touched },
-    );
+    // ❗**`materialise` guarded its replay and this did not, though both read the same column off
+    // the same disk.** `recentEvents` hands the last `RELEARN` rows — the ones at or *below* the
+    // checkpoint, which `materialise` never touches — to `toEnvelope`, which parses them unguarded.
+    // One row written by an older build or a `sqlite3` shell therefore threw out of the constructor,
+    // through `open`, and out of a socket handler that has no catch: the relay died on every join
+    // and died again on every restart. `unreadable` is already the answer for a head that will not
+    // parse, and this is the same answer for the answered-command log.
+    let room: Room;
+    try {
+      room = new Room(
+        projectId,
+        this.db,
+        current.song,
+        current.sequence,
+        this.db.recentEvents(projectId, RELEARN),
+        { sequence: current.head.sequence, touched: current.touched },
+      );
+    } catch (e) {
+      return { ok: false, reason: 'unreadable', detail: `reading the answered commands: ${(e as Error).message}` };
+    }
     this.live.set(projectId, room);
     this.idleSince.delete(projectId);
     return { ok: true, room };

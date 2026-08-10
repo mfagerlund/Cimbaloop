@@ -76,18 +76,55 @@ export function sqliteStore(db: Db, rooms: Rooms): ServerStore {
 
   const put = (song: Song, at: string): Outcome<Song> => {
     try {
-      const stored = stamp(song, at);
-      const document = serialiseSong(stored, at);
-      db.putHead({
-        projectId: stored.projectId,
-        schemaVersion: stored.schemaVersion,
-        name: stored.name,
-        createdAt: stored.createdAt,
-        updatedAt: stored.updatedAt,
-        bytes: document.length,
-        document,
+      return db.transact(() => {
+        /**
+         * 🛑 **A WHOLE-DOCUMENT WRITE HAS TO RETIRE THE TAIL IT SUPERSEDES.**
+         *
+         * `putHead` without a `sequence` keeps the head's existing one — correct for a checkpoint,
+         * wrong for a replacement. The head is a checkpoint and `materialise` replays every event
+         * *after* it, so writing a new document at a stale head sequence left the old tail sitting
+         * in front of it: the write returned the new name, and the very next read replayed the old
+         * `song.update` on top and returned the previous one. The write had succeeded and been
+         * undone, with nothing anywhere reporting a conflict. It is the ordinary state after a
+         * crash — a head at 0 and an uncheckpointed event at 1 — not an exotic one.
+         *
+         * ❗**Advanced, not deleted.** The events stay: they are the durable record and the history
+         * panel reads them. What changes is that they are now *behind* the checkpoint, which is
+         * exactly what "this document already includes them" means. The alternative, deleting the
+         * rows, throws away the only evidence of what happened for the sake of the same effect.
+         *
+         * ❗Inside `transact`, and the read of the tail is inside it too: the sequence written must
+         * be the one that was true when it was read. Nothing else may write here concurrently — a
+         * project with a live room refuses this path entirely — but a bound that holds because of
+         * something a caller does elsewhere is a bound that is only stated.
+         */
+        const existing = db.head(song.projectId);
+        /**
+         * 🛑 **`createdAt` is frozen, and preserving the *column* was not preserving the field.**
+         * The upsert deliberately omits `created_at` from its update list, so a second whole-write
+         * cannot move it — but it stores `excluded.document` unchanged, and that document carries
+         * whatever `createdAt` the caller sent. The server then had two authoritative answers for
+         * when a project was made, chosen by which read path you used: `list()` off the column,
+         * `read()` out of the document. Frozen means frozen in both, so the stored row's value wins
+         * over the request's for a project that already exists.
+         */
+        const born = existing === null ? song.createdAt : existing.createdAt;
+        const stored = stamp({ ...song, createdAt: born }, at);
+        const document = serialiseSong(stored, at);
+        const ahead = existing === null ? [] : db.eventsAfter(stored.projectId, existing.sequence);
+        const last = ahead.length === 0 ? null : ahead[ahead.length - 1]!;
+        db.putHead({
+          projectId: stored.projectId,
+          schemaVersion: stored.schemaVersion,
+          name: stored.name,
+          createdAt: stored.createdAt,
+          updatedAt: stored.updatedAt,
+          bytes: document.length,
+          document,
+          ...(last === null ? {} : { sequence: last.sequence }),
+        });
+        return { ok: true, value: stored };
       });
-      return { ok: true, value: stored };
     } catch (e) {
       return fail(e);
     }

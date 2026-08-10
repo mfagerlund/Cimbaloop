@@ -34,6 +34,7 @@ import {
   starterSong,
 } from '@cimbaloop/sequencer-model/song';
 import { MAX_LENGTH } from '@cimbaloop/sequencer-model/model';
+import { readSong, serialiseSong } from '@cimbaloop/sequencer-model/storage';
 import { PRESETS } from './presets.ts';
 
 /** Two sections, four tracks, two occurrences — enough for every command to have something to hit. */
@@ -485,7 +486,6 @@ describe('rejections are values with stable reasons', () => {
           'a sweep shape that is not a signal',
           { kind: 'track.update', trackId: drum, patch: { lpf: { shape: 'evil' as never, from: 300, to: 3000, slow: 4 } } },
         ],
-        ['slow 0', { kind: 'row.update', sectionId: sectionA, trackId: melody, patch: { slow: 0 } }],
         ['cps 0', { kind: 'song.update', patch: { cps: 0 } }],
         ['cps negative', { kind: 'song.update', patch: { cps: -1 } }],
         ['a tonic that is not a note', { kind: 'song.update', patch: { key: { tonic: 'ZZ', mode: 'minor' } as never } }],
@@ -496,6 +496,36 @@ describe('rejections are values with stable reasons', () => {
         expect(d.ok, `${label} was accepted`).toBe(false);
         if (!d.ok) expect(d.reason).toBe('invalid_result');
       }
+    });
+
+    /**
+     * ❗**`slow: 0` moved out of the list above, and the move is the finding.** It used to be
+     * refused as `invalid_result` — the value reached the row, `checkSong` saw a `slow` of 0 and
+     * said the document would not build. It is now **clamped to 1** by `CONTROL_RANGE` at the
+     * command boundary, like every other numeric control, so what arrives is already legal.
+     *
+     * That is the same change that closed the real defect beside it: `checkSong` tolerates a value
+     * outside its preferred range and `storage.ts` clamps one, so an accepted `{octave: 99}` passed
+     * every check and then silently became 8 on the next reload. One table now answers for both
+     * sides, and the price is that a few payloads which used to be refused are corrected instead.
+     * The property being defended is unchanged — **the result is playable** — and it is stated here
+     * rather than left as a reason string that quietly changed meaning.
+     */
+    test('an out-of-range control is clamped at the door, not refused and not stored', () => {
+      const { song, drum, melody, sectionA } = fixture();
+      const slowed = run(song, { kind: 'row.update', sectionId: sectionA, trackId: melody, patch: { slow: 0 } }, 's1');
+      // Nothing to change: the row's `slow` is already the floor, so the clamp makes it a no-op.
+      expect(slowed.ok ? 'accepted' : slowed.reason).toBe('no_effect');
+
+      // And where the clamp *does* change something, the result is the clamped value — checked
+      // through the round trip, which is the property that was broken.
+      const loud = run(song, { kind: 'track.update', trackId: drum, patch: { gain: -3 } }, 's1');
+      expect(loud.ok, 'a clamped gain is accepted').toBe(true);
+      const after = loud.ok ? evolve(song, loud.events) : song;
+      expect(after.tracks.find((t) => t.id === drum)?.gain).toBe(0);
+      const back = readSong(serialiseSong(after, '2026-08-09T00:00:00.000Z'));
+      expect(back.ok).toBe(true);
+      if (back.ok) expect(back.song.tracks.find((t) => t.id === drum)?.gain).toBe(0);
     });
 
     test('but a value that merely sounds wrong is still allowed through', () => {

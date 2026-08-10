@@ -343,9 +343,18 @@ export function httpStore(opts: HttpStoreOptions): ProjectStore {
         // ❗**Through `readSong`, exactly as a file goes.** §10: the trust boundary does not weaken
         // because the bytes came from us. This is the only door.
         const found = readSong(JSON.stringify(body.song));
-        return found.ok
-          ? { ok: true, value: found.song }
-          : { ok: false, fault: 'failed', error: found.error };
+        if (!found.ok) return { ok: false, fault: 'failed', error: found.error };
+        // 🛑 **A DOCUMENT MUST BE THE PROJECT IT WAS ASKED FOR.** `readSong` validates a song in
+        // isolation and cannot know which key fetched it, so a response carrying B under a request
+        // for A came back as a successful read of A: the route then draws B at `/s/A`, and every
+        // autosave from then on files B's document under A's id. The IndexedDB adapter and the
+        // server's `materialise` both compare this already — this was the third door and the only
+        // one that did not, which is the shape a rule takes when it is applied per site rather
+        // than per boundary.
+        if (found.song.projectId !== projectId) {
+          return { ok: false, fault: 'failed', error: `the server answered for ${found.song.projectId}, not ${projectId}` };
+        }
+        return { ok: true, value: found.song };
       } catch (e) {
         return unreachable(e);
       }
@@ -366,9 +375,12 @@ export function httpStore(opts: HttpStoreOptions): ProjectStore {
         if (!res.ok) return failed(res);
         const body = (await res.json()) as { song?: unknown };
         const found = readSong(JSON.stringify(body.song));
-        return found.ok
-          ? { ok: true, value: found.song }
-          : { ok: false, fault: 'failed', error: found.error };
+        if (!found.ok) return { ok: false, fault: 'failed', error: found.error };
+        // And the same on the way back from a write: what came back must be the song we sent.
+        if (found.song.projectId !== song.projectId) {
+          return { ok: false, fault: 'failed', error: `the server stored ${found.song.projectId}, not ${song.projectId}` };
+        }
+        return { ok: true, value: found.song };
       } catch (e) {
         return unreachable(e);
       }

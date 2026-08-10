@@ -1364,13 +1364,25 @@ const mapRow = (loop: Loop, id: string, f: (r: Row) => Row): Loop => {
   return rows.every((r, i) => r === loop.rows[i]) ? loop : { ...loop, rows };
 };
 
-/** Every cell edit goes through here, and every cell edit drops the euclid **spelling** with it. */
+/**
+ * Every cell edit goes through here, and every cell edit drops the euclid **spelling** with it.
+ *
+ * ❗**An index that names no cell is not an edit, and it used to drop the spelling anyway.** `step`
+ * arrives off the wire, so `cell.paint {step: NaN}` — or a JSON body simply omitting `step` — matched
+ * nothing, changed no cell, and still returned a row with `euclid: null`. The eight onsets were
+ * byte-for-byte identical and the player's `(3,8)` chip was gone: an invalid target silently
+ * destroying the one thing it could still reach. Dropping the spelling is a *consequence* of a cell
+ * changing, so it has to be conditional on a cell changing.
+ */
 const mapCell = (loop: Loop, id: string, index: number, f: (c: Cell) => Cell): Loop =>
-  mapRow(loop, id, (r) => ({
-    ...r,
-    euclid: null,
-    cells: r.cells.map((c, i) => (i === index ? f(c) : c)),
-  }));
+  mapRow(loop, id, (r) => {
+    if (!Number.isInteger(index) || index < 0 || index >= r.cells.length) return r;
+    return {
+      ...r,
+      euclid: null,
+      cells: r.cells.map((c, i) => (i === index ? f(c) : c)),
+    };
+  });
 
 /**
  * Set or clear a step.
@@ -1485,16 +1497,49 @@ export function chordDegrees(degs: readonly number[], edit: ChordEdit): number[]
   if (degs.length === 0) return null;
   const low = degs[0]!;
   const high = degs[degs.length - 1]!;
-  const want =
-    edit.kind === 'stack'
-      ? Array.from({ length: Math.max(1, edit.notes) }, (_, i) => low + 2 * i)
-      : edit.kind === 'add'
-        ? [...degs, high + 2]
-        : edit.kind === 'unstack'
-          ? [low]
-          : edit.dir > 0
-            ? [...degs.slice(1), low + 7]
-            : [high - 7, ...degs.slice(0, -1)];
+  // ❗**`Math.max(1, NaN)` is `NaN`, and `Array.from({length: NaN})` is `[]`.** `notes` comes off the
+  // wire, so `cell.chord {edit:{kind:'stack'}}` with the field omitted produced an *empty* chord —
+  // accepted, and read by everything downstream as the tonic, so a five-note step silently became a
+  // different note. The `NaN`-survives-a-clamp family again, on the command union nobody swept:
+  // `PartCommand`, which the "every numeric field" test did not reach.
+  //
+  // 🛑 **AND THE UPPER BOUND HAS TO BE HERE, NOT AT THE RANGE CHECK TWELVE LINES DOWN.** `notes:
+  // 1e9` is an integer and is ≥ 1, so it passed this guard and reached `Array.from({length:
+  // 1e9})` — a billion-element allocation performed *in order to* be told, on the next line, that
+  // the chord is out of range. Measured at ~330 ms per million elements: `1e8` blocks the
+  // single-threaded authority for half a minute and `1e9` exhausts the heap, which `decide`'s try
+  // cannot catch because a V8 OOM aborts the process rather than throwing. Exactly the trap the
+  // `euclidOnsets` precheck in `checkSong` was written for, one layer earlier — in a *verb*, which
+  // runs inside `decide` before `checkSong` ever sees the result.
+  //
+  // ❗**The bound is derived, not invented.** A stack of `n` reaches `low + 2(n − 1)`, and a chord
+  // above `MAX_DEGREE` is declined anyway — so this is the same rule as the range check below,
+  // asked before the work instead of after it. No new constant, and no new policy to keep in step.
+  if (
+    edit.kind === 'stack' &&
+    (!Number.isInteger(edit.notes) || edit.notes < 1 || low + 2 * (edit.notes - 1) > MAX_DEGREE)
+  ) {
+    return null;
+  }
+  // 🛑 **THE FALL-THROUGH WAS AN INVERSION, SO EVERY UNKNOWN EDIT WAS ONE — DOWNWARDS.** The chain
+  // below used to end `: edit.dir > 0 ? … : …`, and `edit.kind` is a TypeScript assumption that does
+  // not survive the wire. `cell.chord` with `edit: {kind: 'bogus'}` therefore took the last arm,
+  // read a missing `dir` as not-greater-than-zero, and moved the note from 0 to −7 — an accepted
+  // command producing valid music nobody asked for, which is precisely the shape `checkSong` cannot
+  // see. A nominal `invert` with no `dir`, or `dir: 'up'`, did the same. Exhaustiveness is checked
+  // here rather than assumed, and `dir` has to be a number before it can mean a direction.
+  let want: number[];
+  if (edit.kind === 'stack') want = Array.from({ length: Math.max(1, edit.notes) }, (_, i) => low + 2 * i);
+  else if (edit.kind === 'add') want = [...degs, high + 2];
+  else if (edit.kind === 'unstack') want = [low];
+  else if (edit.kind === 'invert') {
+    // ❗Read as `unknown` on purpose: the declared type is `1 | -1` and TypeScript is right that the
+    // comparison is redundant *in the type* — which is exactly the assumption that does not survive
+    // the wire, and the reason this whole branch exists.
+    const dir = edit.dir as unknown;
+    if (typeof dir !== 'number' || !Number.isFinite(dir) || dir === 0) return null;
+    want = dir > 0 ? [...degs.slice(1), low + 7] : [high - 7, ...degs.slice(0, -1)];
+  } else return null;
 
   const kept = [...new Set(want)].sort((a, b) => a - b);
   if (kept.some((d) => d < MIN_DEGREE || d > MAX_DEGREE)) return null;
@@ -1867,4 +1912,56 @@ export function clearRow(loop: Loop, id: string): Loop {
     euclid: null,
     cells: r.cells.map(() => cell()),
   }));
+}
+
+/**
+ * What a numeric control may be — **the one table the command path and the store both read.**
+ *
+ * 🛑 **TWO RANGES FOR ONE FIELD MEANS THE STORE'S WINS, SILENTLY, ON THE NEXT RELOAD.** `checkSong`
+ * deliberately tolerates a value outside its preferred range (a forged or legacy document is not
+ * something to lock a room out over), and `storage.ts` deliberately clamps one (`shapeTrack` reads
+ * `octave` as `int(v, 3, 0, 8)`). Between those two reasonable decisions sat an unreasonable
+ * consequence: `track.update {octave: 99}` was an *accepted command*, `checkSong` reported no
+ * problem, and the very next checkpoint or restart quietly made it 8. The music changed with no
+ * edit and no event — and `gain: -3` and `speed: 50` did the same.
+ *
+ * The resolution keeps both intents and removes the gap: **a command clamps to what the store can
+ * hold**, so nothing reachable ever changes on reload, while `checkSong` goes on tolerating what it
+ * finds in a document it did not produce. `storage.test.ts`'s round-trip case walks this table, so
+ * a range that drifts from `shapeTrack`/`shapeCell` fails by field name rather than by silence.
+ *
+ * ❗Fields absent from this table are not numbers, or are numbers with their own verb and their own
+ * clamp (`row.length`, `section.bars`, `cps`). Absence is not "unbounded" — it is "bounded
+ * elsewhere", and the test asserts that too.
+ */
+export const CONTROL_RANGE: Readonly<Record<string, { lo: number; hi: number; int?: true }>> = {
+  gain: { lo: 0, hi: 2 },
+  speed: { lo: 0.05, hi: 8 },
+  room: { lo: 0, hi: 1 },
+  delay: { lo: 0, hi: 1 },
+  octave: { lo: 0, hi: 8, int: true },
+  // ❗`MAX_ORBIT` and `MAX_SLOW` live in `song.ts`, which imports *this* file — so they are spelled
+  // here and `storage.test.ts` asserts the two agree. A literal with a test on it is a smaller
+  // wrong than a circular import.
+  orbit: { lo: 1, hi: 64, int: true },
+  variant: { lo: 0, hi: 999, int: true },
+  resonance: { lo: 0, hi: RESONANCE_MAX },
+  lpenv: { lo: -LPENV_RANGE, hi: LPENV_RANGE },
+  lpattack: { lo: 0, hi: LPATTACK_MAX },
+  nudge: { lo: 0, hi: 23, int: true },
+  slow: { lo: 1, hi: 64, int: true },
+};
+
+/**
+ * A control's value as the store would hold it, or `undefined` when it is not a usable number.
+ *
+ * ❗`undefined` rather than a fallback: a patch that names a field with a value this vocabulary
+ * cannot express should leave the field alone, not overwrite it with a default nobody asked for.
+ */
+export function clampControl(key: string, v: unknown): number | undefined {
+  const range = Object.hasOwn(CONTROL_RANGE, key) ? CONTROL_RANGE[key] : undefined;
+  if (range === undefined) return undefined;
+  if (typeof v !== 'number' || !Number.isFinite(v)) return undefined;
+  const held = Math.min(range.hi, Math.max(range.lo, v));
+  return range.int === true ? Math.round(held) : held;
 }
