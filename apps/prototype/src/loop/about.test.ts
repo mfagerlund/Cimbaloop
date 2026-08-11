@@ -23,7 +23,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
-import { About, BUILD, WhereWorkLives, whereTheseAre } from './About.tsx';
+import { About, BUILD, BUILT_AT, WhereWorkLives, whereTheseAre } from './About.tsx';
 
 const read = (file: string): string => readFileSync(fileURLToPath(new URL(file, import.meta.url)), 'utf8');
 
@@ -117,6 +117,34 @@ describe('the about page answers what it exists to answer', () => {
     // which is also the check that the `typeof` guard in `About.tsx` works outside Vite.
     expect(BUILD).toBe('dev');
     expect(said).toContain('dev');
+  });
+
+  /**
+   * 🛑 **A version nobody can see is a version that does not exist.** On 2026-08-11 the question
+   * "is the fix deployed" took an HTTP `Last-Modified` header and a string search through a minified
+   * bundle to answer, because the only place the build was written down was inside a modal two
+   * clicks away — and the answer was no: production had been eight commits behind for two days.
+   *
+   * So the stamp lives in the **shared frame**, which is the only place that puts it on every page
+   * at once. Asserted on the source rather than rendered: `Chrome.tsx` cannot be mounted here (no
+   * DOM), and what matters is *where the identifier is used*, which is a fact about the file.
+   */
+  test('the build is on every page, not only this one', () => {
+    const chrome = read('./Chrome.tsx');
+    expect(chrome, 'Chrome.tsx does not import the build id').toMatch(
+      /import \{[^}]*\bBUILD\b[^}]*\} from '\.\/About\.tsx'/,
+    );
+    expect(chrome, 'the build id is imported but never rendered').toMatch(/\{BUILD\}/);
+    // ❗The control: this scan is only worth anything if it is reading the frame every page shares.
+    // A `Chrome.tsx` that had stopped rendering the header would pass both checks above.
+    expect(chrome, 'this scan is not looking at the shared header').toContain('<header className="top__bar">');
+  });
+
+  test('and the day it was built, which is the other half of the question', () => {
+    // Same fallback rule as `BUILD` — under vitest nothing defines it. Kept apart from the commit
+    // count on purpose: "old because nothing changed" and "old because nobody deployed" are
+    // different answers, and one string cannot give both.
+    expect(BUILT_AT).toBe('dev');
   });
 
   test('the about page renders in both configurations', () => {

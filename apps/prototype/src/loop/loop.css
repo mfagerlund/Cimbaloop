@@ -189,6 +189,22 @@ button {
   padding-bottom: 1px;
 }
 
+/* ❗Quieter than the links beside it on purpose — it is a label you go looking for, never something
+   you are meant to notice while doing anything else. `cursor: default` because it is not a link and
+   a text caret over it would suggest it is selectable prose. */
+.top__build {
+  color: var(--ink-faint);
+  opacity: 0.45;
+  font-size: 0.75em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.top__build:hover {
+  opacity: 0.9;
+}
+
 .top__link:hover {
   color: var(--ink);
   border-bottom-color: var(--line-strong);

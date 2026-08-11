@@ -23,18 +23,41 @@ const here = dirname(fileURLToPath(import.meta.url));
  * build over a version string is not.
  */
 function buildId(): string {
-  try {
-    const sha = execFileSync('git', ['rev-parse', '--short', 'HEAD'], {
+  const git = (...args: string[]): string =>
+    execFileSync('git', args, {
       cwd: here,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
     }).trim();
-    // ❗The date is the *build's*, not the commit's. A stale bundle served from a cache is exactly
-    // the case this string exists to identify, and only the build time distinguishes it.
-    return `${sha} · ${new Date().toISOString().slice(0, 10)}`;
+  try {
+    /**
+     * ❗**A count of commits, because a version number has to *order*.** A sha identifies a build and
+     * says nothing about which of two builds is newer, which is the question actually being asked
+     * when somebody reads a version off a page — and the question that cost this project a day when
+     * the deployed bundle turned out to predate a fix nobody could tell was missing. `rev-list
+     * --count` is monotonic on a branch that only moves forward, which `main` does here.
+     *
+     * ❗**Not a semver, deliberately.** `0.0.0` from `package.json` never changes, so it would look
+     * like a version and identify nothing; a hand-maintained one is a number somebody has to
+     * remember to bump, and a version that has to be remembered is a version that is wrong.
+     */
+    return `v${git('rev-list', '--count', 'HEAD')} · ${git('rev-parse', '--short', 'HEAD')}`;
   } catch {
     return 'dev';
   }
+}
+
+/**
+ * When this bundle was built, as a date.
+ *
+ * ❗**The build's date, not the commit's, and they are not the same fact.** A stale bundle served
+ * from a cache — or a box that was never redeployed — is exactly the case this exists to identify,
+ * and only the build time distinguishes "old code because nothing changed" from "old code because
+ * nobody deployed". Measured on 2026-08-11: `cimbaloop.com` was serving a bundle from two days and
+ * eight commits earlier, and the only reason anybody found out was an HTTP `Last-Modified` header.
+ */
+function builtAt(): string {
+  return new Date().toISOString().slice(0, 10);
 }
 
 /**
@@ -45,6 +68,28 @@ function buildId(): string {
  * test runner resolve byte-identical files; a prototype that runs against a different build than
  * the tests is not evidence.
  */
+/**
+ * 🛑 **Assigned onto `process.env`, and `define` is the wrong tool here — both halves were measured
+ * on 2026-08-11 rather than reasoned about.**
+ *
+ * A bare global (`define: { __CIMBALOOP_BUILD__: … }`) is substituted in a **build** and left alone
+ * in **dev**, so the served module still contained the identifier, the `typeof` fallback fired, and
+ * the dev page read `dev`. That is exactly the wrong way round for a version stamp: invisible where
+ * you are iterating, present only where you cannot check it without deploying.
+ *
+ * Defining the member expression instead (`'import.meta.env.VITE_…'`) inverts the failure — dev
+ * substitutes and the **build does not**, because Vite replaces `import.meta.env` *wholesale* with
+ * an object literal built from the `VITE_`-prefixed environment (`DEPLOY.md` §9.1 measures this for
+ * the perimeter token), and that replacement does not consult `define`.
+ *
+ * So the value has to arrive the way every other `VITE_` value does: as an environment variable, set
+ * before the config is returned. This is the only form that is true in both modes, which is the
+ * whole requirement — a version number you cannot verify locally is a version number you find out
+ * is wrong from production.
+ */
+process.env['VITE_CIMBALOOP_BUILD'] = buildId();
+process.env['VITE_CIMBALOOP_BUILT_AT'] = builtAt();
+
 export default defineConfig({
   // fileURLToPath, not `new URL(...).pathname` — on Windows the latter yields "/C:/…" and rollup
   // cannot resolve the entry.
@@ -56,7 +101,6 @@ export default defineConfig({
   // ❗`JSON.stringify`, because `define` performs a **textual** substitution — a bare string would be
   // spliced in as an identifier and fail to parse. `About.tsx` declares it and still guards with a
   // `typeof` check, so the module also loads under vitest, where nothing defines it.
-  define: { __CIMBALOOP_BUILD__: JSON.stringify(buildId()) },
   /**
    * ❗**Every page is a build input, not just `index.html`.** `npm run check` ends with `vite build`
    * because the CSS guards read the stylesheet as *text* — 891 tests passed once with the stylesheet

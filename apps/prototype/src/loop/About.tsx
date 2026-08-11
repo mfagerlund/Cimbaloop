@@ -34,8 +34,33 @@ import type { JSX } from 'react';
  * remembered is a version that is wrong. `0.0.0` from `package.json` would be worse than nothing —
  * it never changes, so it would look like a build identifier and identify nothing.
  */
-declare const __CIMBALOOP_BUILD__: string;
-export const BUILD: string = typeof __CIMBALOOP_BUILD__ === 'string' ? __CIMBALOOP_BUILD__ : 'dev';
+/**
+ * ❗**Read through a `try` and an optional chain, the same shape `config.ts` uses.** `import.meta` is
+ * a syntax error outside a module and `import.meta.env` is simply absent under vitest, so the
+ * fallback is what every test sees — which is also the check that the guard works.
+ *
+ * ❗**The keys are written out rather than reached through a variable**, because `define` is a
+ * textual substitution: `env[name]` is never replaced, and the value would be `undefined` in the one
+ * place it is supposed to exist.
+ */
+function stamped(which: 'build' | 'builtAt'): string {
+  try {
+    const v =
+      which === 'build'
+        ? (import.meta.env?.VITE_CIMBALOOP_BUILD as string | undefined)
+        : (import.meta.env?.VITE_CIMBALOOP_BUILT_AT as string | undefined);
+    return typeof v === 'string' && v !== '' ? v : 'dev';
+  } catch {
+    return 'dev';
+  }
+}
+
+export const BUILD: string = stamped('build');
+/**
+ * The day this bundle was built — a different fact from the commit it was built at, and the one
+ * that answers "is what I am looking at what we last shipped".
+ */
+export const BUILT_AT: string = stamped('builtAt');
 
 /**
  * Where a person's songs actually are, said truthfully for the configuration they are in.

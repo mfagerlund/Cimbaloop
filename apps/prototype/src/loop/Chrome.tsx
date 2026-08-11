@@ -30,6 +30,7 @@ import type { ServerConfig } from './config.ts';
 import { type Route } from './route.ts';
 import { Link } from './Link.tsx';
 import { SignIn } from './SignIn.tsx';
+import { BUILD, BUILT_AT } from './About.tsx';
 
 /** Home is the collection. `route.ts` says why there is no "the editor with nothing open". */
 export const HOME: Route = { kind: 'shelf' };
@@ -136,6 +137,19 @@ export function Page({
           <a className="top__link" href="/privacy" target="_blank" rel="noopener">
             privacy
           </a>
+          {/* ❗**Which build you are looking at, said on every page rather than only in `about`.**
+              Asked for after two hours went into a question a visible version answers instantly:
+              production was serving a bundle eight commits old, the fix for a defect *was* in the
+              repo, and nothing on the page could tell you which of those you had open. `v<n>` counts
+              commits, so it orders — a sha identifies a build and cannot say which of two is newer.
+
+              ❗Not a `Link`, not focusable, `aria-hidden`: it is a label, and putting it in the tab
+              order would make every keyboard user walk past it to reach the page. The date lives in
+              the `title` because the *number* is the thing you compare and the day is the thing you
+              want when the number surprises you. */}
+          <span className="top__build" aria-hidden="true" title={`built ${BUILT_AT}`}>
+            {BUILD}
+          </span>
         </nav>
       </header>
 

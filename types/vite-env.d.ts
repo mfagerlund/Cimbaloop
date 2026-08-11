@@ -12,6 +12,14 @@
 interface ImportMetaEnv {
   readonly VITE_CIMBALOOP_SERVER?: string;
   readonly VITE_CIMBALOOP_TOKEN?: string;
+  /**
+   * The build stamp — `About.tsx`. ❗**Not set by hand and not in any `.env` file**: `vite.config.ts`
+   * assigns both onto `process.env` from git before the config is returned, which is how a
+   * `VITE_`-prefixed value reaches `import.meta.env` in dev *and* in a build. A `define` was tried
+   * first and is the wrong tool — see the config for what it did.
+   */
+  readonly VITE_CIMBALOOP_BUILD?: string;
+  readonly VITE_CIMBALOOP_BUILT_AT?: string;
 }
 
 interface ImportMeta {
