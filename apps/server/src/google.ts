@@ -85,6 +85,17 @@ export interface GoogleIdentity {
   readonly email: string | null;
   readonly emailVerified: boolean;
   readonly name: string | null;
+  /**
+   * The avatar Google hosts for this account, as a URL — **not an image, and not ours**.
+   *
+   * ❗**Added 2026-08-11 by the owner's decision, reversing what `DEPLOY.md` §7.1 had settled.** The
+   * argument against was real and is recorded there: it is a fourth personal field, it puts a
+   * request to `lh3.googleusercontent.com` on every page that draws a header, and initials made from
+   * the name we already hold answer the same question. The argument for is the one that decided it —
+   * it is *their* picture, it is the thing they recognise themselves by, and every other site shows
+   * it. The cost is paid in the privacy policy, which now describes this column.
+   */
+  readonly picture: string | null;
 }
 
 export interface VerifyOptions {
@@ -236,8 +247,25 @@ export async function verifyGoogleToken(token: unknown, opts: VerifyOptions): Pr
       // ❗Google sends this as a boolean on some tokens and the string "true" on others.
       emailVerified: payload['email_verified'] === true || payload['email_verified'] === 'true',
       name: str(payload['name']),
+      // 🛑 **Refused unless it is an `https:` URL, and that check is here rather than at the
+      // rendering end.** This value is written into a `src`, so an attacker-shaped claim is a
+      // request the browser makes on our page — `javascript:` and `data:` are the obvious ones, and
+      // a plain `http:` URL is a mixed-content request that a secure page blocks anyway. The token
+      // is signed by Google, so this is not the likely attack; it is the guard that means a
+      // *future* caller of `verifyGoogleToken` cannot introduce one, and it costs nothing.
+      picture: httpsUrl(str(payload['picture'])),
     },
   };
+}
+
+/** An `https:` URL, or nothing. Anything that does not parse is nothing, never an error. */
+function httpsUrl(raw: string | null): string | null {
+  if (raw === null) return null;
+  try {
+    return new URL(raw).protocol === 'https:' ? raw : null;
+  } catch {
+    return null;
+  }
 }
 
 /**

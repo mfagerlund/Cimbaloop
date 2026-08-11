@@ -46,14 +46,32 @@ describe('a sign-in', () => {
   test('creates the account on the first one', () => {
     const db = open();
     expect(db.account(ID)).toBeNull();
-    db.rememberAccount(ID, 'a@example.test', 'Mattias', '2026-08-08T10:00:00.000Z');
+    db.rememberAccount(ID, 'a@example.test', 'Mattias', '2026-08-08T10:00:00.000Z', 'https://pic/1');
     expect(db.account(ID)).toEqual({
       actorId: ID,
       email: 'a@example.test',
       name: 'Mattias',
+      picture: 'https://pic/1',
       createdAt: '2026-08-08T10:00:00.000Z',
       seenAt: '2026-08-08T10:00:00.000Z',
     });
+  });
+
+  /**
+   * ❗**The avatar coalesces like the name does, and for the same reason one layer along.** A token
+   * that carries no `picture` is not a token saying the person deleted theirs — and since the
+   * argument was already made and written down for `name`, a second field that quietly used
+   * `excluded.picture` would be the inconsistency nobody looks for. Added 2026-08-11 with the
+   * column; `google.ts` records why the column exists.
+   */
+  test('an absent picture does not erase the one on file', () => {
+    const db = open();
+    db.rememberAccount(ID, 'a@example.test', 'Mattias', 'a', 'https://pic/1');
+    db.rememberAccount(ID, 'a@example.test', 'Mattias', 'b');
+    expect(db.account(ID)!.picture).toBe('https://pic/1');
+    // ...and a present one does replace it, or the coalesce would be a freeze.
+    db.rememberAccount(ID, 'a@example.test', 'Mattias', 'c', 'https://pic/2');
+    expect(db.account(ID)!.picture).toBe('https://pic/2');
   });
 
   test('moves seen_at and leaves created_at where it was', () => {

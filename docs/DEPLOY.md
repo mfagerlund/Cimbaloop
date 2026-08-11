@@ -510,6 +510,31 @@ was settled is worth not repeating.
 **Settled 2026-08-08: an account stores a derived account identifier, the display name, and the
 email address.**
 
+🛑 **Amended 2026-08-11 by the owner: a fourth field, the URL of the Google profile picture.** Asked
+for directly — *"that's not MY icon. MY icon is available on google"* — after a build that drew
+initials instead. I had chosen initials on my own judgement and that was the wrong call to make
+silently: the avatar exists to say *this is me*, and a generated monogram is precisely not that.
+
+What it costs, stated rather than buried, because this is a personal field and the section it amends
+exists to make such fields deliberate:
+
+- **A stored URL, not a stored image.** The picture stays on Google's host. `account.picture`,
+  `TEXT`, added by `migrate()`; existing rows stay `null` until their owner signs in again, which is
+  correct — the value comes from a token and no token has been presented since.
+- **A request to `lh3.googleusercontent.com` whenever a header is drawn**, which tells Google that
+  this person loaded a page. `referrerPolicy="no-referrer"` on the `<img>` is what stops it also
+  telling Google *which* page. The privacy policy says both of these in plain words.
+- **The policy sentence "no profile picture" was true and is now false.** It has been rewritten, and
+  `privacy.test.ts` is what forced the order: the column made the suite red, the page was rewritten,
+  and only then was `account.picture` added to the allow-list. That gate is the reason this is an
+  amendment with an argument rather than a column somebody added.
+- **Initials remain**, as the fallback for an account with no picture, a URL that has expired, and a
+  relay too old to send the field. `SignIn.tsx` and `signin.test.ts`.
+
+❗The `picture` claim is validated as an `https:` URL in `google.ts` before it is stored, because the
+value ends up in a `src`. Google signs these tokens, so that is not today's threat — it is what stops
+a later caller of `verifyGoogleToken` from creating one.
+
 ❗**This reverses what this section said when it was written, and the reversal is the point.** The
 first version recommended hashing the Google `sub` and discarding the name and email — and then that
 recommendation was published to `cimbaloop.com/privacy` as settled design, having been explicitly

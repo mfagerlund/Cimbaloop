@@ -8,6 +8,7 @@
  * error, does not warn, and does not fail any test — it simply acts as a different, anonymous
  * person, so a signed-in user owns songs over the socket and sees an empty shelf over HTTP.
  */
+import { initials, tint } from './SignIn.tsx';
 import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -86,14 +87,25 @@ describe('signing in', () => {
   test('remembers the secret and reports the account', async () => {
     vi.stubGlobal('fetch', () =>
       Promise.resolve(
-        answer(200, { actorId: 'u0123456789abcdef', secret: SESSION, name: 'Ada', email: 'a@b.c' }),
+        answer(200, {
+          actorId: 'u0123456789abcdef',
+          secret: SESSION,
+          name: 'Ada',
+          email: 'a@b.c',
+          picture: 'https://pic/ada',
+        }),
       ),
     );
     const held = store();
     const out = await signIn({ url: ORIGIN }, 'a.google.token', held);
     expect(out.ok).toBe(true);
     if (!out.ok) return;
-    expect(out.me.account).toEqual({ actorId: 'u0123456789abcdef', name: 'Ada', email: 'a@b.c' });
+    expect(out.me.account).toEqual({
+      actorId: 'u0123456789abcdef',
+      name: 'Ada',
+      email: 'a@b.c',
+      picture: 'https://pic/ada',
+    });
     expect(heldSession(ORIGIN, held)).toBe(SESSION);
   });
 
@@ -202,4 +214,53 @@ test('the control: the scan still recognises a caller', () => {
   const strip = (t: string): string => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
   expect(/\bactorSecret\s*\(/.test(strip('const a = actorSecret(url);'))).toBe(true);
   expect(/\bactorSecret\s*\(/.test(strip('// we used to call actorSecret(url) here'))).toBe(false);
+});
+
+/**
+ * The avatar's two pure pieces, and the compatibility case.
+ *
+ * ❗Tested here rather than by rendering `SignIn`, which needs a DOM this repo does not have. These
+ * are the parts that can be wrong *without looking wrong* — a mangled initial reads as a font
+ * problem, and a colour derived from the wrong field reads as nothing at all until two people
+ * compare screens.
+ */
+describe('the account avatar', () => {
+  test('initials come from what is actually known', () => {
+    expect(initials('Mattias Fagerlund')).toBe('MF');
+    expect(initials('Prince')).toBe('P');
+    // ❗Three words: first and last, not first and second. "Ada Byron Lovelace" is AL to everyone
+    // who knows her and AB to a `split(' ').slice(0,2)`.
+    expect(initials('Ada Byron Lovelace')).toBe('AL');
+    // An address is one letter — see the docblock: splitting on the dot invents a surname.
+    expect(initials('mattias.fagerlund@carretera.se')).toBe('M');
+    expect(initials('  ')).toBe('?');
+  });
+
+  test('and a name outside the basic plane is not cut in half', () => {
+    // 🛑 `s[0]` on an astral character is one half of a surrogate pair, which renders as �. The one
+    // string a person recognises themselves by is the wrong place to learn about UTF-16.
+    expect(initials('🎹 Studio')).toBe('🎹S');
+    expect([...initials('𝒜da Lovelace')][0]).toBe('𝒜');
+  });
+
+  test('the colour is stable, and keyed on the id rather than the name', () => {
+    expect(tint('u0123456789abcdef')).toBe(tint('u0123456789abcdef'));
+    expect(tint('u0123456789abcdef')).not.toBe(tint('ufedcba9876543210'));
+    // Fixed saturation and lightness, so no avatar can vanish into the header or shout over it.
+    expect(tint('u0123456789abcdef')).toMatch(/^hsl\(\d+ 45% 32%\)$/);
+  });
+
+  test('a relay that has never heard of pictures reports null, not undefined', async () => {
+    // ❗The wire field is optional because a server older than this build omits it — and `undefined`
+    // in an `<img src>` makes the browser request the current page as an image. `?? null` is the
+    // whole fix and this is what holds it there.
+    globalThis.fetch = (() =>
+      Promise.resolve(
+        answer(200, { actorId: 'u0123456789abcdef', secret: SESSION, name: 'Ada', email: 'a@b.c' }),
+      )) as typeof fetch;
+    const out = await signIn({ url: ORIGIN }, 'a.google.token', store());
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    expect(out.me.account?.picture).toBeNull();
+  });
 });

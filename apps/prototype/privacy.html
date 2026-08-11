@@ -242,7 +242,7 @@
             <tr>
               <td>
                 <strong>Only if you sign in:</strong> an account row holding your account
-                identifier, your name and your email address
+                identifier, your name, your email address and a link to your Google profile picture
               </td>
               <td>
                 So that your songs are still yours tomorrow, on another machine. Described in full
@@ -265,7 +265,7 @@
       </div>
       <p>
         That is the whole database: songs, edits, ids, invitations — and, for a person who has chosen
-        to sign in, one account row holding the three fields named above plus a row for each device
+        to sign in, one account row holding the four fields named above plus a row for each device
         they are signed in on. Using Cimbaloop without signing in puts nothing there at all.
       </p>
 
@@ -383,14 +383,24 @@
                 be used to send anything you did not ask for.
               </td>
             </tr>
+            <tr>
+              <td>A web address for your Google profile picture</td>
+              <td>
+                So the corner of the page shows your own picture rather than your initials. What is
+                stored is the <em>address</em> of the image, which is hosted by Google — the picture
+                itself is never copied here. Your browser therefore fetches it from Google whenever a
+                page is drawn, which tells Google that you loaded a page; it is not told
+                <em>which</em> page. If Google gives no picture, or the address stops working, your
+                initials are shown instead and nothing else changes.
+              </td>
+            </tr>
           </tbody>
         </table>
       </div>
       <p>
         That is the whole of it: no password (Google handles that and this site never sees one), no
-        profile picture, no contact list, no access to anything else in your Google account. The
-        permissions requested are the minimum three — confirm who you are, your email address, and
-        your basic profile.
+        contact list, no access to anything else in your Google account. The permissions requested
+        are the minimum three — confirm who you are, your email address, and your basic profile.
       </p>
       <p>
         <strong>Signing out, or never signing in, is fully supported rather than a degraded
@@ -399,7 +409,8 @@
         take your songs away from you, because nothing knew they were yours in the first place.
       </p>
       <p class="modal__aside">
-        Deleting your account will delete your name, your email address and your account identifier.
+        Deleting your account will delete your name, your email address, the address of your profile
+        picture and your account identifier.
         You will be asked what should happen to songs you own.
       </p>
 

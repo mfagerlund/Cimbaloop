@@ -1,0 +1,16 @@
+#!/bin/bash
+# Tick the build number, and stage it, so the number a commit carries is the number that commit IS.
+#
+# ❗Run BY the global hook at ~/.git-hooks/pre-commit, which delegates here after its identity check.
+# `core.hooksPath` is global on this machine, so pointing it at this directory would silently switch
+# that check off for this repository — the delegation exists so both run.
+#
+# 🛑 Never `exit 0` on failure. A hook that swallows its own error leaves the counter still and the
+# commit going through, which is the exact shape of "the version says 41 and the code is 43".
+set -euo pipefail
+
+root="$(git rev-parse --show-toplevel)"
+cd "$root"
+
+node scripts/tick.mjs build
+git add version.json

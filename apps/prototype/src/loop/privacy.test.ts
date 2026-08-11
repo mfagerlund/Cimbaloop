@@ -155,13 +155,19 @@ describe('what it claims about the database is what the schema holds', () => {
     'server_lock.holder',
     'server_lock.acquired_at',
     'server_lock.beat_at',
-    // S3. ❗These five are the *only* personal columns in the schema, and the policy's "Signing in"
+    // S3. ❗These six are the *only* personal columns in the schema, and the policy's "Signing in"
     // section is where each is accounted for. Adding them was a governed act: the page previously
     // said "there is no table of people", which this made false, and the sentence was rewritten
     // before the columns were allowed through here rather than afterwards.
     'account.actor_id',
     'account.email',
     'account.name',
+    // ❗**Added 2026-08-11, and this gate is what made it a decision rather than a commit.** The
+    // owner asked for their real Google avatar; `DEPLOY.md` §7.1 had settled that an account keeps
+    // an id, a name and an email, so the column went in, the suite went red *here*, and the policy
+    // was rewritten before this line was added — including the sentence that used to promise "no
+    // profile picture", which had become false. This is the guard doing the only job it has.
+    'account.picture',
     'account.created_at',
     'account.seen_at',
     // S3, the session half. ❗**Nothing here is personal and it still had to be declared**, which is

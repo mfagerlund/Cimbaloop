@@ -189,20 +189,26 @@ button {
   padding-bottom: 1px;
 }
 
-/* ❗Quieter than the links beside it on purpose — it is a label you go looking for, never something
-   you are meant to notice while doing anything else. `cursor: default` because it is not a link and
-   a text caret over it would suggest it is selectable prose. */
+/**
+ * ❗**Quiet, and the first attempt was quiet to the point of not existing.** `0.75em` inside a nav
+ * that is already small computed to **8.64px** at opacity 0.45 — measured in a browser, in the DOM,
+ * visible to `getComputedStyle` and to nobody else. "Discreet" means you do not notice it while
+ * doing something else; it does not mean you cannot read it when you look. A fixed `px` because an
+ * `em` here compounds with whatever the parent decides next.
+ *
+ * `cursor: default` because it is not a link, and a text caret would suggest it is selectable prose.
+ */
 .top__build {
   color: var(--ink-faint);
-  opacity: 0.45;
-  font-size: 0.75em;
+  opacity: 0.75;
+  font: 11px/1 var(--mono, var(--sans));
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   cursor: default;
 }
 
 .top__build:hover {
-  opacity: 0.9;
+  opacity: 1;
 }
 
 .top__link:hover {
@@ -3967,6 +3973,30 @@ a.chip:focus-visible {
   /* Google's button is 32px at `size: medium`; reserving the height stops the transport row jumping
      when the third-party script finally lands. */
   min-height: 32px;
+}
+
+/**
+ * The initials circle — `SignIn.tsx` says why it is not a photograph.
+ *
+ * ❗`flex: 0 0 auto`, because the name beside it shrinks and a circle that squashes into an ellipse
+ * is the failure this element has in every layout it is put in.
+ */
+.account__pic {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.55rem;
+  height: 1.55rem;
+  border-radius: 50%;
+  color: #fff;
+  font: 600 10px/1 var(--sans);
+  letter-spacing: 0.02em;
+  user-select: none;
+  /* ❗One class on both an `<img>` and a `<span>`, so the picture and the initials occupy exactly
+     the same box — `object-fit` is what stops a non-square avatar from stretching, and it is inert
+     on the span. A second class would be a second set of dimensions to keep in step. */
+  object-fit: cover;
 }
 
 .account__who {

@@ -223,6 +223,7 @@ const SCHEMA = `
     actor_id   TEXT PRIMARY KEY,
     email      TEXT,
     name       TEXT,
+    picture    TEXT,
     created_at TEXT NOT NULL,
     seen_at    TEXT NOT NULL
   );
@@ -315,6 +316,11 @@ export interface Account {
   actorId: string;
   email: string | null;
   name: string | null;
+  /**
+   * A URL at Google's avatar host, or `null`. ❗**A URL we store, never an image we hold** — see
+   * `google.ts` for why this field exists at all and what it reversed.
+   */
+  picture: string | null;
   createdAt: string;
   seenAt: string;
 }
@@ -449,7 +455,18 @@ export interface Db {
    * strip the display name off an account, because the next thing to read it is S8's attribution on
    * a published song.
    */
-  rememberAccount(actorId: string, email: string | null, name: string | null, at: string): void;
+  rememberAccount(
+    actorId: string,
+    email: string | null,
+    name: string | null,
+    at: string,
+    /**
+     * ❗**Last and optional, so the fields that were here first keep their positions.** Adding it
+     * third would have renumbered `at` at every call site — including a dozen in `account.test.ts`
+     * where a mis-slotted timestamp is a *passing* test with a nonsense date in it.
+     */
+    picture?: string | null,
+  ): void;
   /**
    * The actor a live session key stands for, or `null` — S3. See `session.ts`.
    *
@@ -590,6 +607,12 @@ function migrate(db: DatabaseSync): void {
   if (!heads.has('visibility')) {
     db.exec("ALTER TABLE project_head ADD COLUMN visibility TEXT NOT NULL DEFAULT 'link'");
   }
+
+  // ❗Added 2026-08-11. An account written before this column existed keeps its avatar as `null`
+  // until its owner signs in again, which is the correct behaviour rather than a gap to fill: the
+  // value comes from a token, and no token has been presented since.
+  const accounts = columnsOf('account');
+  if (!accounts.has('picture')) db.exec('ALTER TABLE account ADD COLUMN picture TEXT');
 
   freeAnonymouslyOwned(db);
 }
@@ -749,15 +772,16 @@ export function openDb(path: string, opts: { defer?: boolean } = {}): Db {
     'SELECT project_id, role FROM project_invite WHERE code = ?',
   );
   const selectAccount = db.prepare(
-    'SELECT actor_id, email, name, created_at, seen_at FROM account WHERE actor_id = ?',
+    'SELECT actor_id, email, name, picture, created_at, seen_at FROM account WHERE actor_id = ?',
   );
   // ❗`COALESCE(excluded.x, account.x)` rather than `excluded.x` — see `rememberAccount`. A token
   // that carries no name is not a token saying the name is empty, and the difference only shows up
   // as a display name quietly disappearing off somebody's published song.
   const upsertAccount = db.prepare(`
-    INSERT INTO account (actor_id, email, name, created_at, seen_at) VALUES (?, ?, ?, ?, ?)
+    INSERT INTO account (actor_id, email, name, picture, created_at, seen_at) VALUES (?, ?, ?, ?, ?, ?)
     ON CONFLICT(actor_id) DO UPDATE SET
       email   = COALESCE(excluded.email, account.email),
+      picture = COALESCE(excluded.picture, account.picture),
       name    = COALESCE(excluded.name, account.name),
       seen_at = excluded.seen_at
   `);
@@ -1003,12 +1027,13 @@ export function openDb(path: string, opts: { defer?: boolean } = {}): Db {
         actorId: String(row['actor_id']),
         email: text(row['email']),
         name: text(row['name']),
+        picture: text(row['picture']),
         createdAt: String(row['created_at']),
         seenAt: String(row['seen_at']),
       };
     },
-    rememberAccount(actorId, email, name, at) {
-      run(upsertAccount, actorId, email, name, at, at);
+    rememberAccount(actorId, email, name, at, picture = null) {
+      run(upsertAccount, actorId, email, name, picture, at, at);
     },
     sessionActor(key, nowMs) {
       const row = selectSession.get(key, nowMs) as Record<string, unknown> | undefined;

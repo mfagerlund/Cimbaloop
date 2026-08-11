@@ -154,6 +154,28 @@ else
     printf '\033[33mNote: docs/DEPLOY.md changed between these commits. Read the diff — a new\n'
     printf 'manual step will not appear in this script by itself.\033[0m\n'
   fi
+
+  # 🛑 **The deploy counter is a ratchet, and this is the path traffic takes.**
+  #
+  # `version.json` carries two numbers: `build` moves on every commit (the pre-commit hook), `deploy`
+  # moves only when somebody is about to ship. The page prints both, so "is what I am looking at what
+  # we last shipped" is answerable at a glance — but only if the number is *true*, and a number
+  # nobody is forced to move is a number that stops moving.
+  #
+  # Compared against the same file at the commit this box was already on, so there is no extra state
+  # to keep and no way for the two to disagree. Refuses rather than ticking on your behalf: the
+  # counter belongs in the commit, and a deploy that edits the tree it deployed is a tree nobody can
+  # reproduce.
+  read_deploy() { node -e 'const s=require("fs").readFileSync(0,"utf8");process.stdout.write(String(JSON.parse(s).deploy))' 2>/dev/null; }
+  DEPLOY_PREV=$(git_ show "$PREV:version.json" 2>/dev/null | read_deploy || echo 0)
+  DEPLOY_NEXT=$(git_ show "$NEXT:version.json" 2>/dev/null | read_deploy || echo 0)
+  : "${DEPLOY_PREV:=0}" "${DEPLOY_NEXT:=0}"
+  if [ "$DEPLOY_NEXT" -le "$DEPLOY_PREV" ]; then
+    die "the deploy counter did not move ($DEPLOY_PREV → $DEPLOY_NEXT). On your machine:
+    node scripts/tick.mjs deploy && git commit -am 'deploy N' && git push
+  Then run this again. The number on the page is a claim about what is live; it has to be earned."
+  fi
+  echo "deploy $DEPLOY_PREV → $DEPLOY_NEXT"
 fi
 
 build() {

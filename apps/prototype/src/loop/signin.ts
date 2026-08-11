@@ -89,7 +89,18 @@ export function credential(origin: string, storage?: Storage): string {
 export interface Me {
   actorId: string | null;
   signIn: string | null;
-  account: { actorId: string; name: string | null; email: string | null } | null;
+  account: {
+    actorId: string;
+    name: string | null;
+    email: string | null;
+    /**
+     * ❗**Optional on the wire, because a relay older than this build does not send it.** A client
+     * that assumed the field would read `undefined` into an `<img src>` and request the current
+     * page as an image. `SignIn.tsx` falls back to initials, which is what a person with no Google
+     * picture gets anyway.
+     */
+    picture?: string | null;
+  } | null;
 }
 
 const headers = (token: string | undefined, actor: string | undefined): Record<string, string> => ({
@@ -158,6 +169,7 @@ export async function signIn(
     secret: string;
     name: string | null;
     email: string | null;
+    picture?: string | null;
   };
   if (!SESSION_PATTERN.test(body.secret)) return { ok: false, why: 'refused' };
   remember(url, body.secret, storage);
@@ -166,7 +178,12 @@ export async function signIn(
     me: {
       actorId: body.actorId,
       signIn: null,
-      account: { actorId: body.actorId, name: body.name, email: body.email },
+      account: {
+        actorId: body.actorId,
+        name: body.name,
+        email: body.email,
+        picture: body.picture ?? null,
+      },
     },
   };
 }

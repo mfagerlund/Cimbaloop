@@ -320,7 +320,7 @@ export function httpApi(opts: HttpOptions) {
 
     const actorId = deriveNamedActor(checked.identity.sub);
     const at = now();
-    db.rememberAccount(actorId, checked.identity.email, checked.identity.name, at);
+    db.rememberAccount(actorId, checked.identity.email, checked.identity.name, at, checked.identity.picture);
 
     // ❗Swept here rather than on a timer: sign-in is the one moment that is both bounded and
     // certain to happen while sessions exist, and a timer is a second lifetime to keep in step.
@@ -341,6 +341,7 @@ export function httpApi(opts: HttpOptions) {
       expiresAt,
       name: checked.identity.name,
       email: checked.identity.email,
+      picture: checked.identity.picture,
     });
     return true;
   }
@@ -397,7 +398,14 @@ export function httpApi(opts: HttpOptions) {
       actorId: asker,
       signIn: googleClientId,
       account:
-        account === null ? null : { actorId: account.actorId, name: account.name, email: account.email },
+        account === null
+          ? null
+          : {
+              actorId: account.actorId,
+              name: account.name,
+              email: account.email,
+              picture: account.picture,
+            },
     });
     return true;
   }

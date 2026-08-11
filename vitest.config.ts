@@ -21,7 +21,15 @@ export default defineConfig({
     alias: { '@kabelsalat/web': kabelsalatEsm },
   },
   test: {
-    include: ['packages/**/*.test.ts', 'apps/**/*.test.ts', 'spikes/**/*.test.ts'],
+    // ❗`scripts/` is in the list because `tick.mjs` is not a helper — it owns the version counters
+    // that `vite.config.ts` reads and the pre-commit hook moves, and every way it can be wrong is
+    // silent. A file the build depends on is a file the suite covers.
+    include: [
+      'packages/**/*.test.ts',
+      'apps/**/*.test.ts',
+      'spikes/**/*.test.ts',
+      'scripts/**/*.test.ts',
+    ],
     /**
      * ❗**Vitest's default is 5 s, and a handful of tests here legitimately cost half of that.**
      * `model.test.ts`'s "every row length and grid size" evaluates hundreds of real documents

@@ -48,6 +48,7 @@ function mint(over: Overrides = {}): string {
     email: 'mattias.fagerlund@carretera.se',
     email_verified: true,
     name: 'Mattias Fagerlund',
+    picture: 'https://lh3.googleusercontent.com/a/ACg8ocK-example',
     iat: NOW - 30,
     exp: NOW + 3600,
     ...over.payload,
@@ -61,17 +62,43 @@ const verify = (token: unknown): ReturnType<typeof verifyGoogleToken> =>
   verifyGoogleToken(token, { clientId: CLIENT_ID, fetchJwks, now });
 
 describe('a real token from a real key', () => {
-  test('verifies, and yields exactly the three fields an account stores', async () => {
+  test('verifies, and yields exactly the four fields an account stores', async () => {
     const out = await verify(mint());
     expect(out.ok).toBe(true);
     if (!out.ok) return;
-    // DEPLOY.md §7.1: the derived id, the display name, the email. `sub` is read and not kept.
+    // DEPLOY.md §7.1: the derived id, the display name, the email — and, since 2026-08-11, the
+    // avatar URL. `sub` is read and not kept. ❗`toEqual` on the whole object rather than four
+    // field assertions, which is why adding `picture` turned this red instead of passing silently:
+    // a new claim reaching the identity is a decision, and this is where it gets made.
     expect(out.identity).toEqual({
       sub: '1174829301827364500',
       email: 'mattias.fagerlund@carretera.se',
       emailVerified: true,
       name: 'Mattias Fagerlund',
+      picture: 'https://lh3.googleusercontent.com/a/ACg8ocK-example',
     });
+  });
+
+  /**
+   * 🛑 **The avatar URL is written into a `src`, so a claim that is not an `https:` URL is a request
+   * the browser makes on our page.** Google signs these, so this is not the likely attack — it is
+   * the guard that stops a *later* caller of `verifyGoogleToken` from introducing one, and the
+   * control is that a legitimate URL still comes through (asserted above).
+   */
+  test('a picture claim that is not an https URL becomes null', async () => {
+    for (const bad of [
+      'javascript:alert(1)',
+      'data:image/svg+xml,<svg onload="alert(1)"/>',
+      'http://lh3.googleusercontent.com/a/plain-http',
+      'not a url at all',
+      '',
+      42,
+    ]) {
+      const out = await verify(mint({ payload: { picture: bad } }));
+      expect(out.ok, String(bad)).toBe(true);
+      if (!out.ok) return;
+      expect(out.identity.picture, `let through: ${String(bad)}`).toBeNull();
+    }
   });
 
   test('accepts both spellings of the issuer', async () => {

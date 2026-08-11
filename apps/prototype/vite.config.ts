@@ -4,6 +4,9 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+// ❗The counters and their spelling come from the same module the hook and the tests use, so the
+// string on the page cannot drift from the string anything else prints.
+import { currentVersion, stamp } from '../../scripts/tick.mjs';
 
 const require = createRequire(import.meta.url);
 // fileURLToPath, not `new URL(...).pathname` — see `root` below.
@@ -22,42 +25,50 @@ const here = dirname(fileURLToPath(import.meta.url));
  * container layer, a fresh clone mid-fetch — must still build. `'dev'` is an honest answer; a failed
  * build over a version string is not.
  */
+/**
+ * The two counters, read from the tracked `version.json` — `scripts/tick.mjs` owns them and is the
+ * only thing that moves them.
+ *
+ * ❗**Read, never derived.** A number from `git rev-list --count` is whatever the checkout happens to
+ * be, so the same code produces different "versions" on two machines and none at all from a tarball.
+ * A tracked file is the same number everywhere, and the pre-commit hook is what keeps it in step.
+ *
+ * ❗**Never throws, and never invents a number.** A build must not fail over a version string, but a
+ * *wrong* number is worse than no number — so an unreadable file gives `dev`, which is honest, and
+ * not `build 0`, which is a lie that sorts.
+ */
 function buildId(): string {
-  const git = (...args: string[]): string =>
-    execFileSync('git', args, {
-      cwd: here,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim();
   try {
-    /**
-     * ❗**A count of commits, because a version number has to *order*.** A sha identifies a build and
-     * says nothing about which of two builds is newer, which is the question actually being asked
-     * when somebody reads a version off a page — and the question that cost this project a day when
-     * the deployed bundle turned out to predate a fix nobody could tell was missing. `rev-list
-     * --count` is monotonic on a branch that only moves forward, which `main` does here.
-     *
-     * ❗**Not a semver, deliberately.** `0.0.0` from `package.json` never changes, so it would look
-     * like a version and identify nothing; a hand-maintained one is a number somebody has to
-     * remember to bump, and a version that has to be remembered is a version that is wrong.
-     */
-    return `v${git('rev-list', '--count', 'HEAD')} · ${git('rev-parse', '--short', 'HEAD')}`;
+    return stamp(currentVersion());
   } catch {
     return 'dev';
   }
 }
 
 /**
- * When this bundle was built, as a date.
+ * The other half of the question: when, and from what.
  *
  * ❗**The build's date, not the commit's, and they are not the same fact.** A stale bundle served
  * from a cache — or a box that was never redeployed — is exactly the case this exists to identify,
  * and only the build time distinguishes "old code because nothing changed" from "old code because
  * nobody deployed". Measured on 2026-08-11: `cimbaloop.com` was serving a bundle from two days and
  * eight commits earlier, and the only reason anybody found out was an HTTP `Last-Modified` header.
+ *
+ * ❗The sha rides along here rather than in the number, because it identifies and does not order —
+ * it is what you paste into a bug report, not what you compare.
  */
 function builtAt(): string {
-  return new Date().toISOString().slice(0, 10);
+  const day = new Date().toISOString().slice(0, 10);
+  try {
+    const sha = execFileSync('git', ['rev-parse', '--short', 'HEAD'], {
+      cwd: here,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+    return `${day} · ${sha}`;
+  } catch {
+    return day;
+  }
 }
 
 /**

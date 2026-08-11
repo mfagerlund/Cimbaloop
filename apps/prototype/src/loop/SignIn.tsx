@@ -78,10 +78,53 @@ function loadGis(): Promise<GoogleId | null> {
   return loading;
 }
 
+/**
+ * One or two letters for the circle.
+ *
+ * ❗**By code point, not by `charAt`.** An emoji or any astral character is two UTF-16 units, so
+ * `s[0]` is half of it and renders as a replacement box on the one label the person recognises
+ * themselves by. `[...s]` iterates code points.
+ *
+ * ❗**An email is a single initial, deliberately.** Splitting `mattias.fagerlund@…` on the dot gives
+ * `MF`, which reads like a name and is a guess — the part before the dot is not obliged to be a
+ * given name. A name with two words gives two letters because that much is stated.
+ *
+ * Exported for the tests: this is the one piece of the avatar that can be wrong without looking it.
+ */
+export function initials(label: string): string {
+  const clean = label.trim();
+  if (clean === '') return '?';
+  if (clean.includes('@')) return [...clean][0]!.toUpperCase();
+  const words = clean.split(/\s+/).filter((w) => w !== '');
+  const first = [...(words[0] ?? '')][0] ?? '';
+  const last = words.length > 1 ? ([...(words.at(-1) ?? '')][0] ?? '') : '';
+  return `${first}${last}`.toUpperCase();
+}
+
+/**
+ * A stable colour for an actor id.
+ *
+ * ❗**Hue only, with saturation and lightness fixed**, so every avatar has the same weight against
+ * the header whatever it hashes to — a free-running RGB hash produces some circles that vanish and
+ * some that shout, and the one thing this element must not do is compete with the page.
+ */
+export function tint(actorId: string): string {
+  let h = 0;
+  for (const c of actorId) h = (h * 31 + c.codePointAt(0)!) % 360;
+  return `hsl(${h} 45% 32%)`;
+}
+
 export function SignIn({ account }: { account: Account }): React.JSX.Element | null {
   const holder = useRef<HTMLDivElement | null>(null);
   const [why, setWhy] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /**
+   * ❗**A latch, and it is reset when the account changes rather than never.** An avatar URL that
+   * 404s once is broken for this account for this session — retrying it on every render is a request
+   * loop against Google — but signing out and in as somebody else must not inherit the last
+   * person's failure. `signedIn?.actorId` in the effect below is what makes it per-account.
+   */
+  const [broken, setBroken] = useState(false);
   const { clientId, me, ready, signIn, signOut } = account;
   const signedIn = me?.account ?? null;
 
@@ -121,6 +164,9 @@ export function SignIn({ account }: { account: Account }): React.JSX.Element | n
     };
   }, [clientId, signedIn, signIn]);
 
+  // See `broken` above: a failed avatar is forgotten when the person is.
+  useEffect(() => setBroken(false), [signedIn?.actorId]);
+
   // ❗Nothing at all until the server has answered, rather than a button that appears and then
   // vanishes for somebody who was already signed in. See `useAccount`'s `ready`.
   if (!ready) return null;
@@ -146,13 +192,44 @@ export function SignIn({ account }: { account: Account }): React.JSX.Element | n
   }
 
   if (signedIn !== null) {
+    const label = signedIn.name ?? signedIn.email ?? 'signed in';
+    // ❗Read here rather than in an effect: it is derived from two values React already has, and an
+    // effect would draw initials for one frame before swapping in a picture that was never missing.
+    const shown = broken ? null : (signedIn.picture ?? null);
     return (
       <span className="account">
+        {/* **Their actual Google picture**, with initials underneath it — `google.ts` records that
+            this reversed §7.1 and what it cost.
+
+            ❗**`referrerPolicy="no-referrer"`**: without it every avatar request tells Google which
+            page of this site the person is on, which is a running log of one user's session sent to
+            a third party for a decoration.
+
+            ❗**`onError` falls back rather than showing a broken image.** These URLs expire, and an
+            account that has never signed in since the column was added has none at all — both are
+            ordinary, and both used to be a grey box with a torn-paper icon in the corner of the
+            header. The colour is derived from `actorId`, not from the name: two people called
+            Mattias get different circles, and renaming yourself does not change your own. */}
+        {shown === null ? (
+          <span className="account__pic" style={{ background: tint(signedIn.actorId) }} aria-hidden="true">
+            {initials(label)}
+          </span>
+        ) : (
+          <img
+            className="account__pic"
+            src={shown}
+            alt=""
+            width="24"
+            height="24"
+            referrerPolicy="no-referrer"
+            onError={() => setBroken(true)}
+          />
+        )}
         {/* ❗The name can be absent — a token is not obliged to carry one — so the fallback is the
             address, and then a statement rather than an invented "Anonymous". Same rule
             `chronicle.ts` follows for a command it has no wording for. */}
         <span className="account__who" title={signedIn.email ?? undefined}>
-          {signedIn.name ?? signedIn.email ?? 'signed in'}
+          {label}
         </span>
         <button type="button" className="account__out" onClick={() => void signOut()} disabled={busy}>
           sign out

@@ -41,8 +41,9 @@ export interface PageProps {
   account: Account;
   server: ServerConfig;
   /**
-   * What this page adds to the header, between the brand and the sign-in control — the editor's
-   * song chip and room indicator, and nothing on any other page.
+   * What this page adds to the header, immediately after the brand — the editor's song chip and
+   * room indicator, and nothing on any other page. The nav and the account sit past the spacer, on
+   * the right, where a browser user's hand already goes.
    *
    * ❗**A page passes only what is true while it is on screen.** The song chip named the open song
    * on `/about` and on the shelf too, because there was one header for the whole app and one
@@ -108,10 +109,6 @@ export function Page({
 
         {chrome}
 
-        {/* ❗Beside the room chip, because they answer the same question at two scales: the chip says
-            who else is here *now*, this says who you are to this server *at all*. */}
-        <SignIn account={account} />
-
         <span className="spacer" />
 
         {/* ❗**`go online` is gone — U4, §8 item 2.** It was the way back from `work offline`, and
@@ -140,8 +137,11 @@ export function Page({
           {/* ❗**Which build you are looking at, said on every page rather than only in `about`.**
               Asked for after two hours went into a question a visible version answers instantly:
               production was serving a bundle eight commits old, the fix for a defect *was* in the
-              repo, and nothing on the page could tell you which of those you had open. `v<n>` counts
-              commits, so it orders — a sha identifies a build and cannot say which of two is newer.
+              repo, and nothing on the page could tell you which of those you had open. **Two
+              numbers, because they answer different questions**: `build` moves on every commit and
+              says *which code is this*, `deploy` moves only when something ships and says *has this
+              reached the box*. A build number alone cannot tell you the thing in front of you was
+              never deployed, which was the whole failure. `scripts/tick.mjs` owns both.
 
               ❗Not a `Link`, not focusable, `aria-hidden`: it is a label, and putting it in the tab
               order would make every keyboard user walk past it to reach the page. The date lives in
@@ -151,6 +151,14 @@ export function Page({
             {BUILD}
           </span>
         </nav>
+
+        {/* 🛑 **Last in the row, because that is where every site on the web puts it.** It used to sit
+            immediately after the brand, on the *left* and before the spacer — so the one control
+            whose position is a convention was in the one place nobody looks for it. It was beside
+            the room chip on the argument that both answer "who is here", which is a true sentence
+            about the information and a wrong one about the habit: people do not search for their
+            account, they move the pointer to the top right corner. */}
+        <SignIn account={account} />
       </header>
 
       {error !== null && (
