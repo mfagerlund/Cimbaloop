@@ -195,10 +195,26 @@ describe('a failure reaches onError rather than the void', () => {
  * suspended boot, and would then be asserting React's own semantics rather than this rule.
  */
 describe('the engine is held in state, so its arrival is a render', () => {
-  const APPS = ['loop/App.tsx', 'board/App.tsx'];
+  // ❗**`loop/Editor.tsx`, because U1 moved the editor out of `loop/App.tsx`.** A scan naming a file
+  // that no longer holds its subject is the failure `guards-and-tests.md` opens with, and the only
+  // reason it is not this one is that the move made the old path fail loudly rather than pass
+  // vacuously: `readFile` throws on a missing file, and the regex below would have found nothing in
+  // the shell. Both properties are worth keeping in mind when the next file moves.
+  const APPS = ['loop/Editor.tsx', 'board/App.tsx'];
 
   test.each(APPS)('%s stores the engine with useState and no ref mirrors', async (rel) => {
-    const src = await readFile(new URL(`./${rel}`, import.meta.url), 'utf8');
+    const raw = await readFile(new URL(`./${rel}`, import.meta.url), 'utf8');
+    /**
+     * ❗**Comment-stripped, and it took a real false failure to earn that.** The editor's teardown
+     * effect explains, in prose, that it deliberately does *not* hold the engine in a ref — quoting
+     * the forbidden form to say why — and this scan promptly failed on the explanation. Same shape
+     * as the three already recorded in `guards-and-tests.md`, arriving from the other direction: a
+     * scan that reads comments can fail on a correct file as easily as it can pass on a broken one.
+     */
+    const src = raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    // Asserts what was scanned, not only what was found: stripping is what makes the checks below
+    // mean anything, and an over-eager strip would leave nothing to check.
+    expect(src.length, 'stripping comments left no code').toBeGreaterThan(2000);
 
     expect(src).toMatch(/const \[engine, setEngine\] = useState<Engine \| null>\(null\)/);
     // The ref forms this replaced, and the mirrors that were only ever needed to feed them.
@@ -217,5 +233,43 @@ describe('the engine is held in state, so its arrival is a render', () => {
     const call = /\bboot\([^)]*makeRuntime[\s\S]*?\.finally\(/.exec(src);
     expect(call, 'the boot(...) chain was not found').not.toBeNull();
     expect(call![0].replace(/\/\/[^\n]*/g, '')).not.toMatch(/\.setDoc\(|\.setSwapMode\(/);
+  });
+});
+
+/**
+ * 🛑 **A cold sample's first hit is discarded, not delayed**, and a song swap is where that bites
+ * without anything reporting it — `UI-PLAN.md` §5.2, U3.
+ *
+ * `warm()` fills superdough's buffer cache; until it has, the first trigger of a sound is *dropped*
+ * rather than played late (`audio.ts`, and `docs/lessons/strudel-engine.md` has the measurement). So
+ * a swap that puts the new document on screen and warms afterwards loses one hit of every sound the
+ * new song introduces, and a once-a-bar sound like a crash is missing altogether until the fetch
+ * lands. The pattern is right, the engine is right, and the first bar is simply thinner than every
+ * bar after it — this repo's whole silent-wrong-audio class, in the one place a swap now happens.
+ *
+ * ❗**A source scan, and the ordering is the only part of the claim it can hold.** The audible half —
+ * *the first bar has every hit* — is a listening test with a real fetch and a real speaker, and
+ * `UI-PLAN.md` says so: the negative control there is to remove the wait and **hear** the missing
+ * hits. What this stops is the wait being deleted as redundant by somebody reading the code, which
+ * is the only way it would ever be removed.
+ */
+describe('a swap warms the incoming song before the document flips', () => {
+  test('handOver awaits warm, and only then puts the new document on screen', async () => {
+    const raw = await readFile(new URL('./loop/Editor.tsx', import.meta.url), 'utf8');
+    const src = raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    expect(src.length, 'stripping comments left no code').toBeGreaterThan(2000);
+
+    const hand = /const handOver = async[\s\S]*?\n {2}\};/.exec(src);
+    expect(hand, 'handOver was not found — the one door onto another document has moved').not.toBeNull();
+    const body = hand![0];
+
+    const warmAt = body.indexOf('await warm(songVoices(next))');
+    const flipAt = body.indexOf('setPlaying(next)');
+    expect(warmAt, 'the swap no longer warms the incoming song at all').toBeGreaterThan(-1);
+    expect(flipAt, 'the swap no longer puts the incoming document on screen').toBeGreaterThan(-1);
+    expect(
+      warmAt,
+      'the document flips before its samples are in the cache — the first bar loses a hit of every new sound',
+    ).toBeLessThan(flipAt);
   });
 });

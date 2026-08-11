@@ -7,19 +7,26 @@
  * second person can join; this is why the work survives the machine. They ship together and they are
  * different features.
  *
- * ## What happens to the local store
+ * ## What happens to the local store — **decided, D22**
  *
- * ❗**With a server configured, the server *is* the library, and IndexedDB is not consulted.** The
- * alternative — read both and merge — needs a rule for which side wins when they disagree, and the
- * only honest rules are "the server, always" (in which case the local copy is decoration) or a
- * per-song conflict the player has to resolve (which is a feature, not a fallback). What survives
- * unchanged is the **`localStorage` mirror**, and it is the part that was load-bearing: it holds
- * *which song is open*, it is read synchronously in `useState(loadSong)`, and it is why a boot does
- * not flash the starter beat over your work. So an unreachable server costs the *shelf*, never the
- * song on screen — the same failure ordering `useLibrary` already chose, one layer further out.
+ * This section used to be a *caveat*: the server is the library, IndexedDB is not consulted, and
+ * turning the local database into a genuine offline cache is "a real feature with a real design and
+ * it is not this". It then set out the two honest rules for reconciling the two — **"the server,
+ * always"** (in which case the local copy is decoration) or a per-song conflict the player resolves
+ * (which is a feature, not a fallback) — and declined to pick one.
  *
- * Turning the local database into a genuine offline cache — write through, read back when the
- * network is gone, reconcile on reconnect — is a real feature with a real design and it is not this.
+ * ❗**D22 picks the first, and `cachedStore.ts` is the decorator that implements it.** This file is
+ * unchanged by that and stays the plain remote: it does not know a cache exists, it never reads one,
+ * and every failure it returns is the server's own. That is what lets the cache be one file with no
+ * reconciliation in it — there is nothing to reconcile, because the remote answer always wins.
+ *
+ * ❗**Read `cachedStore.ts` before adding a fallback here.** Reads fall back and writes do not; both
+ * rules live one layer out, where the two stores are both in scope, and putting either in this file
+ * would be the second place they could drift.
+ *
+ * What survives from before and is still load-bearing: the **`localStorage` mirror** holds *which
+ * song is open*, is read synchronously in `useState(loadSong)`, and is why a boot does not flash the
+ * starter beat over your work.
  *
  * ## Nothing throws
  *
@@ -178,6 +185,19 @@ export interface AccessState {
   can: Record<AccessAction, boolean>;
   /** Actor id → role. **Absent unless the caller may `grant`** — it is a roster, not a status. */
   grants: Record<string, AccessGrant> | null;
+  /**
+   * 🛑 **How many are in *this song's* room right now, from the server** — `UI-PLAN.md` §6.6.
+   *
+   * The going-private warning is the one irreversible act in the access panel, and its number used to
+   * be `collab.peers`: the count for the room **this browser has joined**. Correct only while the
+   * panel could not be opened for any other song, and wrong by construction the moment it can — a
+   * number about a different song, under a sentence about this one, on the screen where somebody
+   * decides whether to lock four people out.
+   *
+   * A count, never a roster: presence is a count in this system on purpose (`Room.tsx`, invariant
+   * 10), so "2 of them" is knowable and "which 2" is not.
+   */
+  here: number;
 }
 
 const ROLES = new Set<string>([
@@ -208,6 +228,10 @@ function shapeAccess(body: unknown): AccessState {
     owned: b['owned'] === true,
     can,
     grants: given === undefined ? null : grants,
+    // ❗A missing or unreadable count is **0**, and 0 draws no warning. The closed value for a number
+    // that decides whether to alarm somebody is the one that says nothing, the same way an unreadable
+    // `can` becomes `false` rather than `true`.
+    here: typeof b['here'] === 'number' && Number.isFinite(b['here']) ? Math.max(0, b['here'] as number) : 0,
   };
 }
 
@@ -295,6 +319,147 @@ export async function changeAccess(
     // ❗The `PUT` answers only `{visibility, grants}` — it does not re-evaluate the caller's role, and
     // it must not be read as if it had. Shaping it alone would silently report `can` as all-false.
     return serverAccess(opts, projectId);
+  } catch (e) {
+    return unreachable(e);
+  }
+}
+
+/**
+ * An invitation, as the *inviter's* list draws it — S4, `SONG-MANAGEMENT.md` §A1.
+ *
+ * 🛑 **There is no `code` field, and its absence is the design.** The server hands the code back once,
+ * from the mint, and never again — so a listing that carried one would mean the database held live
+ * capabilities in the clear. `id` is the digest, which is what revoking addresses.
+ */
+export interface InviteSummary {
+  id: string;
+  role: AccessGrant;
+  createdAt: string;
+  /** ISO. `null` only for a row minted before the client stopped allowing "no expiry". */
+  expiresAt: string | null;
+  maxUses: number;
+  uses: number;
+  label: string | null;
+  /**
+   * ❗**The four reasons, told apart — here and only here.** The redemption door answers one refusal
+   * for all of them, because there the reader is a stranger holding a code; here the reader is the
+   * person who minted it, for whom *expired* and *revoked* are different facts about their own act.
+   */
+  state: 'live' | 'revoked' | 'expired' | 'spent';
+}
+
+const INVITE_STATES = new Set(['live', 'revoked', 'expired', 'spent']);
+
+/** Shaped like everything else crossing this boundary; the closed value for a state is `revoked`. */
+function shapeInvite(body: unknown): InviteSummary {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const count = (v: unknown, fallback: number): number =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : fallback;
+  return {
+    id: typeof b['id'] === 'string' ? b['id'] : '',
+    role: b['role'] === 'editor' ? 'editor' : 'viewer',
+    createdAt: typeof b['createdAt'] === 'string' ? b['createdAt'] : '',
+    expiresAt: typeof b['expiresAt'] === 'string' ? b['expiresAt'] : null,
+    maxUses: count(b['maxUses'], 1),
+    uses: count(b['uses'], 0),
+    label: typeof b['label'] === 'string' ? b['label'] : null,
+    // ❗A row whose state cannot be read is drawn as **revoked** — the value that offers nothing and
+    // promises nothing. Guessing `live` would put a "send this" affordance on a row that may be spent.
+    state: INVITE_STATES.has(b['state'] as string) ? (b['state'] as InviteSummary['state']) : 'revoked',
+  };
+}
+
+export async function listInvites(opts: HttpStoreOptions, projectId: string): Promise<Outcome<InviteSummary[]>> {
+  const { call, headers, failed, unreachable } = requester(opts);
+  try {
+    const res = await call(`/api/projects/${encodeURIComponent(projectId)}/invites`, { headers: headers() });
+    if (!res.ok) return failed(res);
+    const body = (await res.json()) as { invites?: unknown };
+    const rows = Array.isArray(body.invites) ? body.invites : [];
+    return { ok: true, value: rows.map(shapeInvite) };
+  } catch (e) {
+    return unreachable(e);
+  }
+}
+
+/**
+ * Mint one, and hand back the **code** — the only moment it exists outside the inviter's clipboard.
+ *
+ * ❗The caller is responsible for showing it, because there is no second chance to. `Access.tsx` keeps
+ * it in component state and nowhere else: not in `localStorage`, not in the URL, not in the listing.
+ */
+export async function mintInvite(
+  opts: HttpStoreOptions,
+  projectId: string,
+  ask: { role?: AccessGrant; maxUses?: number; expiresInHours?: number; label?: string | null },
+): Promise<Outcome<{ code: string; invite: InviteSummary }>> {
+  const { call, headers, failed, unreachable } = requester(opts);
+  try {
+    const res = await call(`/api/projects/${encodeURIComponent(projectId)}/invites`, {
+      method: 'POST',
+      headers: headers({ 'content-type': 'application/json' }),
+      body: JSON.stringify(ask),
+    });
+    if (!res.ok) return failed(res);
+    const body = (await res.json()) as { code?: unknown; invite?: unknown };
+    if (typeof body.code !== 'string' || body.code === '') {
+      // ❗An answer with no code is a **failure**, not an invitation with an empty one. The row exists
+      // on the server either way; what has been lost is the only copy of the thing you send.
+      return { ok: false, fault: 'unavailable', error: 'the server minted an invitation but sent no link' };
+    }
+    return { ok: true, value: { code: body.code, invite: shapeInvite(body.invite) } };
+  } catch (e) {
+    return unreachable(e);
+  }
+}
+
+/** Revoke one. Nobody new redeems it; everybody already in stays in — §A2's two acts, first act. */
+export async function revokeInvite(
+  opts: HttpStoreOptions,
+  projectId: string,
+  id: string,
+): Promise<Outcome<boolean>> {
+  const { call, headers, failed, unreachable } = requester(opts);
+  try {
+    const res = await call(
+      `/api/projects/${encodeURIComponent(projectId)}/invites/${encodeURIComponent(id)}`,
+      { method: 'DELETE', headers: headers() },
+    );
+    if (!res.ok) return failed(res);
+    return { ok: true, value: ((await res.json()) as { revoked?: unknown }).revoked === true };
+  } catch (e) {
+    return unreachable(e);
+  }
+}
+
+/**
+ * Redeem a code — the act the **invitee's** browser performs, presenting its own credential.
+ *
+ * ❗**`durable` is a sentence to say, not a permission.** A grant to a named actor lasts because the
+ * credential does; a grant to an anonymous one is session-scoped, because `identity.ts` keeps that
+ * secret per tab deliberately. §10.1: the one thing that must not be built is an anonymous grant that
+ * *looks* durable, so the landing says which one arrived.
+ */
+export async function redeemInvite(
+  opts: HttpStoreOptions,
+  code: string,
+): Promise<Outcome<{ projectId: string; role: AccessGrant; durable: boolean }>> {
+  const { call, headers, failed, unreachable } = requester(opts);
+  try {
+    const res = await call(`/api/invites/${encodeURIComponent(code)}`, { method: 'POST', headers: headers() });
+    if (!res.ok) return failed(res);
+    const body = (await res.json()) as Record<string, unknown>;
+    if (typeof body['projectId'] !== 'string' || body['projectId'] === '') {
+      return { ok: false, fault: 'unavailable', error: 'the server accepted the invitation but named no song' };
+    }
+    return {
+      ok: true,
+      value: {
+        projectId: body['projectId'],
+        role: body['role'] === 'editor' ? 'editor' : 'viewer',
+        durable: body['durable'] === true,
+      },
+    };
   } catch (e) {
     return unreachable(e);
   }

@@ -38,13 +38,34 @@ import {
   migrate,
 } from '@cimbaloop/sequencer-model/library';
 import { idbStore } from './idb.ts';
-import { type StorageState, UNKNOWN, askToPersist, readStorage } from './quota.ts';
+import { type Freshness, isCached } from './cachedStore.ts';
 
 export interface Library {
   /** Newest first. Empty until the first list resolves — see `ready`. */
   rows: SongSummary[];
   /** False until the store has answered once. The list says "looking…" rather than "no songs". */
   ready: boolean;
+  /**
+   * How the last list attempt went — and it is **not** derivable from `rows.length`.
+   *
+   * ❗**A failed read and an empty shelf were the same state, and the sentence they shared was the
+   * wrong one.** `rows` starts `[]` and stays `[]` when `list()` rejects, so with the relay stopped
+   * the shelf said *"Nothing saved yet"* — which, in a server-first app, tells somebody their work
+   * is gone at the exact moment it is merely out of reach. Reported by the owner, from a browser,
+   * the first time the relay was stopped under a loaded page.
+   *
+   * `error` was not enough on its own: it is reported *once per occurrence* (see `report`) and is
+   * cleared by `dismiss`, so it is a notification rather than a state. This is the state.
+   */
+  listing: 'loading' | 'ok' | 'stale' | 'failed';
+  /**
+   * ❗**`stale` is the state the read cache added, and it is not a kind of failure.** The rows are
+   * real, they were true at `freshness.at`, and the server is the one that could not be reached —
+   * so the page shows them and says when. Collapsing it into `failed` would throw away a listing
+   * somebody can still navigate; collapsing it into `ok` would let a cache quietly stand in for the
+   * authority, which is the one thing D22 forbids.
+   */
+  freshness: Freshness;
   /** The last failure, or `null`. Reported once per occurrence, like the autosave banner. */
   error: string | null;
   dismiss: () => void;
@@ -70,14 +91,6 @@ export interface Library {
   exportAll: () => Promise<Exported | null>;
   /** A bundle's text onto the shelf. Leaves the open song alone — see the implementation. */
   restore: (text: string) => Promise<Imported>;
-  /**
-   * What the *origin* is entitled to — whether the browser has agreed to keep this data, and how
-   * much room there is. See `quota.ts`; nothing here is gated on it, it decides what the library
-   * panel is allowed to promise.
-   */
-  storage: StorageState;
-  /** Ask the browser to keep the data. A button, never a boot: Firefox prompts. */
-  persist: () => void;
 }
 
 export interface LibraryOptions {
@@ -138,8 +151,21 @@ export function useLibrary({
    * rather than anything a render should see.
    */
   const migrated = useRef(false);
-  const [rows, setRows] = useState<SongSummary[]>([]);
+  /**
+   * ❗**Seeded from the index, in the initialiser, for the reason `useState(loadSong)` is.** After
+   * the pivot the first listing is a *network* round trip, so `rows: []` on the first frame is
+   * "you have no songs" printed over a shelf that is merely still loading — and printed for however
+   * long the relay takes rather than for however long IndexedDB takes. `listIndex.ts` exists to
+   * answer synchronously; this is the one place that matters.
+   *
+   * `isCached`, not "is there a server": an injected store in a test and the local-only build both
+   * have nothing to seed from, and reading `localStorage` for them would paint a *server's* rows
+   * over a browser's own shelf.
+   */
+  const [rows, setRows] = useState<SongSummary[]>(() => (isCached(store) ? store.cached() : []));
   const [ready, setReady] = useState(false);
+  const [listing, setListing] = useState<'loading' | 'ok' | 'stale' | 'failed'>('loading');
+  const [freshness, setFreshness] = useState<Freshness>({ fresh: true, at: null, reason: null });
   const [error, setError] = useState<string | null>(null);
   /** Bumped to re-list. A counter rather than a boolean: two refreshes in a row must both run. */
   const [tick, setTick] = useState(0);
@@ -166,32 +192,14 @@ export function useLibrary({
   const refresh = useCallback(() => setTick((n) => n + 1), []);
 
   /**
-   * The origin's own state, re-read whenever the list is.
-   *
-   * ❗**Read-only.** `readStorage` never prompts; `askToPersist` does, on Firefox, and is behind a
-   * button for that reason — see `quota.ts`. A permission dialog on load, about a subject the player
-   * has not thought about yet, is the reliable way to be told no permanently.
-   *
-   * ❗**On `tick`, not on mount alone.** Opening the shelf calls `refresh()`, so the usage figure is
-   * read at the moment somebody is looking at it. Read once at boot it would be whatever it was
-   * before a session of saving — a number about storage that is out of date is worse than no number,
-   * because the whole reason to print it is that a limit nobody can see is one you meet by losing
-   * something.
+   * ❗**The storage estimate and the persistence grant are gone from here — U4, §8 item 1.** They
+   * existed to warn a browser that was about to evict *the library*; the library is the server's
+   * now, and eviction costs a round trip. `quota.ts` survives and is called in exactly one place —
+   * `cachedStore`, when a **cache** write fails, where a number is what makes "out of room"
+   * actionable. Nothing was ever gated on the grant, and that is why removing it changes no
+   * behaviour: it decided what the library panel was *entitled to say*, and the panel no longer says
+   * it. The 2026-08-06 storage measurement in `DECISIONS.md` stays true; it stops driving a UI.
    */
-  const [storage, setStorage] = useState<StorageState>(UNKNOWN);
-  useEffect(() => {
-    let live = true;
-    void readStorage().then((s) => {
-      if (live) setStorage(s);
-    });
-    return () => {
-      live = false;
-    };
-  }, [tick]);
-
-  const persist = useCallback(() => {
-    void askToPersist().then(setStorage);
-  }, []);
 
   /**
    * ❗**Refs updated every render, and read after the `await`s below.** These three arrive as inline
@@ -229,8 +237,25 @@ export function useLibrary({
       }
       const listed = await store.list();
       if (!live) return;
-      if (listed.ok) setRows(listed.value);
-      else report(listed);
+      // ❗Read **after** the list and from the store, not remembered across it: the decorator sets it
+      // inside `list()`, so anything sampled earlier describes the listing before this one.
+      const how = isCached(store) ? store.freshness() : { fresh: true, at: null, reason: null };
+      setFreshness(how);
+      if (listed.ok) {
+        setRows(listed.value);
+        // 🛑 **`ok` is not "the call returned".** The cache answers `{ok: true}` with rows that may be
+        // a day old, and the whole point of D22 is that a cached listing must never be presentable as
+        // the authority's. The distinction is carried by `freshness`, and this is where it becomes a
+        // state the page can render.
+        setListing(how.fresh ? 'ok' : 'stale');
+      } else {
+        report(listed);
+        // ❗**`rows` is deliberately left alone.** A refresh that fails should not empty a list that
+        // was true a second ago — the stale rows plus a "could not reach" line is strictly more
+        // information than no rows at all. With the cache in place this branch means *neither* source
+        // could answer, which is the only genuine failure left.
+        setListing('failed');
+      }
       setReady(true);
     })();
     return () => {
@@ -361,6 +386,8 @@ export function useLibrary({
   return {
     rows,
     ready,
+    listing,
+    freshness,
     error,
     exportAll,
     restore,
@@ -370,7 +397,5 @@ export function useLibrary({
     save,
     duplicate,
     remove,
-    storage,
-    persist,
   };
 }

@@ -105,6 +105,30 @@ interface Repl {
  * otherwise, which is the autoplay requirement P1's "playing from the instant the level opens"
  * currently ignores. The prototype has a Start button and is honest about it.
  */
+/**
+ * How many booted engines have not been stopped — **the thing `scripts/smoke.mjs` can actually
+ * falsify**, and `UI-PLAN.md` §5.4 is why it exists.
+ *
+ * The obvious gate for "leaving a song stops the music" is to read the playhead, and it cannot be
+ * read: `engine` is React state inside a component that has just unmounted, and after navigating to
+ * `/songs` there is no grid to read one off. The substitute a review proposed —
+ * `AudioContext.currentTime` — **passes on the broken build too**, because `currentTime` advances
+ * whether or not the cyclist is ticking. A gate its own negative control cannot fail is the failure
+ * this repo has recorded six times.
+ *
+ * This counts the resource itself, on the path that creates and releases it, which is where a guard
+ * belongs. Delete the editor's teardown and this stays at 1 after a navigation; that is the control,
+ * and it is run before the split is believed.
+ *
+ * ❗**Not gated on a build flag.** It is two integers and no behaviour, and a counter that exists
+ * only in development is a counter that cannot be asserted against the thing people run.
+ */
+let booted = 0;
+let stopped = 0;
+export function engineCensus(): { booted: number; live: number } {
+  return { booted, live: booted - stopped };
+}
+
 export async function boot(runtime: Runtime, events: EngineEvents = {}): Promise<Engine> {
   // Shared with the sound browser's preview, which needs the context and the pack without needing
   // a scheduler. Idempotent, so whichever of the two the player reaches first pays for it.
@@ -115,6 +139,10 @@ export async function boot(runtime: Runtime, events: EngineEvents = {}): Promise
     defaultOutput: webaudio.webaudioOutput,
     getTime: () => webaudio.getAudioContext().currentTime,
   }) as unknown as Repl;
+
+  booted += 1;
+  /** Whether `stop` has already run — see the census. */
+  let halted = false;
 
   let mode: SwapMode = 'cycle';
   let cps = 0.5;
@@ -257,6 +285,14 @@ export async function boot(runtime: Runtime, events: EngineEvents = {}): Promise
     cps: () => cps,
     now: () => (instance.scheduler.started ? instance.scheduler.now() : 0),
     stop: () => {
+      // ❗**Idempotent, and the census is why it has to be said out loud.** Nothing in the app stops
+      // an engine twice today — the editor's cleanup is the only caller — but a second stop that
+      // decremented again would make `live` go negative and the gate below unfalsifiable in the
+      // direction that matters.
+      if (!halted) {
+        halted = true;
+        stopped += 1;
+      }
       if (pendingTimer !== null) clearTimeout(pendingTimer);
       pendingTimer = null;
       // The one field the three other cancellation sites clear and this one did not.

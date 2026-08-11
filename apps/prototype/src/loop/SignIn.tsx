@@ -123,7 +123,27 @@ export function SignIn({ account }: { account: Account }): React.JSX.Element | n
 
   // ❗Nothing at all until the server has answered, rather than a button that appears and then
   // vanishes for somebody who was already signed in. See `useAccount`'s `ready`.
-  if (!ready || clientId === null) return null;
+  if (!ready) return null;
+
+  /**
+   * ❗**`clientId === null` is a mode, not an absence, and rendering nothing made it unreadable.**
+   *
+   * Two real situations reach here and they used to look identical to a blank corner of the header:
+   * the server is unreachable, and `CIMBALOOP_GOOGLE_CLIENT_ID` is unset — which is S9's classroom
+   * mode, a deliberate configuration (`DEPLOY.md` §7.6), not a fault. In both, somebody looking for
+   * a way to sign in found no button and no sentence, and the only honest reading of that is "this
+   * app has no accounts" — which stopped being true when S3 shipped.
+   *
+   * A statement, not a disabled button: there is nothing to press, and a control that cannot work is
+   * worse than a line of text that explains why.
+   */
+  if (clientId === null) {
+    return (
+      <span className="account account--none" title="Sign-in is not configured on this server, so everybody here is anonymous. Songs still work; they just have no owner.">
+        no sign-in here
+      </span>
+    );
+  }
 
   if (signedIn !== null) {
     return (

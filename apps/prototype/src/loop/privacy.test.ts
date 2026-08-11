@@ -174,6 +174,28 @@ describe('what it claims about the database is what the schema holds', () => {
     'session.actor_id',
     'session.created_at',
     'session.expires_at',
+    /**
+     * S4, invitations. ❗**Nothing here is taken from the person invited**, and the one field with
+     * any of a person in it is `label` — what the *inviter* typed to tell their own links apart
+     * ("group B"). `created_by` is an actor id, the same kind of id `project_event` already holds.
+     *
+     * 🛑 **`code` is a digest and the policy says so**, because the difference matters to somebody
+     * reading it: the live link is never written down, so a copy of this file is a set of records
+     * rather than a stack of working invitations. Same treatment as `session.key`, same sentence.
+     *
+     * The row this table added to the page was written **before** these names were allowed through
+     * here, which is the order this guard exists to force.
+     */
+    'project_invite.code',
+    'project_invite.project_id',
+    'project_invite.role',
+    'project_invite.created_by',
+    'project_invite.created_at',
+    'project_invite.expires_at',
+    'project_invite.max_uses',
+    'project_invite.uses',
+    'project_invite.revoked_at',
+    'project_invite.label',
   ]);
 
   it('parsed a real schema, not an empty match', () => {

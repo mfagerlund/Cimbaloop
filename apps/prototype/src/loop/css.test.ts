@@ -329,9 +329,9 @@ describe('pressing play does not move the transport', () => {
   });
 
   test('each state is a single glyph, so the words have to be in the title', () => {
-    const app = readFileSync(fileURLToPath(new URL('./App.tsx', HERE)), 'utf8');
+    const app = readFileSync(fileURLToPath(new URL('./Editor.tsx', HERE)), 'utf8');
     const at = /PLAY_GLYPH = \{([^}]*)\}/.exec(app);
-    expect(at, 'App.tsx has no PLAY_GLYPH — the states are spelled inline and unguarded').not.toBeNull();
+    expect(at, 'Editor.tsx has no PLAY_GLYPH — the states are spelled inline and unguarded').not.toBeNull();
     const glyphs = [...at![1]!.matchAll(/'([^']*)'/g)].map((m) => m[1]!);
     expect(glyphs.length, 'expected the three states').toBe(3);
     // By code point, not by `.length`: a two-unit surrogate pair is still one glyph, and a word is
@@ -415,7 +415,7 @@ describe('zen hides chrome without moving the music', () => {
 
   test('there is a zen mode at all', () => {
     expect(ZEN.length, 'no .shell--zen rules — the class is applied and styles nothing').toBeGreaterThan(0);
-    const app = readFileSync(fileURLToPath(new URL('./App.tsx', HERE)), 'utf8');
+    const app = readFileSync(fileURLToPath(new URL('./Editor.tsx', HERE)), 'utf8');
     expect(app, 'nothing ever applies the class').toContain('shell--zen');
   });
 

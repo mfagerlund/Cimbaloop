@@ -113,7 +113,7 @@ describe('the two tiers of actor id', () => {
   test('the matrix does not care which tier an owner came from', () => {
     // Which is why `access.test.ts` may seed ownership with an anonymous id and still be testing the
     // real thing: the tier is a question for the *claim*, not for the rules.
-    expect(roleOf(NAMED, { ownerId: NAMED, visibility: 'private', grants: {} })).toBe('owner');
+    expect(roleOf(NAMED, { ownerId: NAMED, visibility: 'private', grants: {}, edited: false })).toBe('owner');
   });
 });
 

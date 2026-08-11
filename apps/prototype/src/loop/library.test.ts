@@ -19,7 +19,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { type Song } from '@cimbaloop/sequencer-model/song';
 import { readSong, serialiseSong } from '@cimbaloop/sequencer-model/storage';
 import { DB_NAME, DB_VERSION, idbStore } from './idb.ts';
-import { groupShelf, nameOf, nextFree, rowNote, size, when } from './Library.tsx';
+import { groupShelf, nextFree, rowNote, size, when } from './Library.tsx';
 import { type ShelfRow } from './httpStore.ts';
 import { AT, LATER, named, runStoreContract } from '@cimbaloop/sequencer-model/store-contract';
 import {
@@ -219,13 +219,24 @@ describe('there is one door', () => {
   });
 
   /**
-   * ❗**Two files may call `JSON.parse`, and the second one is not a loosening.** `storage.ts` parses
-   * a *song*; `bundle.ts` parses a **container** — `{format, songs: [...]}` — and hands every element
-   * to `readSong` as text. Exempting it without saying more would be the beginning of a list, so the
-   * exemption is **paired**: the test below proves `bundle.ts` delegates and never mints a `Song` of
-   * its own. An exemption with a condition on it is a rule; an exemption on its own is a hole.
+   * ❗**Three files may call `JSON.parse`, and each exemption is paired with a test that pins what it
+   * is exempt *for*.** An exemption with a condition on it is a rule; an exemption on its own is a
+   * hole, and a list of them is how this boundary would rot.
+   *
+   *  - `storage.ts` parses a **song**, and is the door itself.
+   *  - `bundle.ts` parses a **container** — `{format, songs: [...]}` — and hands every element to
+   *    `readSong` as text. Paired below: it delegates, and never casts its way to a `Song`.
+   *  - `listIndex.ts` (U4) parses a **listing** — names, ids and timestamps for drawing rows.
+   *  - `seen.ts` (U6) parses an **array of ids** — which songs this browser has opened.
+   *
+   * The last two are exempt on the strongest available condition, and the same one: **neither can
+   * produce a document at all.** Neither imports `Song`, neither mentions `readSong`, and the most
+   * either parse can become is a row on a list. Paired below, over both files, so a third cache
+   * added later cannot be waved through by adding a name to this array.
    */
-  const PARSERS = ['storage.ts', 'bundle.ts'];
+  const PARSERS = ['storage.ts', 'bundle.ts', 'listIndex.ts', 'seen.ts'];
+  /** The two whose exemption is "it handles rows, not songs" — checked, not asserted. */
+  const CACHES = ['listIndex.ts', 'seen.ts'];
 
   test('only readSong parses a stored song', () => {
     const guilty = sources()
@@ -244,6 +255,21 @@ describe('there is one door', () => {
     // `storage.ts`'s opening paragraph is about. If one ever appears here, this exemption has to be
     // re-argued rather than kept.
     expect(text, 'bundle.ts casts its way to a Song instead of reading one').not.toMatch(/as\s+Song\b/);
+  });
+
+  test.each(CACHES)('%s parses rows and cannot produce a document', (file) => {
+    // 🛑 The condition both exemptions rest on. A cache that could hand the editor a `Song` would be
+    // a second door into it — with the additional charm that its bytes are the *stalest* in the app,
+    // so the document it smuggled in would be one nobody had touched for a day.
+    const text = readFileSync(join(UI_SRC, file), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/\/\/.*/g, '');
+    // Asserts what it looked at: stripping is what makes the checks below mean anything.
+    expect(text.length, 'stripping comments left no code').toBeGreaterThan(400);
+    expect(text, `${file} parses documents now — it needs the door, not an exemption`).not.toMatch(
+      /Song(?!Summary)/,
+    );
+    expect(text, `${file} reaches readSong, so it is handling documents`).not.toContain('readSong');
   });
 
   test('checkSong is what readSong ends with', () => {
@@ -336,11 +362,11 @@ describe('there is one door', () => {
     // ❗Comments stripped first, per `css.test.ts`'s note: the prose above this effect discusses
     // every token the scan looks for, and a guard that can match its own explanation is a guard
     // that passes for any implementation. That exact false pass has already happened once here.
-    const text = readFileSync(join(UI_SRC,'App.tsx'), 'utf8')
+    const text = readFileSync(join(UI_SRC, 'Editor.tsx'), 'utf8')
       .replace(/\/\*[\s\S]*?\*\//g, '')
       .replace(/^\s*\/\/.*$/gm, '');
     const effect = /if \(collab\.error !== null[^\n]*\)/.exec(text);
-    expect(effect, 'App no longer pushes collab.error into the banner in one line').not.toBeNull();
+    expect(effect, 'the editor no longer pushes collab.error into the banner in one line').not.toBeNull();
     expect(effect![0], "the 'missing' fault is the app's own to answer, not to report").toContain(
       "collab.fault !== 'missing'",
     );
@@ -374,11 +400,12 @@ describe('naming a song that does not exist yet', () => {
     expect(nextFree('Verse copy', taken('verse copy'))).toBe('Verse copy 2');
   });
 
-  test('the open song is named from the list, and says something before the list arrives', () => {
-    const rows = [{ projectId: 'g1', name: 'verse', createdAt: AT, updatedAt: AT, bytes: 1 }];
-    expect(nameOf(rows, 'g1')).toBe('verse');
-    expect(nameOf([], 'g1')).toBe('this song');
-  });
+  /**
+   * ❗**`nameOf` is gone, and so is the test that covered it.** It answered "what is the open song
+   * called" for the copy proposal's label — and U2 cut both the label and the idea that this page
+   * knows which song is open. A helper kept alive only by its own test is the shape of coverage that
+   * makes a suite look bigger than it is.
+   */
 });
 
 describe('what a row says', () => {

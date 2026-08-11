@@ -1,24 +1,35 @@
 /**
  * Where the server is, if there is one.
  *
- * ❗**The editor is local-first and goes online only when told to.** A default of "try localhost"
- * would put a failed connection banner over every offline session, and a default of "always try the
- * production server" would send a private beat to a machine nobody asked about. So: no server
- * configured means no socket opened, no request made, and the app behaves exactly as it did before
- * R4 — IndexedDB and the `localStorage` mirror, which is the offline cache the whole two-write
- * design already proved out.
+ * 🛑 **The server is the library — D22, and this paragraph used to say the opposite.**
  *
- * ❗**The build says which server, and that changed on 2026-08-09.** Every build now carries one:
- * `.env.development` points a dev server at `http://localhost:8787`, `.env.production` at
- * `https://cimbaloop.com`. Typing a machine's address into the URL bar to use the app was never a
- * design, it was the absence of one.
+ * It read *"the editor is local-first and goes online only when told to"*, and that sentence was the
+ * ancestor of the eviction warning, the persistence button, the two-write framing and the `work
+ * offline` affordance. It was already half-dead eleven lines below itself: every build since
+ * 2026-08-09 carries a server. `UI-PLAN.md` §2 finished it. With a server configured it is
+ * authoritative for the listing and for every document; IndexedDB is a **read cache**
+ * (`cachedStore.ts`), and where they disagree the server wins, silently.
  *
- * Three sources, most specific first:
+ * ❗**A build with no server is a real mode and not a fallback.** It is S9's classroom switch and the
+ * local development build — no socket opened, no request made, IndexedDB and the `localStorage`
+ * mirror, exactly as before R4. What it is *not* is the product, and the collection says so in one
+ * sentence rather than dressing it up as a feature. The boot banner says which mode the server is
+ * running in; this says which the client is.
+ *
+ * ❗**There is no longer a way to *choose* offline, and that is the change with teeth.**
+ * `cimbaloop.offline`, `work offline` and `go online` are gone (§8 item 2). Offline is a **condition**
+ * — the relay is unreachable — and the app's answer is to read and listen from the cache and refuse
+ * edits with `session.ts`'s existing reason. There is no mode to switch into because there is no
+ * longer a mode. ❗The largest real regression in the plan travels with it: **offline editing worked
+ * and now does not.** It is recorded in §8 rather than hidden, and if it comes back the persistence
+ * button comes back with it — a local draft in a store we have declared disposable, with the eviction
+ * warning removed, is a silent work-loss path.
+ *
+ * Two sources, most specific first:
  *
  *  1. **`?server=` in the query** — an explicit override for the one case that needs it: pointing a
  *     browser at a relay the build does not know about, which is how a two-*machine* test is run.
- *  2. **`cimbaloop.offline`** — the "work offline" button, and nothing else, writes this.
- *  3. **`VITE_CIMBALOOP_SERVER`** at build time.
+ *  2. **`VITE_CIMBALOOP_SERVER`** at build time.
  *
  * ❗**`?server=` is no longer remembered, and the removal is the point of the change.** It used to be
  * written to `localStorage` and read back *ahead of* the build's own value, on the reasoning that a
@@ -28,10 +39,6 @@
  * perfectly well where its own relay was, with nothing on screen saying why. An override that
  * outlives the session that asked for it is not an override, it is a configuration change made by
  * accident.
- *
- * Going offline stays sticky, because that one *is* a decision a person made and expects to hold.
- * It is a sentinel rather than a deletion: with the server coming from the build there is nothing to
- * delete, so "forget the server" had to become "record that I do not want one".
  *
  * ❗**`?server=` alone does NOT put two browsers in the same room, and this file claimed it did.**
  * The room is the open song's `projectId`, and a browser with no song of its own mints a starter beat
@@ -51,12 +58,12 @@
  * build, or it comes from nowhere.
  */
 /**
- * ❗**The key changed name deliberately.** The old `cimbaloop.server` held a *URL*; this holds a
- * *decision*, and they are not the same kind of thing. Reusing the key would have left every browser
- * that had ever used `?server=` reading a URL where a flag is expected — truthy, so the whole
- * population would have booted offline exactly once, silently, and blamed the release.
+ * ❗**`cimbaloop.offline` is not read, and is not cleaned up either.** The flag is gone with the mode
+ * (D22), and a browser that pressed `work offline` before this release simply has a stale key: it is
+ * never consulted, so it changes nothing, and a migration that removed it would be code whose only
+ * job is to tidy something invisible. Recorded here so the next person who greps for the key finds
+ * the reason rather than an omission.
  */
-const OFFLINE = 'cimbaloop.offline';
 
 const env = (name: string): string | undefined => {
   // ❗Guarded, because this module is imported by tests running in plain Node, where `import.meta.env`
@@ -87,75 +94,26 @@ export function acceptableServer(raw: string | null | undefined): string | null 
 }
 
 export interface ServerConfig {
+  /**
+   * The relay, or `null` for a build that has none.
+   *
+   * ❗**`null` is "this build has no server", never "this browser declined one".** The `offline`
+   * field beside it is gone with the mode it described (D22): a browser cannot decline a relay any
+   * more, so there is nothing to distinguish a decline from an absence, and the button that used to
+   * be the difference is gone from both ends.
+   */
   url: string | null;
   token: string | undefined;
-  /**
-   * ❗**There is a server and this browser has declined it** — which is a different state from having
-   * no server at all, and the difference is a button.
-   *
-   * "Work offline" is the only way out of a withdrawn permission, so it has to exist; before this
-   * flag it was also a **one-way door**, because the thing it used to do — delete the remembered URL
-   * — is meaningless once the build carries one. A person on cimbaloop.com who pressed it would have
-   * been offline for ever with nothing on screen offering the way back, and the shape of that bug is
-   * the worst kind: the app works, so nobody reports it.
-   */
-  offline: boolean;
 }
 
-export function serverConfig(location?: { search: string }, storage?: Storage): ServerConfig {
+export function serverConfig(location?: { search: string }, _storage?: Storage): ServerConfig {
   const search = location?.search ?? globalThis.location?.search ?? '';
-  const store = storage ?? globalThis.localStorage;
   const token = env('VITE_CIMBALOOP_TOKEN');
 
-  /**
-   * ❗**An explicit `?server=` also clears the offline flag.** Otherwise the one gesture that means
-   * "put me on this relay" would be silently refused by a decision made in a different session, and
-   * the person doing a two-machine test would have no way to tell that from the relay being down —
-   * which is precisely the thing they are trying to measure.
-   */
+  // The one override that survives: point a browser at a relay the build does not know about, which
+  // is how a two-*machine* test is run. Not remembered — see the file docblock.
   const asked = acceptableServer(new URLSearchParams(search).get('server'));
-  if (asked !== null) {
-    rejoinServer(store);
-    return { url: asked, token, offline: false };
-  }
+  if (asked !== null) return { url: asked, token };
 
-  const built = acceptableServer(env('VITE_CIMBALOOP_SERVER'));
-  let declined = false;
-  try {
-    declined = store?.getItem(OFFLINE) === '1';
-  } catch {
-    /* a storage nobody can read is a decision nobody recorded */
-  }
-  // ❗`offline` is a *declined* server, not an absent one. With no build server there is nothing to
-  // decline, so the flag must not light a "go online" button that would reload into the same place.
-  if (declined && built !== null) return { url: null, token, offline: true };
-
-  return { url: built, token, offline: false };
-}
-
-/** `null` removes. Swallows, because a private window still gets to use the app. */
-function write(store: Storage | undefined, key: string, value: string | null): void {
-  try {
-    if (value === null) store?.removeItem(key);
-    else store?.setItem(key, value);
-  } catch {
-    /* it just forgets on reload */
-  }
-}
-
-/**
- * Leave the room and stop reconnecting — the "work offline" button's whole implementation.
- *
- * ❗**It records a decision instead of deleting a setting**, and it had to: the server now comes from
- * the build, so there is nothing in storage to remove and the old implementation became a no-op that
- * reloaded straight back into the failing room. The button is the only way out of `removed`, so a
- * no-op there is a browser holding a document it can see, cannot edit and cannot escape.
- */
-export function forgetServer(storage?: Storage): void {
-  write(storage ?? globalThis.localStorage, OFFLINE, '1');
-}
-
-/** Undo it. There is no button yet; `?server=` is the route back, and it calls this. */
-export function rejoinServer(storage?: Storage): void {
-  write(storage ?? globalThis.localStorage, OFFLINE, null);
+  return { url: acceptableServer(env('VITE_CIMBALOOP_SERVER')), token };
 }

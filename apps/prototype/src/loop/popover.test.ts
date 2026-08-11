@@ -115,7 +115,7 @@ describe('the sound browser is re-pointed, not re-mounted', () => {
    * that opens the panel is no use if the panel's own `onPick` still writes to the song.
    */
   test('the transport’s two buttons open the browser and add nothing', () => {
-    const app = read('App.tsx');
+    const app = read('Editor.tsx');
     for (const cls of ['add__b--drum', 'add__b--pitched']) {
       // Lazy, so the window is this button and not the one after it.
       const button = new RegExp(`className="add__b ${cls}"[\\s\\S]*?</button>`).exec(app);
@@ -149,9 +149,9 @@ describe('the sound browser is re-pointed, not re-mounted', () => {
   });
 
   test('a pick in the detached browser writes to the scratch row, not to the song', () => {
-    const app = read('App.tsx');
+    const app = read('Editor.tsx');
     const panel = /\{menu !== null && menu\.kind === 'browse' && \([\s\S]*?\n      \)\}/.exec(app);
-    expect(panel, 'App no longer renders the detached browser').not.toBeNull();
+    expect(panel, 'the editor no longer renders the detached browser').not.toBeNull();
     expect(panel![0], 'browsing edits the song — auditioning is not free').not.toMatch(
       /\b(setSong|command|edit)\(/,
     );

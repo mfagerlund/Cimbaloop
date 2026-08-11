@@ -31,6 +31,8 @@ All environment variables, all optional.
 | `CIMBALOOP_DB` | `cimbaloop.sqlite` | The database file. Created on first boot. |
 | `CIMBALOOP_TOKEN` | *unset* | The shared secret. **Unset means no authorisation at all**, and the boot banner says so. |
 | `CIMBALOOP_ORIGINS` | `*` | Comma-separated allowed origins for CORS and the socket handshake. |
+| `CIMBALOOP_MINTS_PER_HOUR` | `120` | How many **new** projects one source may create per hour — `mint.ts`, `UI-PLAN.md` §10 Q6. Saving an existing song is never limited. `/new` is a link anybody can open with no login, so this is the precondition on mailing it. |
+| `CIMBALOOP_TRUST_PROXY` | *unset* | `1` believes `x-forwarded-for`, so the limit above is per visitor. ❗**Set this only behind a reverse proxy.** On a directly-reachable port a client picks its own bucket by setting one header, which is a rate limit that limits nobody. Left unset behind Caddy, every request shares the proxy's address and the limit is effectively global — still a flood stop, and harsher on a classroom arriving at once. |
 | `CIMBALOOP_GOOGLE_CLIENT_ID` | *unset* | The OAuth client id sign-in accepts. **Unset means no sign-in at all** — `/api/signin` answers `501`, no button is drawn, and everybody is anonymous. Announced at boot like the token. |
 
 ❗**The client id is configured here and nowhere else.** It is public either way (it ships in the
@@ -183,6 +185,40 @@ every value in it is already discoverable by trying the action and reading the s
 that the editor's refusal is drawn **before** the press rather than after, without a second copy of
 `MATRIX` living in a browser and deciding what people are offered. `Access.tsx` enables every control
 from it and `access.test.ts`'s client half scans for any control enabled by comparing a role instead.
+
+It also answers `here` — how many sockets are in that project's room right now, from
+`io.sockets.adapter.rooms`. ❗**Not gated on `grant`**: it is a count with no names in it, any caller
+who may read can learn it by joining, and it is the number under the panel's one irreversible
+sentence, so withholding it would leave the person about to press the button reading no warning.
+
+### Invitations
+
+Four routes, and the permission on the first three is `grant` — the same cell that gates `PUT
+/access`, so there is no second authorisation rule to keep in step. An invitation *is* a grant with a
+delay on it.
+
+```
+POST   /api/projects/:id/invites   {role?, maxUses?, expiresInHours?, label?}  → {code, invite}
+GET    /api/projects/:id/invites                                              → {invites: [...]}
+DELETE /api/projects/:id/invites/:inviteId                                    → {revoked: bool}
+POST   /api/invites/:code          (actor header required)                    → {projectId, role, durable}
+```
+
+- 🛑 **The code is 128 bits from a CSPRNG and the table stores only its SHA-256.** A digest protects
+  a code nobody can enumerate; a digest of a six-character invite is a rainbow table, so the width is
+  pre-registered in `invites.ts` rather than left to whoever writes it. The mint response is the only
+  place a code ever appears — re-sending an invitation means minting a new one.
+- 🛑 **Redemption is refused without an identity.** `setGrant(projectId, null, …)` would be access
+  granted to nobody and revocable by no name.
+- 🛑 **Check-use-and-grant is one transaction**, with every condition inside the `UPDATE ... WHERE`.
+  A conditional increment split from the grant write is a `max_uses` two simultaneous redemptions
+  both pass.
+- 🛑 **One refusal for invalid, revoked, expired, exhausted and deleted** — `404 {error: "that
+  invitation cannot be used"}`. Telling them apart tells a stranger which codes are real. The
+  *listing* does tell them apart, because its reader is the person who minted them.
+- ❗`durable` says whether the grant outlives the tab: true for a named actor, false for an anonymous
+  one, whose secret is per-tab by design. The client says which one arrived, at the moment it does —
+  the one thing that must not be built is an anonymous grant that looks durable.
 
 `GET /api/shelf` is `GET /api/projects` plus `{role, visibility, owned}` per row — the relay's own
 richer listing, on its own route. It is **not** a widening of `SongSummary`: that is R1's five-method

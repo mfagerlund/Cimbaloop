@@ -13,7 +13,6 @@
  * and no obvious place to get a name from. Two people can see there are two of them.
  */
 import { type CSSProperties, type JSX, useState } from 'react';
-import { forgetServer } from './config.ts';
 import { actorHue, assignedName } from './presence.ts';
 import type { Collab } from './useCollab.ts';
 
@@ -77,7 +76,7 @@ export function roomState(collab: Collab): { text: string; tone: string; title: 
         tone: 'chip--warn',
         title:
           collab.error ??
-          'This song is no longer shared with you. The copy on screen is still yours — press work offline to keep it in this browser.',
+          'This song is no longer shared with you. The copy on screen is still yours — use download, in the bpm panel, to keep it.',
       };
   }
 }
@@ -211,26 +210,18 @@ export function Room({ collab, onSync, canSync, syncedMs, onLog, onAccess }: Roo
       >
         log
       </button>
-      {(collab.status === 'failed' || collab.status === 'removed') && (
-        // ❗The escape hatch, and it is not a nicety: with a server configured and unreachable the
-        // editor accepts no edits at all, so without this the only way back to a working app is to
-        // know that the address bar is where the setting lives.
-        //
-        // ❗**Offered on `removed` too, where it is the *only* way out.** A refused connection
-        // recovers by itself when the server comes back; a withdrawn permission never does, so
-        // without this the browser holds a document it can see, cannot edit and cannot save.
-        <button
-          type="button"
-          className="room__leave"
-          title="Forget this server and work on this browser’s own copy. The song on screen is the one that stays."
-          onClick={() => {
-            forgetServer();
-            globalThis.location?.reload();
-          }}
-        >
-          work offline
-        </button>
-      )}
+      {/* 🛑 **`work offline` is gone — U4, §8 item 2, and it is the cut with the sharpest edge.**
+          It was the escape from a server that is unreachable or that has withdrawn this song, and
+          what it did was switch the whole app to a local store. D22 says there is no such mode: a
+          local draft in a store the same decision declares disposable — evictable, with the eviction
+          warning cut — is a silent work-loss path, and it would arrive through the button somebody
+          presses *because* they are already worried about losing something.
+
+          ❗**What replaces it is `download`, which is beside the tempo and was always the honest
+          answer.** A file on disk is a durable claim; a copy in IndexedDB is not. `roomState`'s
+          `removed` sentence now points there, because that is the case with no self-healing path —
+          a refused connection recovers when the server comes back, a withdrawn permission never
+          does. */}
     </span>
   );
 }

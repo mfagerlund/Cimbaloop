@@ -67,6 +67,7 @@ function rig(song = base()): Rig {
       return () => {};
     },
     onClose: none,
+    onUnreachable: none,
     join(): Promise<InitialSync> {
       // ❗`actorId` is not decoration here: the session refuses to send without one, because the
       // server is the only thing that says who a client is (`identity.ts`). A rig that omitted it

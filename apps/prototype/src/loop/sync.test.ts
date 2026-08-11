@@ -285,6 +285,11 @@ describe('a server that does not answer', () => {
           return none();
         },
         onClose: none,
+        // ❗Required by `CollaborationTransport`, and the `as unknown as` cast below is why adding it
+        // to the interface did not fail the typecheck — it failed at *run* time instead, as
+        // `this.transport.onUnreachable is not a function` inside the constructor. A fake that
+        // asserts its own shape is worth more than one that is cast into place.
+        onUnreachable: none,
         onEvent: none,
         onRejection: none,
         onPeers: none,

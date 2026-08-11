@@ -13,7 +13,7 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { io } from 'socket.io-client';
 import { newSecret } from '../../prototype/src/loop/identity.ts';
-import { ACTIONS, type Action, OPEN_ACCESS, type ProjectAccess, ROLES, type Role, may, roleOf } from './access.ts';
+import { ACTIONS, type Action, OPEN_ACCESS, type ProjectAccess, ROLES, type Role, allows, may, roleOf } from './access.ts';
 import { deriveActor } from './actor.ts';
 import { type Cimbaloop, createCimbaloop } from './app.ts';
 import { type Song, serialiseSong, starterSong } from './core.ts';
@@ -60,7 +60,7 @@ describe('the matrix', () => {
   for (const role of ROLES) {
     test(`a ${role} may ${EXPECTED[role].join(', ') || 'nothing'}`, () => {
       for (const action of ACTIONS) {
-        expect(may(role, action), `${role} / ${action}`).toBe(EXPECTED[role].includes(action));
+        expect(may(role, action, UNEDITED), `${role} / ${action}`).toBe(EXPECTED[role].includes(action));
       }
     });
   }
@@ -69,15 +69,25 @@ describe('the matrix', () => {
     // Stated separately because it is the property that keeps the rest of the table meaningful: any
     // role that could grant could promote itself, and the matrix would describe a starting position
     // rather than a rule.
-    expect(ROLES.filter((r) => may(r, 'grant'))).toEqual(['owner']);
+    expect(ROLES.filter((r) => may(r, 'grant', UNEDITED))).toEqual(['owner']);
   });
 
   test('nothing a stranger or an unauthenticated caller may do', () => {
     for (const role of ['stranger', 'unauthenticated'] as const) {
-      expect(ACTIONS.filter((a) => may(role, a)), role).toEqual([]);
+      expect(ACTIONS.filter((a) => may(role, a, UNEDITED)), role).toEqual([]);
     }
   });
 });
+
+/**
+ * The project every matrix assertion is made against: unowned-shaped and **never edited**.
+ *
+ * ❗The table is still the authority, but it is no longer the whole answer — `custodian.delete`
+ * is narrowed by a fact about the *song* (`access.ts`). Walking the matrix against an unedited
+ * project is walking it where the narrowing does not fire, which is what keeps these 42
+ * assertions about the table. The narrowing has its own tests below.
+ */
+const UNEDITED: ProjectAccess = { ownerId: null, visibility: 'link', grants: {}, edited: false };
 
 describe('which role an actor holds', () => {
   const owner = 'a1111111111111111';
@@ -86,6 +96,7 @@ describe('which role an actor holds', () => {
     ownerId: owner,
     visibility: 'link',
     grants: {},
+    edited: false,
     ...extra,
   });
 
@@ -116,13 +127,13 @@ describe('which role an actor holds', () => {
     // project a no-op that reads as if it worked. A permission that is configured, displayed and
     // inert is worse than one that was never offered.
     expect(roleOf(other, owned({ grants: { [other]: 'viewer' } }))).toBe('viewer');
-    expect(may(roleOf(other, owned({ grants: { [other]: 'viewer' } })), 'edit')).toBe(false);
+    expect(may(roleOf(other, owned({ grants: { [other]: 'viewer' } })), 'edit', UNEDITED)).toBe(false);
   });
 
   test('an unowned private project is nobody’s, not everybody’s', () => {
     // Unreachable through the API — `http.ts` refuses to create it — and this is what it would mean
     // if a row were hand-edited. The safe reading of "private with no owner" is a locked door.
-    expect(roleOf(other, { ownerId: null, visibility: 'private', grants: {} })).toBe('stranger');
+    expect(roleOf(other, { ownerId: null, visibility: 'private', grants: {}, edited: false })).toBe('stranger');
   });
 });
 
@@ -534,5 +545,111 @@ describe('the socket door', () => {
     });
     expect(reply['ok']).toBe(true);
     expect(server.db.eventsAfter(song.projectId, 0)).toHaveLength(1);
+  });
+});
+
+/**
+ * # A custodian may delete the litter and nothing else
+ *
+ * The `custodian` row exists so an unowned song is not undeletable (`7239d8e`, measured on the dev
+ * database). It also made every unowned song deletable **by any stranger holding the link**, and on
+ * `cimbaloop.com` every song is unowned until somebody signs in — so on 2026-08-09 the live server
+ * held 43 projects that any visitor could destroy.
+ *
+ * ❗The restriction is on the **song**, not the actor, and that is forced rather than chosen:
+ * `identity.ts` keeps the anonymous secret per tab, so "the browser that made it" does not survive
+ * the tab closing. Restricting to the maker *is* `7239d8e`.
+ */
+describe('deleting an unowned song', () => {
+  const litter: ProjectAccess = { ownerId: null, visibility: 'link', grants: {}, edited: false };
+  const worked: ProjectAccess = { ownerId: null, visibility: 'link', grants: {}, edited: true };
+
+  test('the role is `custodian` either way — it is the action that narrows, not the role', () => {
+    // Stated first because it is what keeps the rest of the matrix true: nothing here changes who
+    // you are, so `read`, `edit`, `write` and `list` are unaffected by whether a song was worked on.
+    expect(roleOf(null, litter)).toBe('custodian');
+    expect(roleOf(null, worked)).toBe('custodian');
+    for (const action of ['read', 'edit', 'write', 'list'] as const) {
+      expect(may('custodian', action, worked), action).toBe(true);
+    }
+  });
+
+  test('🛑 a never-edited unowned song may be deleted — this is the litter of task #11', () => {
+    expect(may('custodian', 'delete', litter)).toBe(true);
+  });
+
+  test('🛑 an unowned song somebody has edited may not', () => {
+    expect(may('custodian', 'delete', worked)).toBe(false);
+  });
+
+  test('the cost, asserted so it is a decision and not a discovery', () => {
+    // An edited unowned song is undeletable by *everyone*. That is `7239d8e` narrowed to songs
+    // somebody actually worked on, and it is the accepted trade: undeletable beats a stranger
+    // destroying work. Signing in before creating is how you get a song you can delete.
+    //
+    // ❗Asserted over **actors**, not over `ROLES`. The first draft filtered the role list and failed
+    // on `owner` — because `may('owner', 'delete', …)` is true for any access you hand it, and an
+    // unowned project simply never yields that role. The property is about which roles this project
+    // can actually produce, so it has to go through `roleOf`, which is what the doors do.
+    const anybody = [null, 'a1111111111111111', 'a2222222222222222'];
+    expect(anybody.filter((who) => allows(who, worked, 'delete'))).toEqual([]);
+    // …and the same actors on the same project may still read and edit it. Undeletable, not locked.
+    expect(anybody.every((who) => allows(who, worked, 'edit'))).toBe(true);
+  });
+
+  test('an owner is untouched by the narrowing, edited or not', () => {
+    const mine: ProjectAccess = { ownerId: 'a1111111111111111', visibility: 'link', grants: {}, edited: true };
+    expect(may(roleOf('a1111111111111111', mine), 'delete', mine)).toBe(true);
+  });
+
+  test('`allows` carries the narrowing, because that is the call the doors make', () => {
+    // ❗The one that matters. `may` is the table; `allows` is what `io.ts` and `http.ts` reach for,
+    // and a narrowing that lived only in `may` would be a rule the traffic never meets.
+    expect(allows(null, litter, 'delete')).toBe(true);
+    expect(allows(null, worked, 'delete')).toBe(false);
+  });
+});
+
+/**
+ * The same rule at the real door, because a permission proven only in a pure function is a comment.
+ *
+ * ❗These two tests are the ones that would have caught the live state: on 2026-08-09 `cimbaloop.com`
+ * held 43 unowned projects, and any caller past the token could `DELETE` any of them.
+ */
+describe('the HTTP door, deleting unowned songs', () => {
+  test('🛑 an unowned song nobody has edited may be deleted by anybody — the litter', async () => {
+    const { url } = await start();
+    const someone = caller(url);
+    const stranger = caller(url);
+    const song = { ...starterSong(), name: 'first beat', createdAt: AT, updatedAt: AT };
+    expect((await someone.put(`/api/projects/${song.projectId}`, serialiseSong(song, AT))).status).toBe(200);
+
+    // Nobody claimed it — no `db.claim` here, which is exactly what an anonymous browser does.
+    expect((await stranger.del(`/api/projects/${song.projectId}`)).status).toBe(200);
+  });
+
+  test('🛑 once it has been edited, a stranger may no longer delete it', async () => {
+    const { server, url } = await start();
+    const someone = caller(url);
+    const stranger = caller(url);
+    const song = { ...starterSong(), name: 'somebody’s work', createdAt: AT, updatedAt: AT };
+    expect((await someone.put(`/api/projects/${song.projectId}`, serialiseSong(song, AT))).status).toBe(200);
+
+    // What "edited" means, at the level the server records it: an event against this project. Written
+    // through the database rather than a socket so the test is about the *rule*, not about the room.
+    server.db.appendEvent(song.projectId, {
+      sequence: 1,
+      commandId: 'c0000000000000001',
+      actorId: someone.actorId,
+      events: '[]',
+      command: null,
+      committedAt: AT,
+    });
+
+    const refused = await stranger.del(`/api/projects/${song.projectId}`);
+    expect(refused.status).toBe(403);
+    // ❗The negative control: it is still readable and still editable. This narrows one action, and a
+    // song that had become unreachable would be a worse bug than the one being fixed.
+    expect((await stranger.get(`/api/projects/${song.projectId}`)).status).toBe(200);
   });
 });

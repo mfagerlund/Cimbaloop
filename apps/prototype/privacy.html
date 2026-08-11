@@ -228,6 +228,19 @@
             </tr>
             <tr>
               <td>
+                For each invitation somebody makes: which song it is for, what it gives, when it was
+                made, when it runs out, how many times it has been used, whatever the person who made
+                it chose to call it, and the id of the person who made it
+              </td>
+              <td>
+                So an invitation link can be checked, counted and withdrawn. The link itself is
+                <strong>not</strong> stored — only a scrambled form of it — so a copy of the database
+                is not a set of working invitations. The name is whatever the inviter typed
+                (<em>“group B”</em>); nothing is taken from the person invited.
+              </td>
+            </tr>
+            <tr>
+              <td>
                 <strong>Only if you sign in:</strong> an account row holding your account
                 identifier, your name and your email address
               </td>
@@ -251,9 +264,9 @@
         </table>
       </div>
       <p>
-        That is the whole database: songs, edits, ids — and, for a person who has chosen to sign in,
-        one account row holding the three fields named above plus a row for each device they are
-        signed in on. Using Cimbaloop without signing in puts nothing there at all.
+        That is the whole database: songs, edits, ids, invitations — and, for a person who has chosen
+        to sign in, one account row holding the three fields named above plus a row for each device
+        they are signed in on. Using Cimbaloop without signing in puts nothing there at all.
       </p>
 
       <h3>What is not stored</h3>

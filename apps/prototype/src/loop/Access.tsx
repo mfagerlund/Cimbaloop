@@ -23,22 +23,31 @@
  *
  * ## What it deliberately does not offer
  *
- * ❗**There is no "add somebody" field, and its absence is a decision rather than a gap.** A grant is
- * keyed on an `actor_id`, which nobody can see and nobody has a reason to send — §A1 rejects typing
- * one in, and what replaces it is an invitation code (S4). So this panel *lists* and *revokes*, which
- * are the two halves of §A2's disinvite that exist today, and it says out loud that the list is empty
- * because there is no way to fill it yet. A panel that hid that would read as "nobody is here",
- * which is a different and wrong fact.
+ * ❗**There is still no "add somebody" field, and its absence is a decision rather than a gap.** A
+ * grant is keyed on an `actor_id`, which nobody can see and nobody has a reason to send — §A1 rejects
+ * typing one in. What fills the list is an **invitation** (S4, `Invitations` below): a code that
+ * writes the grant when the invitee's own browser redeems it, which is the only way the person being
+ * granted something can be the one who identifies themselves.
+ *
+ * ❗**Two lists, and they are two things — §A2.** *People* is who is in; *invitations* is what will
+ * let somebody else in. Revoking one does not revoke the other, and that is not an omission: it is
+ * the difference between "nobody new" and "not you, now". A single "shared with" list is what makes
+ * the mistake people actually hit — *"I revoked the link and they are still editing"* — inevitable.
  */
 import { type CSSProperties, type JSX, useCallback, useEffect, useRef, useState } from 'react';
 import { Modal } from './Info.tsx';
 import { actorHue, assignedName } from './presence.ts';
+import { type Route, hrefFor } from './route.ts';
 import {
   type AccessGrant,
   type AccessRole,
   type AccessState,
   type HttpStoreOptions,
+  type InviteSummary,
   changeAccess,
+  listInvites,
+  mintInvite as mintNewInvite,
+  revokeInvite as revokeOneInvite,
   serverAccess,
 } from './httpStore.ts';
 
@@ -216,24 +225,49 @@ export interface AccessProps {
   access: Access;
   /** The song's name, so the panel says what it is about. */
   name: string;
+  /** Which song, so the two links can be built — see `ShareLinks`. */
+  projectId: string;
   /** Whether this browser is signed in — wording only, never a permission. See `whyNot`. */
   signedIn: boolean;
-  /** How many are in the room right now, including you. `1` when there is no room. */
-  peers: number;
+  /**
+   * 🛑 **`peers` is gone — §6.6, U6.** It was "how many are in the room right now, including you",
+   * taken from `collab`, and it was the number under *"N people have this song open right now"* — the
+   * sentence guarding the one irreversible act in this panel. It described **the room this browser
+   * joined**, which is the same song only for as long as this panel cannot be opened for another one.
+   * The count now comes from the server with the rest of the answer (`AccessState.here`), so the
+   * number and the sentence are about the same project by construction rather than by where the panel
+   * happened to be opened from.
+   */
   /** This browser's own actor id, so its own row in the list reads as itself. */
   actorId: string | null;
+  /** The invitation half — S4. Its own hook and its own request; see `useInvites`. */
+  invites: Invites;
   onClose: () => void;
 }
 
-export function AccessPanel({ access, name, signedIn, peers, actorId, onClose }: AccessProps): JSX.Element {
+export function AccessPanel({
+  access,
+  name,
+  projectId,
+  signedIn,
+  actorId,
+  invites,
+  onClose,
+}: AccessProps): JSX.Element {
   const { state, ready, busy, error, reload, change } = access;
   const why = state === null ? null : whyNot(state, signedIn);
   const grants = state?.grants ?? null;
   const roster = grants === null ? [] : Object.entries(grants);
 
   return (
-    <Modal title="Who can reach this song" onClose={onClose}>
+    <Modal title="Share this song" onClose={onClose}>
       <div>
+        {/* ❗**Links first, permissions second — §4.5, and the order is the argument.** Somebody
+            opening this panel wants to send the song to somebody; the visibility control is what
+            they need *after* they have decided which of the two acts they are doing. Putting the
+            matrix first made this a settings dialog with a URL at the bottom. */}
+        <ShareLinks projectId={projectId} />
+
         <p className="lib__where">
           Everything below is what <strong>this server</strong> will actually do, asked of it just
           now — not what this page thinks the rules are. A control you cannot use is drawn declined,
@@ -285,9 +319,14 @@ export function AccessPanel({ access, name, signedIn, peers, actorId, onClose }:
                 *count*: presence is a count and not a roster (`Room.tsx`, invariant 10), so "2 of
                 them" is knowable and "which 2" is not, and inventing names here would be a roster
                 this system deliberately does not keep. */}
-            {why === null && state.visibility === 'link' && peers > 1 && (
+            {/* ❗**`state.here`, not `peers` — §6.6.** `peers` is the room *this browser* is in;
+                this is the server's count for the song the panel is about. They agree while the
+                panel is opened from inside the song and cannot be relied on to, which is exactly the
+                condition under which somebody presses the one irreversible button here. `here` is 0
+                when the server does not answer, and 0 draws nothing rather than a wrong number. */}
+            {why === null && state.visibility === 'link' && state.here > 1 && (
               <p className="acc__warn">
-                {peers} people have this song open right now. Making it private removes everybody here
+                {state.here} people have this song open right now. Making it private removes everybody here
                 who has not been given a role — immediately, not when they next reload.
               </p>
             )}
@@ -300,9 +339,9 @@ export function AccessPanel({ access, name, signedIn, peers, actorId, onClose }:
                      been invited; the fact is that there is no way to invite anybody yet, and those
                      are different things to a person deciding whether private is safe to press. */
                   <p className="lib__empty">
-                    Nobody. There is no way to give somebody a role yet — invitations are the next
-                    thing to be built — so today the link above is the whole of sharing. Making this
-                    song private with this list empty leaves you the only person who can open it.
+                    Nobody yet. Make an invitation below and send it: whoever opens it appears here,
+                    and you can change or take away what they have. Making this song private with
+                    this list empty leaves you the only person who can open it.
                   </p>
                 ) : (
                   <ul className="lib__list">
@@ -344,9 +383,412 @@ export function AccessPanel({ access, name, signedIn, peers, actorId, onClose }:
                 )}
               </>
             )}
+
+            {/* 🛑 **Two lists, because they are two different things — §A2.** *People* is who is in;
+                *invitations* is what will let somebody else in. Collapsing them into one "shared
+                with" list is what makes the mistake people actually hit inevitable: revoking the
+                link and finding they are still editing, or removing the person and leaving a live
+                code minting new editors behind you. Drawn only for a caller who may `grant`, which
+                is the same cell that gates the route. */}
+            {state.can.grant && <Invitations invites={invites} />}
           </>
         )}
       </div>
     </Modal>
   );
 }
+
+/** What the invitation half of the panel needs. `Access`'s shape, for the same reasons. */
+export interface Invites {
+  rows: InviteSummary[];
+  ready: boolean;
+  busy: boolean;
+  error: string | null;
+  /**
+   * The code from the last mint, held **in component state and nowhere else** — not in
+   * `localStorage`, not in the address, not in the listing. The server hands it over once; this is
+   * the only place it exists on this machine, and it goes away when the panel closes.
+   */
+  fresh: { code: string; label: string | null } | null;
+  reload: () => void;
+  mint: (ask: { role: AccessGrant; maxUses: number; expiresInHours: number; label: string | null }) => void;
+  revoke: (id: string) => void;
+}
+
+/**
+ * Read, mint and revoke — the invitation half of `useAccess`, kept apart from it on purpose.
+ *
+ * ❗**Its own hook and its own request**, rather than fields grown onto `useAccess`. The two answers
+ * have different audiences: everybody who may `read` gets the access answer, and only somebody who
+ * may `grant` gets this one. Folded together, a `403` on the roster would take the panel's own state
+ * with it — and the panel is the surface that has to keep working when part of it is refused.
+ */
+export function useInvites(
+  url: string | null,
+  token: string | undefined,
+  actor: string | null,
+  projectId: string | null,
+  enabled: boolean,
+): Invites {
+  const [rows, setRows] = useState<InviteSummary[]>([]);
+  const [ready, setReady] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [fresh, setFresh] = useState<{ code: string; label: string | null } | null>(null);
+  const [nonce, setNonce] = useState(0);
+
+  const about = useRef(projectId);
+  about.current = projectId;
+
+  useEffect(() => {
+    if (!enabled || url === null || projectId === null) return;
+    let live = true;
+    setReady(false);
+    void listInvites(asking(url, token, actor), projectId).then((out) => {
+      if (!live) return;
+      setReady(true);
+      if (out.ok) {
+        setRows(out.value);
+        setError(null);
+      } else {
+        // Cleared for `useAccess`'s reason: a stale list of capabilities is worse than none, because
+        // every revoke button is drawn from it and would go on offering to withdraw rows that may
+        // already be gone.
+        setRows([]);
+        setError(out.error);
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, [url, token, actor, projectId, enabled, nonce]);
+
+  /**
+   * ❗**The code is kept only until the panel is closed or another is minted**, and never written
+   * anywhere. Re-sending an invitation means minting a new one — which is also the right behaviour:
+   * one you cannot re-read is one you cannot leak twice.
+   */
+  useEffect(() => {
+    if (!enabled) setFresh(null);
+  }, [enabled, projectId]);
+
+  const mint = useCallback(
+    (ask: { role: AccessGrant; maxUses: number; expiresInHours: number; label: string | null }) => {
+      if (url === null || projectId === null) return;
+      setBusy(true);
+      void mintNewInvite(asking(url, token, actor), projectId, ask)
+        // Released before the staleness guard, never inside the `then` below it — `useAccess.change`
+        // records what leaving it there costs.
+        .finally(() => setBusy(false))
+        .then((out) => {
+          if (about.current !== projectId) return;
+          if (!out.ok) {
+            setError(out.error);
+            return;
+          }
+          setError(null);
+          setFresh({ code: out.value.code, label: out.value.invite.label });
+          setRows((was) => [out.value.invite, ...was]);
+        });
+    },
+    [url, token, actor, projectId],
+  );
+
+  const revoke = useCallback(
+    (id: string) => {
+      if (url === null || projectId === null) return;
+      setBusy(true);
+      void revokeOneInvite(asking(url, token, actor), projectId, id)
+        .finally(() => setBusy(false))
+        .then((out) => {
+          if (about.current !== projectId) return;
+          if (!out.ok) {
+            setError(out.error);
+            return;
+          }
+          setError(null);
+          // ❗The row is marked rather than removed. A revoked invitation is a *fact about what you
+          // did*, and a list that dropped it would answer "did my revocation take" with an absence —
+          // which is the same thing an unsent request looks like.
+          setRows((was) => was.map((row) => (row.id === id ? { ...row, state: 'revoked' } : row)));
+          // ❗And the code goes with it, so the panel cannot go on offering a link it has just killed.
+          setFresh(null);
+        });
+    },
+    [url, token, actor, projectId],
+  );
+
+  const reload = useCallback(() => setNonce((n) => n + 1), []);
+  return { rows, ready, busy, error, fresh, reload, mint, revoke };
+}
+
+/**
+ * What a grant lets you do, in two words.
+ *
+ * ❗**A table over the union rather than a ternary**, and not only for style: `access.test.ts` scans
+ * this file for a permission written as a comparison against a role name, because a second copy of
+ * the matrix in the client is the defect that scan exists to catch. A ternary on `role` is
+ * indistinguishable from that at a `grep`, and "it is only wording" is exactly what the next one
+ * would say too. A `Record` over `AccessGrant` also fails to compile if the union grows.
+ */
+const GIVES: Record<AccessGrant, string> = { editor: 'can edit', viewer: 'can listen' };
+const CAN_DO: Record<AccessGrant, string> = { editor: 'change the music', viewer: 'listen' };
+
+export const whatAGrantGives = (role: AccessGrant): string => GIVES[role];
+export const whatYouCanDo = (role: AccessGrant): string => CAN_DO[role];
+
+/**
+ * ❗**Written out rather than interpolated**, because `css.test.ts` scans this source for every class
+ * the markup can carry and checks the stylesheet has it. `inv__row--${state}` is invisible to that
+ * scan — it reads as the literal `inv__row--` — so a state whose rule was never written would render
+ * unstyled with nothing failing. The guard is only as good as what it can see.
+ */
+const ROW_CLASS: Record<InviteSummary['state'], string> = {
+  live: 'inv__row--live',
+  revoked: 'inv__row--revoked',
+  expired: 'inv__row--expired',
+  spent: 'inv__row--spent',
+};
+
+/** How long an invitation lasts, offered as three answers rather than a number to type. */
+const LASTS: { label: string; hours: number }[] = [
+  { label: 'a day', hours: 24 },
+  { label: 'a week', hours: 24 * 7 },
+  { label: 'a month', hours: 24 * 30 },
+];
+
+function Invitations({ invites }: { invites: Invites }): JSX.Element {
+  const [role, setRole] = useState<AccessGrant>('editor');
+  const [hours, setHours] = useState(LASTS[1]!.hours);
+  const [uses, setUses] = useState(1);
+  const [label, setLabel] = useState('');
+  const { rows, busy, error, fresh } = invites;
+  const live = rows.filter((row) => row.state === 'live');
+
+  return (
+    <>
+      <h3 className="panel__h">Invitations</h3>
+      <p className="lib__where">
+        An invitation is a link that <strong>gives the person who opens it a role</strong>, once.
+        Taking it back later is two separate acts: withdraw the invitation so nobody new can use it,
+        or remove the person above, who is already in.
+      </p>
+
+      {error !== null && <p className="hist__bad">{error}</p>}
+
+      <div className="lib__tools inv__make">
+        <select
+          className="acc__role"
+          value={role}
+          disabled={busy}
+          aria-label="what an invitation gives"
+          onChange={(e) => setRole(e.target.value as AccessGrant)}
+        >
+          <option value="editor">can edit</option>
+          <option value="viewer">can listen</option>
+        </select>
+        <select
+          className="acc__role"
+          value={hours}
+          disabled={busy}
+          aria-label="how long it lasts"
+          onChange={(e) => setHours(Number(e.target.value))}
+        >
+          {LASTS.map((l) => (
+            <option key={l.hours} value={l.hours}>
+              lasts {l.label}
+            </option>
+          ))}
+        </select>
+        <select
+          className="acc__role"
+          value={uses}
+          disabled={busy}
+          aria-label="how many people may use it"
+          onChange={(e) => setUses(Number(e.target.value))}
+        >
+          {/* ❗One is the default and it is first, because the code travels in a URL — a link in a
+              chat is read by everybody in the chat. The larger seat counts exist for the classroom
+              case §5.2 names, where one link for thirty people is the whole point. */}
+          {[1, 5, 30].map((n) => (
+            <option key={n} value={n}>
+              {n === 1 ? 'one person' : `up to ${n} people`}
+            </option>
+          ))}
+        </select>
+        <input
+          className="lib__input"
+          value={label}
+          disabled={busy}
+          placeholder="what to call it (optional)"
+          aria-label="what to call this invitation"
+          maxLength={60}
+          onChange={(e) => setLabel(e.target.value)}
+        />
+        <button
+          type="button"
+          className="lib__b"
+          disabled={busy}
+          onClick={() => invites.mint({ role, maxUses: uses, expiresInHours: hours, label: label.trim() || null })}
+          title="Make a link that gives whoever opens it this role."
+        >
+          make a link
+        </button>
+      </div>
+
+      {/* 🛑 **Shown once, and the panel says so.** The server keeps only a digest, so there is no
+          second chance to read it — which is the property that makes a stolen database not a stack
+          of live invitations. A panel that implied it could be re-read would be describing a system
+          we deliberately did not build. */}
+      {fresh !== null && (
+        <div className="inv__fresh">
+          <ShareLink
+            title={fresh.label === null ? 'Send this link' : `Send this link — ${fresh.label}`}
+            route={{ kind: 'invite', code: fresh.code }}
+            note="Copy it now: this is the only time it is shown. Whoever opens it gets the role you chose, and then the link is used up."
+          />
+        </div>
+      )}
+
+      {invites.ready && rows.length === 0 && (
+        <p className="lib__empty">No invitations. The link above is the only way in at the moment.</p>
+      )}
+
+      {rows.length > 0 && (
+        <ul className="lib__list">
+          {rows.map((row) => (
+            <li key={row.id} className={`lib__row inv__row ${ROW_CLASS[row.state]}`}>
+              <span className="lib__name">{row.label ?? whatAGrantGives(row.role)}</span>
+              <span className="lib__when">
+                {row.state === 'live'
+                  ? `${row.uses} of ${row.maxUses} used · ${expiry(row.expiresAt)}`
+                  : row.state === 'revoked'
+                    ? 'withdrawn'
+                    : row.state === 'expired'
+                      ? 'ran out of time'
+                      : 'all used up'}
+              </span>
+              <span className="spacer" />
+              {row.state === 'live' && (
+                <button
+                  type="button"
+                  className="lib__b lib__b--bad"
+                  disabled={busy}
+                  onClick={() => invites.revoke(row.id)}
+                  title="Nobody new can use this link. People who have already used it keep their access — take that away in the list above."
+                >
+                  withdraw
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {live.length > 0 && (
+        <p className="lib__why">
+          {live.length === 1 ? 'One invitation is live.' : `${live.length} invitations are live.`}{' '}
+          Making this song private does not withdraw them — an invitation names a person, and that is
+          how somebody you invited can still get in afterwards.
+        </p>
+      )}
+    </>
+  );
+}
+
+/**
+ * When an invitation runs out, in words. A date is what the server stores; *"in 6 days"* is what the
+ * person deciding whether to re-send one is actually asking.
+ */
+function expiry(at: string | null): string {
+  if (at === null) return 'no end date';
+  const left = Date.parse(at) - Date.now();
+  if (!Number.isFinite(left)) return 'no end date';
+  if (left <= 0) return 'expired';
+  const days = Math.floor(left / 86_400_000);
+  if (days >= 1) return `${days} day${days === 1 ? '' : 's'} left`;
+  const hours = Math.max(1, Math.round(left / 3_600_000));
+  return `${hours} hour${hours === 1 ? '' : 's'} left`;
+}
+
+/**
+ * The two links, and **the difference between them is the permission model** — §4.5.
+ *
+ * ❗**Stated where the links are, rather than in a paragraph somewhere else.** "Anyone with this link
+ * can change the music" is the single fact about sharing that this app has to convey, and it is
+ * conveyed by being written under the link that does it, next to the link that does not.
+ *
+ * 🛑 **Two links is one more than one, and people will send the wrong one.** Nothing enforces the
+ * difference: `/s/:id/copy` is `/s/:id` plus six characters, and a recipient who strips the suffix is
+ * in the live room with edit rights. A weaker capability really wants its own opaque token
+ * (`/c/<token>`) rather than a suffix on the stronger one — a server feature this does not build.
+ * `UI-PLAN.md` §4.5 records it as the thinnest part of the sharing model; the mitigation here is that
+ * the copy landing card offers "open the original instead" beside its button, so a stripped suffix
+ * and a wrong click both cost one click rather than a surprise.
+ */
+function ShareLinks({ projectId }: { projectId: string }): JSX.Element {
+  return (
+    <div className="share">
+      <ShareLink
+        title="Work on it together"
+        route={{ kind: 'song', projectId, panel: null }}
+        note="Anyone with this link can open this song and change the music. There is no password on it."
+      />
+      <ShareLink
+        title="Send them a copy"
+        route={{ kind: 'copy', projectId }}
+        note="They get their own song. Yours is untouched, and you will not see what they do with theirs."
+      />
+    </div>
+  );
+}
+
+function ShareLink({ title, route, note }: { title: string; route: Route; note: string }): JSX.Element {
+  /**
+   * ❗**A fresh object per press, not a boolean.** With a bare flag a second press while it still
+   * reads `copied` changes no state, so the effect does not re-run and the label reverts on the
+   * *first* press's timer. Same shape as `SourceModal`'s copy button, which is where this was learnt.
+   */
+  const [copied, setCopied] = useState<{ ok: boolean } | null>(null);
+  useEffect(() => {
+    if (copied === null) return;
+    const at = setTimeout(() => setCopied(null), 1800);
+    return () => clearTimeout(at);
+  }, [copied]);
+
+  // ❗Absolute, because this is going into an email. `hrefFor` carries `?server=` forward, which is
+  // the difference between joining your room and opening a private copy for somebody who has never
+  // visited — see its docblock.
+  const href = hrefFor(route);
+  const url = globalThis.location === undefined ? href : new URL(href, globalThis.location.href).href;
+
+  return (
+    <div className="share__row">
+      <h3 className="panel__h">{title}</h3>
+      <div className="share__link">
+        <code className="share__url">{url}</code>
+        <button
+          type="button"
+          className={`toggle ${copied?.ok === true ? 'toggle--on' : ''}`}
+          onClick={() => {
+            // Optional chaining rather than a `try`: there is no clipboard at all on `http://`, and
+            // that differs from a refused write only in happening sooner.
+            const wrote = navigator.clipboard?.writeText(url);
+            if (wrote === undefined) {
+              setCopied({ ok: false });
+              return;
+            }
+            wrote.then(
+              () => setCopied({ ok: true }),
+              () => setCopied({ ok: false }),
+            );
+          }}
+        >
+          {copied === null ? 'copy' : copied.ok ? 'copied' : 'select it instead'}
+        </button>
+      </div>
+      <p className="share__note">{note}</p>
+    </div>
+  );
+}
+

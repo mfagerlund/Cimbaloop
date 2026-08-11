@@ -163,3 +163,69 @@ were silent — read the whole file before working in the area it covers.
   not how correct it is, and "no findings" from a reader who has read it four times is close to no
   evidence. The reviewer that found the most was the one pointed at code that had never been opened
   in a browser.
+- **🛑 A HARNESS THAT DOES NOT REPORT ITS OWN CONFIGURATION MEASURES WHICHEVER MODE IT HAPPENED TO
+  GET.** `scripts/smoke.mjs` was run five times to verify U3's *offline* path. All five ran online:
+  `apps/prototype/.env.development` sets `VITE_CIMBALOOP_SERVER=http://localhost:8787`, so every
+  dev-mode vite the harness starts is a relay client — and a relay from an earlier session was still
+  listening on 8787, so the store was HTTP, the room was live, and every assertion passed for reasons
+  that had nothing to do with IndexedDB. Nothing in twenty green checks says which mode ran; the
+  discovery was accidental, from noticing that a *fresh browser profile* opened `/songs` with two
+  songs already in it. The mode was only pinned down by moving `.env.development` aside and running
+  again — which then found nothing, but that is the point: **an untested path and a passing path look
+  identical from the outside.** Generalisation: a harness with a mode must print the mode, and
+  "offline" is not established by declining to configure a server — it is established by asserting
+  that there is none.
+- **Deleting a cut feature's tests is part of the cut.** U4 removed the storage-persistence grant, and
+  nine passing tests described it in careful detail — the grant returning the *state* rather than the
+  answer, a browser with no `persist()` keeping the numbers it does have, the eviction warning never
+  printing for a `null`. Every one was correct, and leaving them would have left a suite asserting the
+  precise behaviour of code with no callers: the machinery still works, so putting the button back
+  looks free, and the reason it was cut lives only in a document. They were replaced by one scan
+  asserting **nothing asks for the grant anywhere** — the failure the cut actually introduces — and by
+  one asserting the surviving module has **exactly one caller**, because *retained* and *unwired* are
+  different states and only one of them is what the plan said.
+- **A hand-written list of a type's cases is a guard that silently stops covering the type.**
+  `route.test.ts`'s *"every Route kind is answered by something"* looped over
+  `['shelf','song','page','unknown']`. U5 added `new` and `copy` to the union; the scan stayed green —
+  and would have stayed green if neither outlet had been written, which is the entire claim it exists
+  to make. Same family as the `readdirSync` scan that retired when its files moved, and the same fix:
+  **enumerate from the type at runtime.** TypeScript unions do not survive to runtime, so the union's
+  *source text* is the type — parsed out of `route.ts`, with the parsed count asserted so a regex that
+  stops matching fails loudly instead of covering nothing.
+
+- **A dropped-tick counter that has never counted one is a promise, not a measurement.** U6's browser
+  gate over a 201-song shelf reported *zero* `skip query: too late` across a run that opened a song out
+  of the list, played, and came back — which is exactly what a harness listening on the wrong console
+  channel reports. `skip query: too late` is a **warning**, not an error, so a listener filtered to
+  `type === 'error'` (which the two earlier harnesses in this repo used, for errors) would have been
+  deaf to it and said so with a green tick. The control is two lines: emit one from the page at the end
+  of the run and assert the count goes to 1. Generalisation, and it is the sixth time: **a guard that
+  reports an absence must be shown capable of reporting a presence**, and the cheapest way is to
+  manufacture the presence after the real assertion has been made.
+- **A fixture's stated fact is not a fact until something has read it back.** The same gate seeded 201
+  songs with hand-picked `updatedAt` values spread over a week, then asserted that *recent* order put
+  the newest first — and it failed, naming a song seeded in the middle. The server **stamps the row at
+  save time** (`room.ts`: the row's `updated_at`, deliberately not the document's frozen field), so
+  every seeded date was overwritten by the write that carried it and "recent" was insertion order. The
+  test was wrong and the app was right, which is the failure mode worth naming: a fixture that asserts
+  its own inputs back to itself will pass, and this one only failed because the ordering it claimed was
+  visible on screen. It also produced the check that mattered more — **opening a song does not bump it**
+  (`checkpoint()` runs only for a dirty room), so looking at somebody's song does not reorder
+  everybody's shelf.
+
+- **The guard that fires on a schema change is the one that keeps a published document true.**
+  Adding `project_invite` turned `privacy.test.ts` red — it enumerates every column in `db.ts`'s
+  schema and fails on any the privacy policy does not account for. Ten columns nobody had described
+  yet, in a page that says *"that is the whole database"*, on a site where the policy is a legal
+  artefact Google requires at a stable URL. The row was written into `privacy.html` before the names
+  were allowed through the allow-list, which is the order the guard exists to force — and the thing
+  worth transferring is that the guard is not about privacy: it is about a **document that claims to
+  be complete**. Any such claim wants a test that fails when the thing it describes grows.
+- **An `ok()` that no path can turn into a failure is decoration.** The first run of the invitation
+  browser gate printed *"the invitation is withdrawn"* immediately after a `TIMEOUT` on the very
+  element that would have proved it — the assertion was unconditional, so it passed while the step
+  did nothing. Worse, the step was wrong for a reason the harness could not see: the invitation was
+  single-use and already **spent**, so there was no withdraw button to press and the product was
+  behaving correctly. Two rules out of one bug: an assertion has to be able to fail, and a harness
+  step that reads UI state should also ask the *server* what it holds, because the two disagreeing is
+  the finding.

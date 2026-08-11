@@ -13,21 +13,30 @@
  *
  * For the part that *is* a permission, read on.
  *
- * ## `persist()` is the grant that exists, and it is about eviction, not size
+ * ## 🛑 The grant is **gone**, and what it was hedging is gone with it — U4, `UI-PLAN.md` §8 item 1
  *
- * Without it an origin's storage is **best-effort**: a browser under disk pressure may evict the
- * whole origin — IndexedDB included — without asking and without a warning. With it the data is
- * marked persistent and survives that. It does not raise any limit.
+ * `persist()` marks an origin's storage persistent, so a browser under disk pressure will not evict
+ * it silently. `askToPersist`, `storageLine` and the button that called them lived here, and every
+ * one of them existed to protect **the library**, which lived in IndexedDB. D22 moved the library to
+ * the server: IndexedDB is a *read cache* now (`cachedStore.ts`), and eviction costs a round trip
+ * rather than somebody's work. A permission prompt — Firefox shows one — to protect a cache is a
+ * question with no stakes, asked about a subject nobody has thought about, which is the reliable way
+ * to be told no about something that will matter later.
  *
- * ❗**Nothing is gated on it, and nothing may become gated on it.** A refused grant changes what the
- * library panel is *entitled to say*, and not one thing about how the editor behaves. "Saved in this
- * browser" is a promise; on a best-effort origin it is an optimistic one, and the honest version is
- * shorter.
+ * ❗**They were deleted rather than left unwired.** The tests for them were correct and are gone too;
+ * what replaced them is one scan asserting that **nothing asks for the grant anywhere**, because the
+ * failure this introduces is somebody adding a prompt back without the library it belonged to.
  *
- * ❗**And it is requested by a button, not at boot.** Chrome decides silently on engagement signals,
- * but **Firefox prompts** — so calling it on load is a permission dialog nobody asked for, about a
- * subject they have not thought about yet, which is the reliable way to get a No. Asked from inside
- * the library, next to a sentence saying what it is for, it is a question with a context.
+ * ❗**Nothing was ever gated on the grant, and that is why removing it changes no behaviour.** It
+ * decided what a panel was *entitled to say*. If offline editing ever comes back, this comes back
+ * with it — a local draft in a store D22 declares disposable, with no eviction warning, is a silent
+ * work-loss path.
+ *
+ * ## What survives, and its one caller
+ *
+ * `readStorage` and `bytes`. `cachedStore` calls them when a **cache write** fails, which is the one
+ * moment a number about storage is actionable: the song is safe on the server, and what could not be
+ * kept is the offline copy.
  *
  * ## Offline is a different problem, and not this one
  *
@@ -84,27 +93,6 @@ export async function readStorage(): Promise<StorageState> {
 }
 
 /**
- * Ask the browser to keep this origin's data. Returns the state *after* asking.
- *
- * ❗It returns the state rather than the answer, because the answer alone is a thing you can act on
- * wrongly: a `false` from `persist()` on a browser that never had the API is indistinguishable from
- * a refusal, and the two want different sentences. Re-reading is one call and removes the ambiguity.
- */
-export async function askToPersist(): Promise<StorageState> {
-  const store = manager();
-  // ❗**Not `return UNKNOWN`.** A browser with `estimate()` and no `persist()` would have had its
-  // usage figure *replaced* by "this browser will not say" — the panel getting vaguer as a direct
-  // result of the player asking it a question. Whatever can still be read is still read.
-  if (store?.persist === undefined) return readStorage();
-  try {
-    await store.persist();
-  } catch {
-    /* Refused, or unavailable. `readStorage` is what says which. */
-  }
-  return readStorage();
-}
-
-/**
  * Bytes, for a person.
  *
  * Binary units, because that is what a browser's quota is expressed in, and one decimal place —
@@ -120,24 +108,4 @@ export function bytes(n: number): string {
     at++;
   }
   return `${at === 0 ? v : v.toFixed(1)} ${units[at]}`;
-}
-
-/**
- * The one sentence the library panel prints about storage.
- *
- * ❗**Three states and three sentences, and the middle one is why `persisted` is a tri-state.** A
- * browser that cannot answer is not a browser that said no: telling somebody their work may be
- * evicted, on the strength of a missing API, is a false alarm, and the correct thing to say is
- * nothing about eviction at all.
- */
-export function storageLine(state: StorageState): string {
-  const room =
-    state.usage === null || state.quota === null
-      ? ''
-      : ` · using ${bytes(state.usage)} of about ${bytes(state.quota)}`;
-  if (state.persisted === true) return `This browser has agreed to keep your songs${room}.`;
-  if (state.persisted === false) {
-    return `Your songs are stored, but the browser may clear them if it runs short of disk${room}.`;
-  }
-  return `This browser will not say whether it keeps storage under pressure${room}.`;
 }

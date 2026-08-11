@@ -33,6 +33,68 @@ describe('reading an address', () => {
     expect(parseRoute(`/s/${ID}/history`)).toEqual({ kind: 'song', projectId: ID, panel: 'history' });
   });
 
+  /**
+   * ❗**The collection's own address, and `/` kept as an alias.** The owner's first complaint was that
+   * the songs page had no link of its own — `/` was one, and was also the front door, so it could not
+   * be sent as *"here are the songs"* without also meaning *"here is the app"*. `/songs` is what
+   * `pathFor` writes and what the entry effect replaces `/` with; `/` keeps parsing so a bookmark,
+   * a bare domain and every link sent before today still land.
+   */
+  test('the collection answers to /songs, and / is the alias', () => {
+    expect(parseRoute('/songs')).toEqual({ kind: 'shelf' });
+    expect(parseRoute('/songs/')).toEqual({ kind: 'shelf' });
+    expect(parseRoute('/')).toEqual({ kind: 'shelf' });
+    // ❗The control. `/songs` must not have been reached by the `/s/:id` branch — `/s*` as a prefix
+    // is the exact mistake `UI-PLAN.md` §3.2 warns the deploy matcher against, and a parser that
+    // made it here would resolve `/songs` to a song called `ongs`.
+    expect(parseRoute('/songs/x')).toEqual({ kind: 'unknown' });
+    expect(parseRoute('/song')).toEqual({ kind: 'unknown' });
+  });
+
+  /**
+   * The two mailable links — §7. Both are addresses a stranger opens from an email, and both are one
+   * segment away from something else this parser answers.
+   */
+  test('/new is a route, and nothing near it is', () => {
+    expect(parseRoute('/new')).toEqual({ kind: 'new' });
+    expect(parseRoute('/new/')).toEqual({ kind: 'new' });
+    // The controls. `/new` is a single segment and a *verb*: anything longer is not it, and the
+    // near-misses must not resolve to a page or to a song.
+    expect(parseRoute('/news')).toEqual({ kind: 'unknown' });
+    expect(parseRoute('/new/x')).toEqual({ kind: 'unknown' });
+    expect(parseRoute('/s/new')).toEqual({ kind: 'song', projectId: 'new', panel: null });
+  });
+
+  test('/s/:id/copy is its own kind, and is not a panel', () => {
+    expect(parseRoute(`/s/${ID}/copy`)).toEqual({ kind: 'copy', projectId: ID });
+    // 🛑 The control that matters: `copy` must not fall through to `PANELS` and become an overlay on
+    // the live room. Filed there, the app would join the room it is offering a copy *of*.
+    expect(parseRoute(`/s/${ID}/copy`)).not.toHaveProperty('panel');
+    expect(parseRoute(`/s/${ID}/copyx`)).toEqual({ kind: 'unknown' });
+    expect(parseRoute(`/s/${ID}/copy/x`)).toEqual({ kind: 'unknown' });
+  });
+
+  test('/i/:code is an invitation, and the shape is checked here too', () => {
+    const CODE = '0123456789abcdef0123456789abcdef';
+    expect(parseRoute(`/i/${CODE}`)).toEqual({ kind: 'invite', code: CODE });
+    // ❗The controls, and they are about a *capability* rather than a typo: anything that is not 128
+    // bits of hex is `unknown`, so a truncated paste is a 404 rather than a redemption attempt. The
+    // server refuses it too — this is the half that keeps a mangled link out of the request log.
+    expect(parseRoute('/i/short')).toEqual({ kind: 'unknown' });
+    expect(parseRoute(`/i/${CODE.toUpperCase()}`)).toEqual({ kind: 'unknown' });
+    expect(parseRoute(`/i/${CODE}x`)).toEqual({ kind: 'unknown' });
+    expect(parseRoute(`/i/${CODE}/x`)).toEqual({ kind: 'unknown' });
+    expect(parseRoute('/i')).toEqual({ kind: 'unknown' });
+  });
+
+  test('all three mailable addresses survive a round trip through pathFor', () => {
+    // A route whose `pathFor` does not parse back is a link that works once and 404s when clicked.
+    expect(parseRoute(pathFor({ kind: 'new' }))).toEqual({ kind: 'new' });
+    expect(parseRoute(pathFor({ kind: 'copy', projectId: ID }))).toEqual({ kind: 'copy', projectId: ID });
+    const CODE = 'ffffffffffffffffffffffffffffffff';
+    expect(parseRoute(pathFor({ kind: 'invite', code: CODE }))).toEqual({ kind: 'invite', code: CODE });
+  });
+
   test('a trailing slash is the same place, and so is an empty path', () => {
     expect(parseRoute(`/s/${ID}/`)).toEqual({ kind: 'song', projectId: ID, panel: null });
     expect(parseRoute('')).toEqual({ kind: 'shelf' });
@@ -110,7 +172,11 @@ describe('reading an address', () => {
 
 describe('writing an address', () => {
   test('a path per place', () => {
-    expect(pathFor({ kind: 'shelf' })).toBe('/');
+    // ❗**`/songs`, and `/` is now only an alias that redirects to it.** The owner's first complaint
+    // was that the collection had no link of its own; `/` was a link and was also wherever the app
+    // starts, so "your songs" could not be sent without sending the front door. `parseRoute` still
+    // reads `/`, and `App`'s entry effect replaces it — see `route.ts`.
+    expect(pathFor({ kind: 'shelf' })).toBe('/songs');
     expect(pathFor({ kind: 'song', projectId: ID, panel: null })).toBe(`/s/${ID}`);
     expect(pathFor({ kind: 'song', projectId: ID, panel: 'share' })).toBe(`/s/${ID}/share`);
     // An address for a route nobody can name is home, not a 404 we minted ourselves.
@@ -130,7 +196,7 @@ describe('writing an address', () => {
     // `?song=` is upgraded, not carried: keeping both spellings of the same fact in one URL is how
     // they get to disagree.
     const from = { search: `?song=${ID}&nonsense=1` };
-    expect(hrefFor({ kind: 'shelf' }, from)).toBe('/');
+    expect(hrefFor({ kind: 'shelf' }, from)).toBe('/songs');
   });
 });
 
@@ -168,10 +234,21 @@ describe('the three standing links are in the header', () => {
    * why it is one. The scan was reading the explanation. Third time in this repo: `css.test.ts`
    * matched a comment, the door scan matched its own planted violation, and now this.
    */
-  const app = readFileSync(new URL('./App.tsx', import.meta.url), 'utf8')
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/^\s*\/\/.*$/gm, '');
-  const header = /<header className="top__bar">([\s\S]*?)<\/header>/.exec(app);
+  const strip = (text: string): string =>
+    text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const app = strip(readFileSync(new URL('./App.tsx', import.meta.url), 'utf8'));
+  /**
+   * ❗**`Chrome.tsx`, because U1 gave every page the same frame.** The header used to be written
+   * inline in `App.tsx`, which was the editor; it is now one component each page renders, so the
+   * three standing links live there. The claim is unchanged — they are in the header, and the policy
+   * is a plain anchor — and only the file holding it moved.
+   */
+  const chrome = strip(readFileSync(new URL('./Chrome.tsx', import.meta.url), 'utf8'));
+  // ❗**Not stripped.** The union's members are the thing being read, and `strip` removes the
+  // docblocks that sit *between* them — which is fine — but reading the raw file is what makes the
+  // regex about the declaration rather than about whatever survived a transformation.
+  const routeSrc = readFileSync(new URL('./route.ts', import.meta.url), 'utf8');
+  const header = /<header className="top__bar">([\s\S]*?)<\/header>/.exec(chrome);
 
   test('the header is still where they live', () => {
     // Asserts what was scanned, not only what was found — `guards-and-tests.md`'s first entry.
@@ -201,8 +278,29 @@ describe('the three standing links are in the header', () => {
    * one. Scanned rather than rendered because there is no jsdom here; asserted against the
    * comment-stripped source for the reason recorded above this block.
    */
+  /**
+   * 🛑 **This list used to be written out by hand, and U5 caught it doing exactly what a hand-written
+   * list does.** It read `['shelf', 'song', 'page', 'unknown']`; `/new` and `/s/:id/copy` were added
+   * to `Route`, the outlet for each was written, and the scan **stayed green** — it would have stayed
+   * green if neither outlet had been written at all. That is the failure `guards-and-tests.md` opens
+   * with, in the guard whose whole job is "every kind is answered by *something*".
+   *
+   * ❗**Derived from `route.ts`'s own union**, which is this repo's standing answer: where the type
+   * system cannot enumerate for you, enumerate from the type at runtime. TypeScript unions do not
+   * survive to runtime, so the source text is the type — and the count is asserted, so a regex that
+   * stops matching fails loudly instead of covering nothing.
+   */
+  const KINDS = [...routeSrc.matchAll(/\|\s*\{\s*kind:\s*'(\w+)'/g)].map((m) => m[1]!);
+
+  test('the kind scan reads the union it is about', () => {
+    expect(KINDS.length, 'the Route union was not parsed out of route.ts').toBeGreaterThanOrEqual(7);
+    for (const known of ['shelf', 'song', 'page', 'new', 'copy', 'invite', 'unknown']) {
+      expect(KINDS, `${known} is not in the parsed union`).toContain(known);
+    }
+  });
+
   test('every Route kind is answered by something', () => {
-    for (const kind of ['shelf', 'song', 'page', 'unknown']) {
+    for (const kind of KINDS) {
       expect(app, `nothing in App.tsx reads the '${kind}' route`).toContain(`'${kind}'`);
     }
     // The one that was missing, named specifically: a branch, not a mention in a type.
@@ -227,6 +325,42 @@ describe('the three standing links are in the header', () => {
     const guard = /if \(entry\.kind !== 'unknown'\) goTo\(entry, 'replace'\)/.exec(app);
     expect(guard, 'boot replaces an unknown address, so the No-such-page branch never renders').not.toBeNull();
     expect(pathFor({ kind: 'unknown' }), 'the collision this guard exists for has moved').toBe('/');
+  });
+
+  /**
+   * 🛑 **Symptom: 43 songs on the production box that nobody had made.** Unowned, never edited, all
+   * named `first beat`, visibility `link`, growing at roughly the rate of first visits — and 73 more
+   * on the dev relay from smoke runs. Nothing was broken on screen and no test was red; the rows were
+   * found by looking at the database.
+   *
+   * The mechanism was one line of layout. `App` *was* the editor, so every boot mounted one, and an
+   * editor mounts a session that joins the room named by the document it is holding. On a first-ever
+   * boot that document is `starterSong()` — a fresh `projectId` nobody has ever written — so the join
+   * came back `fault: 'missing'`, and the adopt effect in `Editor.tsx` did exactly what it is for:
+   * created the project and rejoined. Correct behaviour, reached by a page load rather than by
+   * anybody asking for a song.
+   *
+   * U1 and U2 fixed it as a side effect of making `/` a real page, which is the fragile kind of fix:
+   * nothing records that the editor's *absence* from the shelf is load-bearing, so the next person
+   * who renders one there to keep the music going brings the rows back. This is that record.
+   *
+   * ❗**The claim is about the editor, not about the create.** `Editor` is the only thing that mounts
+   * a `CollabSession`, and joining is what can create — so "the editor mounts on exactly one route,
+   * and it is the one that names a song" is the whole of the invariant, and it is checkable from the
+   * source. What it cannot see is a *second* joiner mounted somewhere else; the browser gate is what
+   * covers that, and `docs/lessons/editor-ui.md` says so.
+   */
+  test('the editor mounts on the song route and nowhere else', () => {
+    const at = [...app.matchAll(/<Editor\b/g)].map((m) => m.index);
+    expect(at.length, 'App.tsx renders the editor from more than one place, or from none').toBe(1);
+    // ❗The branches, in the order they are written, so "which one is this inside" is answered by
+    // reading rather than by trusting the arm's own comment. Derived, not listed: a sixth branch
+    // added above the editor's would otherwise be invisible here.
+    const branches = [...app.matchAll(/route\.kind === '(\w+)'/g)];
+    expect(branches.length, 'the route branches were not found — this scan is covering nothing').toBeGreaterThanOrEqual(5);
+    const before = branches.filter((m) => m.index! < at[0]!);
+    expect(before.length, 'the editor is rendered before any route has been tested').toBeGreaterThan(0);
+    expect(before.at(-1)![1], 'the editor is mounted under a route that is not a song').toBe('song');
   });
 });
 

@@ -51,6 +51,7 @@
  */
 import { DatabaseSync } from 'node:sqlite';
 import type { Grant, ProjectAccess } from './access.ts';
+import type { InviteRow } from './invites.ts';
 
 export interface HeadRow {
   projectId: string;
@@ -254,6 +255,41 @@ const SCHEMA = `
   );
 
   CREATE INDEX IF NOT EXISTS session_actor ON session (actor_id);
+
+  /**
+   * A redeemable capability — \`SONG-MANAGEMENT.md\` §A1, S4. \`invites.ts\` is the argument.
+   *
+   * 🛑 **\`code\` is the SHA-256 of the code the inviter was shown, never the code.** Same treatment
+   * as \`session.key\`, and for the same reason: a table of live invitations verbatim would make this
+   * file — and every backup of it, and every \`VACUUM INTO\` copy — a set of working capabilities
+   * rather than a set of records.
+   *
+   * ❗**\`ON DELETE CASCADE\`, and here it is not tidiness.** A surviving invite row *is* a live
+   * capability, so a project id that came back would come back with its old invitations still
+   * redeemable. \`project_grant\` already declares this; §10.2 was asking a question a \`grep\` answers.
+   *
+   * ❗**\`created_by\` is \`NOT NULL\`.** Only an owner may mint, and after §A5 an owner is by
+   * definition a named actor — so a nullable column would model a state that cannot occur, which is
+   * the kind of "just in case" that later reads as a case somebody must handle.
+   *
+   * ❗**\`uses\` is a counter and not a join onto the grants.** A grant can be revoked afterwards, and
+   * a spent use is still spent: counting live grants would silently re-arm an invitation every time
+   * somebody was removed, which is the opposite of what \`max_uses\` is for.
+   */
+  CREATE TABLE IF NOT EXISTS project_invite (
+    code       TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES project_head(project_id) ON DELETE CASCADE,
+    role       TEXT NOT NULL,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT,
+    max_uses   INTEGER NOT NULL,
+    uses       INTEGER NOT NULL DEFAULT 0,
+    revoked_at TEXT,
+    label      TEXT
+  );
+
+  CREATE INDEX IF NOT EXISTS project_invite_project ON project_invite (project_id);
 `;
 
 /**
@@ -371,6 +407,36 @@ export interface Db {
   setVisibility(projectId: string, visibility: 'link' | 'private'): void;
   /** `role: null` revokes. */
   setGrant(projectId: string, actorId: string, role: Grant | null, at: string): void;
+  /**
+   * Write an invitation — S4. The caller has already decided it may (`grant`) and has already hashed
+   * the code; this layer never sees one.
+   */
+  mintInvite(row: InviteRow): void;
+  /**
+   * Every invitation ever minted for a project, newest first. **A reader**, and it returns spent,
+   * expired and revoked rows too: §A2's two lists are for a person deciding who is still coming in,
+   * and a list that silently dropped the revoked ones would answer "did my revocation take" with
+   * absence.
+   */
+  invites(projectId: string): InviteRow[];
+  /**
+   * Revoke one. **Scoped by project**, and that is not belt-and-braces: the key is a digest the
+   * listing hands out, so a caller who may `grant` on their own project must not be able to revoke
+   * somebody else's invitation by pasting its id. Answers whether a live row changed.
+   */
+  revokeInvite(projectId: string, key: string, at: string): boolean;
+  /**
+   * Spend one use and write the grant, **as one transaction** — §A1's third owed thing.
+   *
+   * 🛑 **The conditions live in the `UPDATE`'s `WHERE`, not in a read above it.** A check-then-write
+   * is a `max_uses` that two simultaneous redemptions both pass: both read `uses = 0`, both write
+   * `uses = 1`, and a single-use invitation has admitted two people. `changes` answers "was there a
+   * use to spend" with no window in between — the same shape as `claim` and `takeLock`.
+   *
+   * `null` for every reason a code cannot be used, because the caller must not be able to tell them
+   * apart (`NO_SUCH_INVITE`).
+   */
+  redeemInvite(key: string, actorId: string, at: string, nowMs: number): { projectId: string; role: Grant } | null;
   /** The account behind a named actor id, or `null` if nobody has signed in as it. */
   account(actorId: string): Account | null;
   /**
@@ -629,8 +695,16 @@ export function openDb(path: string, opts: { defer?: boolean } = {}): Db {
     SELECT ${EVENT_COLUMNS}
     FROM project_event WHERE project_id = ? ORDER BY sequence DESC LIMIT ?
   `);
-  const selectAccess = db.prepare('SELECT owner_id, visibility FROM project_head WHERE project_id = ?');
-  const selectAllAccess = db.prepare('SELECT project_id, owner_id, visibility FROM project_head');
+  const selectAccess = db.prepare(
+    'SELECT owner_id, visibility, sequence,'
+      + ' EXISTS(SELECT 1 FROM project_event e WHERE e.project_id = h.project_id) AS has_events'
+      + ' FROM project_head h WHERE project_id = ?',
+  );
+  const selectAllAccess = db.prepare(
+    'SELECT project_id, owner_id, visibility, sequence,'
+      + ' EXISTS(SELECT 1 FROM project_event e WHERE e.project_id = h.project_id) AS has_events'
+      + ' FROM project_head h',
+  );
   const selectGrants = db.prepare('SELECT actor_id, role FROM project_grant WHERE project_id = ?');
   const selectAllGrants = db.prepare('SELECT project_id, actor_id, role FROM project_grant');
   // ❗`owner_id IS NULL` in the `WHERE`, so the refusal is the statement rather than a branch above
@@ -643,6 +717,37 @@ export function openDb(path: string, opts: { defer?: boolean } = {}): Db {
   `);
   const dropGrant = db.prepare('DELETE FROM project_grant WHERE project_id = ? AND actor_id = ?');
 
+  const insertInvite = db.prepare(`
+    INSERT INTO project_invite
+      (code, project_id, role, created_by, created_at, expires_at, max_uses, uses, revoked_at, label)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 0, NULL, ?)
+  `);
+  const selectInvites = db.prepare(`
+    SELECT code, project_id, role, created_by, created_at, expires_at, max_uses, uses, revoked_at, label
+    FROM project_invite WHERE project_id = ? ORDER BY created_at DESC, code
+  `);
+  // ❗`revoked_at IS NULL` in the `WHERE`, so revoking twice reports `false` rather than moving the
+  // timestamp — the second press did nothing and should say so, and the first revocation's instant is
+  // the one the list is about.
+  const revokeInviteRow = db.prepare(
+    'UPDATE project_invite SET revoked_at = ? WHERE code = ? AND project_id = ? AND revoked_at IS NULL',
+  );
+  /**
+   * 🛑 **Every condition is in the statement.** Exists, not revoked, not expired, uses remaining — and
+   * the increment is the same write that tests them, so two redemptions racing cannot both pass. The
+   * expiry comparison is on the ISO text, which sorts correctly *because* `shapeMint` writes
+   * `toISOString()` — a fixed-width UTC format — and this is the one place that fact is load-bearing.
+   */
+  const spendInvite = db.prepare(`
+    UPDATE project_invite SET uses = uses + 1
+    WHERE code = ?
+      AND revoked_at IS NULL
+      AND (expires_at IS NULL OR expires_at > ?)
+      AND uses < max_uses
+  `);
+  const selectInvite = db.prepare(
+    'SELECT project_id, role FROM project_invite WHERE code = ?',
+  );
   const selectAccount = db.prepare(
     'SELECT actor_id, email, name, created_at, seen_at FROM account WHERE actor_id = ?',
   );
@@ -737,9 +842,30 @@ export function openDb(path: string, opts: { defer?: boolean } = {}): Db {
     // an owner out of their own project because somebody typed `Private`.
     visibility: row['visibility'] === 'private' ? 'private' : 'link',
     grants,
+    // ❗Two sources because either alone is wrong: a checkpoint can sit at 0 with events beyond it
+    // (nothing has checkpointed yet), and events can be pruned away behind a checkpoint past 0.
+    // `access.ts` says what reads this and what it costs.
+    edited: Number(row['sequence'] ?? 0) > 0 || Number(row['has_events'] ?? 0) > 0,
   });
 
   const asGrant = (v: unknown): Grant | null => (v === 'editor' || v === 'viewer' ? v : null);
+
+  // ❗`role` is read through `asGrant` like every other role in this file, and falls back to `viewer`
+  // rather than to `editor`: a row whose role nobody can read is one this layer knows nothing about,
+  // and the safe reading of an unreadable permission is the weaker one. `redeemInvite` refuses it
+  // outright — this fallback is for the *listing*, which must still be able to draw the row.
+  const toInvite = (row: Record<string, unknown>): InviteRow => ({
+    key: String(row['code']),
+    projectId: String(row['project_id']),
+    role: asGrant(row['role']) ?? 'viewer',
+    createdBy: String(row['created_by']),
+    createdAt: String(row['created_at']),
+    expiresAt: (row['expires_at'] as string | null) ?? null,
+    maxUses: Number(row['max_uses'] ?? 0),
+    uses: Number(row['uses'] ?? 0),
+    revokedAt: (row['revoked_at'] as string | null) ?? null,
+    label: (row['label'] as string | null) ?? null,
+  });
 
   /**
    * ❗**`created_at` is deliberately absent from the upsert's `DO UPDATE` list.** It is one of
@@ -827,6 +953,47 @@ export function openDb(path: string, opts: { defer?: boolean } = {}): Db {
     setGrant(projectId, actorId, role, at) {
       if (role === null) run(dropGrant, projectId, actorId);
       else run(upsertGrant, projectId, actorId, role, at);
+    },
+    mintInvite(row) {
+      run(
+        insertInvite,
+        row.key,
+        row.projectId,
+        row.role,
+        row.createdBy,
+        row.createdAt,
+        row.expiresAt,
+        row.maxUses,
+        row.label,
+      );
+    },
+    invites(projectId) {
+      return (selectInvites.all(projectId) as Record<string, unknown>[]).map(toInvite);
+    },
+    revokeInvite(projectId, key, at) {
+      return Number(run(revokeInviteRow, at, key, projectId).changes) > 0;
+    },
+    redeemInvite(key, actorId, at, nowMs) {
+      // ❗The fence is checked by `run` inside, but `transact` checks it first and before `BEGIN` —
+      // opening a transaction on a database this process no longer owns is the thing that must not
+      // happen. See `transact`.
+      return transact(() => {
+        const spent = Number(run(spendInvite, key, new Date(nowMs).toISOString()).changes) > 0;
+        if (!spent) return null;
+        // Only now is the row worth reading: the statement above is what decided, and this is only
+        // fetching what it decided *about*. Reading first would be the check-then-write shape the
+        // whole design of `spendInvite` exists to avoid.
+        const row = selectInvite.get(key) as Record<string, unknown> | undefined;
+        if (row === undefined) return null;
+        const role = asGrant(row['role']);
+        // ❗A role the matrix does not have is not a weaker grant — it is a row nobody should be let
+        // in by, and the spent use stays spent. A malformed invitation being *harder* to redeem the
+        // second time is the right direction for a failure nobody can explain.
+        if (role === null) return null;
+        const projectId = String(row['project_id']);
+        run(upsertGrant, projectId, actorId, role, at);
+        return { projectId, role };
+      });
     },
     account(actorId) {
       const row = selectAccount.get(actorId) as Record<string, unknown> | undefined;

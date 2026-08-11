@@ -23,7 +23,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
-import { About, BUILD, WhereWorkLives } from './About.tsx';
+import { About, BUILD, WhereWorkLives, whereTheseAre } from './About.tsx';
 
 const read = (file: string): string => readFileSync(fileURLToPath(new URL(file, import.meta.url)), 'utf8');
 
@@ -36,12 +36,22 @@ const words = (html: string): string =>
     .trim();
 
 describe('where the work lives is answered for the configuration you are in', () => {
-  test('offline, it promises the browser and nothing else', () => {
+  test('with no server it promises the browser, and says that is the unusual case', () => {
     const said = words(renderToStaticMarkup(WhereWorkLives({ server: null })));
     expect(said).toMatch(/this browser/i);
     expect(said).toMatch(/not to an account/i);
-    // ❗The offline arm must not mention a server it is not talking to — the mirror image of the bug.
-    expect(said).not.toMatch(/\bserver\b/i);
+    /**
+     * ❗**The rule changed shape in U4, and the old spelling would now be wrong.** It was *"must not
+     * mention a server it is not talking to"*, matched as any `/\bserver\b/i` — which was right when
+     * a serverless build was the design centre and mentioning one could only mislead. After D22 the
+     * server **is** the library, so a build without one is the exception and saying so is the whole
+     * point of the paragraph. What must still never happen is this arm claiming a server *holds*
+     * anything, which is the original bug and is what these two lines pin.
+     */
+    expect(said, 'the no-server arm no longer says there is no server').toMatch(/no server/i);
+    expect(said, 'the no-server arm claims a server is holding the songs').not.toMatch(
+      /saved on|on the server|live on the server/i,
+    );
   });
 
   test('🛑 online, it names the server and says the link is the permission', () => {
@@ -72,11 +82,26 @@ describe('the about page answers what it exists to answer', () => {
   const said = words(renderToStaticMarkup(About({ server: 'https://cimbaloop.example' })));
 
   test('it says identity is anonymous, per tab, and assigned rather than chosen', () => {
-    expect(said).toMatch(/no accounts/i);
+    // ❗This asserted `/no accounts/i` and passed for as long as the page said "There are no
+    // accounts, and nothing here asks who you are" — which stopped being true the day S3 shipped
+    // sign-in. A test pinning a sentence pins whatever the sentence *says*, including its being
+    // wrong, so what is pinned now is the property: anonymous is the **default**, not the only mode.
+    expect(said).toMatch(/do not need an account/i);
     expect(said).toMatch(/this tab only|gone when you close/i);
     // `presence.ts` generates the name; a reader who thinks they picked it has the wrong model of
     // what is being stored about them.
     expect(said).toMatch(/generated from that id, not chosen/i);
+  });
+
+  test('🛑 it does not deny that sign-in exists', () => {
+    // The failure this replaces was not a missing feature, it was a **false statement** on the page
+    // whose whole job is to be true — and it survived because the test above pinned the false
+    // sentence. Sign-in is S3, it shipped, and About is where somebody goes to find out what this
+    // thing does with them.
+    expect(said).toMatch(/sign in with Google/i);
+    // The consequence is the part that matters: what an account is *for* here is ownership, and a
+    // song made anonymously can never be given one (`Access.tsx`).
+    expect(said).toMatch(/ownership|owner/i);
   });
 
   test('🛑 it credits Strudel by name, licence and link', () => {
@@ -121,8 +146,25 @@ describe('the library does not state the storage posture on its own', () => {
     expect(source).toContain('export function Library');
   });
 
-  test('🛑 it renders WhereWorkLives rather than a paragraph of its own', () => {
-    expect(source).toContain('<WhereWorkLives server={server} />');
+  /**
+   * ❗**The delegation survived U2; only its shape changed.** `WhereWorkLives`'s two paragraphs at
+   * the top of the list were cut (§6.5 item 1) — they were an implementation note in the space a
+   * page reserves for saying what it is. What replaced them is one quiet footer line, and it is
+   * `About.tsx`'s too, for exactly the reason the paragraphs were: a second component computing this
+   * sentence for itself is a second promise that can go stale the next time the storage model
+   * changes, which is what U4 is about to do.
+   */
+  test('🛑 it delegates the sentence rather than writing one of its own', () => {
+    expect(source).toContain("import { whereTheseAre } from './About.tsx'");
+    expect(source).toContain('whereTheseAre(server)');
+  });
+
+  test('🛑 and that sentence names the server when there is one', () => {
+    expect(whereTheseAre(null)).toMatch(/this browser/i);
+    expect(whereTheseAre(null), 'the offline arm invents a server').not.toMatch(/http|\.com|:\d/);
+    // The host, not the whole origin: a footer is not the place for a scheme and a port.
+    expect(whereTheseAre('https://cimbaloop.com')).toContain('cimbaloop.com');
+    expect(whereTheseAre('https://cimbaloop.com')).not.toContain('https://');
   });
 
   test('🛑 it contains no hardcoded claim about where songs are kept', () => {

@@ -48,22 +48,71 @@ export const BUILD: string = typeof __CIMBALOOP_BUILD__ === 'string' ? __CIMBALO
  * project has "the posture of an unlisted URL: anyone you send it to can open and edit it". A person
  * who has not been told that will find out by being surprised.
  */
+/**
+ * The same fact as `WhereWorkLives`, in one line, for the foot of `/songs`.
+ *
+ * ❗**Here rather than in `Library.tsx`, and that is the standing rule of this file rather than
+ * tidiness.** The collection used to render two paragraphs of this at the *top* of the list, and
+ * before that a literal that claimed the songs were in this browser alone — true when written, false
+ * since R4, in the panel where somebody is deciding whether it is safe to delete something. The rule
+ * that came out of it is that the collection states the posture only by delegating, so the two
+ * surfaces cannot drift into two different promises. §6.5 cut the paragraphs; it did not cut the
+ * rule, so the line they were replaced by lives beside them.
+ *
+ * ❗A `string`, not a `JSX.Element`, and that is the whole difference between the two: this one is a
+ * footnote at the bottom of a page somebody came to for their songs. The full argument — the link is
+ * the permission — belongs where somebody is reading about the app, and repeating it under every
+ * list is how it stops being read at all.
+ */
+export function whereTheseAre(server: string | null): string {
+  if (server === null) return 'These songs are in this browser only.';
+  try {
+    return `These songs are on ${new URL(server).host}.`;
+  } catch {
+    // A server string that will not parse is still a server, and naming it verbatim beats claiming
+    // there is not one.
+    return `These songs are on ${server}.`;
+  }
+}
+
+/**
+ * 🛑 **Rewritten for D22 — the sentence this used to lead with is the one the pivot reverses.**
+ *
+ * It said your songs were *saved in this browser* and that the server was where they also went. The
+ * order is the other way round now: the server is the library, and this browser keeps a copy so the
+ * app is quick and so an unreachable server costs you reading rather than listening. `UI-PLAN.md` §2
+ * is the argument; `cachedStore.ts` is the mechanism.
+ *
+ * ❗**The no-server build keeps its own paragraph, and it is honest about being a different thing.**
+ * It is S9's classroom switch and the local development build — a real mode, not a fallback — and
+ * the one place in the app where "this browser, on this machine" is still the whole truth. Saying so
+ * plainly is better than a paragraph that reads as a limitation of the product.
+ *
+ * ❗**And the eviction hedge is gone with the persistence button** (§8 item 1). It said "a copy that
+ * outlives the browser's storage", which was the right thing to promise when the browser's storage
+ * *was* the library. Exporting is still worth doing and now for the honest reason: it does not depend
+ * on that server still being there.
+ */
 export function WhereWorkLives({ server }: { server: string | null }): JSX.Element {
   if (server === null) {
     return (
       <p className="lib__where">
-        Your songs are saved in <strong>this browser, on this machine</strong> — not to an account,
-        and not anywhere you could reach from another computer. Save them all to a file to move them,
-        or to keep a copy that outlives the browser’s storage.
+        This build has <strong>no server</strong>, so your songs are saved in{' '}
+        <strong>this browser, on this machine</strong> — not to an account, and not anywhere you
+        could reach from another computer. That is a way of running Cimbaloop for a classroom or for
+        development rather than how it usually runs. Save them all to a file to move them anywhere
+        else.
       </p>
     );
   }
   return (
     <p className="lib__where">
-      Your songs are saved on <strong>{server}</strong>, and this browser keeps the one you have
-      open so it comes back instantly. <strong>A link to a song is permission to open and edit
-      it</strong> — anyone you send one to can change the music, and there is no password on it. Save
-      them all to a file to keep a copy that does not depend on that server still being there.
+      Your songs are saved on <strong>{server}</strong>. This browser keeps a copy of what you have
+      opened, so the app is quick and so you can still listen to and read a song when the server
+      cannot be reached — but <strong>editing needs the server</strong>, and where the two disagree
+      the server is right. <strong>A link to a song is permission to open and edit it</strong> —
+      anyone you send one to can change the music, and there is no password on it. Save them all to a
+      file to keep a copy that does not depend on that server still being there.
     </p>
   );
 }
@@ -92,21 +141,31 @@ export function About({ server }: { server: string | null }): JSX.Element {
         because every change is meant to be a thing you hear rather than a thing you commit.
       </p>
       <p>
-        It runs entirely in the browser. With a server configured it also runs{' '}
-        <strong>together</strong> — two or more people editing one song at once, each seeing the
-        other’s changes as they land.
+        It runs in the browser and it runs <strong>together</strong> — two or more people editing one
+        song at once, each seeing the other’s changes as they land. Your songs live on the server, so
+        they are on every machine you sign in from rather than on the one that made them.
       </p>
 
       <h3>Where your work lives</h3>
       <WhereWorkLives server={server} />
 
       <h3>Who you are</h3>
+      {/* ❗This paragraph opened with "There are no accounts, and nothing here asks who you are" —
+          false since S3 shipped sign-in, on the page whose entire job is to be true. The anonymous
+          half is still exactly right and is still the default, so it is kept as the default rather
+          than rewritten away. */}
       <p>
-        <strong>There are no accounts, and nothing here asks who you are.</strong> When you join a
-        song, this tab makes up a random identity for itself and the server turns that into an
-        anonymous id. It is kept for <em>this tab only</em> and it is gone when you close it. The
-        name other people see you under — <em>zesty otter</em>, <em>brave heron</em> — is generated
-        from that id, not chosen, and neither is your colour.
+        <strong>You do not need an account, and nothing here asks who you are until you say so.</strong>{' '}
+        When you join a song, this tab makes up a random identity for itself and the server turns
+        that into an anonymous id. It is kept for <em>this tab only</em> and it is gone when you
+        close it. The name other people see you under — <em>zesty otter</em>, <em>brave heron</em> —
+        is generated from that id, not chosen, and neither is your colour.
+      </p>
+      <p>
+        You <em>can</em> sign in with Google, and the only thing it buys you is ownership: a song
+        made while signed in is yours, so you can decide who else may open it. A song made
+        anonymously has no owner and cannot be given one afterwards. Some servers are set up with no
+        sign-in at all, and there the header says so.
       </p>
       <p className="modal__aside">
         Nothing is collected: no email, no profile, no nickname you could type, and no way to send

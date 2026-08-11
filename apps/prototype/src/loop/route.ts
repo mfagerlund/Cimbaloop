@@ -43,6 +43,34 @@ export type Route =
   | { kind: 'shelf' }
   | { kind: 'song'; projectId: string; panel: Panel | null }
   | { kind: 'page'; page: Page }
+  /**
+   * `/new` — **the mailable link, §7.1.** It is a *verb*, and it is the only route in this app that
+   * is: arriving mints a song and `replace`s to `/s/<id>`, so `/new` is never an address you are
+   * still at once the page has settled.
+   *
+   * ❗**That replace is what makes a reload safe.** A `push` would leave `/new` in the back stack and
+   * one refresh would mint a second song, which is how a link mailed to a class of thirty produces
+   * ninety rows. Re-*visiting* the link deliberately makes another song — that is what "here, make a
+   * song" means — and pressing F5 is not re-visiting it.
+   */
+  | { kind: 'new' }
+  /**
+   * `/s/:id/copy` — **"here, have this song", §7.2.** A landing card with one button, never an
+   * automatic fork: the one thing this flow can get wrong is that you wanted to *join* and not
+   * *fork*, and a click plus a link back is cheaper than undoing a copy nobody meant to make.
+   */
+  | { kind: 'copy'; projectId: string }
+  /**
+   * `/i/:code` — **an invitation, S4.** The code is a capability and not an address: it names no
+   * project, which is the point of it, so the landing card has nothing to draw until the server has
+   * been asked. Redeeming answers with the project and the app `replace`s to `/s/<id>`.
+   *
+   * 🛑 **`replace`, for `/new`'s reason and a sharper one.** A redemption *spends a use*, so leaving
+   * `/i/<code>` in the back stack makes the back button a second redemption — and on a single-use
+   * invitation the second one fails, landing somebody who pressed Back on a refusal for a link that
+   * worked thirty seconds ago.
+   */
+  | { kind: 'invite'; code: string }
   | { kind: 'unknown' };
 
 /**
@@ -51,6 +79,16 @@ export type Route =
  * bar is the least trusted input there is.
  */
 const PROJECT_ID = /^[A-Za-z][A-Za-z0-9]{1,63}$/;
+
+/**
+ * An invitation code, the same 128 bits of hex the server mints (`apps/server/src/invites.ts`).
+ *
+ * ❗**Written out rather than imported.** The editor does not depend on the server package — nothing
+ * in `apps/prototype` does, and `boundary.test.ts`'s whole argument is about which direction the
+ * arrows point. A shape is not a rule; the server is still the only thing that decides whether a code
+ * is real, and this only decides whether a *path* is one of ours.
+ */
+const INVITE_CODE = /^[0-9a-f]{32}$/;
 
 /**
  * ❗**Two panels get a URL and the rest do not**, which is a judgement about what people send each
@@ -89,15 +127,46 @@ export function parseRoute(pathname: string): Route {
   const parts = trimmed === '' ? [] : trimmed.split('/');
   if (parts.some((p) => p === '')) return { kind: 'unknown' };
   if (parts.length === 0) return { kind: 'shelf' };
+  /**
+   * ❗**`/songs` is the collection's real address, and `/` is an alias that redirects to it.**
+   * `UI-PLAN.md` §3.2, from the owner's first complaint: *make the admin/organization/browser page
+   * stand alone with its own proper link*. `/` was a proper link and was also the front door, so
+   * "your songs" and "wherever this app starts" were one string and could not be sent separately.
+   * `pathFor` answers `/songs`, `App`'s entry effect replaces `/` with it, and `/` keeps parsing so
+   * a bookmark or a bare domain still lands somewhere.
+   *
+   * ❗**The `kind` stays `shelf`.** The plan writes `{kind:'songs'}`; that name is one character from
+   * `'song'`, and several guards in this repo scan source for route kinds with `toContain`, where
+   * `'songs'` would satisfy a check for `'song'` and quietly stop meaning anything. The address is
+   * what people see and the address is what changed.
+   */
+  if (parts.length === 1 && parts[0] === 'songs') return { kind: 'shelf' };
+  // ❗Before `PAGES`, and not in it: a `Page` is prose behind a `Modal`, and this is a gesture. Adding
+  // it to the map would have `App`'s page outlet render a document that mints a song as a side effect.
+  if (parts.length === 1 && parts[0] === 'new') return { kind: 'new' };
   if (parts.length === 1) {
     const page = PAGES.get(parts[0]!);
     if (page !== undefined) return { kind: 'page', page };
+  }
+  /**
+   * ❗**Shape-checked here as well as at the server**, and not to save the request: an address bar is
+   * the least trusted input there is, and this one is about to be pasted into a URL. The width is
+   * `invites.ts`'s, so a code of any other shape is `unknown` — a 404 — rather than a redemption
+   * attempt the server will refuse anyway.
+   */
+  if (parts.length === 2 && parts[0] === 'i') {
+    return INVITE_CODE.test(parts[1]!) ? { kind: 'invite', code: parts[1]! } : { kind: 'unknown' };
   }
   if (parts[0] !== 's') return { kind: 'unknown' };
   const id = parts[1];
   if (id === undefined || !PROJECT_ID.test(id)) return { kind: 'unknown' };
   if (parts.length === 2) return { kind: 'song', projectId: id, panel: null };
   if (parts.length === 3) {
+    // ❗**Its own kind, not a `Panel`.** A panel is an overlay *on the song at this address*; this
+    // renders instead of it and never joins that room. Filed under `PANELS` it would have opened the
+    // live room behind a card offering a copy of it — the two acts §4.5 says people will confuse,
+    // confused by the app itself.
+    if (parts[2] === 'copy') return { kind: 'copy', projectId: id };
     const panel = PANELS.get(parts[2]!);
     if (panel !== undefined) return { kind: 'song', projectId: id, panel };
   }
@@ -107,6 +176,12 @@ export function parseRoute(pathname: string): Route {
 /** The path half of an address. `hrefFor` is what you actually put in an `href`. */
 export function pathFor(route: Route): string {
   if (route.kind === 'page') return `/${route.page}`;
+  if (route.kind === 'shelf') return '/songs';
+  if (route.kind === 'new') return '/new';
+  if (route.kind === 'copy') return `/s/${route.projectId}/copy`;
+  if (route.kind === 'invite') return `/i/${route.code}`;
+  // ❗`unknown` still answers `/` — it has to answer something, and there is no canonical form for an
+  // address that was not understood. `App` is careful never to navigate to it; see the entry effect.
   if (route.kind !== 'song') return '/';
   return route.panel === null ? `/s/${route.projectId}` : `/s/${route.projectId}/${route.panel}`;
 }

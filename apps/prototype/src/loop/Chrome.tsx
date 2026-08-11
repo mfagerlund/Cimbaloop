@@ -1,0 +1,154 @@
+/**
+ * The frame every page in this app is drawn in — the header, and the one place a fault is reported.
+ *
+ * ## Why this is a component rather than a wrapper `App` renders once
+ *
+ * Until U1 there was one page: the editor, with the shelf, the manual and *about* drawn **over** it
+ * as overlays. So there was one header, written inline, and it could name the open song and the
+ * room because the session that knew both was in the same function. `UI-PLAN.md` §3.1 is the change
+ * — the route decides what is rendered — and once `/songs` is a destination rather than a lid, the
+ * editor unmounts when you leave it and there is no session for a shared header to read.
+ *
+ * Two shapes were available and the other one was rejected:
+ *
+ * - **One header in the shell, with a slot the editor fills.** It keeps the markup in one place, and
+ *   it costs a channel from a child back up into its parent's render — a portal, a context or a
+ *   render prop — for chrome that only ever describes the page it came from. That is a second thing
+ *   that can disagree with the route.
+ * - **Each page renders its own frame, from one component.** The editor passes the song chip and the
+ *   room indicator as `chrome`; the collection passes nothing, because there is nothing playing to
+ *   name. Every page therefore says only what is true of itself.
+ *
+ * ❗**`.shell` stays the outermost element of every page**, and that is load-bearing rather than
+ * tidy: `.shell--zen .top__bar { display: none }` in `loop.css` means zen hides the header by
+ * descending from the root, so a header lifted out of `.shell` would silently stop responding to
+ * zen. `css.test.ts` reads that rule; nothing would have failed.
+ */
+import type { JSX, ReactNode } from 'react';
+import type { Account } from './useAccount.ts';
+import type { ServerConfig } from './config.ts';
+import { type Route } from './route.ts';
+import { Link } from './Link.tsx';
+import { SignIn } from './SignIn.tsx';
+
+/** Home is the collection. `route.ts` says why there is no "the editor with nothing open". */
+export const HOME: Route = { kind: 'shelf' };
+export const ABOUT: Route = { kind: 'page', page: 'about' };
+export const HOW: Route = { kind: 'page', page: 'how' };
+
+export interface PageProps {
+  account: Account;
+  server: ServerConfig;
+  /**
+   * What this page adds to the header, between the brand and the sign-in control — the editor's
+   * song chip and room indicator, and nothing on any other page.
+   *
+   * ❗**A page passes only what is true while it is on screen.** The song chip named the open song
+   * on `/about` and on the shelf too, because there was one header for the whole app and one
+   * session behind it; with the editor unmounted that chip would be naming a document nothing is
+   * holding.
+   */
+  chrome?: ReactNode | undefined;
+  /**
+   * The one fault line. `null` is the ordinary case.
+   *
+   * ❗**Owned by the shell and rendered by the page**, because a fault outlives the surface that
+   * produced it: a store failure raised while the collection was listing is still worth reading
+   * after you have opened a song. §3.6 splits states from events and gives events their own
+   * transient notices — that is U4's work, and until then this is the single banner it replaces.
+   */
+  error: string | null;
+  onDismiss: () => void;
+  /** Extra classes on `.shell` — `shell--zen` and `shell--held`, both the editor's. */
+  className?: string | undefined;
+  children: ReactNode;
+}
+
+export function Page({
+  account,
+  server,
+  chrome,
+  error,
+  onDismiss,
+  className,
+  children,
+}: PageProps): JSX.Element {
+  return (
+    <div className={`shell ${className ?? ''}`}>
+      {/**
+        * ❗**The header is where the app is, the transport is where the music is.** It held one
+        * title and nothing else, at full width, while the bar below carried the play button, four
+        * readouts, two add buttons and four toggles — so anything about *the document as a whole*
+        * had to queue behind the controls for the loop.
+        *
+        * ❗Zen hides this row *and* `.transport__stats`. The manual and the Strudel panel
+        * deliberately did **not** come with it: the zen docblock lists them among the things that
+        * stay, and hiding this row would have silently taken them out of the mode.
+      */}
+      <header className="top__bar">
+        {/* ❗**An anchor, not an `<h1>`, and this is the fix for the plainest complaint the app has
+            had: there was no way home.** The corner mark is the one control every web user reaches
+            for when they are lost, and it did nothing — it was not even focusable. It is now a real
+            `<a href="/">`: middle-click opens a tab, ⌘-click opens a tab, right-click offers *copy
+            link address*, and the destination shows in the status bar. `Link` intercepts only the
+            plain left click. */}
+        <h1 className="brand">
+          <Link to={HOME} overlay className="brand__home" title="Your songs — everything you have made">
+            <img
+              className="brand__mark"
+              src="/cimbaloop-header-icon.png"
+              width="256"
+              height="256"
+              alt=""
+            />
+            <span>cimbaloop</span>
+          </Link>
+        </h1>
+
+        {chrome}
+
+        {/* ❗Beside the room chip, because they answer the same question at two scales: the chip says
+            who else is here *now*, this says who you are to this server *at all*. */}
+        <SignIn account={account} />
+
+        <span className="spacer" />
+
+        {/* ❗**`go online` is gone — U4, §8 item 2.** It was the way back from `work offline`, and
+            with no way to go offline there is nothing to come back from. It is also one of the three
+            navigations §5.3 lists as killing the `AudioContext`: it reloaded the document, which
+            tears down the scheduler, the session and the room. Two of the three are now gone and the
+            third is a `target="_blank"` below. */}
+
+        <nav className="top__nav" aria-label="about this site">
+          <Link to={ABOUT} overlay className="top__link">
+            about
+          </Link>
+          <Link to={HOW} overlay className="top__link">
+            how it works
+          </Link>
+          {/* ❗**A new tab, because this one may be making noise.** `about` and `how it works` are
+              React routes and navigate client-side; `/privacy` is a separate static page, so a plain
+              `href` in a nav bar that is on screen *while the music plays* is a full document load —
+              it tears down the `AudioContext`, the scheduler and the session, and the way back is a
+              second full load that starts the whole boot again. That is a P1 hole in a link nobody
+              thought of as an action. `noopener` because a new tab gets a handle to this one
+              otherwise, and this one holds a live session. */}
+          <a className="top__link" href="/privacy" target="_blank" rel="noopener">
+            privacy
+          </a>
+        </nav>
+      </header>
+
+      {error !== null && (
+        <div className="error">
+          {error}
+          <button type="button" className="toggle" onClick={onDismiss}>
+            dismiss
+          </button>
+        </div>
+      )}
+
+      {children}
+    </div>
+  );
+}

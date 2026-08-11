@@ -34,6 +34,9 @@ export interface ServerOptions {
   googleClientId?: string | null;
   /** Google's signing keys. Injected so a test can sign its own — see `google.ts`. */
   fetchJwks?: (force?: boolean) => Promise<JwkSet>;
+  /** New projects per source per hour, and whether to believe `x-forwarded-for` — `mint.ts`. */
+  mintsPerHour?: number;
+  trustProxy?: boolean;
   nowMs?: () => number;
   /**
    * What to do on discovering another process has taken this database's writer lock. Defaults to
@@ -125,18 +128,24 @@ export function createCimbaloop(opts: ServerOptions): Cimbaloop {
   // Same late-binding as `reappraise` above and for the same reason: the HTTP door is built before
   // the socket layer it has to reach, and neither can be constructed after the other.
   let dropActor: (actorId: string) => number = () => 0;
+  // ❗Same knot as `dropActor`: the HTTP door needs the room registry and the socket layer needs the
+  // HTTP door. `0` until `attach` runs, which is the honest answer for "there are no rooms yet".
+  let peersHere: (projectId: string) => number = () => 0;
 
   const api = httpApi({
     store,
     db,
     onAccessChanged: (projectId) => void reappraise(projectId),
     onSessionsEnded: (actorId) => void dropActor(actorId),
+    peersHere: (projectId) => peersHere(projectId),
     token: opts.token,
     origins: opts.origins,
     ...(opts.now === undefined ? {} : { now: opts.now }),
     ...(opts.nowMs === undefined ? {} : { nowMs: opts.nowMs }),
     ...(opts.googleClientId === undefined ? {} : { googleClientId: opts.googleClientId }),
     ...(opts.fetchJwks === undefined ? {} : { fetchJwks: opts.fetchJwks }),
+    ...(opts.mintsPerHour === undefined ? {} : { mintsPerHour: opts.mintsPerHour }),
+    ...(opts.trustProxy === undefined ? {} : { trustProxy: opts.trustProxy }),
   });
 
   const http = createServer((req, res) => {
@@ -184,6 +193,7 @@ export function createCimbaloop(opts: ServerOptions): Cimbaloop {
   const io = attached.io;
   reappraise = attached.reappraise;
   dropActor = attached.dropActor;
+  peersHere = attached.here;
 
   /**
    * Say we are still here, once a second, and act on the answer.

@@ -1599,3 +1599,84 @@ not a model), `idb.ts` (a browser adapter of a model interface), and `presets.ts
 offers, not structure the model needs). `store-contract.ts` moved *with* `library.ts`, because a
 contract belongs to the interface it constrains and three of its four implementations are outside
 the app.
+
+---
+
+## D22 — The server is the library; the browser holds a read cache
+
+U4, 2026-08-10. `apps/prototype/src/loop/cachedStore.ts`, `listIndex.ts`, `config.ts`, `quota.ts`.
+`UI-PLAN.md` §2 is the argument; §3.7 is the specification; §8 is what it costs.
+
+**With a server configured it is authoritative for both the listing and every document.** IndexedDB
+is demoted from *the shelf* to *a cache*: it may be stale, it may be evicted, it is never the source.
+`localStorage` keeps two jobs — which song is open (so `useState(loadSong)` still paints without a
+flash) and a **summary index** of the listing (so `/songs` paints without one either). Disagreement
+rule: **the server wins, silently.** No merge, no conflict UI.
+
+**A build with no server is a development / classroom mode, not a product mode**, and it carries its
+own sentence on the About page rather than being described as a limitation.
+
+**What this supersedes.** `config.ts`'s opening — *"the editor is local-first and goes online only
+when told to"* — which was the ancestor of the eviction warning, the persistence button, the
+two-write framing and `work offline`, and which was already half-dead eleven lines below itself
+(every build since 2026-08-09 carries a server). And `httpStore.ts`'s stated non-goal, which set out
+the two honest rules for reconciling a local copy with a remote one — "the server, always", or a
+conflict the player resolves — and declined to pick. **This picks the first**, which is why the cache
+is a decorator with no reconciliation in it: there is nothing to reconcile.
+
+**D14 survives unchanged.** The five-method `ProjectStore` contract is fine, and what changed is
+which implementation is *authoritative* — never part of D14. ❗The plan put freshness on
+`list()`'s return; it is on the decorator instead. `ProjectStore` is implemented four times and one
+of those is the **server's own store**, where "did this come from a cache" has no meaning and
+`http.ts` would unwrap a field it can never read.
+
+**🛑 Reads fall back and writes do not, and that asymmetry is the whole safety argument.** A queued
+write is an unreplicated draft in the store this decision has just declared disposable — evictable,
+and with the eviction warning cut — arriving through the door somebody uses *because* they are
+already worried about losing something. `session.ts` already refuses edits while reconnecting and
+says why: rebasing an hour of guesses onto other people's work is not something this can honestly do.
+
+**What it costs, and the largest one is real.** **Offline editing worked and now does not.** Offline
+is a *condition* rather than a choice: read and listen from the cache, edits refused with a reason.
+`cimbaloop.offline`, `work offline` and `go online` are gone at both ends — there is no mode to
+switch into because there is no longer a mode. The owner's §10 Q4 answer is what makes this
+acceptable (*"we mainly need to support the case where you're online"*). ❗If offline editing ever
+comes back, the persistence button comes back with it.
+
+**Also cut:** the persistence grant and the storage sentence. `quota.ts` survives with exactly one
+caller — the cache, when a **cache write** fails, where a number is what makes "out of room"
+actionable. Nothing was ever gated on the grant, which is why removing it changes no behaviour. The
+2026-08-06 storage measurement above stays true; it stops driving a UI.
+
+**Not yet measured, and the plan says so:** every cold read is now a network read. Twenty-five fresh
+classroom machines is twenty-five cold reads at a relay `LOAD.md` measured for a different traffic
+shape. §2 cost 3 requires that rig to be re-run **before** the pivot is called done; this decision
+records the design, not that measurement.
+
+## D23 — An invitation is a redeemable capability, and ownership is never claimed later
+
+**Settled 2026-08-10, S4/U7.** Two halves of one question — *how does somebody else get into a
+private song* — and the second half is a decision **not** to build something.
+
+**A code is exchanged once for a per-actor grant; it is never a credential re-presented per request.**
+The alternative is smaller and needs no second table, and it has no implementation of "disinvite one
+person": a link pasted into a class chat is a permanent seat for everybody who scrolls back. Redeeming
+into a grant is what makes an individual revocation mean anything, and it is why §A2's two acts —
+withdraw the invitation, remove the person — are two acts in the UI rather than one. `project_invite`
+stores **SHA-256 of a 128-bit code**, so a stolen database is a set of records rather than a stack of
+live invitations; the width is pre-registered because the hashing is worthless without it, and reads
+as protection anyway. The consequence people meet is that a code is shown **once**.
+
+**The rule bent knowingly:** `http.ts` says a secret belongs in a header and never in a path. An
+invitation *is* a link somebody pastes into a chat, and a header-only invitation cannot be sent. What
+follows is the defaults — one use, seven days — so a leaked log line is a spent capability.
+
+**And `Make this mine` is not built** — §10 Q2, asked and answered *no* the same day. `db.claim` is
+safe in itself (the refusal is in its `WHERE`, one statement, no race), but ownership is claimed at
+creation and **never afterwards** by design, so a claim has no undo: on a shared machine whoever signs
+in first becomes the permanent owner of somebody else's song, and everybody else drops to `visitor`.
+`7239d8e` measured the same shape from the other side. The answer to *"I want a song that is mine"*
+stays **duplicate it while signed in**, which costs a copy — and a copy can be thrown away.
+❗`db.claim` therefore keeps its tests and has no caller among the routes. That is the state, not an
+oversight: what is missing is a **door**, not the mechanism.
+

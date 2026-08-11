@@ -408,3 +408,60 @@ were silent — read the whole file before working in the area it covers.
   and `rejoin` then ran `status = 'live'; error = null`, so the session reported live with no
   document, permanently uneditable, with a green chip and nothing said. The sibling case four lines
   up throws, precisely so the catch reports it.
+- **A list of things to reset when the document changes is a thing you can leave one off; a `key` is
+  the same list, and it cannot be.** `switchTo` reset the section, the origin, the preset chip, the
+  open panel and the undo stack by hand, under a comment explaining that a swap keeping the previous
+  `origin` starts the new song at `(now − origin) mod newTotal` — mid-chorus, off no gesture, with
+  the strip's sweep agreeing so it reads as deliberate. Every one of those lines was added after
+  somebody hit it. U3 replaced them with `<SongSession key={playing.projectId}>`; the only reset that
+  survives as code is `origin`, and it survives *as a seed* — `useState(() => Math.ceil(engine.now()))`
+  rather than `useState(0)`, because a fresh mount's zero is the same mid-chorus start by another
+  route. ❗The engine has to be **above** the key for this to be affordable: inside it, every song
+  swap is an `AudioContext` teardown, a sample-pack refetch and an audible gap.
+- **Copy that is true because of where it is reachable from becomes a lie the moment the gate above
+  it moves.** "That song is not on this device — songs live on the machine that made them until a
+  server is connected" was correct while the effect that raised it was gated on `!collab.enabled`.
+  U3 made that effect mode-agnostic (one shape for opening a song, not two), and the sentence
+  immediately started explaining local-first storage to somebody looking at a dead link *on a
+  server*, where it is both false and unactionable. Nothing failed; the modal renders the same either
+  way. The gate was the only thing holding the sentence true, and gates are what get refactored.
+- **An address that is a *verb* must `replace`, and the reload guard does not cover the back button.**
+  `/new` mints a song on arrival. The plan said `replaceState` and the build reused the shell's
+  existing `push`, which guards the reload — `/new` is no longer the address — and leaves `/new` in
+  the back stack, so pressing **Back** re-enters it and mints a *second* song. Handed to somebody by
+  the one button that means "undo what I just did". Nothing in 2 006 tests could see it: the check
+  that found it is a **count of songs on the server**, because after Back the address is
+  `/s/<something>` on the broken build too, so a path-only assertion passes. Generalises to any route
+  whose rendering has an effect: guard the *stack*, not just the current address, and assert the
+  effect rather than the URL.
+
+- **Three filters over one list must be one function, or two call sites will apply them in two
+  orders.** `/songs` grew a search box, a device/server toggle and a sort in the same step. Written as
+  three `useMemo`s in render order they compose by accident: search the *rows*, then narrow to the
+  device view, and the box returns songs that are not in the view it is drawn over — a search that
+  looks like it works and hands back a stranger's song under a heading saying these are yours.
+  `shownRows(rows, view, seen, query, sort)` is one exported pure function with the order **asserted**
+  (`shelf.test.ts`: searching the device view for a song this browser has never opened finds nothing;
+  the same search in the server view finds it). Two more that only a test would catch: `Array.sort`
+  mutates, and the array here is React state, so sorting it in place reorders the caller's list with no
+  re-render to show it; and an **empty** device index must show *everything*, because a brand-new
+  browser opening a mailed link has no recorded ids and an empty page there reads as "your songs are
+  gone" — while a device index that has ids and matches none of them must stay empty, since that is a
+  true statement about a filter rather than an absence of information.
+
+- **A page load is a gesture nobody made, and mounting the editor on every one of them published a
+  song per visitor.** Symptom: **43 songs on the production box that nobody had made** — unowned,
+  never edited, all named `first beat`, visibility `link`, growing at about the rate of first visits;
+  73 more on the dev relay from smoke runs. Nothing looked wrong on screen and nothing was red; they
+  were found by looking at the database. `App` *was* the editor, so every boot mounted one; an editor
+  mounts a session that joins the room named by the document it holds; on a first-ever boot that
+  document is `starterSong()`, a `projectId` nobody has ever written, so the join returned
+  `fault: 'missing'` and the adopt effect in `Editor.tsx` did exactly what it exists for — created
+  the project and rejoined. **Every part of that chain is correct**, which is why no test object
+  to it: the defect is only that the chain starts at a page load. U1/U2 fixed it as a *side effect*
+  of making `/` a real page, and a fix nothing records is a fix the next change undoes — so the
+  editor's **absence** from the shelf is now asserted (`route.test.ts`, "the editor mounts on the
+  song route and nowhere else", derived from the branch order rather than listed) and measured in a
+  browser against a server count with the create-button as its control. Generalises: **anything that
+  writes on mount turns arriving into authoring.** Ask what a fresh profile leaves behind, and ask it
+  of the database rather than of the screen — the screen is where this one was invisible.

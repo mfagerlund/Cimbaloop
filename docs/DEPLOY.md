@@ -188,6 +188,13 @@ Environment=HOST=127.0.0.1
 Environment=PORT=8787
 Environment=CIMBALOOP_DB=/var/lib/cimbaloop/cimbaloop.sqlite
 Environment=CIMBALOOP_ORIGINS=https://cimbaloop.com
+# ❗U5's `/new` mints a song with no login. `mint.ts` limits *creations* per source per hour; saving
+# an existing song is never limited. `TRUST_PROXY=1` is what makes the limit per visitor rather than
+# per Caddy — correct **only** because 8787 is bound to 127.0.0.1 above, so nothing but the proxy can
+# reach it and nothing can set its own `x-forwarded-for`. Bind it publicly and this line becomes a
+# rate limit that limits nobody.
+Environment=CIMBALOOP_MINTS_PER_HOUR=120
+Environment=CIMBALOOP_TRUST_PROXY=1
 EnvironmentFile=/etc/cimbaloop.env
 ExecStart=/usr/bin/node --disable-warning=ExperimentalWarning apps/server/src/main.ts
 Restart=on-failure
@@ -276,7 +283,13 @@ cimbaloop.com {
 
 	# ❗The app's own paths — see `route.ts`. These fall back to the bundle; nothing else does.
 	# `/privacy` is deliberately absent: it is a real file and the block below serves it.
-	@app path /s/* /about /how
+	# ❗`/new` is U5's mailable link and must be listed **exactly**, never as `/new*` — a wildcard
+	#   there would swallow any future `/news`, the same trap `/s*` would spring on `/songs`.
+	#   `/s/:id/copy` needs no entry: `/s/*` already reaches it.
+	# ❗`/i/*` is U7's invitation link and **is** a prefix, because the code is the path segment. It is
+	#   the one address here that a stranger opens *before* they can reach anything else, so a missing
+	#   entry is an invitation that 404s for exactly the person it was sent to.
+	@app path /s/* /songs /about /how /new /i/*
 	handle @app {
 		root * /srv/cimbaloop/app/apps/prototype/dist
 		try_files {path} /index.html
@@ -291,10 +304,30 @@ cimbaloop.com {
 }
 ```
 
+Verify each one answers 200 after a reload, `/new` included — a route the SPA fallback does not
+serve is a mailed link that 404s for everybody but the person who clicked it from inside the app:
+
+```bash
+for p in /songs /about /how /new /s/gtest0/copy /i/0123456789abcdef0123456789abcdef; do
+  printf '%s %s
+' "$p" "$(curl -s -o /dev/null -w '%{http_code}' https://cimbaloop.com$p)"
+done
+```
+
 `try_files {path} {path}.html` is what makes `/privacy` serve `privacy.html` — Google wants a clean
 URL for the policy and will be given one in §7.
 
-❗**The SPA fallback is scoped to `/s/*`, and the scope is the whole point.** This section used to say
+❗**`/songs` is in the list and `/s*` is not, and the difference is one character.** `UI-PLAN.md`
+§3.2 promoted the collection to its own address, so it needs the fallback exactly as `/s/*` does —
+but written as a prefix, `/s*` swallows `/songs` into the song branch, and every other path starting
+with `s` with it. Caddy's `path` matcher is exact unless the pattern ends in `*`, so `/songs` listed
+plainly matches `/songs` and nothing else. The erosion of the no-fallback rule is now two prefixes
+and two exact paths, and as of U7 **three** prefixes: `/new` landed with U5 and `/i/*` with S4, each
+recorded here rather than absorbed. ❗`/i/*` is the one an outsider opens *first* — before they have
+any access to anything — so it is the entry whose absence is invisible from inside the app and total
+from outside it.
+
+❗**The SPA fallback is scoped, and the scope is the whole point.** This section used to say
 there is deliberately *no* fallback, because the editor routed with query strings and a
 rewrite-everything-to-index rule turns a typo into a silently blank editor instead of a 404. That
 reasoning is still right; only its conclusion changed. `/s/<id>` is now a real address — the thing you
@@ -306,6 +339,7 @@ Two things to verify after reloading, and the second is the one that is easy to 
 
 ```bash
 curl -o /dev/null -w '%{http_code}\n' https://cimbaloop.com/s/gc7f47309184732e9   # 200 — the app
+curl -o /dev/null -w '%{http_code}\n' https://cimbaloop.com/songs                 # 200 — the app
 curl -o /dev/null -w '%{http_code}\n' https://cimbaloop.com/about                 # 200 — the app
 curl -sI https://cimbaloop.com/privacy | head -1                                  # 200 — the FILE
 curl -o /dev/null -w '%{http_code}\n' https://cimbaloop.com/privcy                # 404 — still
@@ -393,8 +427,24 @@ document on a cold server.
 782654775927-j075u8v25i2mgk8j8n2dr9279h8m1dss.apps.googleusercontent.com
 ```
 
-It is public and ships in the bundle by design (§7.4), and goes in as `VITE_GOOGLE_CLIENT_ID` when
-S3 is built. **The client secret was never sent and has never been read** — this flow has no use for
+It is public and ships in the bundle by design (§7.4). ❗**It goes in as `CIMBALOOP_GOOGLE_CLIENT_ID`
+on the *server*, and there is no client variable** — this line used to say `VITE_GOOGLE_CLIENT_ID`,
+which was written before S3 was built and would send you to set something nothing reads. §7.6 is the
+reason: the id the browser offers a token under and the id the server checks `aud` against have to be
+the same value, and two variables is how they stop being. The page asks the server.
+**Verified on the live box 2026-08-11: `GET /api/me` answers `signIn: null`, so sign-in is currently
+OFF on `cimbaloop.com`** — the supported unset mode, not a fault.
+
+✅ **And the client itself is real, checked from outside the console on 2026-08-11.** Handing that id
+to `accounts.google.com/o/oauth2/v2/auth` comes back **`redirect_uri_mismatch`**, which is what a
+*live* OAuth client says when offered a redirect URI it does not have registered — and none is
+registered, deliberately (§7.0: leave redirect URIs empty; GIS authorises by **origin**). A client
+that did not exist would answer `invalid_client` / "The OAuth client was not found" instead, so this
+error is the good one. **The console work in §7.2–§7.4 is done.** What a probe cannot see from here
+is the Branding/Audience state — whether the app is *published* and whether
+`https://cimbaloop.com` is in **Authorized JavaScript origins** — and neither is worth guessing at,
+because both fail loudly and immediately in the browser the first time the button is pressed.
+**The client secret was never sent and has never been read** — this flow has no use for
 one, so the downloaded `client_secret_….json` should be deleted rather than filed. If an
 implementation appears to need it, the design has drifted into the authorization-code flow.
 
@@ -605,7 +655,7 @@ because everything else is a thing an owner does.
 
 ---
 
-## 9 · Two things that are true and unwelcome
+## 9 · Three things that are true and unwelcome
 
 ### 9.1 🛑 The perimeter token ships inside the client bundle
 
@@ -663,6 +713,43 @@ already takes toward songs — **reachable by address, not advertised**:
   I will drop them from the production build unless you want them reachable.
 
 None of this is security. It is not pretending to be.
+
+### 9.3 The box is holding songs nobody made, and the next deploy stops it happening again
+
+Counted on production 2026-08-09: **43 rows nobody created on purpose** — unowned, zero events, all
+named `first beat`, visibility `link`. Recounted 2026-08-11: **64, and every single song on the box
+is one of them.** Nothing was wrong on screen; they were found by looking at the database.
+
+🛑 **This is still happening, and it will keep happening until a deploy.** The bundle serving
+`cimbaloop.com` is `Last-Modified: 2026-08-09 07:55` — it predates U1, so it is still the build where
+`App` *is* the editor. Checked rather than assumed: the deployed JavaScript contains no
+`Nothing here yet` (U2's empty shelf), no `Making you a song` (U5's `/new`) and no `Somebody sent you`
+(U5's copy card). **Every visit to the live site mints one**, including the owner's own visits to look
+at the problem — the newest row when this was written was minutes old.
+
+❗**It is not the tests, and that was worth establishing rather than assuming.** No test in this repo
+names a live host; the browser gates run against a throwaway relay on `127.0.0.1` with `CIMBALOOP_DB`
+pointed at a scratch file, and the repo-root `cimbaloop.sqlite` holds zero rows. A harness that wrote
+to production would be a much worse defect than this one, so the question deserved a check.
+
+**The cause was a page load.** `App` was the editor, so every boot mounted one, and an editor joins
+the room named by the document it holds — which on a first-ever visit is `starterSong()`, a
+`projectId` that has never been written. The join answered `fault: 'missing'`, and the adopt effect
+created the project, exactly as it is supposed to when a browser is holding its own unpublished song.
+Every step correct; the chain just started somewhere nobody chose.
+
+**Fixed as of the U1/U2 build**, where `/` became a real page and stopped mounting an editor. Because
+that was a side effect rather than the point, it is now held down deliberately:
+`route.test.ts` asserts the editor is mounted by exactly one route branch and that it is the one
+naming a song, and `scripts/firstboot.mjs` boots a never-used browser profile against a throwaway
+relay and reads the **server's** count — with pressing `+ New song` as its control, since "0 songs"
+is also what a harness asking the wrong URL says. Ten checks, all green 2026-08-11.
+
+🛑 **The 43 rows are still there, and removing them is not mine to do.** They carry zero events, so
+nothing is lost by deleting them and nothing is gained by keeping them — but they are production data
+and the decision is the owner's. Whoever does it: take a backup first (§6), match on
+`project_event` being empty **and** owner being null **and** the document being byte-identical to a
+starter song — not on the name, since `first beat` is what the real button makes too.
 
 ---
 

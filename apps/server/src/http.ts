@@ -34,6 +34,16 @@ import {
   roleOf,
 } from './access.ts';
 import { isActorId, isNamedActor, sameSecret } from './actor.ts';
+import { MINT_LIMITED, mintLimit, sourceOf } from './mint.ts';
+import {
+  INVITE_CODE,
+  MAX_LIVE_INVITES,
+  NO_SUCH_INVITE,
+  inviteKey,
+  inviteState,
+  newInviteCode,
+  shapeMint,
+} from './invites.ts';
 import { type ProjectId, MAX_BUNDLE, bundleNameFor, readSong, serialiseBundle } from './core.ts';
 import type { Db } from './db.ts';
 import { type JwkSet, cachedJwks, deriveNamedActor, verifyGoogleToken } from './google.ts';
@@ -91,6 +101,22 @@ export interface HttpOptions {
   /** Epoch milliseconds. Separate from `now` because session expiry is arithmetic, not a record. */
   nowMs?: () => number;
   /**
+   * How many **new** projects one source may create per hour — `UI-PLAN.md` §10 Q6, and `mint.ts`
+   * has the whole argument.
+   *
+   * ❗**A precondition on `/new`, not a hardening pass.** `/new` is a link that mints a song with no
+   * login and no gesture; the owner's answer to "may an anonymous stranger mint unlimited songs" was
+   * *rate limit before the link is mailed to anybody*. Saves are untouched — only the first write to
+   * an id nobody has seen.
+   */
+  mintsPerHour?: number;
+  /**
+   * Whether `x-forwarded-for` may be believed. **Off by default**: a header a client can set is not
+   * an identity, and on a directly-reachable port it lets anybody choose their own bucket. On behind
+   * a reverse proxy, where every request otherwise shares the proxy's address. See `mint.ts`.
+   */
+  trustProxy?: boolean;
+  /**
    * 🛑 **What to do about the people already in the room when access changes — `SONG-MANAGEMENT.md`
    * §A2.** Access is written here and subscriptions live in `io.ts`, and until S2.5 nothing joined
    * them: a revoked reader, or everybody at the moment a song went private, kept receiving every
@@ -111,6 +137,14 @@ export interface HttpOptions {
    * a no-op for the same reason as above — most tests here have no socket layer.
    */
   onSessionsEnded?: (actorId: string) => void;
+  /**
+   * How many sockets are in this project's room right now — `io.ts`'s `here`, §6.6.
+   *
+   * ❗**Optional with a `0` default**, for the same reason `onAccessChanged` is a no-op by default:
+   * `httpApi` is built by tests that have no socket layer at all. `0` is also the honest answer for a
+   * server with no rooms, and the panel draws no warning for it rather than a wrong one.
+   */
+  peersHere?: (projectId: string) => number;
 }
 
 /**
@@ -210,6 +244,17 @@ export function httpApi(opts: HttpOptions) {
   const fetchJwks = opts.fetchJwks ?? cachedJwks();
   const onAccessChanged = opts.onAccessChanged ?? ((): void => {});
   const onSessionsEnded = opts.onSessionsEnded ?? ((): void => {});
+  /**
+   * ❗Built once per server, not per request — a limiter rebuilt on each call is a limiter with no
+   * memory, which is the shape this kind of thing fails in without failing any test that only checks
+   * one request. `mint.test.ts` drives it across a window for that reason.
+   */
+  const mints = mintLimit({
+    perWindow: opts.mintsPerHour ?? 120,
+    ...(opts.nowMs === undefined ? {} : { nowMs: opts.nowMs }),
+  });
+  const trustProxy = opts.trustProxy ?? false;
+  const peersHere = opts.peersHere ?? ((): number => 0);
 
   const authorised = (req: IncomingMessage): boolean => {
     if (token === null) return true;
@@ -403,8 +448,22 @@ export function httpApi(opts: HttpOptions) {
          * action and reading the status. What it buys is that the refusal is drawn before the press
          * rather than after.
          */
-        can: Object.fromEntries(ACTIONS.map((a) => [a, may(role, a)])) as Record<Action, boolean>,
-        ...(may(role, 'grant') ? { grants: access.grants } : {}),
+        can: Object.fromEntries(ACTIONS.map((a) => [a, may(role, a, access)])) as Record<Action, boolean>,
+        /**
+         * 🛑 **How many people have *this* song open, from the server rather than from the room this
+         * browser happens to be in** — §6.6.
+         *
+         * The going-private warning is the one irreversible act in this panel, and its number used
+         * to be `collab.peers`: the count for the joined room. Correct while the panel could only be
+         * opened from inside the song; wrong by construction the moment it can be opened from a list
+         * or with the socket down. A number about a different song, under a sentence about this one,
+         * on the screen where somebody decides whether to lock four people out.
+         *
+         * ❗Not gated on `grant`. It is a count with no names in it, and the caller can already learn
+         * it by joining the room — which reading this panel does not require them to do.
+         */
+        here: peersHere(projectId),
+        ...(may(role, 'grant', access) ? { grants: access.grants } : {}),
       });
       return true;
     }
@@ -448,7 +507,7 @@ export function httpApi(opts: HttpOptions) {
       send(res, 404, { error: 'no such project' });
       return true;
     }
-    if (!may(roleOf(nowAsker, stillThere), 'grant')) {
+    if (!may(roleOf(nowAsker, stillThere), 'grant', stillThere)) {
       send(res, 403, { error: 'this song is not yours to share' });
       return true;
     }
@@ -547,6 +606,220 @@ export function httpApi(opts: HttpOptions) {
     return true;
   }
 
+  /**
+   * Minting, listing and revoking invitations — §A1, S4.
+   *
+   * ❗**Owner-only, and the permission is `grant`** — the very cell that gates `PUT /access`, so there
+   * is no second authorisation rule to keep in step with the first. An invitation *is* a grant with a
+   * delay on it; gating it on anything else would be a way to hand out access that the access panel
+   * does not govern.
+   */
+  async function invitesRoute(
+    req: IncomingMessage,
+    res: ServerResponse,
+    projectId: ProjectId,
+    access: ProjectAccess | null,
+    refuse: (action: Action) => boolean,
+    asker: string | null,
+    /** The tail after `/invites`, i.e. `''` or `/<key>`. */
+    rest: string,
+  ): Promise<boolean> {
+    if (access === null) {
+      send(res, 404, { error: 'no such project' });
+      return true;
+    }
+    if (refuse('grant')) return true;
+
+    if (rest !== '') {
+      if (req.method !== 'DELETE') {
+        send(res, 405, { error: 'an invitation is revoked with DELETE' });
+        return true;
+      }
+      const key = rest.slice(1);
+      // ❗Scoped by project in the statement, so the digest the listing hands out is not a handle on
+      // somebody else's invitation. See `db.revokeInvite`.
+      const changed = db.revokeInvite(projectId, key, now());
+      // ❗**Not an oracle, and not a lie either.** `revoked: false` says "there is no live invitation
+      // of yours by that id here" — which is a true statement to a caller who may already read the
+      // whole list, and says nothing to anybody else, because nobody else reaches this line.
+      send(res, 200, { revoked: changed });
+      return true;
+    }
+
+    if (req.method === 'GET') {
+      const nowAt = nowMs();
+      send(res, 200, {
+        invites: db.invites(projectId).map((row) => ({
+          // 🛑 **The key, never the code.** The code is not in this database at all — only its digest
+          // — so there is nothing here that could be sent even by mistake. That is the point of
+          // hashing it rather than a consequence of it.
+          id: row.key,
+          role: row.role,
+          createdAt: row.createdAt,
+          expiresAt: row.expiresAt,
+          maxUses: row.maxUses,
+          uses: row.uses,
+          label: row.label,
+          // ❗The four reasons **are** told apart here, and only here: the reader is the person who
+          // minted it, for whom "expired" and "revoked" are different facts about their own act.
+          // `NO_SUCH_INVITE` is the other door, where the reader is a stranger holding a code.
+          state: inviteState(row, nowAt),
+        })),
+      });
+      return true;
+    }
+
+    if (req.method !== 'POST') {
+      send(res, 405, { error: 'invitations take GET, POST and DELETE' });
+      return true;
+    }
+
+    const text = await readBody(req);
+    if (text === null) {
+      send(res, 413, { error: 'that is not an invitation' });
+      return true;
+    }
+    let body: unknown;
+    try {
+      body = text.trim() === '' ? {} : JSON.parse(text);
+    } catch {
+      send(res, 400, { error: 'an invitation must be JSON' });
+      return true;
+    }
+
+    /**
+     * 🛑 **Re-derived after the body, exactly like `PUT /access`.** `asker` and the role were decided
+     * before `readBody`; signing out everywhere during a slow body must not leave the ended
+     * credential able to mint a live capability into somebody's song — which is the one act that
+     * outlives the session that performed it.
+     */
+    const nowAsker = whoIs(req);
+    if (nowAsker !== asker) {
+      send(res, 401, { error: 'that sign-in ended while the request was in flight' });
+      return true;
+    }
+    const stillThere = db.access(projectId);
+    if (stillThere === null) {
+      send(res, 404, { error: 'no such project' });
+      return true;
+    }
+    if (!may(roleOf(nowAsker, stillThere), 'grant', stillThere)) {
+      send(res, 403, { error: 'this song is not yours to share' });
+      return true;
+    }
+    /**
+     * ❗**`created_by` is `NOT NULL` and this is why it can be.** Only an owner may reach here, and
+     * after §A5 an owner is by definition a named actor — so the narrowing is a fact about the matrix
+     * rather than a check of its own. It is written anyway, because the type says `string | null` and
+     * a `!` here would be a place where the schema's guarantee lives in an assertion.
+     */
+    if (nowAsker === null) {
+      send(res, 403, { error: 'this song is not yours to share' });
+      return true;
+    }
+
+    const shaped = shapeMint(body, nowMs());
+    if (!shaped.ok) {
+      send(res, 400, { error: shaped.error });
+      return true;
+    }
+
+    // ❗**A bound that is enforced rather than stated**, and counted from the same `inviteState` the
+    // listing draws — not from a second `WHERE` that could disagree with it about what "live" means.
+    const live = db.invites(projectId).filter((row) => inviteState(row, nowMs()) === 'live').length;
+    if (live >= MAX_LIVE_INVITES) {
+      send(res, 409, {
+        error: `this song already has ${MAX_LIVE_INVITES} live invitations — revoke one first`,
+      });
+      return true;
+    }
+
+    const code = newInviteCode();
+    const at = now();
+    db.mintInvite({
+      key: inviteKey(code),
+      projectId,
+      role: shaped.value.role,
+      createdBy: nowAsker,
+      createdAt: at,
+      expiresAt: shaped.value.expiresAt,
+      maxUses: shaped.value.maxUses,
+      uses: 0,
+      revokedAt: null,
+      label: shaped.value.label,
+    });
+
+    // 🛑 **The only response that ever carries the code.** Re-sending an invitation means minting a
+    // new one — §A1 — which is also the correct behaviour rather than a limitation.
+    send(res, 200, {
+      code,
+      invite: {
+        id: inviteKey(code),
+        role: shaped.value.role,
+        createdAt: at,
+        expiresAt: shaped.value.expiresAt,
+        maxUses: shaped.value.maxUses,
+        uses: 0,
+        label: shaped.value.label,
+        state: 'live',
+      },
+    });
+    return true;
+  }
+
+  /**
+   * Redeeming one — `POST /api/invites/:code`, the act the **invitee's** browser performs.
+   *
+   * 🛑 **Refused without an identity.** `asker` may be `null` past the perimeter, and
+   * `setGrant(projectId, null, …)` would write a grant nobody can ever hold: access granted to no
+   * one, revocable by no name. §A1 names this as one of the four things the route owes.
+   *
+   * 🛑 **One refusal for invalid, revoked, expired, exhausted and deleted.** Distinguishing them
+   * tells a stranger which codes are real.
+   *
+   * ❗**`durable` is the sentence, not a permission.** A grant to a *named* actor lasts because the
+   * credential does; a grant to an anonymous one is honest and session-scoped, because
+   * `identity.ts` keeps the anonymous secret per tab **deliberately**. §10.1 settled that the flow
+   * must **say which one you are getting** at the moment of redeeming — the one thing that must not
+   * be built is an anonymous grant that *looks* durable.
+   */
+  async function redeemRoute(req: IncomingMessage, res: ServerResponse, raw: string, asker: string | null): Promise<boolean> {
+    if (req.method !== 'POST') {
+      send(res, 405, { error: 'redeem an invitation with POST' });
+      return true;
+    }
+    if (asker === null) {
+      send(res, 401, { error: 'this server needs an identity to give access to' });
+      return true;
+    }
+    let code: string;
+    try {
+      code = decodeURIComponent(raw);
+    } catch {
+      send(res, 404, { error: NO_SUCH_INVITE });
+      return true;
+    }
+    // ❗A shape check *before* the digest, so a code of the wrong width never becomes a lookup — and
+    // so the refusal for junk is the same one the refusal for a spent code is.
+    if (!INVITE_CODE.test(code)) {
+      send(res, 404, { error: NO_SUCH_INVITE });
+      return true;
+    }
+    const taken = db.redeemInvite(inviteKey(code), asker, now(), nowMs());
+    if (taken === null) {
+      send(res, 404, { error: NO_SUCH_INVITE });
+      return true;
+    }
+    send(res, 200, { projectId: taken.projectId, role: taken.role, durable: isNamedActor(asker) });
+    /**
+     * ❗**After the answer, and for the same reason `PUT /access` calls it there.** A redemption
+     * changes who may read a project, and `reappraise` is what makes that true for sockets already
+     * connected — including this browser's own, which may be sitting in the room having been refused.
+     */
+    onAccessChanged(taken.projectId);
+    return true;
+  }
+
   /** Returns true when it handled the request. Anything else is left to the caller (Socket.IO). */
   return async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
     const url = new URL(req.url ?? '/', 'http://localhost');
@@ -591,7 +864,7 @@ export function httpApi(opts: HttpOptions) {
       const access = db.allAccess();
       const songs = out.value.filter((s) => {
         const a = access.get(s.projectId);
-        return a !== undefined && may(roleOf(asker, a), 'list');
+        return a !== undefined && may(roleOf(asker, a), 'list', a);
       });
       send(res, 200, { songs });
       return true;
@@ -622,7 +895,7 @@ export function httpApi(opts: HttpOptions) {
         const a = access.get(s.projectId);
         if (a === undefined) return [];
         const role = roleOf(asker, a);
-        if (!may(role, 'list')) return [];
+        if (!may(role, 'list', a)) return [];
         return [{ ...s, role, visibility: a.visibility, owned: a.ownerId !== null }];
       });
       send(res, 200, { songs });
@@ -652,7 +925,7 @@ export function httpApi(opts: HttpOptions) {
       const access = db.allAccess();
       const mine = listed.value.filter((s) => {
         const a = access.get(s.projectId);
-        return a !== undefined && may(roleOf(asker, a), 'read');
+        return a !== undefined && may(roleOf(asker, a), 'read', a);
       });
       const songs = [];
       for (const summary of mine.slice(0, MAX_BUNDLE)) {
@@ -669,7 +942,12 @@ export function httpApi(opts: HttpOptions) {
       return true;
     }
 
-    const match = /^\/api\/projects\/([^/]+)(\/history|\/access)?$/.exec(url.pathname);
+    // ❗Before the project routes and not folded into them: the code is not a project id, and the
+    // whole point of an invitation is that the holder does not know which song it is for.
+    const redeeming = /^\/api\/invites\/([^/]+)$/.exec(url.pathname);
+    if (redeeming !== null) return redeemRoute(req, res, redeeming[1]!, asker);
+
+    const match = /^\/api\/projects\/([^/]+)(\/history|\/access|\/invites(?:\/[^/]+)?)?$/.exec(url.pathname);
     if (match === null) {
       send(res, 404, { error: 'no such route' });
       return true;
@@ -714,8 +992,11 @@ export function httpApi(opts: HttpOptions) {
      * tell every unidentified caller their project had been deleted.
      */
     const refuse = (action: Action): boolean => {
-      if (may(role, action)) return false;
-      if (hidden(role)) send(res, 404, { error: 'no such project' });
+      // ❗The same `access ?? OPEN_ACCESS` the `role` above was derived from, spelled the same way:
+      // deciding the role from one value and the narrowing from another is how the two drift.
+      const on = access ?? OPEN_ACCESS;
+      if (may(role, action, on)) return false;
+      if (hidden(role, on)) send(res, 404, { error: 'no such project' });
       else send(res, 403, { error: `a ${role} may not ${action} this song` });
       return true;
     };
@@ -723,6 +1004,8 @@ export function httpApi(opts: HttpOptions) {
     if (match[2] === '/access') {
       const done = await accessRoute(req, res, projectId, access, role, refuse, asker);
       if (done) return true;
+    } else if (match[2] !== undefined && match[2].startsWith('/invites')) {
+      return invitesRoute(req, res, projectId, access, refuse, asker, match[2].slice('/invites'.length));
     } else if (match[2] === '/history') {
       /**
        * ❗**Read-only, and there is deliberately no route that takes one back.** A stored command has
@@ -794,8 +1077,30 @@ export function httpApi(opts: HttpOptions) {
         send(res, 409, { error: 'this song was deleted while your upload was in flight' });
         return true;
       }
-      if (!may(roleOf(nowAsker, nowAccess ?? OPEN_ACCESS), 'write')) {
+      // ❗Bound once and used for both the role and the narrowing, so the two cannot be answered from
+      // different reads of the same row — `db.access` is a fresh query each time it is called.
+      const writeAccess = nowAccess ?? OPEN_ACCESS;
+      if (!may(roleOf(nowAsker, writeAccess), 'write', writeAccess)) {
         send(res, 403, { error: 'this song is not yours to change' });
+        return true;
+      }
+      /**
+       * 🛑 **The rate limit, and it is on *creation* alone — `mint.ts`, §10 Q6.**
+       *
+       * `nowAccess === null` is the whole test for "this project does not exist yet", read from the
+       * same fresh query the permission above used. An autosave writing an existing song is not
+       * limited and must not be: throttling it would slow down the person the app is for in order to
+       * inconvenience somebody running a script.
+       *
+       * ❗**Last, after the permission check.** A refusal must not tell an unauthorised caller
+       * whether an id exists, and a limit that ran first would answer 429 where 403 is correct —
+       * spending a token on a request that was never going to write anything, which is also how the
+       * limit would be exhausted by traffic it does not govern.
+       */
+      if (nowAccess === null && !mints.take(sourceOf(req, trustProxy))) {
+        send(res, MINT_LIMITED, {
+          error: 'too many new songs from here in the last hour — open one you already have, or try later',
+        });
         return true;
       }
       const out = await store.writeUnlessLive({ ...found.song, projectId }, now());

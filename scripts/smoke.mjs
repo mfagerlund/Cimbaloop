@@ -22,7 +22,7 @@
  *   node scripts/smoke.mjs                      # starts its own vite, picks its own port
  *   node scripts/smoke.mjs http://localhost:5188  # against a server you already have up
  */
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -177,9 +177,21 @@ async function main() {
     { stdio: ['ignore', 'ignore', 'pipe'] },
   );
 
+  /**
+   * ❗**The whole tree, not the child we spawned.** `shell: true` means `vite` is a grandchild of a
+   * `cmd.exe`, and killing the shell leaves the dev server holding port 5199 — so the *next* run
+   * dies with `vite did not start`, which reads as a broken harness rather than as a leak from the
+   * run before. Measured the tedious way: two consecutive negative-control runs, the second of which
+   * never got as far as the build it was meant to falsify.
+   */
   const cleanup = () => {
     try { browser.kill(); } catch {}
-    if (vite !== null) { try { vite.kill(); } catch {} }
+    if (vite !== null) {
+      try {
+        if (process.platform === 'win32') execFileSync('taskkill', ['/pid', String(vite.pid), '/T', '/F'], { stdio: 'ignore' });
+        else process.kill(-vite.pid, 'SIGKILL');
+      } catch { try { vite.kill(); } catch {} }
+    }
     try { rmSync(profile, { recursive: true, force: true }); } catch {}
   };
   process.on('exit', cleanup);
@@ -229,107 +241,324 @@ async function main() {
   if (late === 0) ok('no dropped scheduler tick during boot');
   else no('dropped scheduler ticks during boot', String(late));
 
-  console.log('\n2 · the shelf takes the keyboard');
-  // The shelf is open at `/`. Find its "new song" button by its text, the way a person finds it.
-  const pressed = await evaluate(
-    cdp,
-    `const b = [...document.querySelectorAll('button')].find((x) => /new song/i.test(x.textContent ?? ''));
-     if (b === undefined) return false;
-     b.click();
-     return true;`,
-  );
-  if (pressed !== true) {
+  /**
+   * 2 · The one act this page exists for.
+   *
+   * ❗**Rewritten in U2, together with the thing it drove.** This step used to press `+ new song`,
+   * wait for a naming field, type into it and check that Enter committed — the round-6 regression,
+   * where `Modal` swallowed every key on `window` and the field could not be typed into at all.
+   * §6.5 cut the naming step: a song is created immediately, named `new song`, and renamed from its
+   * own row. So the assertion moves to what replaced it, and the keyboard claim moves to step 3,
+   * which drives the field that still exists.
+   */
+  console.log('\n2 · + New song makes one and opens it');
+  const made = await (async () => {
+    await cdp.send('Page.navigate', { url });
+    await until(cdp, `document.querySelector('#root')?.children.length > 0`, 'the app to mount');
+    // ❗`/` is an alias now. If the entry effect did not replace it, every link on the page is still
+    // right and the *address* is the thing that regressed — which is complaint 1, so it is asserted.
+    await until(cdp, `location.pathname === '/songs'`, '/ to become /songs');
+    await until(cdp, `document.querySelector('.page') !== null`, 'the collection');
+    const pressed = await evaluate(
+      cdp,
+      `const b = [...document.querySelectorAll('button')].find((x) => /new song/i.test(x.textContent ?? ''));
+       if (b === undefined) return false;
+       b.click();
+       return true;`,
+    );
+    if (pressed !== true) return { pressed: false };
+    // The write lands before the navigation — see `App.startSong` — so this waits for the store.
+    await until(cdp, `location.pathname.startsWith('/s/')`, 'the new song to open', 20_000);
+    await until(cdp, `document.querySelector('.transport') !== null`, 'the editor');
+    return {
+      pressed: true,
+      name: await evaluate(cdp, `return document.querySelector('.chip--song .chip__v')?.textContent ?? null;`),
+    };
+  })();
+  if (made.pressed !== true) {
     no('found the "new song" button');
   } else {
-    ok('found and pressed "new song"');
-    await until(cdp, `document.querySelector('.modal input[type="text"], .modal input:not([type])') !== null`, 'a naming field');
+    ok('pressed + New song and landed in a song');
+    // ❗Not just *a* name: `starterSong` calls every song it makes "first beat", which is how one
+    // browser ended up holding forty rows that all read the same. `freeName` is what stops it.
+    if (made.name !== null && /new song/i.test(made.name)) ok(`it arrived named “${made.name}”`);
+    else no('the new song is not named from the list', JSON.stringify(made.name));
+  }
 
-    const before = await evaluate(cdp, `return document.querySelectorAll('.modal li, .modal tr').length;`);
-    await evaluate(
-      cdp,
-      `const i = document.querySelector('.modal input[type="text"], .modal input:not([type])'); i.focus(); return true;`,
-    );
-    // ❗**A fresh name every run, and the reason is a false red this harness produced.** The shelf
-    // refuses a name already taken (`canName = wanted !== '' && !clash`), so a fixed name commits on
-    // the first run and silently no-ops on every run after — which reads exactly like "Enter does
-    // not commit", the very defect this step exists to catch. A harness that leaves state behind
-    // must not depend on it being absent.
-    const NAME = `smoke ${new Date().toISOString().replace(/[:.]/g, '-')}`;
-    await type(cdp, NAME);
-    const typed = await evaluate(
-      cdp,
-      `return document.querySelector('.modal input[type="text"], .modal input:not([type])').value;`,
-    );
-    if (typed === NAME) ok('typing reaches the field');
-    else no('typing reaches the field', JSON.stringify(typed));
+  /**
+   * 3 · The keyboard claim, on the field that still takes one.
+   *
+   * 🛑 **This is round 6's regression, re-aimed.** `Modal` used to listen capture-phase on `window`
+   * and stop propagation on every key, which killed every React `onKeyDown` in the app — including
+   * the ones inside the modal. The naming field it was found on is gone; the row rename field is the
+   * same shape and is still there, and it still carries the `stopPropagation` that scopes Escape to
+   * *this name* rather than to the surface around it.
+   */
+  console.log('\n3 · a row renames from its ⋯, and Escape cancels the name only');
+  const renamed = await (async () => {
+    await cdp.send('Page.navigate', { url });
+    await until(cdp, `document.querySelector('.lib__row') !== null`, 'a row', 20_000);
+    const open = async () => {
+      await evaluate(
+        cdp,
+        `document.querySelector('.lib__row button[aria-label^="more for"]')?.click(); return true;`,
+      );
+      await until(cdp, `document.querySelector('.lib__menu') !== null`, 'the row menu');
+      await evaluate(
+        cdp,
+        `const b = [...document.querySelectorAll('.lib__menu button')].find((x) => x.textContent?.trim() === 'rename');
+         b?.click();
+         return true;`,
+      );
+      await until(cdp, `document.querySelector('.lib__row input') !== null`, 'a rename field');
+      await evaluate(cdp, `document.querySelector('.lib__row input').focus(); return true;`);
+    };
 
-    // 🛑 The check that round 6 was about: Enter must commit.
-    //
-    // ❗**Waited for, not slept on.** A commit writes through the library — over HTTP when a server
-    // is configured — so a fixed sleep measures the store's latency and calls it a product fault.
-    // The first version used 1 200 ms and reported a false red on a shelf with 76 songs in it.
+    await open();
+    // A fresh suffix per run: a rename to the name it already has is a no-op the row will not show,
+    // which reads exactly like "Enter does not commit". A harness that leaves state behind must not
+    // depend on it being absent.
+    const SUFFIX = ` r${Date.now() % 100000}`;
+    await evaluate(cdp, `const i = document.querySelector('.lib__row input'); i.setSelectionRange(i.value.length, i.value.length); return true;`);
+    await type(cdp, SUFFIX);
+    const typed = await evaluate(cdp, `return document.querySelector('.lib__row input')?.value ?? null;`);
     await key(cdp, { key: 'Enter' });
     let committed = false;
     for (const deadline = Date.now() + 20_000; Date.now() < deadline; ) {
-      const gone = await evaluate(
+      const shows = await evaluate(
         cdp,
-        `return document.querySelector('.modal input[type="text"], .modal input:not([type])') === null;`,
+        `return [...document.querySelectorAll('.lib__name')].some((n) => (n.textContent ?? '').includes(${JSON.stringify(SUFFIX.trim())}));`,
       );
-      const after = await evaluate(cdp, `return document.querySelectorAll('.modal li, .modal tr').length;`);
-      if (gone === true || after > before) {
+      if (shows === true) {
         committed = true;
         break;
       }
       await sleep(250);
     }
-    if (committed) ok('Enter commits the name');
-    else no('Enter commits the name', 'the naming field was still open 20 s later');
-  }
 
-  console.log('\n3 · Escape while naming cancels the name, not the shelf');
-  const escapeState = await (async () => {
-    // ❗Back to the shelf first. Committing a name *opens the song it made*, so the modal that held
-    // the naming field is gone — and the first version of this step read that as "the field would
-    // not re-open", which is a harness fault reported as a product fault.
+    // …and Escape abandons the next one without taking the page with it.
+    await open();
+    await type(cdp, 'zzz');
+    await key(cdp, { key: 'Escape' });
+    await sleep(500);
+    return {
+      typed: typed !== null && typed.includes(SUFFIX.trim()),
+      committed,
+      fieldClosed: await evaluate(cdp, `return document.querySelector('.lib__row input') === null;`),
+      pageStayed: await evaluate(cdp, `return document.querySelector('.lib__list') !== null && location.pathname === '/songs';`),
+    };
+  })();
+  if (renamed.typed) ok('typing reaches the rename field');
+  else no('typing reaches the rename field');
+  if (renamed.committed) ok('Enter commits the rename');
+  else no('Enter commits the rename', 'the new name never appeared in the list');
+  if (renamed.fieldClosed === true && renamed.pageStayed === true) ok('Escape closed the name, the page stayed');
+  else if (renamed.pageStayed !== true) no('Escape navigated away from the collection');
+  else no('Escape did nothing');
+
+  /**
+   * 4 · The navigation walk — `UI-PLAN.md` §5.4, as amended by §10 Q5.
+   *
+   * The plan wrote this gate to prove the music *survives* a route change. The owner chose the other
+   * reading — **it stops when you leave a song** — so the walk proves the opposite claim with the
+   * same rig, and the interesting assertion is the one that was going to be incidental: after
+   * leaving `/s/:id`, no engine is left running.
+   *
+   * ❗**The negative control is a build with the editor's teardown removed**, and it must fail the
+   * `live === 0` check. Run it before believing the split: delete the `return () => engine.stop()`
+   * in `Editor.tsx` and this step goes red while everything else here stays green — which is what
+   * says the check has teeth. Nothing else in the suite can see it: 1 978 vitest files run with no
+   * DOM, and a scheduler nobody stopped is audible and invisible.
+   */
+  console.log('\n4 · leaving a song stops the music, and every page renders');
+  const census = async () => evaluate(cdp, `return globalThis.cimbaloop?.engineCensus() ?? null;`);
+  const walk = await (async () => {
+    // Start from a real song. The shelf's first row is one, and after step 2 there is always one.
     await cdp.send('Page.navigate', { url });
-    await until(cdp, `document.querySelector('#root')?.children.length > 0`, 'the app to mount again');
-    await until(cdp, `document.querySelector('.modal') !== null`, 'the shelf');
-    // Re-open naming, type something, press Escape, and see what closed.
-    await evaluate(
-      cdp,
-      `const b = [...document.querySelectorAll('button')].find((x) => /new song/i.test(x.textContent ?? ''));
-       b?.click(); return true;`,
-    );
-    await sleep(400);
+    await until(cdp, `document.querySelector('#root')?.children.length > 0`, 'the app to mount');
     const opened = await evaluate(
       cdp,
-      `return document.querySelector('.modal input[type="text"], .modal input:not([type])') !== null;`,
+      `const a = document.querySelector('.lib__row a[href^="/s/"]');
+       if (a === null) return null;
+       a.click();
+       return a.getAttribute('href');`,
     );
-    if (opened !== true) return { opened: false };
+    if (opened === null) return { opened: null };
+    await until(cdp, `document.querySelector('.transport') !== null`, 'the editor');
+
+    // ▶ boots the engine. It is a network fetch of the whole sample pack, so this is waited for.
+    //
+    // 🛑 **Waited for on the *button*, not only on the census, and the negative control is what
+    // said so.** `boot` counts the engine as soon as the repl exists, which is before `warm` has
+    // resolved and therefore before the editor has been handed it. The first version of this step
+    // navigated away in that window — where the editor's own "the page went while I was booting"
+    // guard correctly stops the engine — so the control build **passed**, because a different
+    // correct path did the stopping. The button reading `stop` is what says the engine is installed
+    // and the teardown is the only thing left that can release it.
+    await evaluate(cdp, `document.querySelector('.btn--play')?.click(); return true;`);
+    await until(
+      cdp,
+      `document.querySelector('.btn--play')?.getAttribute('aria-label') === 'stop'
+       && globalThis.cimbaloop?.engineCensus().live === 1`,
+      'an engine, installed',
+      30_000,
+    );
+    const playing = await census();
+
+    // …and leaving unmounts it. `/songs` is `/`, reached the way a person reaches it.
+    await evaluate(cdp, `document.querySelector('.brand__home')?.click(); return true;`);
+    await until(cdp, `document.querySelector('.transport') === null`, 'the editor to go');
+    await sleep(400);
+    const left = await census();
+
+    // Every other page still draws something.
+    const pages = {};
+    for (const [name, path] of [['about', '/about'], ['how', '/how'], ['a typo', '/no-such-page']]) {
+      await cdp.send('Page.navigate', { url: new URL(path, url).href });
+      await until(cdp, `document.querySelector('#root')?.children.length > 0`, `${name} to mount`);
+      pages[name] = await evaluate(
+        cdp,
+        `return (document.querySelector('.modal')?.textContent ?? '').length;`,
+      );
+    }
+    return { opened, playing, left, pages };
+  })();
+
+  if (walk.opened === null) {
+    no('found a song to open from the collection');
+  } else {
+    ok(`opened ${walk.opened} from the collection`);
+    if (walk.playing?.live === 1) ok('▶ boots exactly one engine');
+    else no('▶ boots exactly one engine', JSON.stringify(walk.playing));
+    // 🛑 The claim this step exists for.
+    if (walk.left?.live === 0) ok('leaving the song stopped it');
+    else no('leaving the song left an engine running', JSON.stringify(walk.left));
+    // ❗Asserts what was looked at: one boot, not zero. `live === 0` is also what a build that never
+    // booted anything reports, and that build would pass the line above for the wrong reason.
+    if (walk.left?.booted === 1) ok('and exactly one was ever booted');
+    else no('the engine count does not describe one boot', JSON.stringify(walk.left));
+    for (const [name, len] of Object.entries(walk.pages)) {
+      if (len > 40) ok(`${name} renders a page`);
+      else no(`${name} renders a page`, `${len} characters`);
+    }
+  }
+
+  /**
+   * 5 · The swap — `UI-PLAN.md` §5.2, U3.
+   *
+   * 🛑 **The gate reads "play A, open B — no gap", and under §10 Q5 the preset picker is the path
+   * that still means anything.** Reaching another song from the collection now goes *through*
+   * `/songs`, which unmounts the editor and stops the engine on purpose (step 4). Auditioning a
+   * preset is the one gesture left that replaces the document without leaving the page, so it is
+   * where "the audio survives a swap" is either true or not.
+   *
+   * ❗**Four checks, and each is the control for another.** `booted` unchanged is trivially true on a
+   * build where nothing swapped at all, so the address and the *song name* have to move for it to
+   * mean anything; and a name that moved without a remount would be `handOver` writing into a session
+   * that kept A's origin, A's section and A's undo stack, which is the shape U3 exists to delete.
+   *
+   * ❗**Two negative controls, both run.** Delete `key={playing.projectId}` and the name check fails —
+   * the URL and the chip say B while `useSong` goes on holding A. Key the *shell's* `<Editor>` on the
+   * route instead and the census check fails — the engine is torn down and never comes back, which is
+   * the gap this whole arrangement is built to avoid.
+   */
+  console.log('\n5 · a preset swaps the song without restarting the audio');
+  const swap = await (async () => {
+    await cdp.send('Page.navigate', { url });
+    await until(cdp, `document.querySelector('#root')?.children.length > 0`, 'the app to mount');
+    const opened = await evaluate(
+      cdp,
+      `const a = document.querySelector('.lib__row a[href^="/s/"]');
+       if (a === null) return null;
+       a.click();
+       return true;`,
+    );
+    if (opened === null) return { opened: false };
+    await until(cdp, `document.querySelector('.transport') !== null`, 'the editor');
+    await evaluate(cdp, `document.querySelector('.btn--play')?.click(); return true;`);
+    await until(
+      cdp,
+      `document.querySelector('.btn--play')?.getAttribute('aria-label') === 'stop'
+       && globalThis.cimbaloop?.engineCensus().live === 1`,
+      'an engine, installed',
+      30_000,
+    );
+    const before = { census: await census(), path: await evaluate(cdp, `return location.pathname;`) };
+
+    // The preset chip opens the loop panel. Any of the four does — they are one panel — and this is
+    // the one somebody reaching for a preset would press.
     await evaluate(
       cdp,
-      `document.querySelector('.modal input[type="text"], .modal input:not([type])').focus(); return true;`,
+      `const c = [...document.querySelectorAll('.transport__stats .chip')]
+         .find((x) => x.querySelector('.chip__k')?.textContent === 'preset');
+       c?.click();
+       return true;`,
     );
-    await type(cdp, 'abc');
-    await key(cdp, { key: 'Escape' });
-    await sleep(600);
+    await until(cdp, `document.querySelector('.pick--preset') !== null`, 'the preset picker');
+
+    // ❗A real ArrowDown on the focused select, not `el.value = …`. The panel's own hint promises
+    // ↓/↑ walk the list, so this drives the affordance the UI advertises rather than the state
+    // behind it — which is this harness's whole reason for existing.
+    await evaluate(cdp, `document.querySelector('.pick--preset').focus(); return true;`);
+    await key(cdp, { key: 'ArrowDown', code: 'ArrowDown' });
+    let moved = false;
+    for (const deadline = Date.now() + 20_000; Date.now() < deadline; ) {
+      if ((await evaluate(cdp, `return location.pathname;`)) !== before.path) {
+        moved = true;
+        break;
+      }
+      await sleep(200);
+    }
+    // Let the remount settle before reading the census: the flip and the mount are one commit, but
+    // an engine torn down by a wrongly-placed key is stopped in a cleanup that runs just after it.
+    await sleep(800);
     return {
       opened: true,
-      shelfStillOpen: await evaluate(cdp, `return document.querySelector('.modal') !== null;`),
-      namingClosed: await evaluate(
+      moved,
+      before: before.census,
+      after: await census(),
+      chip: await evaluate(cdp, `return document.querySelector('.chip--song .chip__v')?.textContent ?? null;`),
+      // ❗**The name of the preset that was chosen, read off the option that is selected**, because
+      // `songFromLoop` names the song after it. Comparing the two is what gives this check teeth: a
+      // build with no `key` still moves the address and still lights the preset chip, and the only
+      // thing that says the document did not follow is the song name, which stays the old one.
+      picked: await evaluate(
         cdp,
-        `return document.querySelector('.modal input[type="text"], .modal input:not([type])') === null;`,
+        `const s = document.querySelector('.pick--preset');
+         return s === null ? null : { id: s.value, name: s.selectedOptions[0]?.textContent ?? null };`,
+      ),
+      pickerUp: await evaluate(cdp, `return document.querySelector('.pick--preset') !== null;`),
+      stillPlaying: await evaluate(
+        cdp,
+        `return document.querySelector('.btn--play')?.getAttribute('aria-label') === 'stop';`,
       ),
     };
   })();
-  if (escapeState.opened !== true) {
-    no('could re-open the naming field');
-  } else if (escapeState.shelfStillOpen === true && escapeState.namingClosed === true) {
-    ok('Escape closed the name, the shelf stayed');
-  } else if (escapeState.shelfStillOpen !== true) {
-    no('Escape closed the whole shelf and discarded the draft');
+
+  if (swap.opened !== true) {
+    no('found a song to open');
+  } else if (swap.moved !== true) {
+    no('the preset picker changed the address', 'ArrowDown loaded nothing');
   } else {
-    no('Escape did nothing');
+    ok('a preset moved the address to its own song');
+    // 🛑 The remount delivered the new document — without the key this is still the old song's name.
+    if (swap.picked?.name != null && swap.chip !== null && swap.chip.trim() === swap.picked.name.trim()) {
+      ok(`the editor is holding “${swap.chip}” (preset ${swap.picked.id})`);
+    } else {
+      no(
+        'the address moved but the document did not',
+        JSON.stringify({ chip: swap.chip, picked: swap.picked }),
+      );
+    }
+    // 🛑 The claim this step exists for: one engine, and it is the same one.
+    if (swap.after?.live === 1 && swap.after?.booted === swap.before?.booted) {
+      ok('the same engine played through the swap — no reboot, no gap');
+    } else {
+      no('the swap restarted the audio', JSON.stringify({ before: swap.before, after: swap.after }));
+    }
+    // The one thing a swap carries on purpose — see `Resume`. Auditioning is a run of switches.
+    if (swap.pickerUp === true && swap.stillPlaying === true) ok('the picker survived it, and so did ■');
+    else no('the picker or the transport did not survive the swap', JSON.stringify(swap));
   }
 
   console.log(`\n${passed} passed, ${failed} failed`);

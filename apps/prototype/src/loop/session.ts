@@ -168,6 +168,14 @@ export class CollabSession {
   private replica: Replica | null = null;
   private status: SessionStatus = 'connecting';
   /**
+   * Whether this session has ever had a connection, as distinct from having one now.
+   *
+   * ❗It is what separates "the server is not there" from "the connection dropped" — two states with
+   * different true sentences and different escapes, and socket.io reports both through the same
+   * retry machinery. See `onUnreachable` below.
+   */
+  private everConnected = false;
+  /**
    * Whether the pipe is up, as distinct from whether this session has a document.
    *
    * ❗Two facts, and collapsing them into `status` is what made the failure branch below unreadable:
@@ -220,7 +228,31 @@ export class CollabSession {
     this.off.push(
       this.transport.onOpen(() => {
         this.connected = true;
+        this.everConnected = true;
         void this.rejoin();
+      }),
+      /**
+       * ❗**The exit from `connecting`, which previously had none.** See
+       * `CollaborationTransport.onUnreachable`: with the relay down, `connect` and `disconnect` both
+       * stay silent, so a session booted at `connecting` stayed there for the life of the tab —
+       * shell dimmed, chip reading `joining…`, and the `work offline` escape gated behind a status
+       * it could never reach.
+       *
+       * ❗**Only when this session has never been connected.** socket.io emits `connect_error` for
+       * failed *reconnection* attempts too, and after a real drop `offline`/"reconnecting…" is the
+       * true sentence — promoting that to `failed`/"no server" would replace one lie with another.
+       *
+       * ❗**Idempotent, because the event is not.** Every retry fires this. Announcing only on a
+       * change keeps one banner per outage rather than one per attempt, which is the same rule
+       * `report` follows in `useLibrary`.
+       */
+      this.transport.onUnreachable((reason) => {
+        if (this.everConnected) return;
+        if (this.status === 'failed') return;
+        this.connected = false;
+        this.status = 'failed';
+        this.error = `Could not reach the server (${reason}). Your songs are on the server, so they are not lost — this browser just cannot see them right now.`;
+        this.announce();
       }),
       this.transport.onClose(() => {
         this.connected = false;

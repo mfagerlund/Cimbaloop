@@ -447,3 +447,72 @@ were silent — read the whole file before working in the area it covers.
   and `httpStore.read` did not — so a response carrying B under a request for A came back as a
   successful read of A, the route drew B at `/s/A`, and every autosave from then on filed B's
   document under A's id. A rule applied per site instead of per boundary is a rule with a hole in it.
+- **A cache that falls back on "not found" resurrects deleted data, and nothing on screen can reveal
+  it.** `cachedStore.read` must fall back to IndexedDB when the *server could not be asked* and never
+  when the server *answered `null`* — the two are one `!out.ok` apart, and the wrong branch is the one
+  that looks like helpfulness. A song deleted from another machine would go on opening here, joining
+  its room and autosaving, with two browsers permanently disagreeing and no surface anywhere that
+  compares them. The same shape governs the write door in the other direction: reads fall back and
+  writes never do, because a queued write is an unreplicated draft in a store the same decision has
+  just declared disposable. Both rules live in the decorator, where both stores are in scope; either
+  one written into `httpStore` would be a second place for them to drift.
+- **A per-credential cache needs the credential *in* it, not a clear on the way out.** The listing a
+  server returns depends on who asked — a signed-in account sees its private songs — so an index kept
+  across a sign-out paints the previous person's song names on a shared machine's first frame, and
+  then replaces them silently when the real listing lands, so nobody is ever in a position to report
+  it. Clearing on sign-out is an action somebody has to remember at each of the several places
+  identity can change (sign in, sign out, a token change, a different build); the one that gets
+  forgotten is the one that leaks. Store the owner and compare it on read.
+
+- **A count taken from "the room" is only about the right song for as long as there is one room.**
+  `AccessPanel` drew the app's one irreversible sentence — *"N people have this song open right now.
+  Making it private removes everybody here…"* — from `collab.peers`, the size of **the room this
+  browser had joined**. That was correct while the panel could only be opened for the song you were
+  editing, and it became wrong the moment `UI-PLAN.md` §6.6 asked for share to be openable from a
+  library row: the matrix would be B's, the title B's, and the number A's, under a button that cannot
+  be unpressed. The fix is not a better prop — it is moving the question to the side that knows: `GET
+  /api/projects/:id/access` answers `here`, about **the project the request names**, from
+  `io.sockets.adapter.rooms`, the same source the `peers` event already uses. Generalisation: when a
+  panel stops being about *where you are* and starts being about *what you named*, every field it
+  derives from ambient session state is a defect waiting for the second caller — and the compiler
+  cannot see any of them, because `peers: number` type-checks perfectly against the wrong song.
+  The test with teeth is the **negative** one: two sockets in another project's room, and this
+  project's answer must still be 1.
+- **Not everything about a project is a permission.** `here` is deliberately ungated: it carries no
+  names, anyone allowed to read the project can learn it by joining, and gating it on `can.grant` would
+  have left a non-owner's panel drawing no warning where an owner's draws one — the wrong way round,
+  since the person who needs the sentence is whoever is about to press the button, and `can.grant`
+  already decides whether they can. A roster would be a different answer to a different question, and
+  this system deliberately does not keep one: *"2 of them"* is knowable and *"which 2"* is not.
+
+- **A capability that is re-presented on every request cannot be revoked for one person.** The first
+  design anybody reaches for is "the link *is* the credential" — send the code with each call, check
+  it, allow the request. It is smaller, it needs no grant write, and it is wrong in a way that only
+  shows up socially: a code pasted into a class chat is a permanent editor seat for everybody who ever
+  scrolls back, and *"disinvite one person"* has no implementation. Redeeming **once** into a
+  per-actor grant is what makes an individual revocation a thing that exists. The cost is a second
+  table and two lists in the UI instead of one, and that cost is also the feature: revoking the
+  invitation and revoking the grant are two acts, and a panel that offers only the first produces
+  *"I revoked the link and they are still editing"* — which is correct behaviour reported as a bug.
+- **A digest protects a secret only if the secret cannot be enumerated, and that makes the entropy
+  part of the security decision rather than a detail.** `project_invite.code` is a SHA-256, and it is
+  worth exactly nothing if the code is six characters — a rainbow table covers it, and the hashing
+  *reads* as protection to every later reader of the schema. So the width (128 bits, `randomBytes(16)`,
+  the same as `identity.ts`) is written next to the hash with the argument attached. The generalisation:
+  when you hash a value you control the generation of, the hash and the generator are one decision, and
+  documenting only the hash is how the pair drifts.
+- **Check-then-write is a `max_uses` that two redemptions both pass.** The natural spelling reads the
+  invitation, decides it has a use left, writes the grant, increments. Two requests inside that window
+  both read `uses = 0` and a single-use invitation admits two people. The fix is the same one `claim`
+  and `takeLock` already use: put every condition in the `UPDATE ... WHERE` and read `changes` — there
+  is then no window, because there is no read. It also means the *reason* a redemption failed is
+  unavailable at that point, which turns out to be what the door wanted anyway: **one refusal for
+  invalid, revoked, expired and exhausted**, since telling them apart tells a stranger which codes are
+  real.
+- **A rule that must be both atomic and drawable exists in two languages, and the fix is a
+  differential test rather than a comment.** "Live" is an `UPDATE ... WHERE` in SQL because only the
+  statement can be atomic, and a TypeScript function because only TypeScript can render a list. Two
+  implementations of one semantics is the trap `rational.ts` records. They are compared directly over
+  a fixture set that includes each condition alone and two combined — with a control asserting the
+  fixtures land in more than two distinct states, or "they agree" would be a claim about a set that
+  was all the same case.

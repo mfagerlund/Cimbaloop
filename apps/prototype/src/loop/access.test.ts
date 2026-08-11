@@ -43,6 +43,10 @@ const state = (patch: Partial<AccessState> = {}): AccessState => ({
   owned: false,
   can: { read: true, edit: true, write: true, delete: false, grant: false, list: true },
   grants: null,
+  // ❗Its own default, and 0 is the one that draws nothing. See `AccessState.here`: the going-private
+  // warning is the panel's one irreversible act and its count now comes from the server rather than
+  // from whichever room this browser joined.
+  here: 0,
   ...patch,
 });
 
@@ -147,6 +151,7 @@ function rig(song = base()) {
       return () => {};
     },
     onClose: none,
+    onUnreachable: none,
     join(): Promise<InitialSync> {
       return Promise.resolve({
         actorId: 'a0000000000000rig',

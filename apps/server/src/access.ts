@@ -89,10 +89,18 @@ export interface ProjectAccess {
   visibility: 'link' | 'private';
   /** Actor id → role. Empty for almost every project. */
   grants: Readonly<Record<string, Grant>>;
+  /**
+   * Whether anybody has ever edited this project — any event, or a checkpoint past zero.
+   *
+   * ❗**A fact about the project, in the type the decision is made from**, because the alternative
+   * is a second delete rule somewhere downstream and this file exists so there is exactly one.
+   * Only `custodian.delete` reads it; see the row for why.
+   */
+  edited: boolean;
 }
 
 /** What a project written today by an unidentified caller gets. Today's behaviour, spelled out. */
-export const OPEN_ACCESS: ProjectAccess = { ownerId: null, visibility: 'link', grants: {} };
+export const OPEN_ACCESS: ProjectAccess = { ownerId: null, visibility: 'link', grants: {}, edited: false };
 
 /**
  * ❗**The matrix, and it is a literal table because the signoff asks for one.** Written as data
@@ -176,8 +184,48 @@ export function roleOf(actorId: string | null, access: ProjectAccess): Role {
   return access.visibility === 'link' ? 'visitor' : 'stranger';
 }
 
-/** The matrix, read. */
-export const may = (role: Role, action: Action): boolean => MATRIX[role][action];
+/**
+ * The matrix, read — plus the one narrowing that is not a function of the role alone.
+ *
+ * ❗**`access` is required rather than optional, and that is the entire safety of this change.** An
+ * optional parameter would let every existing call site keep compiling and keep returning the
+ * un-narrowed answer, which is the "guard that is not on the path traffic takes" this repo has been
+ * bitten by. Required, the compiler enumerates the sites for us — including `http.ts:406`, which
+ * builds the `can` map the client's `Access.tsx` enables its controls from. If that map disagreed
+ * with the door, the panel would offer a delete that fails, which is worse than not offering it.
+ */
+export const may = (role: Role, action: Action, access: ProjectAccess): boolean => {
+  if (!MATRIX[role][action]) return false;
+  /**
+   * ❗**A custodian may delete the litter and nothing else.**
+   *
+   * The `custodian` row exists because an unowned song must not be undeletable — commit `7239d8e`,
+   * *"A song nobody could delete, because the tab that owned it closed"*, measured on the dev
+   * database. But it made every unowned song deletable **by any stranger holding the link**, and on
+   * `cimbaloop.com` every song is unowned until somebody signs in. So the row protected against one
+   * real failure by opening another.
+   *
+   * The naive narrowing — "only the browser that made it" — cannot be built: `identity.ts` keeps the
+   * anonymous secret in `sessionStorage`, per tab, deliberately, so the maker is gone once the tab
+   * closes. That *is* `7239d8e`. The restriction is therefore on the **song**, not the actor: an
+   * unowned project may be deleted while nobody has ever edited it, which is the boot litter of task
+   * #11 and nothing anybody made.
+   *
+   * ❗**The cost, stated rather than discovered:** an edited unowned song is now undeletable by
+   * everyone, for ever. That is `7239d8e` narrowed to songs somebody actually worked on, and it is
+   * the deliberate trade — undeletable is a better failure than a stranger destroying work. Signing
+   * in before creating remains the way to get a song you can delete (`SONG-MANAGEMENT.md` §7.4).
+   *
+   * ❗**Known gap:** `edited` is "has events or a checkpoint past zero", so a project created with
+   * content through the whole-document `write` door and never touched again reads as unedited. That
+   * door is `PUT` on a project that does not exist yet — a create — and a create is genuinely not an
+   * edit; the gap is a *replacement* that lands with no events, which `store.put` now advances the
+   * head sequence for. It is written down here because a permission hole that is known is a bug and
+   * a permission hole that is unwritten is a surprise.
+   */
+  if (action === 'delete' && role === 'custodian' && access.edited) return false;
+  return true;
+};
 
 /**
  * The whole decision in one call — what both doors use.
@@ -191,7 +239,7 @@ export function allows(
   action: Action,
   authenticated = true,
 ): boolean {
-  return may(authenticated ? roleOf(actorId, access) : 'unauthenticated', action);
+  return may(authenticated ? roleOf(actorId, access) : 'unauthenticated', action, access);
 }
 
 /**
@@ -206,4 +254,4 @@ export function allows(
  * ever fires for `stranger` and `unauthenticated` — one of which should be told to authenticate
  * instead. `http.ts` orders the two accordingly.
  */
-export const hidden = (role: Role): boolean => !may(role, 'read');
+export const hidden = (role: Role, access: ProjectAccess): boolean => !may(role, 'read', access);

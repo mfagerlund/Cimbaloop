@@ -31,6 +31,14 @@ const host = process.env['HOST'] ?? '0.0.0.0';
  * classroom switch) and an accident that looks identical, so it is stated rather than inferred.
  */
 const googleClientId = process.env['CIMBALOOP_GOOGLE_CLIENT_ID'] ?? null;
+/**
+ * How many **new** songs one source may create per hour, and whether `x-forwarded-for` is believed —
+ * `mint.ts`, `UI-PLAN.md` §10 Q6. The default is deliberately generous: a classroom of thirty
+ * arriving at once through one proxy is the case this must not break, and the case it must stop is a
+ * `/new` link posted somewhere public.
+ */
+const mintsPerHour = Number(process.env['CIMBALOOP_MINTS_PER_HOUR'] ?? 120);
+const trustProxy = process.env['CIMBALOOP_TRUST_PROXY'] === '1';
 
 /**
  * ❗**A refused boot is one sentence and exit 3, not a stack trace.** The cause is almost always an
@@ -45,6 +53,8 @@ function boot() {
       token,
       origins,
       googleClientId,
+      mintsPerHour,
+      trustProxy,
       // ❗**Exit, rather than carry on read-only.** Losing the lock means another process is issuing
       // sequences for these projects; this one is holding rooms that have stopped being true and
       // sockets whose clients believe they are talking to the authority. Stopping lets them

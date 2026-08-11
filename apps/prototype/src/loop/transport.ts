@@ -46,6 +46,21 @@ export interface CollaborationTransport {
   /** Fires on the first connection and on every reconnection. The session joins from here. */
   onOpen(fn: () => void): Unsubscribe;
   onClose(fn: (reason: string) => void): Unsubscribe;
+  /**
+   * A connection **attempt** failed — the socket is retrying, and has never been up.
+   *
+   * ❗**Without this there was no event at all for "the server is not there", and the session sat at
+   * its initial `connecting` for ever.** `connect` never fires, so `onOpen` never runs; `disconnect`
+   * never fires either, because socket.io only emits it for a connection that *was* established. So
+   * the one state with no exit was the commonest failure in the system: relay down, wrong port,
+   * laptop asleep. The shell stayed at `opacity:.45; cursor:progress` (`loop.css:3679`) and `work
+   * offline` is gated on `failed`/`removed` (`Room.tsx:214`), so the escape was unreachable too.
+   *
+   * ❗Named `onUnreachable` rather than `onError` on purpose: it is not a general error channel, it
+   * is one fact — *we have never got through*. socket.io keeps retrying underneath it, so a session
+   * that reports this is still allowed to come up later, and does, through `onOpen`.
+   */
+  onUnreachable(fn: (reason: string) => void): Unsubscribe;
   join(projectId: string, afterSequence: number): Promise<InitialSync>;
   /** Resolves when the server has the command. Rejects only if it could not be delivered. */
   submit(env: CommandEnvelope): Promise<void>;
@@ -183,6 +198,13 @@ export function socketTransport(opts: TransportOptions): CollaborationTransport 
     },
     onClose(fn) {
       return on<string>('disconnect', fn);
+    },
+    onUnreachable(fn) {
+      // ❗`connect_error` fires on **every** failed attempt, and socket.io retries with backoff — so
+      // this arrives repeatedly for one dead server. The session must therefore treat it as a level,
+      // not an edge: setting a status is idempotent, announcing a *new* banner per attempt would not
+      // be. `session.ts` is where that is enforced.
+      return on('connect_error', (e: Error) => fn(e.message));
     },
     async join(projectId, afterSequence) {
       const reply = await emit('join', { projectId, afterSequence });

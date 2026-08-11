@@ -104,6 +104,11 @@ interface Who {
 export interface Attached {
   io: Server;
   /**
+   * How many sockets are in this project'''s room right now — §6.6, and the HTTP door is the caller.
+   * Same source as the `peers` event, so the two cannot drift.
+   */
+  here: (projectId: string) => number;
+  /**
    * Re-decide who may still be in a room, and remove those who may not. Returns how many were
    * removed, which is the number the caller can report and a test can assert.
    */
@@ -197,7 +202,7 @@ export function attachIo(http: HttpServer, opts: IoOptions): Attached {
    * indexed read on the same synchronous database `decide` is about to write to.
    */
   const allowed = (socket: Socket, projectId: string, action: Action): boolean =>
-    may(roleOf(whoIs(socket), db.access(projectId) ?? OPEN_ACCESS), action);
+    ((a) => may(roleOf(whoIs(socket), a), action, a))(db.access(projectId) ?? OPEN_ACCESS);
 
   const where = new WeakMap<Socket, Joined>();
 
@@ -282,7 +287,7 @@ export function attachIo(http: HttpServer, opts: IoOptions): Attached {
       // room — `join` asks `whoIs` first — and if one ever were, the safe reading of "I do not know
       // who this is" on a project whose access just tightened is to remove it.
       const actorId = (socket.data as Partial<Who>).actorId ?? null;
-      if (actorId !== null && may(roleOf(actorId, access), 'read')) continue;
+      if (actorId !== null && may(roleOf(actorId, access), 'read', access)) continue;
       socket.emit('evicted', { projectId, error: 'this song is no longer shared with you' });
       part(socket);
       removed++;
@@ -527,5 +532,19 @@ export function attachIo(http: HttpServer, opts: IoOptions): Attached {
     return dropped;
   };
 
-  return { io, reappraise, dropActor };
+  /**
+   * How many sockets are in a project's room **right now** — `UI-PLAN.md` §6.6.
+   *
+   * ❗**The HTTP door needs this and cannot compute it.** `AccessPanel`'s going-private warning —
+   * *"N people have this song open right now, and they will lose it"* — is the best sentence in the
+   * app and the one irreversible act it guards. Until now it came from `collab.peers`, which is the
+   * count for **the room this browser has joined**: correct while the panel could only be opened from
+   * inside the song, and a lie the moment it can be opened from a list. A panel that cannot answer
+   * honestly should say nothing rather than a number about a different song.
+   *
+   * Same source as the `peers` event (`io.sockets.adapter.rooms`), so the two cannot drift.
+   */
+  const here = (projectId: string): number => io.sockets.adapter.rooms.get(projectId)?.size ?? 0;
+
+  return { io, reappraise, dropActor, here };
 }
