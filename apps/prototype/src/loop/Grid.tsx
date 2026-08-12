@@ -487,7 +487,21 @@ export function Grid(props: GridProps): JSX.Element {
   return (
     <>
       <div
-        className="grid"
+        /**
+         * ❗**`grid--down` is on for exactly the downbeat and off for the rest of the cycle**, and
+         * the asymmetry in `loop.css` is what turns that into a breath: the lit direction is 30ms,
+         * the resting direction is a whole second. So the rig brightens the instant the loop comes
+         * round and settles across the bar, and the settling costs nothing — a transition on the
+         * resting rule runs by itself when the class goes.
+         *
+         * ❗**Driven by the step, not by a clock.** No animation to keep in sync with the audio and
+         * nothing that drifts: `props.step` is already recomputed only when the head crosses a step,
+         * so the breath lands on the same instant the playhead does, at whatever tempo, including
+         * after a tempo change mid-loop. A CSS animation with a duration derived from `cps` would
+         * have been the obvious build and it would drift, and re-syncing it means restarting an
+         * animation from React every cycle — a frame-timed job on the thread the scheduler needs.
+         */
+        className={`grid ${props.step === 0 ? 'grid--down' : ''}`}
         // `--base` is the cycle in steps, and it is what the strongest grid rule is drawn on — see
         // `loop.css`. The other two weights are fixed (every step, every four); only this one is a
         // property of the music rather than of the eye.

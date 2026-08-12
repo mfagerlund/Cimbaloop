@@ -13,6 +13,25 @@
  * fails is worse than no button. Same rule the `:disabled` work produced: a decline nobody drew is a
  * bug report waiting.
  *
+ * ## Google's button is not ours, so it does not live in the header
+ *
+ * 🛑 **`renderButton` draws into a cross-origin iframe, and no rule we write can reach inside it.**
+ * Measured rather than assumed: the node is
+ * `<iframe src="https://accounts.google.com/gsi/button?type=standard&theme=filled_black&size=medium…">`,
+ * laid out at 215×44 and jammed into a 195×32 slot with `margin: -6px -10px`. The parameters are the
+ * whole of the control we have, and they are not enough — it renders white against a dark header
+ * whatever `theme` says, and in **the visitor's** locale rather than the page's, so an `en` page
+ * showed *"Logga in med Google"* and kept showing it after `hl=en` was sent. A foreign widget
+ * wearing a foreign language is the loudest thing in the header, sitting where the quietest thing
+ * belongs.
+ *
+ * ❗**So the header carries our button and Google's lives one click behind it.** Signed out that is
+ * a plain `Sign in`; signed in it is the person's own picture. Either way pressing it opens a
+ * `Popover` — and a third-party widget reads as normal *inside a panel you deliberately opened*,
+ * which is the one place its own styling is not a mismatch. This is a presentation decision and not
+ * a security one: the credential still comes from Google's own button, in Google's own frame, which
+ * is the only supported way to obtain one.
+ *
  * ## Google Identity Services, and the two things it makes awkward
  *
  * The library is a third-party script that renders its **own** button into a node we give it, so it
@@ -29,6 +48,7 @@
  * instrument is the wrong trade for saving one click. Signing in stays a thing you press.
  */
 import { useEffect, useRef, useState } from 'react';
+import { type Anchor, Popover } from './Popover.tsx';
 import type { Account } from './useAccount.ts';
 
 const GSI = 'https://accounts.google.com/gsi/client';
@@ -125,11 +145,43 @@ export function SignIn({ account }: { account: Account }): React.JSX.Element | n
    * person's failure. `signedIn?.actorId` in the effect below is what makes it per-account.
    */
   const [broken, setBroken] = useState(false);
+  /**
+   * Where the panel was opened from, or `null` for closed.
+   *
+   * ❗**The anchor is the open state**, rather than a boolean beside a coordinate. Two fields that
+   * must agree is the shape `route.ts` and the old `editing` flag both got wrong — one of them ends
+   * up set without the other, and the panel opens in the corner of the screen.
+   */
+  const [at, setAt] = useState<Anchor | null>(null);
   const { clientId, me, ready, signIn, signOut } = account;
   const signedIn = me?.account ?? null;
 
+  /**
+   * Hang the panel off the button, not off the pointer.
+   *
+   * 🛑 **`anchorAt(e)` reads `clientX`/`clientY`, and both are `0` when a button is activated from
+   * the keyboard** — so Enter on the sign-in control opened the account panel in the top-left corner
+   * of the window, a whole screen away from the thing that opened it. Seen in a real browser, where
+   * a scripted `.click()` produces the same coordinates a keyboard does; no test would have shown
+   * it, because nothing in this repo renders `App`.
+   *
+   * A menu belongs under its button in any case, which is the other half of the argument: the
+   * pointer anchor is right for a right-click on a grid cell and wrong for a control that has a
+   * fixed home in the header. `placeAt` clamps this back inside the viewport, so anchoring at the
+   * button's right edge lands the panel against the right margin where the button already is.
+   */
+  const under = (e: { currentTarget: HTMLElement }): Anchor => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return { x: r.right, y: r.bottom + 6 };
+  };
+
   useEffect(() => {
-    if (clientId === null || signedIn !== null) return;
+    // ❗**`at` is a dependency, and the holder only exists while the panel is open.** The button used
+    // to be mounted for the whole session, so this ran once; now the node it draws into is created
+    // and destroyed with the popover, and an effect that did not re-run would render Google's button
+    // into a node that had already been removed — a panel with an empty space where the only control
+    // belongs, and no error anywhere.
+    if (clientId === null || signedIn !== null || at === null) return;
     let live = true;
     void loadGis().then((id) => {
       // ❗The `await` rule: `holder.current` and `live` are both read from a live source rather than
@@ -145,7 +197,19 @@ export function SignIn({ account }: { account: Account }): React.JSX.Element | n
           setBusy(true);
           void signIn(r.credential).then((out) => {
             setBusy(false);
-            if (out.ok) return;
+            if (out.ok) {
+              /**
+               * 🛑 **Close on success, because `at` outlives the branch that set it.** The panel's
+               * open state is one field shared by both halves of this component, so a sign-in that
+               * worked did not leave an open panel behind — it silently *became* the account panel,
+               * which is a different panel appearing under the pointer as the reward for signing in.
+               *
+               * ❗A failure deliberately leaves it open: `why` is rendered inside it, and closing the
+               * panel would take the explanation with it.
+               */
+              setAt(null);
+              return;
+            }
             // The server does not say which check refused a token, deliberately — `signinRoute`.
             setWhy(
               out.why === 'refused'
@@ -157,12 +221,30 @@ export function SignIn({ account }: { account: Account }): React.JSX.Element | n
           });
         },
       });
-      id.renderButton(holder.current, { type: 'standard', theme: 'filled_black', size: 'medium' });
+      // ❗**No `locale`, and that was tried.** An `en` page renders "Logga in med Google" for a
+      // Swedish browser, which looked like a bug worth forcing — so `locale: 'en'` went in, and
+      // `hl=en` really does reach the iframe's URL. Google renders Swedish anyway: the button is
+      // theirs, served from their origin, and it follows the visitor's own language ahead of the
+      // parameter. Measured in a browser rather than argued. Left out on purpose now, because the
+      // behaviour we could not override is the better one — somebody signing in should read the
+      // sentence about their own credentials in their own language, and the panel around it is what
+      // makes a Swedish button in an English app read as Google's rather than as a mistake.
+      //
+      // `theme: 'outline'` because inside a lit panel the light button is the legible one; in the
+      // dark header it was the whole problem.
+      id.renderButton(holder.current, {
+        type: 'standard',
+        theme: 'outline',
+        size: 'large',
+        shape: 'pill',
+        text: 'signin_with',
+        width: 260,
+      });
     });
     return () => {
       live = false;
     };
-  }, [clientId, signedIn, signIn]);
+  }, [clientId, signedIn, signIn, at]);
 
   // See `broken` above: a failed avatar is forgotten when the person is.
   useEffect(() => setBroken(false), [signedIn?.actorId]);
@@ -191,6 +273,8 @@ export function SignIn({ account }: { account: Account }): React.JSX.Element | n
     );
   }
 
+  const close = (): void => setAt(null);
+
   if (signedIn !== null) {
     const label = signedIn.name ?? signedIn.email ?? 'signed in';
     // ❗Read here rather than in an effect: it is derived from two values React already has, and an
@@ -198,7 +282,12 @@ export function SignIn({ account }: { account: Account }): React.JSX.Element | n
     const shown = broken ? null : (signedIn.picture ?? null);
     return (
       <span className="account">
-        {/* **Their actual Google picture**, with initials underneath it — `google.ts` records that
+        {/* ❗**The picture IS the button**, which is the convention every application with accounts
+            already uses, and it is why the name and `sign out` left the header: three elements for a
+            fact that changes about once a month, parked next to the room chip, which changes while
+            you work. What is in the header now is one control the width of a full stop.
+
+            **Their actual Google picture**, with initials underneath it — `google.ts` records that
             this reversed §7.1 and what it cost.
 
             ❗**`referrerPolicy="no-referrer"`**: without it every avatar request tells Google which
@@ -210,38 +299,78 @@ export function SignIn({ account }: { account: Account }): React.JSX.Element | n
             ordinary, and both used to be a grey box with a torn-paper icon in the corner of the
             header. The colour is derived from `actorId`, not from the name: two people called
             Mattias get different circles, and renaming yourself does not change your own. */}
-        {shown === null ? (
-          <span className="account__pic" style={{ background: tint(signedIn.actorId) }} aria-hidden="true">
-            {initials(label)}
-          </span>
-        ) : (
-          <img
-            className="account__pic"
-            src={shown}
-            alt=""
-            width="24"
-            height="24"
-            referrerPolicy="no-referrer"
-            onError={() => setBroken(true)}
-          />
-        )}
-        {/* ❗The name can be absent — a token is not obliged to carry one — so the fallback is the
-            address, and then a statement rather than an invented "Anonymous". Same rule
-            `chronicle.ts` follows for a command it has no wording for. */}
-        <span className="account__who" title={signedIn.email ?? undefined}>
-          {label}
-        </span>
-        <button type="button" className="account__out" onClick={() => void signOut()} disabled={busy}>
-          sign out
+        <button
+          type="button"
+          className="account__me"
+          onClick={(e) => setAt(under(e))}
+          aria-label={`Account — ${label}`}
+          title={label}
+        >
+          {shown === null ? (
+            <span className="account__pic" style={{ background: tint(signedIn.actorId) }} aria-hidden="true">
+              {initials(label)}
+            </span>
+          ) : (
+            <img
+              className="account__pic"
+              src={shown}
+              alt=""
+              width="24"
+              height="24"
+              referrerPolicy="no-referrer"
+              onError={() => setBroken(true)}
+            />
+          )}
         </button>
+        {at !== null && (
+          <Popover anchor={at} title="Account" onClose={close}>
+            {/* ❗The name can be absent — a token is not obliged to carry one — so the fallback is
+                the address, and then a statement rather than an invented "Anonymous". Same rule
+                `chronicle.ts` follows for a command it has no wording for. */}
+            <p className="account__who">{label}</p>
+            {signedIn.email !== null && signedIn.email !== label && (
+              <p className="account__mail">{signedIn.email}</p>
+            )}
+            <button
+              type="button"
+              className="account__out"
+              onClick={() => {
+                close();
+                void signOut();
+              }}
+              disabled={busy}
+            >
+              sign out
+            </button>
+          </Popover>
+        )}
       </span>
     );
   }
 
   return (
     <span className="account">
-      <span ref={holder} className="account__button" />
-      {why !== null && <span className="account__why">{why}</span>}
+      <button type="button" className="account__in" onClick={(e) => setAt(under(e))}>
+        Sign in
+      </button>
+      {at !== null && (
+        <Popover anchor={at} title="Sign in" onClose={close}>
+          {/* ❗**A sentence saying what it buys**, because the button alone answers "how" and never
+              "why", and the honest answer is small: nothing here needs an account until you want the
+              same songs on a second machine. Overselling it is how a sign-in wall gets built by
+              accident. */}
+          <p className="account__pitch">
+            Your songs live on this machine until you sign in. Signing in keeps them on your account,
+            so they are there on any machine you open this on.
+          </p>
+          <span ref={holder} className="account__gsi" />
+          {why !== null && <span className="account__why">{why}</span>}
+          <p className="account__fine">
+            <a href="/privacy">What we keep</a> — a name, an address, and the web address of your
+            Google picture.
+          </p>
+        </Popover>
+      )}
     </span>
   );
 }

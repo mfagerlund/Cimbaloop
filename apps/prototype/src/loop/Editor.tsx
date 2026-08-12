@@ -1316,8 +1316,13 @@ function SongSession({
               home. `of N` counted the whole server's directory, which on `cimbaloop.com` is every
               song anybody has ever made. The name stays, because knowing which song you are editing
               is not optional; the second way home does not. §6.4. */}
-          <span className="chip chip--song" title="The song you are editing. Rename it in the bpm panel.">
-            <span className="chip__v">{song.name}</span>
+          {/* ❗**It was a `.chip`, which is the class `len 8` and `gain 0.80` wear.** The name of the
+              thing you are editing was drawn as one more numeric readout, at the same size, in the
+              same box, in the same dim ink, in a header that already held six other pills — so the
+              top bar read as a tray of undifferentiated chrome with no answer to "where am I". It is
+              a title now: no box, one rung up, full ink. Nothing else about it changed. */}
+          <span className="top__song" title="The song you are editing. Rename it in the bpm panel.">
+            {song.name}
           </span>
 
           {/* ❗Beside the song, not in `.transport__stats` — zen hides those, and "you cannot edit

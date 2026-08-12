@@ -247,3 +247,41 @@ were silent — read the whole file before working in the area it covers.
   sound was a list of facts *about the row* — zero events, no owner, `sequence = 0`, no grants, no
   invitations, created before the fix — none of which needs a normaliser to be right. A criterion
   that requires a transformation to evaluate has smuggled a second implementation into the decision.
+
+- **🛑 `rg -r` IS `--replace`, NOT `--recursive`, AND IT REWRITES THE EVIDENCE WITHOUT SAYING SO.**
+  Symptom: `rg -rn "chip--song" .` printed three hits reading `.chip.n` and `.n .chip__v` — the class
+  I was searching for had been silently replaced by the letter `n` in every line of output. Ripgrep
+  is recursive by default, so `-r` is free to mean `--replace`, and `-rn` parses as `-r n`. There is
+  no error, no warning, and the hit *count* is correct; only the text is a lie. It read as "the class
+  appears in a comment and in two mangled selectors", when the truth was that `scripts/smoke.mjs`
+  queries `.chip--song .chip__v` twice and was about to break — the one fact the search existed to
+  find. **Generalisation: a search flag that transforms output is indistinguishable from a search
+  flag that filters it**, and the failure mode is a confident wrong answer rather than an empty
+  result. Same family as the Bash tool's silent blindness to `node_modules`. Use `rg -n` and let
+  recursion be the default it already is.
+
+- **🛑 A REGEX MASS-CONVERSION HAS A BLIND SPOT SHAPED EXACTLY LIKE THE CASES YOU DID NOT IMAGINE,
+  AND IT REPORTS SUCCESS.** Collapsing fourteen font sizes onto a token ladder was a `sed` over
+  `font-size:` and `font:` that handled an optional `600 ` or `700 ` weight. It converted 33 of 34.
+  The survivor was `font: italic 600 0.72rem/1 var(--mono)` — a *style* keyword before the weight,
+  which the pattern had no branch for. `sed` does not report what it declined to match, so the run
+  looked complete and a follow-up `rg` for the literal was the only thing standing between that and
+  a stylesheet claiming a discipline it did not have. What actually caught it was writing the guard
+  **before** believing the conversion: `css.test.ts`'s ladder test scans the *result* and names the
+  offender. **Generalisation: never let the transform be its own evidence.** Convert, then scan the
+  output with something that does not share the transform's assumptions, and give that scan a
+  negative control — this one was run against a planted `0.86rem` and a planted
+  `font: 600 0.91rem`, and caught both.
+
+- **❗RUN THE CONTROL ON A *FIX*, NOT ONLY ON A GUARD — IT WILL SOMETIMES TELL YOU THE BUG COULD NOT
+  HAPPEN.** Making the editor's rows stop stretching (`.grid { align-items: flex-start }`) left them
+  at `min-width: max-content`, and `.row__text` is a `white-space: nowrap` Strudel line. The reading
+  is obvious and was wrong: `min-width` beats `max-width`, so one long line should drag its track
+  wider than every other track. I wrote the cap, planted a 621px line in a 649px row, and the row
+  stayed at 649 — then took the cap **back off**, and it stayed at 649 again. `.row`'s
+  `grid-template-columns` are two fixed lengths, and content never widens a fixed track; an item
+  spanning both overflows and scrolls. **Without the second half of that control the cap ships, the
+  suite is green, and a permanent docblock explains a mechanism this grid has not got** — the most
+  durable kind of wrong, because the next reader has no reason to doubt it. The rule the file already
+  states for guards holds for fixes: *assert what you looked at*. A change that prevents nothing is
+  indistinguishable from one that prevents something, unless you remove it and watch.

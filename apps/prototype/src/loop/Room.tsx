@@ -127,6 +127,12 @@ export function Room({ collab, onSync, canSync, syncedMs, onLog, onAccess }: Roo
           {assignedName(collab.actorId)}
         </span>
       )}
+      {/* ❗**Two kinds of thing, and the header was drawing them as one run of six pills.** Everything
+          above this is a *readout* — which room, who you are — and everything inside it is a *verb*.
+          At one weight, in one row, beside the song's name wearing a box of the same size, the top
+          bar read as a tray of chrome with no answer to "what can I press". The wrapper exists only
+          to carry the seam; not one of the buttons changed. */}
+      <span className="room__acts">
       {collab.status === 'live' && (
         // ❗**The one affordance that makes a room joinable**, and it is here because the alternative
         // was a sentence in a tooltip telling people to copy the address bar — which was also *false*
@@ -210,6 +216,7 @@ export function Room({ collab, onSync, canSync, syncedMs, onLog, onAccess }: Roo
       >
         log
       </button>
+      </span>
       {/* 🛑 **`work offline` is gone — U4, §8 item 2, and it is the cut with the sharpest edge.**
           It was the escape from a server that is unreachable or that has withdrawn this song, and
           what it did was switch the whole app to a local store. D22 says there is no such mode: a

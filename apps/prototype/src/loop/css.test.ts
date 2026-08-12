@@ -861,3 +861,64 @@ describe('a full-bleed page beats the width it overrides', () => {
     expect(doubled![1], 'the whole point is beating width: 64rem').toMatch(/max-width:\s*none/);
   });
 });
+
+/**
+ * 🛑 **The type ladder, and the reason it needs a guard rather than a docblock.**
+ *
+ * Before this existed the stylesheet carried fourteen font sizes between `0.7rem` and `1.15rem` —
+ * thirteen rungs across a 0.45rem range, plus a stray `11px`. Not one of them was wrong on its own;
+ * each was a local decision that looked fine in the rule it was written in, and the sum was a page
+ * where two labels meant to match differed by 0.02rem. That is invisible in review and cumulative on
+ * screen, which makes it exactly the shape of defect a test catches and a reader does not.
+ *
+ * ❗**A ladder is only a ladder while nothing steps between the rungs.** The failure this prevents is
+ * not "somebody used the wrong token" — it is the next `font-size: 0.86rem` written in good faith
+ * because the token nearest to hand was a shade off. Once one lands the ladder is decorative again.
+ */
+describe('every type size is on the ladder', () => {
+  const RUNGS = ['--t-2xs', '--t-xs', '--t-sm', '--t-md', '--t-lg', '--t-xl', '--t-2xl'];
+
+  /**
+   * ❗Sizes as *used*, not as declared: the `font:` shorthand carries one and `font-size` carries
+   * one, and scanning only the longhand would have missed twenty-six of the thirty-three.
+   * `/1.5`-style line heights are stripped first — a line height is a ratio, not a rung.
+   */
+  const sizes = [
+    ...[...BODY.matchAll(/font-size:\s*([^;}]+)/g)].map((m) => m[1]!.trim()),
+    ...[...BODY.matchAll(/(?:^|[;{])\s*font:\s*([^;}]+)/g)].map((m) =>
+      (/(?:^|\s)((?:var\(--[\w-]+\)|[\d.]+(?:rem|px|em))(?:\/[\d.]+)?)\s/.exec(`${m[1]!.trim()} `)?.[1] ?? '')
+        .replace(/\/[\d.]+$/, ''),
+    ),
+  ].filter((s) => s !== '');
+
+  test('there are sizes to check, and the shorthand ones were found', () => {
+    // The control. A `font:` shorthand whose size this regex cannot see reads as a clean file, which
+    // is the same green as a compliant one — so the count is asserted, not just the violations.
+    expect(sizes.length, 'the scan found almost nothing, so it is not scanning').toBeGreaterThan(60);
+    const shorthand = [...BODY.matchAll(/(?:^|[;{])\s*font:\s/g)].length;
+    expect(shorthand, 'no `font:` shorthands found — the second half of the scan is dead').toBeGreaterThan(20);
+  });
+
+  test('no size is a literal, with `body` the one documented exception', () => {
+    const literal = sizes.filter((s) => !s.startsWith('var('));
+    // `body` sets the root at `15px` on purpose: every rung is a `rem`, so this is the rung's own
+    // unit and cannot itself be one. It is the only literal allowed, and naming it here means a
+    // second one has to be argued for rather than merged.
+    expect(literal, 'a font size that is not on the ladder — pick the nearer rung').toEqual(['15px']);
+  });
+
+  test('every size that is a token is a rung, not some other custom property', () => {
+    const named = sizes.filter((s) => s.startsWith('var(')).map((s) => /var\((--[\w-]+)/.exec(s)![1]!);
+    expect(named.length).toBeGreaterThan(60);
+    expect([...new Set(named)].filter((n) => !RUNGS.includes(n)), 'not a rung of the ladder').toEqual([]);
+  });
+
+  test('and the rungs are far enough apart to be seen', () => {
+    // A ladder whose steps differ by 2% is the disorder it replaced with tokens on it. Each rung is
+    // at least 10% above the last, which is the smallest gap that reads as deliberate.
+    const px = RUNGS.map((n) => resolvePx(n));
+    for (let i = 1; i < px.length; i++) {
+      expect(px[i]! / px[i - 1]!, `${RUNGS[i]} is not a visible step above ${RUNGS[i - 1]}`).toBeGreaterThan(1.1);
+    }
+  });
+});

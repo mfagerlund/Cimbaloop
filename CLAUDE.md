@@ -198,7 +198,7 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
 
 ## Things that bite
 
-**174 observed failures are written up in `docs/lessons/`, and they are the most expensive thing in
+**179 observed failures are written up in `docs/lessons/`, and they are the most expensive thing in
 this repo.** Nearly all of them were *silent* — green suite, plausible readout, wrong music — so they
 are not rediscoverable by trying. They were moved out of this file on 2026-08-08 because loading
 123 KB of them on every turn cost ~30k tokens a turn to answer questions that were mostly about
@@ -211,10 +211,10 @@ above names which file governs which directory.
 |---|---|---|
 | `docs/lessons/strudel-engine.md` (19) | `runtime.ts`, `audio.ts`, anything emitting a chain | `.scale()` consumes `n`, so `.s("moog:3")` before it plays the wrong note on the wrong voice · a cold sample's first hit is **discarded**, not delayed · not emitting is a *meaning* (`room > 0` gates the whole reverb block) · a sample pack's key is a folder name, so `cr` is a ride · superdough modulo-wraps `:n` and plays the **wrong** sample |
 | `docs/lessons/loopgraph-equiv.md` (18) | `packages/loopgraph/`, `spikes/`, `tools/ingest/`, `docs/specs/` | D12's four escapes, all "the whitelist was consulted, and then something else decided what ran" · `equiv` is two relations · `period()` errs upward or it is worthless, and has failed that twice · `queryArc` swallowing exceptions reports the *best possible* answer |
-| `docs/lessons/editor-ui.md` (41) | `apps/prototype/src/loop/*.tsx`, `loop.css`, the hooks, `src/soak/` | the scheduler shares the main thread and losing that race stops the music · `el.value = x` does not drive a React input · reordering a keyed list blurs the control that did it, **downwards only** · a custom property is a name in a namespace shared by every scope · an effect cleanup is not a teardown |
+| `docs/lessons/editor-ui.md` (43) | `apps/prototype/src/loop/*.tsx`, `loop.css`, the hooks, `src/soak/` | the scheduler shares the main thread and losing that race stops the music · `el.value = x` does not drive a React input · reordering a keyed list blurs the control that did it, **downwards only** · a custom property is a name in a namespace shared by every scope · an effect cleanup is not a teardown · **a class name is a claim about what a thing is**, and `.chip--song` made the page's subject a numeric readout |
 | `docs/lessons/song-model.md` (32) | `packages/sequencer-model/src/` | a command is untrusted input, and checking its targets is not checking its **result** · a pure function that mints an id is not deterministic · widening a field's type breaks every key derived from it, silently · AGPL §13 and why the edit core links no engine |
 | `docs/lessons/server-collab.md` (37) | `apps/server/`, `session.ts` and its neighbours | two tabs is not two browsers · a cross-origin fetch with a custom header is refused before it is sent, and Node's `fetch` cannot see it · a client-asserted identity looks exactly like a real one · the permission matrix's **default row** is the one nobody designs · a bound that is only stated is not a bound · **a migration is only executed by a database that predates it, so the test suite proves nothing about it** |
-| `docs/lessons/guards-and-tests.md` (27) | any source scan, benchmark, or periodicity fixture | a source scan goes green when the files move out from under it · a benchmark measures its own garbage unless each measurement gets a process · **run the negative control** — it is what caught four of these |
+| `docs/lessons/guards-and-tests.md` (30) | any source scan, benchmark, or periodicity fixture | a source scan goes green when the files move out from under it · a benchmark measures its own garbage unless each measurement gets a process · **run the negative control** — it is what caught five of these · `rg -r` is `--replace` and rewrites the evidence · never let a regex conversion be its own evidence |
 
 ### The few that must fire without opening a file
 
@@ -249,6 +249,14 @@ above names which file governs which directory.
   installed package*. Use PowerShell (`Select-String -Path ... -Recurse`) for anything under
   `node_modules`, and treat an empty Bash result there as "I did not look", never as evidence.
   Vitest is unaffected — the node_modules-derived gates in `samples.test.ts` read it fine.
+
+- **🛑 Never `rg -r<something>` — `-r` is `--replace`, and it rewrites the hits before you read
+  them.** `rg -rn "chip--song" .` parses as `-r n` and printed every match with the searched class
+  swapped for the letter `n`, so `scripts/smoke.mjs` querying `.chip--song .chip__v` read as
+  `.n .chip__v` and the one caller that was about to break looked like noise. No error, no warning,
+  and the hit count is right — only the text is false. Ripgrep is recursive by default, so `-n`
+  alone is what `-rn` was meant to be. Same family as the entry above: the failure is a **confident
+  wrong answer**, not an empty one.
 
 ❗**Source comments citing `CLAUDE.md` for a lesson now mean `docs/lessons/`** — eleven docblocks
 (`eval.ts`, `runtime.ts`, `presence.ts`, `boundary.test.ts`, `node-probe.mts` and others) cite it by

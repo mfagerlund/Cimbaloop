@@ -133,5 +133,22 @@ export default defineConfig({
       },
     },
   },
-  server: { open: false },
+  /**
+   * 🛑 **5190, pinned, and `strictPort` is the load-bearing half.**
+   *
+   * Vite's default is 5173 and it **walks upwards when the port is busy** — 5174, 5188, whatever is
+   * free — which is a convenience everywhere except here. Google checks the *origin*, and an origin
+   * includes the port: every port this dev server has ever wandered onto is a separate line somebody
+   * has to add by hand in the Cloud Console, and sign-in fails `origin_mismatch` until they do. A
+   * port that moves by itself turns a one-time configuration into a recurring chore, and the person
+   * doing the chore is not the one who moved the port.
+   *
+   * So it does not move. `strictPort` makes a busy 5190 an **error** instead of a silent 5191 — the
+   * failure is then "something else is on my port", said once and at the right moment, rather than
+   * sign-in refusing later for a reason its message does not name. 5173 is deliberately not used:
+   * another project on this machine holds it.
+   *
+   * The Authorized JavaScript origin this has to match: `http://localhost:5190`.
+   */
+  server: { open: false, port: 5190, strictPort: true },
 });

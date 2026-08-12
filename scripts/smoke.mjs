@@ -272,7 +272,7 @@ async function main() {
     await until(cdp, `document.querySelector('.transport') !== null`, 'the editor');
     return {
       pressed: true,
-      name: await evaluate(cdp, `return document.querySelector('.chip--song .chip__v')?.textContent ?? null;`),
+      name: await evaluate(cdp, `return document.querySelector('.top__song')?.textContent ?? null;`),
     };
   })();
   if (made.pressed !== true) {
@@ -517,7 +517,7 @@ async function main() {
       moved,
       before: before.census,
       after: await census(),
-      chip: await evaluate(cdp, `return document.querySelector('.chip--song .chip__v')?.textContent ?? null;`),
+      chip: await evaluate(cdp, `return document.querySelector('.top__song')?.textContent ?? null;`),
       // ❗**The name of the preset that was chosen, read off the option that is selected**, because
       // `songFromLoop` names the song after it. Comparing the two is what gives this check teeth: a
       // build with no `key` still moves the address and still lights the preset chip, and the only

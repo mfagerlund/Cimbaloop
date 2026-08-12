@@ -22,8 +22,45 @@
   --ink-dim: #8f958a;
   --ink-faint: #5f6558;
 
+  /**
+   * 🛑 **Amber means the music, and nothing else.** A step that sounds, the play button, and — on a
+   * page with no music on it — the one action that starts some.
+   *
+   * ❗**It had grown to mean seven things**, and that is why the app did not read as designed. Across
+   * 67 rules `--lit` was simultaneously *this step sounds*, *this control is selected*, *you are
+   * hovering*, *you are focused*, *you are here*, *drop here* and *warning*. None of those is wrong
+   * on its own; together they make the accent unreadable, because a colour the eye sees everywhere
+   * teaches it nothing. The three tokens below took the other jobs.
+   *
+   * The rule was already written down in this file — twice, at `--sweep-ink` and `--good`: *a colour
+   * that says two things says neither.* It was applied to two small cases while the biggest offender
+   * kept collecting meanings, which is the ordinary way a palette rots: nobody adds a seventh
+   * meaning, everybody adds one more.
+   */
   --lit: #e0a33f;
   --lit-soft: #7a5a20;
+
+  /**
+   * Selected, and hovered — the two states that are about the *interface* rather than the music.
+   *
+   * ❗**Neutral on purpose, and it is the whole point.** A selected control is a raised surface with
+   * a brighter edge, which is a difference the eye reads as depth rather than as meaning; hue is
+   * reserved for things that are true about the song. This is also what stops `drums` and `pitched`
+   * reading as loud as a bar of hi-hats two inches below them.
+   */
+  --sel: #333a2d;
+  --sel-line: #6b7860;
+
+  /**
+   * The focus ring, and it is **cool** so that it survives the one place it has to be seen.
+   *
+   * 🛑 An amber ring around an amber cell is not a ring. Keyboard focus lands on grid cells, which
+   * are `--lit` when they sound, so the ring had nothing to sit against precisely when it mattered
+   * most — the one user who cannot see where they are is the one who cannot use a pointer to find
+   * out. Blue is also what every browser's own default focus ring is, which is a convention worth
+   * inheriting rather than fighting.
+   */
+  --focus: #8ab4f8;
   /* The pitched row's cool counterpart to `--lit`. Named because two places need it and both used to
      spell it as a literal — `.row--pitched` and the add bar, which is exactly the pair that has to
      agree: a button that makes a pitched track and the track it makes. */
@@ -59,6 +96,49 @@
 
   --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, monospace;
   --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  /**
+   * 🛑 **A ladder, because the alternative was measured: fourteen font sizes between 0.7 and 1.15rem.**
+   *
+   * `0.7 0.72 0.75 0.76 0.78 0.8 0.82 0.85 0.88 0.9 0.95 1.05 1.15` plus a stray `11px` — thirteen
+   * steps across a 0.45rem range, which is not a scale, it is a set of independent guesses each of
+   * which was locally reasonable. Two labels meant to match differed by 0.02rem; nothing looked
+   * broken and nothing looked *composed*, and that is exactly the complaint the owner filed against
+   * this stylesheet ("nothing like proper app design"). Same story for padding: ~40 distinct values.
+   *
+   * ❗**The rungs are far enough apart to be seen.** A ladder whose steps differ by 0.02rem is the
+   * same disorder with tokens on it — the point of a scale is that two things on the same rung look
+   * identical and two things a rung apart look *deliberately* different. So: ~1.2× between rungs, and
+   * a size that wants to sit between two of them takes the nearer rung and the design absorbs it.
+   *
+   * ❗**These are not a house style borrowed from elsewhere.** `--t-xs` is the small-caps chrome label
+   * this editor is full of, `--t-sm` the body of every panel, `--t-md` a control you read one of at a
+   * time, `--t-lg` a thing you have navigated to, `--t-xl` the name of the page you are on. Anything
+   * outside that range wants a reason in a comment, which is what `css.test.ts` checks.
+   */
+  /* ❗The rung below `--t-xs` is not a smaller version of the page's type — it is the instrument's
+     own scale, the eight-character label crammed beside a control in a dense row. It exists because
+     the editor genuinely has that tier and forcing it up onto `--t-xs` would push labels out of
+     pills whose width is derived from `--cell`. Nothing outside the editor chrome may use it. */
+  --t-2xs: 0.62rem;
+  --t-xs: 0.72rem;
+  --t-sm: 0.82rem;
+  --t-md: 0.95rem;
+  --t-lg: 1.15rem;
+  --t-xl: 1.4rem;
+  /* The wordmark where it *is* the page rather than the way home — `.modal__brand`, which opens the
+     manual and the about page. The header's own `.brand` is a rung down at `--t-xl`, deliberately:
+     the same mark, quieter, because up there it is a control and not a title. */
+  --t-2xl: 1.7rem;
+
+  /* The same argument for space. Roughly 1.5× a rung, starting at a hairline gap between two pills
+     and ending at the air between one section of a page and the next. */
+  --s-1: 0.25rem;
+  --s-2: 0.4rem;
+  --s-3: 0.6rem;
+  --s-4: 0.9rem;
+  --s-5: 1.4rem;
+  --s-6: 2.1rem;
 }
 
 * {
@@ -81,7 +161,7 @@ button {
 }
 
 :focus-visible {
-  outline: 2px solid var(--lit);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -162,7 +242,7 @@ button {
   display: flex;
   align-items: center;
   gap: 0.18rem;
-  font: 600 1.35rem/1 var(--mono);
+  font: 600 var(--t-xl)/1 var(--mono);
   margin: 0;
 }
 
@@ -172,21 +252,29 @@ button {
  * the editor, which is the wrong half of the session — and privacy had no route in from the app at
  * all, which is a problem when Google requires it reachable from the home page.
  *
- * Dimmed and small on purpose: these are the standing furniture of the site, and they must not
- * compete with the room chip, which is the one thing in this bar that changes while you work.
+ * Quiet, not invisible — and the first attempt was invisible. `--ink-faint` on `--panel` measures
+ * **2.92:1**, under the 4.5 AA floor and well under it at 0.72rem, so the three ways into the site
+ * were grey-on-grey to anybody who was not looking for them. `--ink-dim` is 5.72:1 and still reads
+ * as furniture beside the room chip, which is the one thing in this bar that changes while you work.
+ *
+ * ❗**They are also drawn as targets rather than as prose.** An underline that appears on hover
+ * cannot be seen before you hover, so nothing said these words could be pressed. A resting
+ * background and a border give them an edge at rest, which is the whole of the affordance.
  */
 .top__nav {
   display: flex;
   align-items: center;
-  gap: 0.65rem;
-  font: 0.72rem var(--mono);
+  gap: 0.3rem;
+  font: var(--t-xs) var(--mono);
 }
 
 .top__link {
-  color: var(--ink-faint);
+  color: var(--ink-dim);
   text-decoration: none;
-  border-bottom: 1px solid transparent;
-  padding-bottom: 1px;
+  padding: 0.22rem 0.5rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  transition: color 90ms, background-color 90ms, border-color 90ms;
 }
 
 /**
@@ -199,9 +287,12 @@ button {
  * `cursor: default` because it is not a link, and a text caret would suggest it is selectable prose.
  */
 .top__build {
-  color: var(--ink-faint);
-  opacity: 0.75;
-  font: 11px/1 var(--mono, var(--sans));
+  /* ❗Third attempt. 8.64px at 0.45 was invisible; `--ink-faint` at 0.75 measured **2.2:1**, which is
+     legible only if you already know it is there. `--ink-dim` is 5.72:1 before the opacity and still
+     the quietest thing in the bar, because it is 11px next to 0.72rem controls. */
+  color: var(--ink-dim);
+  opacity: 0.8;
+  font: var(--t-xs)/1 var(--mono, var(--sans));
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   cursor: default;
@@ -213,7 +304,8 @@ button {
 
 .top__link:hover {
   color: var(--ink);
-  border-bottom-color: var(--line-strong);
+  background: var(--panel-lift);
+  border-color: var(--line-strong);
 }
 
 /* ❗Not dimmed: it is the only way back online, and it appears exactly when the app is in a state the
@@ -224,12 +316,12 @@ button {
   border-radius: 5px;
   padding: 0.1rem 0.4rem;
   background: var(--panel-lift);
-  font: 0.72rem var(--mono);
+  font: var(--t-xs) var(--mono);
   cursor: pointer;
 }
 
 .top__link:focus-visible {
-  outline: 2px solid var(--lit);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -255,7 +347,7 @@ button {
 /* Keyboard focus has to be visible on the first control in the tab order, or the one route home is
    the one nobody without a mouse can find. */
 .brand__home:focus-visible {
-  outline: 2px solid var(--lit);
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 
@@ -295,7 +387,7 @@ button {
 }
 
 .btn {
-  font: 0.85rem var(--mono);
+  font: var(--t-sm) var(--mono);
   background: var(--panel-lift);
   border: 1px solid var(--line-strong);
   border-radius: 6px;
@@ -316,7 +408,7 @@ button {
   padding: 0;
   display: grid;
   place-items: center;
-  font-size: 0.9rem;
+  font-size: var(--t-md);
   background: var(--lit);
   color: #17130a;
   border-color: var(--lit);
@@ -342,7 +434,7 @@ button {
 
 /* Pickers, never steppers — walking a closed set with ‹ › was the playtest's first complaint. */
 .pick {
-  font: 0.8rem var(--mono);
+  font: var(--t-sm) var(--mono);
   background: var(--panel-lift);
   color: var(--ink);
   border: 1px solid var(--line-strong);
@@ -420,7 +512,7 @@ button {
 }
 
 kbd {
-  font: 0.75rem var(--mono);
+  font: var(--t-xs) var(--mono);
   background: var(--panel-lift);
   border: 1px solid var(--line-strong);
   border-bottom-width: 2px;
@@ -445,7 +537,7 @@ kbd {
 }
 
 .readout {
-  font: 0.75rem var(--mono);
+  font: var(--t-xs) var(--mono);
   color: var(--ink-dim);
   font-variant-numeric: tabular-nums;
   min-width: 3.8rem;
@@ -463,7 +555,7 @@ kbd {
 }
 
 .toggle {
-  font: 0.72rem var(--mono);
+  font: var(--t-xs) var(--mono);
   background: var(--panel-lift);
   border: 1px solid var(--line-strong);
   border-radius: 5px;
@@ -472,7 +564,7 @@ kbd {
 }
 
 .toggle:hover:not(:disabled) {
-  border-color: var(--lit);
+  border-color: var(--sel-line);
   color: var(--ink);
 }
 
@@ -519,7 +611,7 @@ kbd {
   border: 1px solid var(--bad);
   border-radius: 6px;
   color: var(--bad);
-  font: 0.8rem var(--mono);
+  font: var(--t-sm) var(--mono);
   background: var(--ground);
 }
 
@@ -540,7 +632,7 @@ kbd {
 }
 
 .seg__b {
-  font: 0.72rem var(--mono);
+  font: var(--t-xs) var(--mono);
   padding: 0.3rem 0.6rem;
   color: var(--ink-dim);
   /* Both halves are sized for the wider label, so the highlight moving does not move the bar. */
@@ -554,8 +646,9 @@ kbd {
 }
 
 .seg__b--on {
-  background: var(--lit);
-  color: #17130a;
+  background: var(--sel);
+  border-color: var(--sel-line);
+  color: var(--ink);
   font-weight: 600;
 }
 
@@ -569,7 +662,7 @@ kbd {
   height: 1.9rem;
   display: grid;
   place-items: center;
-  font-size: 0.95rem;
+  font-size: var(--t-md);
   color: var(--ink-dim);
   background: var(--panel-lift);
   border: 1px solid var(--line-strong);
@@ -577,7 +670,7 @@ kbd {
 }
 
 .undo__b:hover:not(:disabled) {
-  border-color: var(--lit);
+  border-color: var(--sel-line);
   color: var(--ink);
 }
 
@@ -618,7 +711,7 @@ kbd {
 .arr__label {
   flex: none;
   width: 4.2rem;
-  font: 0.58rem var(--mono);
+  font: var(--t-2xs) var(--mono);
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--ink-dim);
@@ -632,7 +725,7 @@ kbd {
 }
 
 .arr__add {
-  font: 0.72rem var(--mono);
+  font: var(--t-xs) var(--mono);
   color: var(--ink-dim);
   background: var(--panel-lift);
   border: 1px dashed var(--line-strong);
@@ -641,7 +734,7 @@ kbd {
 }
 
 .arr__add:hover:not(:disabled) {
-  border-color: var(--lit);
+  border-color: var(--sel-line);
   border-style: solid;
   color: var(--ink);
 }
@@ -654,7 +747,7 @@ kbd {
 
 .arr__len {
   flex: none;
-  font: 0.7rem var(--mono);
+  font: var(--t-xs) var(--mono);
   color: var(--ink-dim);
   font-variant-numeric: tabular-nums;
   min-width: 3.6rem;
@@ -713,8 +806,9 @@ kbd {
 /* The section the grid is editing. Same language as `.row--panel`: colour plus an out-of-flow ring,
    never a second border, so lighting one does not move the others. */
 .sec--sel {
-  border-color: var(--lit);
-  box-shadow: 0 0 0 1px var(--lit), 0 0 12px -4px var(--lit);
+  border-color: var(--sel-line);
+  background: var(--sel);
+  box-shadow: 0 0 0 1px var(--sel-line);
 }
 
 /**
@@ -738,7 +832,7 @@ kbd {
  * the word instead of reserving room for one that is never typed.
  */
 .sec__name {
-  font: 0.78rem var(--mono);
+  font: var(--t-sm) var(--mono);
   color: var(--ink);
   background: none;
   border: none;
@@ -757,7 +851,7 @@ kbd {
 }
 
 .sec__bars {
-  font: 0.68rem var(--mono);
+  font: var(--t-xs) var(--mono);
   color: var(--ink-dim);
   background: none;
   border: 1px solid var(--line);
@@ -775,7 +869,7 @@ kbd {
   height: 1.35rem;
   display: grid;
   place-items: center;
-  font: 0.75rem var(--mono);
+  font: var(--t-xs) var(--mono);
   color: var(--ink-faint);
   border-radius: 50%;
 }
@@ -808,7 +902,7 @@ kbd {
   height: 1.35rem;
   display: grid;
   place-items: center;
-  font: 0.72rem var(--mono);
+  font: var(--t-xs) var(--mono);
   color: var(--lit);
   border-radius: 50%;
 }
@@ -916,7 +1010,7 @@ kbd {
 }
 
 .strip__b:focus-visible {
-  outline: 1px solid var(--lit);
+  outline: 1px solid var(--focus);
   outline-offset: 1px;
 }
 
@@ -942,7 +1036,7 @@ kbd {
 /* Always drawn, never on hover. It is the only thing that says this block can be picked up. */
 .strip__grip {
   flex: none;
-  font: 0.7rem var(--mono);
+  font: var(--t-xs) var(--mono);
   line-height: 1;
   color: var(--ink-faint);
   padding: 0 0.05rem;
@@ -965,7 +1059,7 @@ kbd {
 }
 
 .strip__name {
-  font: 0.75rem var(--mono);
+  font: var(--t-xs) var(--mono);
   color: var(--ink);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -998,7 +1092,7 @@ kbd {
   height: 1.25rem;
   display: grid;
   place-items: center;
-  font: 0.7rem var(--mono);
+  font: var(--t-xs) var(--mono);
   color: var(--ink-faint);
   border-radius: 3px;
 }
@@ -1049,6 +1143,19 @@ kbd {
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
+  /**
+   * ❗**A track ends where its music ends.** As a stretched flex column every row was a full-width
+   * panel — 1350px of bar holding 328px of head and 288px of steps, so roughly three quarters of
+   * every track was empty box. Four of them stacked read as a page whose content had failed to
+   * load rather than as an instrument. `.row` has said `min-width: max-content` all along and was
+   * being overruled by the default `stretch`; this is that intent finally taking effect.
+   *
+   * ❗**All rows still end at the same x**, which is the part that could have gone wrong: `--strip`
+   * is derived from `--steps`, the *longest* row's length, so a four-step row inside an eight-step
+   * grid keeps the full strip and paints half of it empty. Ragged right edges would have made the
+   * grid unreadable and would have broken the vertical register the single scroller exists to keep.
+   */
+  align-items: flex-start;
   /* The grid rules are one overlay positioned against this box — see `.grid__rules`. */
   position: relative;
   /* Painting means dragging across cells; without this the browser starts a text selection. */
@@ -1192,13 +1299,61 @@ kbd {
  * the smudge that `--cell`'s whole-pixel pitch exists to avoid. The bar is 2px and straddles the
  * boundary deliberately — at twice the width there is no half to lose.
  */
+/**
+ * The downbeat breath — the whole rig flexing once a cycle.
+ *
+ * ❗**It is on the rows' edges rather than on an overlay**, and that is what keeps it from being one
+ * more thing painted over the music. Every row's border and background lift together, so what you
+ * see is the frame the song sits in, not a light shining on it.
+ *
+ * 🛑 **One step up the existing scale, and the first attempt was four.** `--sel` / `--sel-line`
+ * looked right in the token list and is a strobe on screen: the rows go from `#171a16` to a light
+ * olive and back, four times a bar, in the peripheral vision of somebody trying to place a hi-hat.
+ * `--panel-lift` and `--line-strong` are the next values *in the scale the rest of the app already
+ * uses*, which is the answer for anything meant to be felt rather than read. Judged by holding the
+ * downbeat still in a browser and looking at it; there is no version of this that can be settled
+ * from the stylesheet, and the loud one typechecked exactly as well as the quiet one.
+ *
+ * ❗**Fast in, slow out — the transition on `.row` is the release.** 30ms to brighten, a full second
+ * to settle. A second is longer than a bar at most tempos and that is intentional: the settle should
+ * still be under way when the next downbeat arrives, so consecutive bars read as a pulse rather than
+ * as a light being switched on and off.
+ *
+ * Switched off by `prefers-reduced-motion` through the global rule at the top of this file, which is
+ * the right answer: nothing here is information. The music is.
+ */
+.grid--down .row {
+  border-color: var(--line-strong);
+  background: var(--panel-lift);
+  transition-duration: 30ms;
+}
+
+/**
+ * 🛑 **`z-index: 1`, and it was `0` — which put the overlay under the *rows*, not under the cells.**
+ *
+ * Everything above argues for painting beneath the **cells**, and every word of it still holds. What
+ * it did not account for is that `.row` carries `background: var(--panel)` and `position: relative`,
+ * so an overlay at `z-index: 0` is occluded by the row's own panel — and the only place a grid rule
+ * survived was the 0.35rem gap *between* two rows. Reported exactly as it looks: "the beat lines
+ * used to show over the tracks, now they only show between them."
+ *
+ * ❗**The bug is invisible in the reasoning and obvious on the screen**, which is the whole of why it
+ * lasted: the rules were still there, still drawn, still at the right x, and the docblock explaining
+ * where they sit was correct about the layer it was talking about. A stacking order has three
+ * participants here — the row's background, the overlay, the cells — and the note above only ever
+ * named two of them.
+ *
+ * So the overlay is lifted over the row backgrounds, and `.cells` and `.roll` are lifted over it in
+ * turn, which restores the arrangement that paragraph was always describing: rules across the whole
+ * grid, occluded by the cells themselves, showing through the gaps between them.
+ */
 .grid__rules {
   position: absolute;
   top: 0;
   bottom: 0;
   left: var(--rules-x);
   width: var(--strip);
-  z-index: 0;
+  z-index: 1;
   pointer-events: none;
   background-image:
     repeating-linear-gradient(
@@ -1252,6 +1407,9 @@ kbd {
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 8px;
+  /* The release half of the downbeat breath — see `.grid--down`. A whole second, so the settle lasts
+     the bar at any tempo anybody plays at rather than being tuned to one. */
+  transition: border-color 1000ms ease-out, background-color 1000ms ease-out;
   min-width: max-content;
   /* Containing block for `.row__flash`, which is out of flow so that decoration cannot change a
      row's footprint. In this grid a footprint change is an alignment bug, not a style. */
@@ -1461,7 +1619,7 @@ kbd {
   flex: 1 1 auto;
   min-width: 0;
   text-align: right;
-  font: 0.65rem var(--mono);
+  font: var(--t-xs) var(--mono);
   letter-spacing: 0.02em;
   /* Not `--ink-faint`, for the reason spelled out on `.chip`: this is the only place the sample's
      real name appears, and a fact that is written nowhere else does not get the faintest ink. */
@@ -1518,7 +1676,7 @@ kbd {
 }
 
 .chip:hover {
-  border-color: var(--lit);
+  border-color: var(--sel-line);
 }
 
 /* ❗The song chip is an `<a href="/">` — the second way home, beside the brand mark. A chip is a
@@ -1529,7 +1687,7 @@ a.chip {
 }
 
 a.chip:focus-visible {
-  outline: 2px solid var(--lit);
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 
@@ -1537,53 +1695,65 @@ a.chip:focus-visible {
    `--lit`, which `.row--pitched` redefines, so a chip agrees with its own track without knowing
    which kind of track it is on. */
 .chip--on {
-  border-color: var(--lit);
-  background: rgb(224 163 63 / 0.12);
+  border-color: var(--sel-line);
+  background: var(--sel);
 }
 
 .chip--on .chip__v {
-  color: var(--lit);
+  color: var(--ink);
 }
 
 /**
- * The song chip — the one readout whose value is a name rather than a number.
+ * The song's name in the header — the one thing up there that says which song this is.
  *
- * ❗**Capped and ellipsised**, because a song name is up to 60 characters and this sits at the head
- * of a flex row with four fixed readouts and two buttons after it. Every other control in this
- * editor is barred from resizing because of what it currently says (`.btn--play`, `.chip--more`,
- * `.pick--voice`); a name is the one value that genuinely varies, so it is the box that has to hold
- * still instead. The full name is in the title, and the library lists it in full.
+ * 🛑 **It was `.chip.chip--song`, and being a chip was the whole defect.** A chip is this editor's
+ * spelling for *a small number about a track*: `len 8`, `hits 2/8`, `gain 0.80`. Dressing the song's
+ * name in it put the page's subject at `--t-2xs` in `--ink-dim` inside a `--panel-lift` box, in a
+ * header that also held a room readout, a display name and four verb buttons wearing boxes of the
+ * same size — six neighbours, one weight, no hierarchy. That row is the first thing anybody sees of
+ * this app and it is most of why the owner's verdict was "nothing like proper app design".
+ *
+ * ❗**Removing the box is the change; the size is secondary.** A bordered pill *is* a claim that the
+ * thing inside is a control, and this one is not clickable — renaming happens in the bpm panel. Two
+ * rungs of type would not have fixed a name that looked like a button that did nothing.
+ *
+ * ❗**Capped and ellipsised**, unchanged and still load-bearing: a name is up to 60 characters and
+ * sits at the head of a flex row. Every other control in this editor is barred from resizing to fit
+ * its content (`.btn--play`, `.chip--more`, `.pick--voice`); a name is the one value that genuinely
+ * varies, so it is the box that has to hold still. The full name is in the `title`.
  */
-.chip--song {
-  max-width: 15rem;
-}
-
-.chip--song .chip__v {
+.top__song {
+  max-width: 18rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--ink);
+  font: 600 var(--t-md) var(--mono);
   /* A name is not a number — tabular figures are for the columns that are read against each other. */
   font-variant-numeric: normal;
+  /* The header's own gap is 0.7rem; this asks for a little more air than a pill would, so the title
+     and the room chrome after it read as two groups rather than one run of seven things. */
+  margin-right: var(--s-1);
 }
 
 /* "of 3". `--ink-dim` and not `--ink-faint`: it is the only place the count of songs appears, and a
    sole carrier of a fact has to be legible — the rule `css.test.ts` asserts for the row readouts. */
 .chip__n {
-  font: 0.58rem var(--mono);
+  font: var(--t-2xs) var(--mono);
   color: var(--ink-dim);
 }
 
 /* What the number is a number of. Dimmer than the value and never smaller than this: it is the only
    thing that says whether `4/16` is a density or a length. */
 .chip__k {
-  font: 0.58rem var(--mono);
+  font: var(--t-2xs) var(--mono);
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--ink-dim);
 }
 
 .chip__v {
-  font: 0.7rem var(--mono);
+  font: var(--t-xs) var(--mono);
   color: var(--ink);
   /* The three chips sit in a column down the grid and are read against each other far more often
      than they are read alone, so the digits have to line up. */
@@ -1596,12 +1766,12 @@ a.chip:focus-visible {
 .chip--more {
   min-width: 2.6rem;
   justify-content: center;
-  font: 0.7rem var(--mono);
+  font: var(--t-xs) var(--mono);
   color: var(--ink);
 }
 
 .chip--on.chip--more {
-  color: var(--lit);
+  color: var(--ink);
 }
 
 /**
@@ -1632,7 +1802,7 @@ a.chip:focus-visible {
   border: 1px solid transparent;
   border-radius: 4px;
   background: transparent;
-  font: 0.8rem var(--mono);
+  font: var(--t-sm) var(--mono);
   line-height: 1;
   color: var(--ink-dim);
   cursor: grab;
@@ -1656,7 +1826,7 @@ a.chip:focus-visible {
   border-radius: 50%;
   border: 1px solid var(--line-strong);
   color: var(--ink-faint);
-  font: 0.6rem var(--mono);
+  font: var(--t-2xs) var(--mono);
   display: grid;
   place-items: center;
 }
@@ -1680,7 +1850,7 @@ a.chip:focus-visible {
   border-radius: 4px;
   background: transparent;
   color: var(--ink-dim);
-  font-size: 0.85rem;
+  font-size: var(--t-sm);
   line-height: 1;
   cursor: pointer;
 }
@@ -1717,9 +1887,21 @@ a.chip:focus-visible {
   /* Indented to the cells, now that `text` is its own full-width band rather than sharing a row
      with the head — so the source still lines up under the pattern it describes. */
   padding-left: calc(var(--head-w) + var(--head-gap));
-  font: 0.72rem var(--mono);
+  font: var(--t-xs) var(--mono);
   color: var(--ink-faint);
   overflow-x: auto;
+  /**
+   * ❗**`nowrap` is safe here even though the row is now sized to its content**, and it is worth
+   * saying why, because it looks unsafe. `.grid` stopped stretching its rows
+   * (`align-items: flex-start`) while `.row` kept `min-width: max-content`, so the obvious reading is
+   * that one long Strudel line drags its track wider than every other track. It cannot: `.row`'s
+   * `grid-template-columns` are two **fixed lengths**, `--head-w` and `--strip`, and content never
+   * widens a fixed track — an item spanning both overflows and scrolls instead. Measured, with the
+   * control run the right way round: a 621px line planted in a 649px row left it at 649, and taking
+   * the cap I had just written back off *also* left it at 649. The cap was a fix for a hazard that
+   * does not exist, and it would have shipped as a comment explaining a mechanism this grid has not
+   * got. Anything that replaces those two tracks with `auto` or `max-content` puts the hazard back.
+   */
   white-space: nowrap;
 }
 
@@ -1732,6 +1914,10 @@ a.chip:focus-visible {
   grid-area: cells;
   display: flex;
   gap: var(--cell-gap);
+  /* ❗Above `.grid__rules`, which is the other half of that overlay's stacking fix. A rule must reach
+     across the row's background and stop at the cells; both halves are needed or it does neither. */
+  position: relative;
+  z-index: 2;
   /* A nudged row slides off the grid by exactly the fraction of a step it is late or early. */
   --nudge: 0;
   transform: translateX(calc(var(--nudge) * (var(--cell) + var(--cell-gap))));
@@ -1747,7 +1933,11 @@ a.chip:focus-visible {
   background: var(--panel-lift);
   display: grid;
   place-items: center;
-  transition: background-color 70ms linear, border-color 70ms linear;
+  /* ❗The release half of the flare lives here — see `.cell--on.cell--head`. 240ms is the ring-out
+     when the head moves on, and 70ms was too quick to read as decay at 120bpm. `box-shadow` joined
+     the list for the same reason: without it the glow snapped off while the colour was still fading,
+     which reads as a glitch rather than as a note ending. */
+  transition: background-color 240ms ease-out, border-color 240ms ease-out, box-shadow 240ms ease-out;
 }
 
 /* A step that says something of its own — its own sample, an accent, a filter. Deliberately a
@@ -1766,7 +1956,7 @@ a.chip:focus-visible {
 }
 
 .cell__count {
-  font: 700 0.8rem var(--mono);
+  font: 700 var(--t-sm) var(--mono);
   color: #17130a;
 }
 
@@ -1801,6 +1991,35 @@ a.chip:focus-visible {
   box-shadow: inset 0 0 0 2px var(--head);
 }
 
+/**
+ * The flare — a step that **sounds** as the head crosses it.
+ *
+ * ❗**Attack and release are different durations, and that is the whole trick.** A step fires
+ * instantly and rings out: 25ms in, 240ms back. The release does not need a timer, an animation or a
+ * frame loop, because a transition on the *resting* rule runs whenever the class is removed — so the
+ * decay is what happens by itself when the head moves on. `.cell`'s own 70ms transition is the
+ * resting speed; this rule overrides it in the lit direction only.
+ *
+ * ❗**No new state, no new render.** `cell--on` and `cell--head` are both already computed and both
+ * already on the element; a lit cell under the head is their intersection and costs nothing.
+ * `Editor.tsx`'s frame loop bails out unless `head.step` changed, so this rides on at most one
+ * render per step — which matters, because the cyclist shares this thread and a late query is a
+ * dropped tick and silence.
+ *
+ * ❗**Only `--on` flares.** A silent cell under the head keeps the plain blue marker, so the flare
+ * means *this made a sound* rather than *the head is here* — which the marker already says, and
+ * which is the difference between a pulse you feel and a second playhead.
+ *
+ * Reduced motion switches it off through the global rule at the top of this file and that is the
+ * right answer here, unlike `.row__flash`: the sound is the information, this only doubles it.
+ */
+.cell--on.cell--head {
+  background: #f6c46a;
+  border-color: #f6c46a;
+  box-shadow: inset 0 0 0 2px var(--head), 0 0 14px -2px var(--lit);
+  transition-duration: 25ms;
+}
+
 .cell__hits {
   display: flex;
   gap: 2px;
@@ -1828,7 +2047,7 @@ a.chip:focus-visible {
   top: 50%;
   left: calc(50% + var(--in-step) * 50%);
   transform: translate(-50%, -50%);
-  font: 700 0.82rem var(--mono);
+  font: 700 var(--t-sm) var(--mono);
   color: #0d1a16;
   /* Tabular so `-7`, `0` and `12` sit on the same axis down the column — the numbers are read as a
      shape (the contour of the line) far more often than they are read as values. */
@@ -1841,7 +2060,7 @@ a.chip:focus-visible {
   position: absolute;
   bottom: 1px;
   left: 3px;
-  font: 700 0.55rem var(--mono);
+  font: 700 var(--t-2xs) var(--mono);
   color: #0d1a16;
   opacity: 0.75;
 }
@@ -1924,7 +2143,7 @@ a.chip:focus-visible {
  * uses, not a matching literal, because "matching" is a thing that stops being true.
  */
 .add__b {
-  font: 0.78rem var(--mono);
+  font: var(--t-sm) var(--mono);
   background: var(--panel-lift);
   border: 1px solid var(--line-strong);
   border-radius: 5px;
@@ -1983,14 +2202,14 @@ a.chip:focus-visible {
   border-radius: 4px;
   background: transparent;
   color: var(--ink-dim);
-  font-size: 0.7rem;
+  font-size: var(--t-xs);
   cursor: pointer;
 }
 
 .row__roll--on,
 .row__roll:hover {
-  color: var(--lit);
-  border-color: var(--lit-soft);
+  color: var(--ink);
+  border-color: var(--sel-line);
 }
 
 /* ── the piano roll ─────────────────────────────────────────────────────────────────────── */
@@ -2004,6 +2223,11 @@ a.chip:focus-visible {
   grid-area: roll;
   display: flex;
   flex-direction: column;
+  /* Above `.grid__rules` for the same reason `.cells` is — and this is the half the docblock at the
+     overlay cares most about, since a rule painted through a held note is what put it underneath in
+     the first place. */
+  position: relative;
+  z-index: 2;
   /* Lanes touch. They carry their own 1px borders, so they still read as separate, and the grid
      rules cross them from the overlay above rather than being drawn per lane. */
   gap: 0;
@@ -2034,7 +2258,7 @@ a.chip:focus-visible {
   box-shadow: 8px 0 8px -8px rgb(0 0 0 / 0.55);
   text-align: right;
   padding-right: 0.2rem;
-  font: 0.68rem var(--mono);
+  font: var(--t-xs) var(--mono);
   font-variant-numeric: tabular-nums;
   color: var(--ink-dim);
 }
@@ -2236,7 +2460,7 @@ a.chip:focus-visible {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  font: 600 0.85rem var(--mono);
+  font: 600 var(--t-sm) var(--mono);
   padding-bottom: 0.35rem;
   border-bottom: 1px solid var(--line);
 }
@@ -2299,7 +2523,7 @@ a.chip:focus-visible {
 }
 
 .pop__close {
-  font: 1rem/1 var(--mono);
+  font: var(--t-md)/1 var(--mono);
   color: var(--ink-faint);
   padding: 0 0.2rem;
   margin-left: 0.35rem;
@@ -2342,7 +2566,7 @@ a.chip:focus-visible {
  * is `auto-fit`, so on a narrow window they stack and that answer disappears exactly when the
  * controls end up adjacent. A word survives the reflow. */
 .pop__group {
-  font: 0.7rem var(--mono);
+  font: var(--t-xs) var(--mono);
   letter-spacing: 0.09em;
   text-transform: uppercase;
   color: var(--ink-dim);
@@ -2351,7 +2575,7 @@ a.chip:focus-visible {
 }
 
 .pop__label {
-  font: 0.7rem var(--mono);
+  font: var(--t-xs) var(--mono);
   letter-spacing: 0.09em;
   text-transform: uppercase;
   color: var(--ink-faint);
@@ -2389,7 +2613,7 @@ a.chip:focus-visible {
 .pop__control .pick,
 .pop__control .readout,
 .pop__control .toggle {
-  font-size: 0.88rem;
+  font-size: var(--t-sm);
 }
 
 .pop__control .pick {
@@ -2414,7 +2638,7 @@ a.chip:focus-visible {
 
 .pop__to {
   flex: 0 0 auto;
-  font: 0.8rem var(--mono);
+  font: var(--t-sm) var(--mono);
   color: var(--ink-faint);
 }
 
@@ -2428,7 +2652,7 @@ a.chip:focus-visible {
 
 .pop__why {
   margin-top: -0.15rem;
-  font: 0.72rem var(--mono);
+  font: var(--t-xs) var(--mono);
   color: var(--ink-faint);
 }
 
@@ -2473,7 +2697,7 @@ a.chip:focus-visible {
 .sweep__lo {
   position: absolute;
   right: 0.3rem;
-  font: 0.62rem var(--mono);
+  font: var(--t-2xs) var(--mono);
   color: var(--ink-faint);
   pointer-events: none;
 }
@@ -2527,7 +2751,7 @@ a.chip:focus-visible {
 }
 
 .browse__glabel {
-  font: 0.6rem var(--mono);
+  font: var(--t-2xs) var(--mono);
   letter-spacing: 0.09em;
   text-transform: uppercase;
   color: var(--ink-faint);
@@ -2538,7 +2762,7 @@ a.chip:focus-visible {
   display: flex;
   align-items: baseline;
   gap: 0.3rem;
-  font: 0.8rem var(--mono);
+  font: var(--t-sm) var(--mono);
   color: var(--ink);
   text-align: left;
   padding: 0.2rem 0.35rem;
@@ -2556,7 +2780,7 @@ a.chip:focus-visible {
 
 .browse__count {
   margin-left: auto;
-  font-size: 0.7rem;
+  font-size: var(--t-xs);
   color: var(--ink-faint);
 }
 
@@ -2576,7 +2800,7 @@ a.chip:focus-visible {
   align-items: baseline;
   gap: 0.35rem;
   min-width: 0;
-  font: 0.78rem var(--mono);
+  font: var(--t-sm) var(--mono);
   padding: 0.22rem 0.35rem;
   border-radius: 4px;
   text-align: left;
@@ -2587,8 +2811,8 @@ a.chip:focus-visible {
 }
 
 .browse__v--sel {
-  background: var(--lit);
-  color: var(--ground);
+  background: var(--sel);
+  color: var(--ink);
 }
 
 .browse__n {
@@ -2624,7 +2848,7 @@ a.chip:focus-visible {
 
 .pop__reset {
   flex: none;
-  font: 0.8rem/1 var(--mono);
+  font: var(--t-sm)/1 var(--mono);
   color: var(--ink-faint);
   border: 1px solid transparent;
   border-radius: 4px;
@@ -2632,7 +2856,7 @@ a.chip:focus-visible {
 }
 
 .pop__reset:hover:not(:disabled) {
-  color: var(--lit);
+  color: var(--ink);
   border-color: var(--line-strong);
 }
 
@@ -2650,7 +2874,7 @@ a.chip:focus-visible {
    `gap` where the sentence had punctuation. */
 .pop__note {
   margin: 0;
-  font: 0.75rem var(--mono);
+  font: var(--t-xs) var(--mono);
   color: var(--ink-faint);
 }
 
@@ -2685,7 +2909,7 @@ a.chip:focus-visible {
 
 .hits__b {
   flex: 1 1 0;
-  font: 0.85rem var(--mono);
+  font: var(--t-sm) var(--mono);
   border: 1px solid var(--line-strong);
   border-radius: 4px;
   padding: 0.2rem 0;
@@ -2710,9 +2934,9 @@ a.chip:focus-visible {
 }
 
 .hits__b--sel {
-  background: var(--lit);
-  border-color: var(--lit);
-  color: #17130a;
+  background: var(--sel);
+  border-color: var(--sel-line);
+  color: var(--ink);
   font-weight: 700;
 }
 
@@ -2745,7 +2969,7 @@ a.chip:focus-visible {
 }
 
 .spread__n {
-  font: 0.85rem var(--mono);
+  font: var(--t-sm) var(--mono);
   color: var(--ink-dim);
   font-variant-numeric: tabular-nums;
 }
@@ -2772,7 +2996,7 @@ a.chip:focus-visible {
 
 .spread__name {
   grid-column: 2;
-  font-size: 0.76rem;
+  font-size: var(--t-xs);
   color: var(--ink-faint);
 }
 
@@ -2804,13 +3028,13 @@ a.chip:focus-visible {
   flex: none;
   padding: 0;
   margin-left: 0.4rem;
-  font: 0.72rem var(--mono);
+  font: var(--t-xs) var(--mono);
   color: var(--ink-faint);
   vertical-align: -0.15em;
 }
 
 .info:hover {
-  color: var(--lit);
+  color: var(--ink);
 }
 
 .info__mark {
@@ -2822,7 +3046,7 @@ a.chip:focus-visible {
   flex: none;
   border: 1px solid currentcolor;
   border-radius: 50%;
-  font: italic 600 0.72rem/1 var(--mono);
+  font: italic 600 var(--t-xs)/1 var(--mono);
   /* The glyph's own optical centre is left of the box's; without this it reads as leaning out. */
   padding-right: 0.03rem;
 }
@@ -2830,7 +3054,7 @@ a.chip:focus-visible {
 /* The one that opens the whole manual. It sits in a flex row of its own, so it wants no inline
    nudging — and it is labelled because a bare ⓘ next to the page title is a button nobody presses. */
 .info--labelled {
-  font-size: 0.78rem;
+  font-size: var(--t-sm);
   color: var(--ink-dim);
   margin-left: 0;
   vertical-align: baseline;
@@ -2962,7 +3186,7 @@ a.chip:focus-visible {
   margin: 0 -0.2rem 0.25rem;
   border-bottom: 1px solid var(--line);
   color: var(--ink);
-  font: 600 1.7rem/1 var(--mono);
+  font: 600 var(--t-2xl)/1 var(--mono);
 }
 
 .modal__brand-mark {
@@ -2980,19 +3204,19 @@ a.chip:focus-visible {
   gap: 1rem;
   padding: 0.8rem 1rem 0.6rem;
   border-bottom: 1px solid var(--line);
-  font: 600 0.9rem var(--mono);
+  font: 600 var(--t-md) var(--mono);
 }
 
 .modal__body {
   overflow-y: auto;
   padding: 0.2rem 1rem 1rem;
   color: var(--ink-dim);
-  font-size: 0.88rem;
+  font-size: var(--t-sm);
 }
 
 .modal__body h3 {
   margin: 1.3rem 0 0.5rem;
-  font: 600 0.78rem var(--mono);
+  font: 600 var(--t-sm) var(--mono);
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--lit);
@@ -3049,7 +3273,7 @@ a.chip:focus-visible {
 }
 
 .modal__note {
-  font-size: 0.8rem;
+  font-size: var(--t-sm);
   color: var(--ink-faint);
   max-width: 40ch;
 }
@@ -3060,7 +3284,7 @@ a.chip:focus-visible {
   background: var(--panel-lift);
   border: 1px solid var(--line);
   border-radius: 6px;
-  font: 0.8rem/1.6 var(--mono);
+  font: var(--t-sm)/1.6 var(--mono);
   color: var(--ink);
   overflow-x: auto;
 }
@@ -3071,7 +3295,7 @@ a.chip:focus-visible {
   margin-top: 0.9rem;
   padding-left: 0.7rem;
   border-left: 2px solid var(--line-strong);
-  font-size: 0.82rem;
+  font-size: var(--t-sm);
   color: var(--ink-faint);
 }
 
@@ -3093,25 +3317,37 @@ a.chip:focus-visible {
  * `.shell`, under the header, scrolling with it. The measure is the one `.modal--page` used, kept,
  * because a song name with its date a metre away on an ultrawide is the reason that rule exists.
  */
+/**
+ * ❗**`72rem` was never the problem; the emptiness inside it was.** A page holding one song put its
+ * title at the far left of a 1152px column and its `+ New song` at the far right, with a metre of
+ * nothing between them and the list below floating free — which is what "nothing like proper app
+ * design" looked like on this route. The measure is right for a name with its date on an ultrawide,
+ * so it stays; what it lacked was anything saying where one part of the page ended and the next
+ * began.
+ */
 .page {
   width: min(72rem, 100%);
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
+  gap: var(--s-4);
 }
 
+/* A rule under the title, so the header is a band rather than a line of text that happens to be
+   first. It is what makes the gap between the title and the button read as one object. */
 .page__head {
   display: flex;
   align-items: center;
-  gap: 0.7rem;
-  margin-bottom: 0.3rem;
+  gap: var(--s-3);
+  padding-bottom: var(--s-3);
+  border-bottom: 1px solid var(--line);
 }
 
 .page__title {
   margin: 0;
-  font-size: 1.15rem;
+  font-size: var(--t-xl);
   font-weight: 600;
+  letter-spacing: -0.01em;
   color: var(--ink);
 }
 
@@ -3120,12 +3356,12 @@ a.chip:focus-visible {
 .page__wait {
   margin: 2rem 0 0;
   color: var(--ink-faint);
-  font-size: 0.85rem;
+  font-size: var(--t-sm);
 }
 
 .lib__where {
   color: var(--ink-faint);
-  font-size: 0.8rem;
+  font-size: var(--t-sm);
 }
 
 /**
@@ -3148,40 +3384,48 @@ a.chip:focus-visible {
 }
 
 .lib__b--on {
-  border-color: var(--lit);
-  color: var(--lit);
+  border-color: var(--sel-line);
+  background: var(--sel);
+  color: var(--ink);
 }
 
 /**
  * ❗**A disclosure at the foot, because exporting is a twice-a-year act** that was occupying the
  * space between the page's title and its content.
  */
+/* ❗Both of these are the page's *footnotes* — where the songs are stored, and the twice-a-year
+   export — and they were sitting the same distance below the list as the list's own rows sit from
+   each other, so they read as two more entries that had lost their boxes. A rule and `--s-5` of air
+   says the songs have ended. It goes on the disclosure rather than on a wrapper because these two
+   are siblings of the list, not a container. */
 .lib__move {
-  margin-top: 1.2rem;
+  margin-top: var(--s-5);
+  padding-top: var(--s-4);
+  border-top: 1px solid var(--line);
   color: var(--ink-faint);
-  font-size: 0.8rem;
+  font-size: var(--t-sm);
 }
 
 .lib__move > summary {
   cursor: pointer;
-  padding: 0.2rem 0;
+  padding: var(--s-1) 0;
 }
 
 .lib__foot {
-  margin: 0.4rem 0 0;
+  margin: var(--s-2) 0 0;
   color: var(--ink-faint);
-  font-size: 0.75rem;
+  font-size: var(--t-xs);
 }
 
 .lib__tools {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  margin: 0.8rem 0;
+  gap: var(--s-3);
+  margin: var(--s-4) 0;
 }
 
 .lib__saved {
-  font: 0.75rem var(--mono);
+  font: var(--t-xs) var(--mono);
   color: var(--ink-faint);
 }
 
@@ -3221,7 +3465,7 @@ a.chip:focus-visible {
   background: var(--panel);
   color: var(--ink);
   font: inherit;
-  font-size: 0.85rem;
+  font-size: var(--t-sm);
 }
 
 .find__q:focus {
@@ -3256,13 +3500,13 @@ a.chip:focus-visible {
    other is the way out of a wrong click — and drawing them the same is how somebody picks at random. */
 .arrive__instead {
   color: var(--ink-faint);
-  font-size: 0.85rem;
+  font-size: var(--t-sm);
 }
 
 .arrive__note {
   margin: 0;
   color: var(--ink-faint);
-  font-size: 0.8rem;
+  font-size: var(--t-sm);
 }
 
 /* One line at the top of the editor, for one arrival — see `cameFrom`. Sits above the transport, so
@@ -3270,7 +3514,7 @@ a.chip:focus-visible {
 .arrive__was {
   margin: 0 0 0.5rem;
   color: var(--ink-faint);
-  font-size: 0.82rem;
+  font-size: var(--t-sm);
 }
 
 /* The same slot as `.arrive__was`, for what an invitation made you — S4, §10.1. Marked rather than
@@ -3282,7 +3526,7 @@ a.chip:focus-visible {
   border-left: 3px solid var(--lit);
   background: var(--panel-lift);
   color: var(--ink);
-  font-size: 0.82rem;
+  font-size: var(--t-sm);
 }
 
 /* The invitation half of the share panel. */
@@ -3321,7 +3565,7 @@ a.chip:focus-visible {
 
 .first__h {
   margin: 0;
-  font-size: 1.05rem;
+  font-size: var(--t-lg);
   font-weight: 600;
   color: var(--ink);
 }
@@ -3377,13 +3621,13 @@ a.chip:focus-visible {
   padding: 0.25rem 0.4rem;
   border-radius: 4px;
   background: var(--panel-lift);
-  font-size: 0.78rem;
+  font-size: var(--t-sm);
 }
 
 .share__note {
   margin: 0;
   color: var(--ink-faint);
-  font-size: 0.78rem;
+  font-size: var(--t-sm);
 }
 
 /* ❗**Not `--bad`, and the colour is the message.** Stale rows are real rows that were true a moment
@@ -3401,53 +3645,73 @@ a.chip:focus-visible {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.3rem;
+  gap: var(--s-1);
 }
 
+/**
+ * 🛑 **A song is an object, so it gets a body.** These were transparent rows separated by a 0.3rem
+ * gap, with the only visible edge appearing on hover and only around the *inner* anchor — so a
+ * shelf holding one song was a line of text adrift in a dark page, and a shelf holding fifteen was
+ * a wall with no reading rhythm. Nothing was wrong with any single rule; there was simply no
+ * statement anywhere that a song is a thing you can point at.
+ *
+ * ❗**The hover moved from the anchor to the row, and that is the fix rather than a tidy-up.** The
+ * `⋯` button and the role note live in the row but outside the anchor, so lifting the anchor drew a
+ * highlight that stopped halfway across the object it was highlighting and left the menu button
+ * floating on the background. Pointing at a song now lights the song.
+ */
 .lib__row {
   display: flex;
   align-items: center;
   /* Wraps so `.lib__menu` becomes a second line inside the row — see its rule above. */
   flex-wrap: wrap;
-  gap: 0.35rem;
-  padding: 0.15rem 0.3rem;
-  border: 1px solid transparent;
-  border-radius: 6px;
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-3);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  transition: background-color 120ms ease-out, border-color 120ms ease-out;
+}
+
+.lib__row:hover:not(.lib__row--here) {
+  background: var(--panel-lift);
+  border-color: var(--line-strong);
 }
 
 /* The open song is marked, not hidden — a library that omits what you are looking at is one you
    count wrong. `--lit` because it is where the attention already is, not an error. */
 .lib__row--here {
   border-color: color-mix(in srgb, var(--lit) 40%, var(--line));
-  background: color-mix(in srgb, var(--lit) 7%, transparent);
+  background: color-mix(in srgb, var(--lit) 7%, var(--panel));
 }
 
 .lib__open {
   flex: 1;
   display: flex;
   align-items: baseline;
-  gap: 0.6rem;
-  padding: 0.35rem 0.45rem;
+  gap: var(--s-3);
+  /* ❗No padding, no border, no background of its own. The row is the surface now; a second inset
+     box inside it was the thing that made a song look like a control inside a container instead of
+     like a song. The hit area is unchanged — it still stretches the full width. */
+  padding: 0;
   background: none;
-  border: 1px solid transparent;
+  border: 0;
   border-radius: 5px;
   color: var(--ink);
-  font: 0.85rem var(--mono);
+  font: var(--t-md) var(--mono);
   text-align: left;
   cursor: pointer;
   /* It is an `<a>` now — see `Library.tsx`. Underlining a whole three-column row would draw a rule
-     across the list; the hover lift is the affordance, as it was when this was a button. */
+     across the list; the row's own hover is the affordance, as it was when this was a button. */
   text-decoration: none;
 }
 
-.lib__open:hover:not(:disabled):not(.lib__open--here) {
-  background: var(--panel-lift);
-  border-color: var(--line);
-}
-
+/* ❗Offset outward, not inward: the anchor now has no padding of its own, so a `-1px` ring would be
+   drawn through the middle of the name. */
 .lib__open:focus-visible {
-  outline: 2px solid var(--lit);
-  outline-offset: -1px;
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: 3px;
 }
 
 /* ❗The open song's row has nothing to open, so it needs to say so rather than looking like a control
@@ -3470,7 +3734,7 @@ a.chip:focus-visible {
 .lib__when,
 .lib__size {
   flex: none;
-  font-size: 0.75rem;
+  font-size: var(--t-xs);
   color: var(--ink-faint);
 }
 
@@ -3480,7 +3744,7 @@ a.chip:focus-visible {
 }
 
 .lib__here {
-  font: 0.7rem var(--mono);
+  font: var(--t-xs) var(--mono);
   color: var(--lit);
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -3502,7 +3766,7 @@ a.chip:focus-visible {
   border: 1px solid var(--line);
   border-radius: 4px;
   color: var(--ink-dim);
-  font: 0.68rem var(--mono);
+  font: var(--t-xs) var(--mono);
   white-space: nowrap;
 }
 
@@ -3513,7 +3777,7 @@ a.chip:focus-visible {
   border: 1px solid var(--line);
   border-radius: 5px;
   color: var(--ink-dim);
-  font: 0.78rem var(--mono);
+  font: var(--t-sm) var(--mono);
   cursor: pointer;
 }
 
@@ -3549,14 +3813,14 @@ a.chip:focus-visible {
   display: block;
   margin: 0.9rem 0 0.35rem;
   color: var(--ink);
-  font: 0.85rem var(--mono);
+  font: var(--t-sm) var(--mono);
 }
 
 /* The reason the button is off, beside the field, before the press. `--ink-dim` and not
    `--ink-faint`: it is the only thing that says what to change. */
 .lib__why {
   margin: 0.35rem 0 0;
-  font-size: 0.78rem;
+  font-size: var(--t-sm);
   color: var(--ink-dim);
 }
 
@@ -3576,7 +3840,7 @@ a.chip:focus-visible {
   border: 1px solid var(--line-strong);
   border-radius: 5px;
   color: var(--ink);
-  font: 0.85rem var(--mono);
+  font: var(--t-sm) var(--mono);
 }
 
 /* See `.hits__b:disabled`. The invitation label is the app's first *text field* that can be declined
@@ -3610,7 +3874,7 @@ a.chip:focus-visible {
   gap: 0.5rem;
   padding: 0.18rem 0.3rem;
   border-radius: 5px;
-  font: 0.8rem var(--mono);
+  font: var(--t-sm) var(--mono);
 }
 
 .hist__row:nth-child(even) {
@@ -3664,14 +3928,14 @@ a.chip:focus-visible {
 .hist__seq {
   flex: none;
   color: var(--ink-faint);
-  font-size: 0.72rem;
+  font-size: var(--t-xs);
 }
 
 /* In the panel, never in the shared banner — see `useChronicle`. */
 .hist__bad {
   margin: 0.4rem 0;
   color: var(--bad);
-  font-size: 0.8rem;
+  font-size: var(--t-sm);
 }
 
 /* ── who can reach this song — `Access.tsx` ──────────────────────────────────────────────────
@@ -3684,13 +3948,13 @@ a.chip:focus-visible {
 .acc__you {
   margin: 0.6rem 0 0.2rem;
   color: var(--ink);
-  font-size: 0.85rem;
+  font-size: var(--t-sm);
 }
 
 .panel__h {
   margin: 1rem 0 0.3rem;
   color: var(--ink-dim);
-  font-size: 0.72rem;
+  font-size: var(--t-xs);
   font-weight: 600;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -3703,7 +3967,7 @@ a.chip:focus-visible {
 .acc__warn {
   margin: 0.3rem 0;
   color: var(--lit);
-  font-size: 0.8rem;
+  font-size: var(--t-sm);
 }
 
 /* The same tag the log gives a person, so one actor looks like one actor on both surfaces. */
@@ -3727,7 +3991,7 @@ a.chip:focus-visible {
   background: var(--panel);
   color: var(--ink);
   font: inherit;
-  font-size: 0.78rem;
+  font-size: var(--t-sm);
 }
 
 /* Declined while a change is in flight — a second press would send a second change against a state
@@ -3855,7 +4119,7 @@ a.chip:focus-visible {
   border-radius: 3px;
   background: var(--lit-soft);
   color: var(--ink);
-  font: 11px/1.1 var(--mono);
+  font: var(--t-xs)/1.1 var(--mono);
   text-align: center;
   /* ❗`visibility`, not `display: none` — the whole point is that the box keeps its space and its
      share of the chip's flex `gap`. It also takes it out of the accessibility tree, which is
@@ -3898,7 +4162,7 @@ a.chip:focus-visible {
   border-radius: 5px;
   background: hsl(var(--actor-hue) 60% 50% / 0.16);
   color: hsl(var(--actor-hue) 65% 68%);
-  font: 11px/1 var(--sans);
+  font: var(--t-xs)/1 var(--sans);
   white-space: nowrap;
 }
 
@@ -3913,17 +4177,38 @@ a.chip:focus-visible {
   border-radius: 5px;
   background: var(--panel-lift);
   color: var(--ink-dim);
-  font: 11px/1 var(--sans);
+  font: var(--t-xs)/1 var(--sans);
   cursor: pointer;
 }
 
+/* 🛑 **Amber means the music.** This was `border-color: var(--lit)`, one of the strays the colour
+   split missed: hovering `log` lit it in the same colour a step that sounds is drawn in. Pointing at
+   something is not the music, so it wears the pointing colour. */
 .room__leave:hover,
 .room__log:hover,
 .room__access:hover,
 .room__sync:hover,
 .room__copy:hover {
-  border-color: var(--lit);
+  border-color: var(--sel-line);
+  background: var(--sel);
   color: var(--ink);
+}
+
+/**
+ * ❗**The seam between the room's readouts and the room's verbs**, and it is a rule rather than a gap
+ * because a gap between two runs of same-sized pills is read as a gap between pills.
+ *
+ * The four buttons inside it were already one shared style; what the header lacked was any statement
+ * that `room 3 here` and `clever lute` are things you *read* while `copy link`, `sync`, `access` and
+ * `log` are things you *press*. `Room.tsx` has the argument.
+ */
+.room__acts {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  margin-left: var(--s-1);
+  padding-left: var(--s-3);
+  border-left: 1px solid var(--line);
 }
 
 /**
@@ -3963,16 +4248,88 @@ a.chip:focus-visible {
  */
 .account--none {
   color: var(--ink-faint);
-  font: 0.75rem var(--mono);
+  font: var(--t-xs) var(--mono);
   cursor: default;
 }
 
-.account__button {
+/**
+ * Our sign-in button — the one in the header.
+ *
+ * 🛑 **Google's button is not here any more, and `SignIn.tsx` records why.** It draws into a
+ * cross-origin iframe no rule of ours can enter, at 215×44 in a 195×32 slot, white on a dark bar, in
+ * the browser's language rather than the page's. What is left in the header is a control in this
+ * app's own type, and Google's is one click behind it inside a panel — which is the one context
+ * where a third-party widget looking like itself is not a mismatch.
+ */
+.account__in {
+  height: 1.7rem;
+  padding: 0 0.7rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--panel-lift);
+  color: var(--ink);
+  font: var(--t-xs) var(--mono);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 90ms, background-color 90ms;
+}
+
+.account__in:hover {
+  border-color: var(--sel-line);
+}
+
+.account__in:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/**
+ * The avatar, once it is a button.
+ *
+ * ❗**No padding, no background, no border** — the picture is the whole control, so anything drawn
+ * around it is a second shape competing with a circle. The affordance is the pointer and the ring
+ * that appears on hover, which is what every application with an account menu already does.
+ */
+.account__me {
   display: inline-flex;
-  align-items: center;
-  /* Google's button is 32px at `size: medium`; reserving the height stops the transport row jumping
-     when the third-party script finally lands. */
-  min-height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+  box-shadow: 0 0 0 1px var(--line-strong);
+  transition: box-shadow 90ms;
+}
+
+.account__me:hover {
+  box-shadow: 0 0 0 2px var(--sel-line);
+}
+
+.account__me:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+/** The slot Google's own button is rendered into, inside the panel. */
+.account__gsi {
+  display: flex;
+  justify-content: center;
+  /* Google's button is 44px at `size: large`; reserving the height stops the panel resizing under
+     the pointer when the third-party script finally lands. */
+  min-height: 44px;
+}
+
+.account__pitch,
+.account__fine {
+  margin: 0 0 0.6rem;
+  color: var(--ink-dim);
+  font: var(--t-xs)/1.45 var(--sans);
+}
+
+.account__fine {
+  margin: 0.6rem 0 0;
+  color: var(--ink-faint);
+  font-size: var(--t-xs);
 }
 
 /**
@@ -3990,7 +4347,7 @@ a.chip:focus-visible {
   height: 1.55rem;
   border-radius: 50%;
   color: #fff;
-  font: 600 10px/1 var(--sans);
+  font: 600 var(--t-2xs)/1 var(--sans);
   letter-spacing: 0.02em;
   user-select: none;
   /* ❗One class on both an `<img>` and a `<span>`, so the picture and the initials occupy exactly
@@ -3999,13 +4356,17 @@ a.chip:focus-visible {
   object-fit: cover;
 }
 
+/* Inside the panel now, not in the header, so it has room to be a whole name. */
 .account__who {
+  margin: 0;
+  color: var(--ink);
+  font: 600 var(--t-sm)/1.3 var(--sans);
+}
+
+.account__mail {
+  margin: 0.15rem 0 0;
   color: var(--ink-dim);
-  font: 11px/1 var(--sans);
-  max-width: 11rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font: var(--t-xs)/1.3 var(--sans);
 }
 
 .account__why {
@@ -4013,22 +4374,23 @@ a.chip:focus-visible {
      `css.test.ts` refused it: an undeclared property with a fallback still reads as a token that
      exists, which is exactly the misreading the guard is there to stop. */
   color: var(--bad);
-  font: 11px/1 var(--sans);
+  font: var(--t-xs)/1 var(--sans);
 }
 
 .account__out {
-  height: 1.25rem;
-  padding: 0 0.35rem;
+  margin-top: 0.8rem;
+  height: 1.7rem;
+  padding: 0 0.7rem;
   border: 1px solid var(--line-strong);
   border-radius: 5px;
   background: var(--panel-lift);
   color: var(--ink-dim);
-  font: 11px/1 var(--sans);
+  font: var(--t-xs)/1 var(--sans);
   cursor: pointer;
 }
 
 .account__out:hover {
-  border-color: var(--lit);
+  border-color: var(--sel-line);
   color: var(--ink);
 }
 

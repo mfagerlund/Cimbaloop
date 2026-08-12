@@ -465,3 +465,26 @@ were silent — read the whole file before working in the area it covers.
   browser against a server count with the create-button as its control. Generalises: **anything that
   writes on mount turns arriving into authoring.** Ask what a fresh profile leaves behind, and ask it
   of the database rather than of the screen — the screen is where this one was invisible.
+
+- **🛑 A class name is a claim about what a thing *is*, and the wrong one makes the page's subject
+  look like chrome.** Symptom, filed by the owner as a verdict on the whole app: *"THIS LOOKS NOTHING
+  LIKE PROPER APP DESIGN"*. The name of the song being edited was rendered as
+  `<span class="chip chip--song">` — and `.chip` is this editor's spelling for *a small number about
+  a track*: `len 8`, `hits 2/8`, `gain 0.80`. So the one piece of text answering "which song am I in"
+  was drawn at the smallest rung, in `--ink-dim`, inside a `--panel-lift` pill, in a header that also
+  held a room readout, a display name and four verb buttons wearing boxes the same size. Six
+  neighbours, one weight, no hierarchy. **Nothing was broken and every rule was individually
+  reasonable**, which is why it survived a rewrite of that header and five review rounds: reading the
+  markup, `chip--song` looks like a considered variant. **Removing the box was the fix; the size was
+  secondary** — a bordered pill is a claim that its contents are a control, and this one was not
+  clickable, so two rungs of type would only have made a bigger button that did nothing.
+  Generalisation: before styling, ask what the element *is* in the page's hierarchy, not what it
+  resembles among its neighbours. Reusing a neighbour's class is how a subject becomes a readout.
+
+- **❗A hover that lifts an inner control highlights less than the object being pointed at.** The
+  library's rows put `:hover` on the `<a>` that opens the song, not on the row — but the `⋯` menu
+  button and the role note live in the row *outside* that anchor, so pointing at a song drew a
+  highlight that stopped halfway across it and left the menu button floating on the page background.
+  Combined with rows that had no resting border at all, a shelf holding one song was a line of text
+  adrift in a dark page. The fix is two statements the stylesheet had never made: a song is an object
+  (it gets a background, a border and a radius) and the object is what responds to the pointer.
