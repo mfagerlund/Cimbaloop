@@ -19,17 +19,21 @@ countersigned lives there — this table is only what is true *now*.
 | **R4.5** history/flash/sync | **BUILT** 2026-08-08 | 1 of 5 boxes; four are human — a remote edit *noticed*, the peer-fed soak **run**, two real *machines* synced, the call |
 | **S3** Google sign-in | **BUILT** 2026-08-08 | ❗**untested against real Google** |
 | **S1 · S2.5 · B2** song administration | **BUILT** 2026-08-08 | ❗**never opened in a browser** — tests, a live HTTP probe and `npm run build` only |
-| **U0–U7** the UI plan | **COMPLETE** 2026-08-10, `docs/UI-PLAN.md` §9 has what each did | ❗**nothing is deployed** — every gate was local, and the privacy page is behind the repo. `Make this mine` is deliberately absent: §10 **Q2 was answered no** |
-| **S4** invitations | **BUILT** 2026-08-10 as U7 | gate met in four real browsers; ❗the *privacy page* it changed is not deployed — see below |
+| **U0–U7** the UI plan | **COMPLETE** 2026-08-10, `docs/UI-PLAN.md` §9 has what each did | **DEPLOYED 2026-08-12**. `Make this mine` is deliberately absent: §10 **Q2 was answered no** |
+| **S4** invitations | **BUILT** 2026-08-10 as U7 | gate met in four real browsers; deployed with the rest |
 
-🛑 **The deployed privacy page is now BEHIND the repo, as of 2026-08-10.** It was verified
-identical on 2026-08-09 by fetching `https://cimbaloop.com/privacy` and diffing it against
-`apps/prototype/privacy.html`; S4 then added a row to the local file describing what an invitation
-stores, because `privacy.test.ts` fails on any schema column the policy does not account for. So the
-live page no longer describes the whole database. **`DEPLOY.md` §7.6 puts the policy *before* the
-feature it describes**, which makes redeploying it the first step of any deploy that carries U7 — and
-the same prerequisite still stands before setting `CIMBALOOP_GOOGLE_CLIENT_ID`. Unset is a real mode
-(S9's classroom switch) and the boot banner says which.
+✅ **Deployed 2026-08-12, `0701fdd`, `v1.2`** — U0–U7, S4, the revised privacy page, and the fix for
+the songs nobody made. The privacy page went first, which is what `DEPLOY.md` §7.6 requires, so
+`CIMBALOOP_GOOGLE_CLIENT_ID` may now be set; unset is a real mode (S9's classroom switch) and the
+boot banner says which.
+
+🛑 **That deploy took the API down, and the front page did not show it.** `openDb` prepared a
+statement naming `account.picture` before `migrate` had added the column — reachable only on a
+database predating the column, which is production and nothing else, so 2 062 tests could not see
+it. Fixed, with `migrate.test.ts` building a pre-migration database on purpose. Read
+`docs/lessons/server-collab.md` before adding a schema column, and `DEPLOY.md`'s second-deploy
+section for what it says about the script: `deploy.sh` **does not roll back when the service fails
+to start**, only when the verify step fails.
 
 Read before touching the thing they describe: `docs/R3-FINDINGS.md`, `docs/R4-FINDINGS.md`,
 `apps/server/README.md`, `docs/SONG-MODEL.md`, `docs/LOAD.md`.
@@ -194,7 +198,7 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
 
 ## Things that bite
 
-**170 observed failures are written up in `docs/lessons/`, and they are the most expensive thing in
+**172 observed failures are written up in `docs/lessons/`, and they are the most expensive thing in
 this repo.** Nearly all of them were *silent* — green suite, plausible readout, wrong music — so they
 are not rediscoverable by trying. They were moved out of this file on 2026-08-08 because loading
 123 KB of them on every turn cost ~30k tokens a turn to answer questions that were mostly about
@@ -209,7 +213,7 @@ above names which file governs which directory.
 | `docs/lessons/loopgraph-equiv.md` (18) | `packages/loopgraph/`, `spikes/`, `tools/ingest/`, `docs/specs/` | D12's four escapes, all "the whitelist was consulted, and then something else decided what ran" · `equiv` is two relations · `period()` errs upward or it is worthless, and has failed that twice · `queryArc` swallowing exceptions reports the *best possible* answer |
 | `docs/lessons/editor-ui.md` (41) | `apps/prototype/src/loop/*.tsx`, `loop.css`, the hooks, `src/soak/` | the scheduler shares the main thread and losing that race stops the music · `el.value = x` does not drive a React input · reordering a keyed list blurs the control that did it, **downwards only** · a custom property is a name in a namespace shared by every scope · an effect cleanup is not a teardown |
 | `docs/lessons/song-model.md` (32) | `packages/sequencer-model/src/` | a command is untrusted input, and checking its targets is not checking its **result** · a pure function that mints an id is not deterministic · widening a field's type breaks every key derived from it, silently · AGPL §13 and why the edit core links no engine |
-| `docs/lessons/server-collab.md` (35) | `apps/server/`, `session.ts` and its neighbours | two tabs is not two browsers · a cross-origin fetch with a custom header is refused before it is sent, and Node's `fetch` cannot see it · a client-asserted identity looks exactly like a real one · the permission matrix's **default row** is the one nobody designs · a bound that is only stated is not a bound |
+| `docs/lessons/server-collab.md` (37) | `apps/server/`, `session.ts` and its neighbours | two tabs is not two browsers · a cross-origin fetch with a custom header is refused before it is sent, and Node's `fetch` cannot see it · a client-asserted identity looks exactly like a real one · the permission matrix's **default row** is the one nobody designs · a bound that is only stated is not a bound · **a migration is only executed by a database that predates it, so the test suite proves nothing about it** |
 | `docs/lessons/guards-and-tests.md` (25) | any source scan, benchmark, or periodicity fixture | a source scan goes green when the files move out from under it · a benchmark measures its own garbage unless each measurement gets a process · **run the negative control** — it is what caught four of these |
 
 ### The few that must fire without opening a file

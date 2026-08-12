@@ -507,10 +507,13 @@ export interface Db {
    */
   takeLock(holder: string, at: string, nowMs: number, staleMs: number): { ok: true } | { ok: false; held: LockHolder };
   /**
-   * Bring the schema up to date and run the boot repairs — **only after `takeLock` has said yes.**
+   * Run the boot repairs — **only after `takeLock` has said yes.**
    *
-   * ❗Additive and idempotent, so calling it twice is not a hazard; calling it *before* the lock is.
-   * See `openDb`'s `defer`.
+   * ❗**The schema is already current by the time anybody can call this**, because `openDb` has to
+   * add the columns before it prepares a statement naming one. What is left here is the row-mutating
+   * half; it re-runs the column check because it is idempotent and because a `migrate` that only
+   * sometimes migrates is worse than one that does nothing twice. Calling it twice is not a hazard;
+   * calling it *before* the lock is. See `openDb`'s `defer` and `addMissingColumns`.
    */
   migrate(): void;
   /**
@@ -590,6 +593,35 @@ const toEvent = (r: Record<string, unknown>): EventRow => ({
  * swallows "duplicate column name", because that shape swallows the next error too.
  */
 function migrate(db: DatabaseSync): void {
+  addMissingColumns(db);
+  freeAnonymouslyOwned(db);
+}
+
+/**
+ * The DDL half, split out so it can run **before the first `db.prepare`**.
+ *
+ * 🛑 **A prepared statement is checked against the schema at prepare time, so preparing before
+ * migrating cannot work.** `openDb` prepares every statement on the way in — and once `defer` moved
+ * `migrate` behind the lock, that put ~40 `prepare` calls ahead of the DDL they depend on. Nothing
+ * failed until a column was added: `account.picture` shipped 2026-08-12, the relay hit
+ * `Error: no such column: picture` at `openDb`, and **the boot loop took production's API down**.
+ *
+ * ❗**No test could have caught it, and that is the part worth remembering.** Every test database is
+ * created from `SCHEMA`, which already names the new column — so `prepare` succeeds and `migrate`
+ * is a no-op. The only database that exercises a migration is one that predates it, which in this
+ * project means production and nothing else. A migration is tested by *building the old schema on
+ * purpose*; `openDb.migrate.test.ts` now does exactly that.
+ *
+ * ❗**This reverses half of `defer`, deliberately.** `defer` was written so no DDL runs before
+ * `takeLock`, and the DDL now runs before it again. The trade, stated so it is not re-litigated by
+ * accident: preparing every statement at boot is a check that every SQL string in this file is
+ * valid, on every start, and making the statements lazy to keep the DDL behind the lock would give
+ * that check up to buy a bound that only bites when two processes race. It is also a smaller
+ * concession than it looks — `db.exec(SCHEMA)` already creates tables before the lock. What stays
+ * behind the lock is `freeAnonymouslyOwned`, which is the half that **mutates rows**, and that was
+ * always the dangerous one.
+ */
+function addMissingColumns(db: DatabaseSync): void {
   const columnsOf = (table: string): Set<string> =>
     new Set(
       (db.prepare(`PRAGMA table_info(${table})`).all() as Record<string, unknown>[]).map((c) => String(c['name'])),
@@ -613,8 +645,6 @@ function migrate(db: DatabaseSync): void {
   // value comes from a token, and no token has been presented since.
   const accounts = columnsOf('account');
   if (!accounts.has('picture')) db.exec('ALTER TABLE account ADD COLUMN picture TEXT');
-
-  freeAnonymouslyOwned(db);
 }
 
 /**
@@ -674,23 +704,28 @@ const ANONYMOUS_OWNER = /^a[0-9a-f]{16}$/;
 /**
  * Open the file and hand back the interface.
  *
- * ❗**`defer` exists so the writer lock can be taken before anything writes.** `server_lock` fences
- * every mutating statement on this object — and boot ran `migrate` and the anonymous-owner repair
- * *inside* `openDb`, which happens before `app.ts` has called `takeLock`. So a second process
- * started against a database a running server owns would `ALTER TABLE` it and relink its projects,
- * and only then be refused as `DatabaseBusy`: the enforced "one process, one SQLite file" bound
- * began one step too late, and the step it skipped is the one that changes the schema. `SCHEMA`
- * itself stays here because `takeLock` needs the `server_lock` table to exist to be able to refuse
- * anything, and `CREATE TABLE IF NOT EXISTS` on a database that already has the table is not a
- * write.
+ * ❗**`defer` exists so the writer lock can be taken before anything *mutates rows*.** `server_lock`
+ * fences every mutating statement on this object — and boot ran the anonymous-owner repair *inside*
+ * `openDb`, which happens before `app.ts` has called `takeLock`. So a second process started against
+ * a database a running server owns would relink its projects and only then be refused as
+ * `DatabaseBusy`: the enforced "one process, one SQLite file" bound began one step too late.
  *
- * Every other caller (the tests, the restore drill) wants the old behaviour and gets it by default.
+ * ❗**`addMissingColumns` is NOT deferred, and the reason is written out at its definition.** A
+ * prepared statement is validated against the schema when it is prepared, so the DDL has to come
+ * first or `openDb` throws `no such column` on exactly the databases a migration exists for. That
+ * is not a subtlety — it took production down on 2026-08-12. `SCHEMA` was already in this position
+ * for the same family of reasons: `takeLock` cannot refuse anything until the `server_lock` table
+ * exists.
+ *
+ * Every other caller (the tests, the restore drill) wants the repair too and gets it by default.
  */
 export function openDb(path: string, opts: { defer?: boolean } = {}): Db {
   const db = new DatabaseSync(path);
   db.exec(PRAGMAS);
   db.exec(SCHEMA);
-  if (opts.defer !== true) migrate(db);
+  // 🛑 Before the first `prepare` below, always. See `addMissingColumns`.
+  addMissingColumns(db);
+  if (opts.defer !== true) freeAnonymouslyOwned(db);
 
   const selectHead = db.prepare(`SELECT ${HEAD_COLUMNS} FROM project_head WHERE project_id = ?`);
   const selectHeads = db.prepare(`SELECT ${HEAD_COLUMNS} FROM project_head ORDER BY updated_at DESC`);

@@ -516,3 +516,28 @@ were silent — read the whole file before working in the area it covers.
   a fixture set that includes each condition alone and two combined — with a control asserting the
   fixtures land in more than two distinct states, or "they agree" would be a claim about a set that
   was all the same case.
+- **🛑 A prepared statement is checked against the schema when it is prepared, so preparing before
+  migrating cannot work — and this took production's API down.** `openDb` prepares ~40 statements on
+  the way in, and `defer` (added so nothing writes before `takeLock`) had moved the `ALTER TABLE`s
+  behind them. That was harmless for as long as no column was added. `account.picture` shipped
+  2026-08-12; the relay hit `Error: no such column: picture` inside `openDb`, systemd restarted it
+  five times in one second and gave up. Static pages kept serving, so the site looked up.
+  **The part worth keeping is why 2 062 tests were blind to it: every test database is created from
+  `SCHEMA`, and `SCHEMA` always already names the new column — that is what makes it the schema. So
+  `prepare` succeeds, the migration finds nothing to add, and the migration path is never executed by
+  anything.** A green suite was not weak evidence that migrations work; it was no evidence, because
+  the code under test never ran. The only database that exercises a migration is one that predates
+  it, which in this project means production and nothing else. `migrate.test.ts` now builds that
+  database on purpose — take the current schema and **drop the migrated columns again** — and reads
+  which columns to drop out of `db.ts`'s own `ALTER TABLE` statements, because a hand-written list
+  would have said `owner_id, visibility, command` and gone green over the column that broke the relay.
+  The ordering fix is a split: DDL before the prepares, and only the **row-mutating** repair stays
+  behind the lock, which was always the half `defer` was really protecting.
+- **A `finally` that cleans up can replace the failure it was supposed to reveal.** Running the above
+  as a negative control, the test went red saying `EPERM ... cimbaloop-migrate-H7sGAf` — because
+  `openDb` throws mid-construction and leaves its `DatabaseSync` handle open, so `rmSync` on Windows
+  cannot delete the locked file, and *that* exception is the one the test reports. The real
+  `no such column` never appeared. A red test whose message is about a temporary directory is a red
+  test nobody can act on, so scratch removal swallows its own errors: a leaked temp file is not what
+  any of these tests is about. Generalisation: cleanup in a `finally` must never be able to throw
+  over the body's exception.

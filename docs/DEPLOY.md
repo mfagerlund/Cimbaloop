@@ -8,6 +8,31 @@ hard to reverse afterwards.
 
 ---
 
+## Second deploy — 12 August 2026, and it broke
+
+`0701fdd` is live: U0–U7, the revised privacy page, S4's invitations, and the fix for the songs
+nobody made. §5's five checks pass and the neighbours are unchanged at `200 / 404 / 200 / 200 / 404`.
+The page says **v1.2**, which is what the deploy counter is for.
+
+🛑 **The relay would not boot, and the site looked fine.** `openDb` prepares every statement on the
+way in and one of them names `account.picture`; `migrate` had been deferred behind the writer lock,
+so on the only database in the world lacking that column `prepare` threw `no such column: picture`.
+systemd restarted it five times in a second and gave up. Caddy kept serving the static build, so
+`/` and `/privacy` answered 200 throughout — **the API was down for about eight minutes and nothing
+on the front page said so**. Recovery was to run `migrate` through the real code path against the
+stopped service, then start it. The ordering is fixed in `db.ts` and `migrate.test.ts` builds a
+pre-migration database on purpose, since no test could previously reach that path — the argument is
+in `docs/lessons/server-collab.md`.
+
+Two things this says about the script rather than about the bug. `deploy.sh` **had not been run
+before**, because it was added in the same commit it deployed; it was copied to the box and run from
+`/root` against `CIMBALOOP_APP`, which is exactly why every path in it is overridable. And its
+`die` on a dead service **exits without rolling back** — the rollback only guards the verify step, so
+a service that fails to start leaves the new build up and the relay down. That is a real gap and it
+is written here rather than fixed in a hurry.
+
+---
+
 ## As deployed — 8 August 2026
 
 **<https://cimbaloop.com> is live.** Done in this order, all of §5 verified externally.
@@ -745,7 +770,12 @@ Counted on production 2026-08-09: **43 rows nobody created on purpose** — unow
 named `first beat`, visibility `link`. Recounted 2026-08-11: **64, and every single song on the box
 is one of them.** Nothing was wrong on screen; they were found by looking at the database.
 
-🛑 **This is still happening, and it will keep happening until a deploy.** The bundle serving
+✅ **Stopped 2026-08-12 at 75 rows**, by the deploy at the top of this file. The paragraph below is
+kept in the present tense because it is the diagnosis, and because the count is the measure of how
+long a defect nobody could see stayed unfixed: 43 → 64 → 75 is three weeks of arrivals turned into
+authors. The rows themselves are still there; removing them is the next paragraph.
+
+🛑 **This was still happening, and would have kept happening until a deploy.** The bundle serving
 `cimbaloop.com` is `Last-Modified: 2026-08-09 07:55` — it predates U1, so it is still the build where
 `App` *is* the editor. Checked rather than assumed: the deployed JavaScript contains no
 `Nothing here yet` (U2's empty shelf), no `Making you a song` (U5's `/new`) and no `Somebody sent you`
@@ -770,7 +800,7 @@ naming a song, and `scripts/firstboot.mjs` boots a never-used browser profile ag
 relay and reads the **server's** count — with pressing `+ New song` as its control, since "0 songs"
 is also what a harness asking the wrong URL says. Ten checks, all green 2026-08-11.
 
-🛑 **The 43 rows are still there, and removing them is not mine to do.** They carry zero events, so
+🛑 **The 75 rows are still there, and removing them is not mine to do.** They carry zero events, so
 nothing is lost by deleting them and nothing is gained by keeping them — but they are production data
 and the decision is the owner's. Whoever does it: take a backup first (§6), match on
 `project_event` being empty **and** owner being null **and** the document being byte-identical to a
