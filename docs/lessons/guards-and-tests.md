@@ -229,3 +229,21 @@ were silent — read the whole file before working in the area it covers.
   behaving correctly. Two rules out of one bug: an assertion has to be able to fail, and a harness
   step that reads UI state should also ask the *server* what it holds, because the two disagreeing is
   the finding.
+- **Two ways of asking "are these the same document" both answered wrongly, and each answer was
+  plausible enough to act on.** 75 rows had to be shown to be untouched starter songs before they
+  could be deleted from production. Normalising the minted ids with a regex left **20 distinct
+  shapes** — which is nothing but the order `Object.values(parts)` happened to come out in. Diffing
+  two documents element-by-element reported dozens of `"on": true` vs `"on": false` — which is what a
+  **misaligned** text diff always reports once the two sides differ in length earlier on. Both said
+  *"these have been edited"* about documents that were identical. The comparison that works throws the
+  text away and rebuilds each song **keyed by content rather than by id**: join tracks to parts
+  through the section, drop every minted id, sort. One song, 75 times. The generalisation is that a
+  normaliser is a *claim* and needs its own control — flip one cell, change one gain, change the name,
+  and check each still reads as different — because a normaliser that has quietly flattened everything
+  agrees with itself perfectly.
+- **Prefer matching on emptiness over matching on sameness.** The written criterion for the deletion
+  was "the document is byte-identical to a starter song", and it cannot pass at all: `starterSong()`
+  mints four kinds of id, so two copies of one song are never the same bytes. What was actually
+  sound was a list of facts *about the row* — zero events, no owner, `sequence = 0`, no grants, no
+  invitations, created before the fix — none of which needs a normaliser to be right. A criterion
+  that requires a transformation to evaluate has smuggled a second implementation into the decision.

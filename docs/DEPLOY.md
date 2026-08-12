@@ -800,11 +800,33 @@ naming a song, and `scripts/firstboot.mjs` boots a never-used browser profile ag
 relay and reads the **server's** count — with pressing `+ New song` as its control, since "0 songs"
 is also what a harness asking the wrong URL says. Ten checks, all green 2026-08-11.
 
-🛑 **The 75 rows are still there, and removing them is not mine to do.** They carry zero events, so
-nothing is lost by deleting them and nothing is gained by keeping them — but they are production data
-and the decision is the owner's. Whoever does it: take a backup first (§6), match on
-`project_event` being empty **and** owner being null **and** the document being byte-identical to a
-starter song — not on the name, since `first beat` is what the real button makes too.
+✅ **Deleted 2026-08-12 on the owner's go-ahead. 75 → 0**, and a fresh headless browser has since
+loaded `https://cimbaloop.com` and left nothing behind — with the shelf's own *"Nothing here yet"*
+read out of the rendered page as the control, since zero rows is also what a browser that never
+loaded produces. Backup `before-purge-2026-08-12-081217.sqlite`, plus the two `pre-deploy-*` copies
+either side. The service was stopped for the delete rather than written under: SQLite would have
+serialised it, but "one process, one file" is a bound this project enforces rather than assumes.
+
+❗**"Byte-identical to a starter song" is not a test that can pass, and finding that out was the
+whole job.** `starterSong()` mints an id for every track, part, section and occurrence, so 75 copies
+of one song are 75 distinct documents — and `project_head.document` differs again in `savedAt`. Two
+cheaper comparisons both gave *wrong* answers before the right one: normalising ids with a regex left
+20 groups, which is just the order `Object.values(parts)` came out in; and diffing the two JSON texts
+element-by-element reported dozens of `"on": true` vs `"on": false`, which is what a **misaligned**
+text diff always reports. Either would have supported "these have been edited — do not delete", and
+one of them nearly did.
+
+What actually settles it is rebuilding each song **keyed by content instead of by id**: join tracks to
+parts through the section, drop every minted id, sort. That gives **1 distinct song across all 75** —
+`x...x...` / `..x...x.` / `xxxxxxxx` / a held bass, note for note, nobody's edit anywhere. Three
+controls say the comparison can tell songs apart at all: flip one cell, change one gain, change the
+name — each reads as a different song. `updated_at` moves on every row, which looks like an edit until
+you notice the gap is 0.3–6 seconds: that is the adopt-then-save at boot, not a person.
+
+The rule for next time: **match on emptiness, not on sameness.** Zero events, no owner, `sequence = 0`,
+no grants, no invitations, and created before the deploy that fixed it — every one of those is a fact
+about the row rather than a claim about the bytes, and none of them needed a normaliser to be right.
+Not the name, either: `first beat` is what the real button makes too.
 
 ---
 
