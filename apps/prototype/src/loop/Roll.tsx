@@ -338,6 +338,15 @@ export function Roll({
                     onPointerDown={(e) => {
                       if (e.button !== 0) return;
                       e.preventDefault();
+                      // ❗Ctrl-click opens this lane's menu, the same as the right-click below —
+                      // see the mute button in `Grid.tsx` for the report and `modifiers.test.ts`
+                      // for the guard. Before the note branch, deliberately: ctrl-clicking a note's
+                      // own body should ask what to do with it, not remove it.
+                      if (e.ctrlKey || e.metaKey) {
+                        drag.current = null;
+                        onMenu(i, deg, e);
+                        return;
+                      }
                       /**
                        * ❗A press anywhere on a **note's body** is a move-or-click, settled on
                        * release. Dragged, it transposes the note; released without moving, it does

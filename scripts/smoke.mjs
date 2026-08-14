@@ -404,6 +404,19 @@ async function main() {
       30_000,
     );
     const playing = await census();
+    // The editor's own entry, read while the editor is the page. `loop editor` is the one nav entry
+    // that is not always present — it needs a song to point at — so this is also the check that it
+    // appears at all.
+    const inSong = await evaluate(
+      cdp,
+      `const nav = [...document.querySelectorAll('.top__nav a')];
+       const lit = nav.filter((a) => a.classList.contains('top__link--here'));
+       return JSON.stringify({
+         entries: nav.map((a) => a.textContent.trim()),
+         lit: lit.map((a) => a.textContent.trim()),
+         agree: lit.every((a) => a.getAttribute('aria-current') === 'page'),
+       });`,
+    );
 
     // …and leaving unmounts it. `/songs` is `/`, reached the way a person reaches it.
     await evaluate(cdp, `document.querySelector('.brand__home')?.click(); return true;`);
@@ -411,17 +424,48 @@ async function main() {
     await sleep(400);
     const left = await census();
 
-    // Every other page still draws something.
+    /**
+     * Every other page still draws something — and says which one it is.
+     *
+     * ❗**`here` is read from the rendered nav, not from the route**, because the defect this covers
+     * was a nav that rendered perfectly on every route and marked none of them. Reported as *"there's
+     * no indication what page you're on when you're on about or how it works"*, and the follow-up is
+     * what makes it worth a gate: marking two entries made the unmarked routes read as *nowhere*, so
+     * the property is not "about is marked" but **exactly one entry is marked, on every surface that
+     * has one**. A `.top__link--here` that lost its `aria-current`, or the two drifting onto
+     * different entries, is the same bug wearing a passing screenshot.
+     */
     const pages = {};
-    for (const [name, path] of [['about', '/about'], ['how', '/how'], ['a typo', '/no-such-page']]) {
+    const marks = {};
+    for (const [name, path] of [
+      ['songs', '/'],
+      ['about', '/about'],
+      ['how', '/how'],
+      ['a typo', '/no-such-page'],
+    ]) {
       await cdp.send('Page.navigate', { url: new URL(path, url).href });
       await until(cdp, `document.querySelector('#root')?.children.length > 0`, `${name} to mount`);
-      pages[name] = await evaluate(
+      // The shelf is in this walk for its nav mark, not for a modal — it does not draw one.
+      if (name !== 'songs') {
+        pages[name] = await evaluate(
+          cdp,
+          `return (document.querySelector('.modal')?.textContent ?? '').length;`,
+        );
+      }
+      marks[name] = await evaluate(
         cdp,
-        `return (document.querySelector('.modal')?.textContent ?? '').length;`,
+        `const nav = [...document.querySelectorAll('.top__nav a')];
+         const lit = nav.filter((a) => a.classList.contains('top__link--here'));
+         const said = nav.filter((a) => a.getAttribute('aria-current') === 'page');
+         return JSON.stringify({
+           entries: nav.map((a) => a.textContent.trim()),
+           lit: lit.map((a) => a.textContent.trim()),
+           // The two must land on the same entry, or one audience is being told something else.
+           agree: lit.length === said.length && lit.every((a, i) => a === said[i]),
+         });`,
       );
     }
-    return { opened, playing, left, pages };
+    return { opened, playing, left, pages, marks, inSong };
   })();
 
   if (walk.opened === null) {
@@ -440,6 +484,43 @@ async function main() {
     for (const [name, len] of Object.entries(walk.pages)) {
       if (len > 40) ok(`${name} renders a page`);
       else no(`${name} renders a page`, `${len} characters`);
+    }
+
+    /**
+     * 🛑 **The nav says where you are, on every surface that is a place.**
+     *
+     * The pairs checked per route are `exactly one entry lit` and `the class and the attribute are
+     * on the same entry` — the second because they are one statement to two audiences, and a mark
+     * that is visible but silent passes any screenshot.
+     *
+     * ❗**`a typo` is the negative control and it is the reason this gate means anything.** It is not
+     * a place, so nothing may be lit there; without it, a nav that lit `songs` unconditionally would
+     * pass every line above.
+     */
+    const song = JSON.parse(walk.inSong);
+    if (song.lit.length === 1 && song.lit[0] === 'loop editor' && song.agree) {
+      ok(`the nav says “loop editor” while you are in one (${song.entries.length} entries)`);
+    } else {
+      no('the nav does not mark the editor', walk.inSong);
+    }
+    if (!song.entries.includes('loop editor')) no('no `loop editor` entry exists at all', walk.inSong);
+
+    for (const [name, raw] of Object.entries(walk.marks)) {
+      const m = JSON.parse(raw);
+      const want = name === 'a typo' ? 0 : 1;
+      if (m.lit.length !== want) {
+        no(`${name}: ${m.lit.length} nav entries marked, wanted ${want}`, raw);
+      } else if (!m.agree) {
+        no(`${name}: --here and aria-current are on different entries`, raw);
+      } else if (want === 0) {
+        ok('a typo is not a place, and nothing in the nav claims it is');
+      } else {
+        ok(`${name} is marked in the nav (“${m.lit[0]}”)`);
+      }
+      // The `loop editor` entry must be gone once there is no song to point at.
+      if (name !== 'a typo' && m.entries.includes('loop editor')) {
+        no(`${name} offers a “loop editor” entry with nothing open`, raw);
+      }
     }
   }
 

@@ -145,20 +145,18 @@ export function WhereWorkLives({ server }: { server: string | null }): JSX.Eleme
 /**
  * The whole page. `App` puts it behind an `Info` button, so the heading and the dismissal are the
  * modal's.
+ *
+ * ❗**The wordmark that used to open this is gone, and the reason is that this stopped being a lid.**
+ * It was a `.modal__brand` band — the mark at `--t-2xl`, centred, above the prose — and it earned
+ * that when About was a modal *over* the editor, covering the header: it was then the only thing on
+ * screen saying whose app this was. `/about` is a route now and renders **under** `.top__bar`, so
+ * the same mark was already drawn 100px higher and a hundred pixels to the left, at a different
+ * size. Two wordmarks, one screen, disagreeing about where the page begins. The title bar names the
+ * page and the header carries the identity, which is one job each.
  */
 export function About({ server }: { server: string | null }): JSX.Element {
   return (
     <>
-      <div className="modal__brand">
-        <img
-          className="modal__brand-mark"
-          src="/cimbaloop-header-icon.png"
-          width="256"
-          height="256"
-          alt=""
-        />
-        <span>cimbaloop</span>
-      </div>
       <p>
         <strong>Cimbaloop</strong> is a step sequencer for building loops — drums on a grid, melodies
         on the same grid or on a piano roll, arranged into sections that play in order. The music

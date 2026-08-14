@@ -75,6 +75,9 @@ import {
   rowText,
   shiftSteps,
   slotsOf,
+  growPlan,
+  lengthStops,
+  snapLength,
   tieCells,
 } from '@cimbaloop/sequencer-model/model';
 import { type Touches, actorHue } from './presence.ts';
@@ -294,6 +297,44 @@ export function Grid(props: GridProps): JSX.Element {
   const [move, setMove] = useState<Move | null>(null);
 
   /**
+   * The length anchor's drag — `.row__size`, and the reason the ghosts past a row's end stopped
+   * being buttons.
+   *
+   * ❗**`to` is the *snapped* length, not the column under the pointer**, so what is drawn is what
+   * will be committed. Keeping the raw column here and snapping at the end would mean the row can
+   * preview a length it never lands on, which is the same class of bug as a confirmation whose
+   * sentence describes a different edit from the one it performs (`wouldLose`).
+   *
+   * ❗State rather than a ref, because this one *draws*: the ghosts fill in behind it. The whole
+   * gesture is `pointerenter` on boxes that already exist — the pattern `resize` and `move` use — so
+   * nothing here runs per pointer move, which on this thread is the difference between a preview and
+   * a dropped scheduler tick.
+   */
+  const [sizing, setSizing] = useState<{ id: string; to: number } | null>(null);
+  /**
+   * ❗**The same drag, in a ref, because the release arrives more than once.** A captured pointer
+   * dispatches `pointerup` at the anchor — which bubbles to this grid's own `onPointerUp` — and then
+   * `lostpointercapture` after it. All of them run in one batch, so all of them read the *same*
+   * stale `sizing`, and the first build committed ×2 twice: an 8-step row released at 16 came back
+   * 32. Reading and clearing this ref makes the commit happen once no matter how many routes call
+   * it, and it keeps the side effect out of a state updater, which React is entitled to run twice.
+   */
+  const sizingNow = useRef<{ id: string; to: number } | null>(null);
+
+  /**
+   * Commit a new length, choosing the edit from the number — `growPlan`. One function because the
+   * drag's release and the anchor's arrow key are the same act arriving by two routes, and a second
+   * copy of "is this a whole multiple?" is a second place for it to be answered differently.
+   */
+  const applySize = (id: string, length: number): void => {
+    const row = props.loop.rows.find((r) => r.id === id);
+    if (row === undefined || length === row.cells.length) return;
+    const plan = growPlan(row, length);
+    if (plan.kind === 'repeat') props.onRepeat(id, plan.times);
+    else props.onLength(id, plan.length);
+  };
+
+  /**
    * The track being dragged into place, and where it would land. State, because the insertion line
    * is drawn from it; **only the index is in it**, and that is the whole reason this is affordable.
    *
@@ -389,6 +430,23 @@ export function Grid(props: GridProps): JSX.Element {
       }
       setMove(null);
     }
+    /**
+     * ❗**A promise still standing here is one nothing released, so it is abandoned, not applied.**
+     *
+     * This committed at first, and it was wrong in a way only the keyboard could show: the arrows
+     * leave a *pending* length on the row, and this runs on every `pointerup` anywhere in the grid —
+     * so a click on an unrelated cell committed whatever the arrows had reached. A cell's
+     * `pointerdown` calls `preventDefault`, so the anchor never even blurred; the length simply
+     * changed under a press that had nothing to do with it.
+     *
+     * A drag never reaches this branch with anything to do. `pointerup` fires at the anchor first
+     * and bubbles here second, and the anchor's own handler has already read and cleared the ref —
+     * which is the same guard that keeps `lostpointercapture` from committing a second time.
+     */
+    if (sizingNow.current !== null) {
+      sizingNow.current = null;
+      setSizing(null);
+    }
   };
 
   // Digits act on the hovered cell; what they mean depends on the kind of row — hits on a drum row,
@@ -480,9 +538,21 @@ export function Grid(props: GridProps): JSX.Element {
   const rowId = menu === null || menu.kind === 'loop' || menu.kind === 'browse' ? null : menu.id;
   const open = rowId === null ? undefined : props.loop.rows.find((r) => r.id === rowId);
   const close = () => setMenu(null);
-  // The step column is the same width on every row — the longest row's — so the columns line up
-  // vertically whatever else a row happens to be carrying.
-  const widest = Math.max(props.loop.base, ...props.loop.rows.map((r) => r.cells.length));
+  /**
+   * The step column is the same width on every row — the longest row's — so the columns line up
+   * vertically whatever else a row happens to be carrying.
+   *
+   * ❗**A drag in progress widens it to that row's whole runway**, and it has to: the anchor is
+   * driven by `pointerenter` on the ghost boxes, so a ghost that is not drawn is a length the drag
+   * cannot reach. Capping at the loop's current width would have made the widest row a ceiling on
+   * every other row's growth — the one row you could never lengthen would be the longest one.
+   */
+  const runway = (() => {
+    if (sizing === null) return 0;
+    const row = props.loop.rows.find((r) => r.id === sizing.id);
+    return row === undefined ? 0 : (lengthStops(row).at(-1) ?? 0);
+  })();
+  const widest = Math.max(props.loop.base, runway, ...props.loop.rows.map((r) => r.cells.length));
 
   return (
     <>
@@ -519,6 +589,41 @@ export function Grid(props: GridProps): JSX.Element {
             {...props}
             row={row}
             base={props.loop.base}
+            widest={widest}
+            sizing={sizing?.id === row.id ? sizing.to : null}
+            onSizeStart={() => {
+              sizingNow.current = { id: row.id, to: row.cells.length };
+              setSizing(sizingNow.current);
+            }}
+            // ❗Snapped here, at the edge, so `sizing.to` is only ever a length the model will
+            // accept — see `snapLength`. The guard rail is not a nicety: a free anchor is the only
+            // door in the app to a 25-step track, and the `len` panel would open on one with no
+            // button selected.
+            onSizeTo={(columns) => {
+              const s = sizingNow.current;
+              if (s === null || s.id !== row.id) return;
+              const to = snapLength(row, columns);
+              if (to === s.to) return;
+              sizingNow.current = { ...s, to };
+              setSizing(sizingNow.current);
+            }}
+            // ❗The anchor's own release, and the **only** thing that commits a length. The grid's
+            // shared `stop` deliberately does not — see it for the press that used to.
+            onSizeEnd={() => {
+              const size = sizingNow.current;
+              if (size === null) return;
+              // Cleared first: this release arrives more than once. See `sizingNow`.
+              sizingNow.current = null;
+              // ❗Nothing is asked. Growing loses nothing, and shrinking has had the steps it will
+              // destroy struck through on screen for the length of the gesture — which is the fact
+              // `wouldLose` has to *ask* about from a panel that covers them. See `growPlan`.
+              applySize(size.id, size.to);
+              setSizing(null);
+            }}
+            onSizeCancel={() => {
+              sizingNow.current = null;
+              setSizing(null);
+            }}
             at={at}
             count={props.loop.rows.length}
             onRefocus={(el) => {
@@ -632,6 +737,12 @@ function RowView({
   loop,
   row,
   base,
+  widest,
+  sizing,
+  onSizeStart,
+  onSizeTo,
+  onSizeEnd,
+  onSizeCancel,
   step,
   showText,
   painting,
@@ -658,6 +769,7 @@ function RowView({
   onToggleRoll,
   onOpen,
   onPaint,
+  onRepeat,
   onSub,
   onDegrees,
   onToggleDegree,
@@ -673,6 +785,17 @@ function RowView({
 }: GridProps & {
   row: Row;
   base: number;
+  /** The longest row in the loop, which is how far this one's ghosts reach. See `.ghosts`. */
+  widest: number;
+  /** The length this row's anchor is currently being dragged to, or `null` if it is not. */
+  sizing: number | null;
+  onSizeStart: () => void;
+  /** A column the drag has reached, 1-based. Snapped by the caller — see `snapLength`. */
+  onSizeTo: (columns: number) => void;
+  /** Commit whatever the drag is currently promising, and end it. */
+  onSizeEnd: () => void;
+  /** Abandon the promise without committing it — Escape, or focus leaving the anchor. */
+  onSizeCancel: () => void;
   painting: RefObject<Painting | null>;
   hover: RefObject<Hover | null>;
   rollDrag: RefObject<RollDrag | null>;
@@ -726,6 +849,36 @@ function RowView({
   // watching two rows drift against each other is most of why per-row length is worth having.
   // A row on `every 2 cycles` advances at half speed, which is what dividing by `slow` says.
   const head = headCell(row, step);
+  const len = row.cells.length;
+  /**
+   * Where step 1 starts and how wide a step is, measured at the press and read on every move — see
+   * the anchor's `onPointerDown`. A ref because nothing draws it and re-measuring per move is a
+   * forced layout on the scheduler's thread.
+   */
+  const rail = useRef<{ origin: number; pitch: number } | null>(null);
+  /** Every length this row's anchor may stop at, ascending, this row's own length first. */
+  const stops = lengthStops(row);
+  /** As long as this track can get. Equal to its length when it has nowhere to go — then no anchor. */
+  const most = stops.at(-1) ?? len;
+  /**
+   * ❗A row with exactly one stop has nowhere to go, and gets **no anchor** rather than one that can
+   * only be dragged back to where it started — a control that declines is worse than an absent one,
+   * because it is pressed twice before it is believed.
+   */
+  const canResize = stops.length > 1;
+  /** What the drag is currently promising, which is the row's own length when there is no drag. */
+  const to = sizing ?? len;
+  /**
+   * Columns past this row's own end that get a ghost — the region it has already looped into.
+   *
+   * ❗**As far as the loop is wide at rest, as far as the row could go while dragging.** The two are
+   * different questions: at rest a ghost past the widest row would widen the scroller to show
+   * nothing, and mid-drag a ghost that is not drawn is a length the anchor cannot reach, because the
+   * gesture is `pointerenter` on these boxes.
+   */
+  const ghosts = Math.max(0, Math.min(sizing === null ? widest : most, most) - len);
+  /** ❗**A tiled preview is only honest on a whole multiple** — off one the new space is rests. */
+  const tiling = to > len && to % len === 0;
   const nudge = shiftSteps(row, base);
   const timed = row.slow > 1 || row.shift !== 0;
   const quiet = silent.has(row.id);
@@ -741,7 +894,13 @@ function RowView({
         panel ? 'row--panel' : ''
       } ${quiet ? 'row--silent' : ''} ${shadowed ? 'row--shadowed' : ''} ${
         dragging ? 'row--dragging' : ''
-      } ${mark === null ? '' : `row--drop-${mark}`}`}
+      } ${sizing === null ? '' : 'row--sizing'} ${mark === null ? '' : `row--drop-${mark}`}`}
+      /* ❗**This row's own length, which is what makes the card stop where the cells stop.** The
+         grid's `--steps` is the longest row's and still sets the rules overlay and the deck's width;
+         a row that is shorter than that used to be drawn out to the full strip with nothing in the
+         tail but beat lines. See `.row`'s `--strip` for why this cannot be done by overriding
+         `--strip` here. */
+      style={{ '--steps': String(row.cells.length) } as CSSProperties}
     >
       {/**
        * ❗**Somebody else changed this track, and the remount is the whole mechanism.** `key` carries
@@ -845,6 +1004,16 @@ function RowView({
            * habit and by platform, and a modifier that does nothing is indistinguishable from a
            * broken button. The three are unclaimed here: the grid's own keys bail out on any
            * modifier, so nothing else can be listening.
+           *
+           * ❗**And right-click too, which is the same gesture said the other way.** Reported as
+           * two gestures assumed to be interchangeable and not being: a cell answered right-click
+           * and ignored ctrl-click, this button answered ctrl-click and ignored right-click, and
+           * they sit an inch apart. Both now answer both — `modifiers.test.ts` is the guard.
+           *
+           * ❗It is also the only spelling that works on a **Mac**, where ctrl-click is the system
+           * right-click: the browser dispatches `contextmenu` there and suppresses the `click`, so
+           * the ctrl-click above — advertised in this button's own tooltip — reaches nothing. The
+           * `preventDefault` is what stops the browser menu opening over the track.
            */}
           <button
             type="button"
@@ -854,10 +1023,14 @@ function RowView({
                 ? onSolo(row.id)
                 : onRow(row.id, { muted: !row.muted })
             }
+            onContextMenu={(e) => {
+              e.preventDefault();
+              onSolo(row.id);
+            }}
             title={
               solo
-                ? 'Soloed — only this track and any other soloed one is playing. Ctrl-click to hear everything again; the mutes you had set are still set.'
-                : `${row.muted ? 'Unmute' : 'Mute'} this track, for the whole song. Ctrl-click to solo it instead${shadowed ? ' — ctrl-click the soloed track to hear everything again' : ''}.`
+                ? 'Soloed — only this track and any other soloed one is playing. Ctrl-click or right-click to hear everything again; the mutes you had set are still set.'
+                : `${row.muted ? 'Unmute' : 'Mute'} this track, for the whole song. Ctrl-click or right-click to solo it instead${shadowed ? ' — ctrl-click the soloed track to hear everything again' : ''}.`
             }
           >
             {solo ? 'S' : row.muted ? 'M' : '●'}
@@ -988,7 +1161,11 @@ function RowView({
             title={`${row.cells.length} steps. Shorter than the grid and the track wraps early — two tracks of different lengths drift against each other. Click for the lengths, and for ×2 and ×3.`}
           >
             <span className="chip__k">len</span>
-            <span className="chip__v">{row.cells.length}</span>
+            {/* ❗**The readout the drag writes to is the one length already lives in.** A number
+                floating beside the anchor would be a second place to look for the same fact, and
+                the eye is on the row's head anyway — that is where every other number about this
+                track is. `--on` marks it as promised rather than true. */}
+            <span className={`chip__v ${sizing === null ? '' : 'chip__v--on'}`}>{to}</span>
           </button>
 
           {/* The spread button, as the number it was already about. `spread` ↔ `3/8` said either what
@@ -1054,6 +1231,18 @@ function RowView({
         {row.cells.map((c, i) => {
           const on = lit[i] ?? false;
           const custom = isCustom(c);
+          /**
+           * ❗**This step is outside what the drag is promising, so it is about to be destroyed** —
+           * asked for as *"trying to shorten should graphically warn what will be overwritten"*, and
+           * it is why the anchor may shrink at all without a dialog. `wouldLose`'s question exists
+           * because pressing `8` in a list of numbers says nothing about what is in steps 9 to 32; a
+           * drag has those steps on screen, under the pointer, for as long as it is held. So this is
+           * the same fact the panel asks about, delivered in the form this gesture can afford — and
+           * `losing` separates "this box goes" from "this box goes and had something in it", which
+           * is exactly `wouldLose`'s own `on || isCustom`.
+           */
+          const doomed = sizing !== null && i >= to;
+          const losing = doomed && (on || custom);
           const degs = cellDegrees(c);
           const deg = cellRoot(c);
           // A cell that a tie reaches over. It keeps its box so the columns stay aligned across
@@ -1073,7 +1262,7 @@ function RowView({
                 i % 4 === 0 ? 'cell--accent' : ''
               } ${custom ? 'cell--custom' : ''} ${covered ? 'cell--covered' : ''} ${
                 tied ? 'cell--tied' : ''
-              }`}
+              } ${doomed ? 'cell--doomed' : ''} ${losing ? 'cell--losing' : ''}`}
               // Where inside its own step the hit sits, drawn the same way the row's nudge is.
               style={{ '--in-step': String((c.nudge ?? 0) / NUDGE_DENOM) } as CSSProperties}
               aria-label={
@@ -1093,6 +1282,16 @@ function RowView({
               onPointerDown={(e) => {
                 if (e.button !== 0) return;
                 e.preventDefault();
+                // ❗**Ctrl-click is the other spelling of right-click, and it used to paint.**
+                // Reported as two gestures assumed to be the same and not being — see
+                // `modifiers.test.ts`. On macOS ctrl-click *is* the system right-click, so this
+                // branch is what a Mac already did through `onContextMenu` below and Windows did
+                // not; without it the two platforms disagreed about what the same fingers mean.
+                if (e.ctrlKey || e.metaKey) {
+                  painting.current = null;
+                  onOpen({ kind: 'cell', id: row.id, index: i, anchor: anchorAt(e) });
+                  return;
+                }
                 // The notes travel with the drag — see `Painting`. Taken from this cell even when it
                 // is dark, so a cleared note comes back at the pitch it had, and a chord repeats as
                 // a chord.
@@ -1157,6 +1356,170 @@ function RowView({
             </button>
           );
         })}
+        {canResize && (
+          /**
+           * ❗**The anchor at the track's end** — the same gesture the roll already has one level
+           * down, where a grab handle on a note's last step sets how long it is held. "Drag the
+           * right edge to say how long this thing is", applied to a track.
+           *
+           * ❗**It sits ON the last cell's right edge, not past it.** Anything in the flex line would
+           * widen the card, and `.row`'s whole point is that a track ends where its music ends. The
+           * roll's grip solves this the same way and for the same reason.
+           *
+           * ❗**Drawn always, never revealed on hover.** A handle you have to hover to discover is a
+           * handle nobody discovers — `roll__grip`'s own note, and this one is a track's length,
+           * which is a property worth advertising rather than hiding.
+           *
+           * ❗**It pulls one way.** Growing loses nothing, so it commits with no question; shrinking
+           * is unbounded off-screen loss and keeps its question in the `len` panel, where the
+           * numbers are visible and `wouldLose` can say what a press costs. Dragging back inside the
+           * row cancels the pull rather than cutting into it — see `lengthStops`.
+           */
+          <button
+            type="button"
+            className={`row__size ${sizing === null ? '' : 'row__size--on'}`}
+            aria-label={`This track is ${len} steps. Right arrow makes it ${stops[stops.indexOf(len) + 1] ?? len} steps.`}
+            title={
+              `${len} steps — drag right to lengthen this track. It stops at a whole repeat, where ` +
+              `the notes come with it, and at the lengths the len panel offers, where the new space ` +
+              `is empty. Nothing is lost either way, and ctrl+Z undoes it.`
+            }
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              e.preventDefault();
+              // A press here is not a paint, and leaving the paint armed would let the release
+              // toggle whatever cell it landed over.
+              painting.current = null;
+              /**
+               * ❗**Captured, and the first build without this committed at column 14.** The runway
+               * runs to 64 steps, which is far wider than the grid's visible box — so a drag heading
+               * right crosses out of `.grid`, whose `onPointerLeave` calls `stop`, and the gesture
+               * ended itself in the middle and committed whatever it had reached. Capture routes
+               * every later move here regardless of what the pointer is over, and it also suppresses
+               * the boundary events that were firing that leave.
+               *
+               * ❗**Measured once, here, and never again.** `pointermove` runs per input event on the
+               * thread the scheduler wakes on, so a `getBoundingClientRect` inside it would put a
+               * forced layout in that budget — the same rule `reorder.ts` follows for the row boxes.
+               * The pitch comes from two cells rather than from the strip's width because the gap is
+               * a token: reading it back out of the geometry is one fewer number to keep in step.
+               */
+              const cells = e.currentTarget.parentElement;
+              const boxes = cells?.querySelectorAll('.cell');
+              const first = boxes?.[0]?.getBoundingClientRect();
+              if (first === undefined) return;
+              const second = boxes?.[1]?.getBoundingClientRect();
+              rail.current = {
+                origin: first.left,
+                pitch: second === undefined ? first.width : second.left - first.left,
+              };
+              e.currentTarget.setPointerCapture(e.pointerId);
+              onSizeStart();
+            }}
+            onPointerMove={(e) => {
+              const r = rail.current;
+              if (r === null || sizing === null || r.pitch <= 0) return;
+              // 1-based: a pointer anywhere inside the first cell means "one step long".
+              onSizeTo(Math.floor((e.clientX - r.origin) / r.pitch) + 1);
+            }}
+            onPointerUp={onSizeEnd}
+            // A capture lost to anything else — a browser gesture, the element unmounting — must not
+            // leave the row drawing a length it never commits.
+            onLostPointerCapture={onSizeEnd}
+            /**
+             * ❗**The keyboard is the drag, not a shortcut past it.** An arrow that committed on the
+             * press would be the one route to this edit that shows nothing first — and now that the
+             * anchor shrinks, "shows nothing first" is how a keystroke destroys twenty-eight steps.
+             * So the arrows move the *promise*, the grid draws it exactly as it draws a drag, and
+             * Enter is the release. Escape is letting go of the mouse button over the start.
+             */
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                if (sizing === null) return;
+                e.preventDefault();
+                onSizeEnd();
+                return;
+              }
+              if (e.key === 'Escape') {
+                if (sizing === null) return;
+                e.preventDefault();
+                onSizeCancel();
+                return;
+              }
+              const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+              if (step === 0) return;
+              const next = stops[stops.indexOf(to) + step];
+              if (next === undefined) return;
+              e.preventDefault();
+              if (sizing === null) onSizeStart();
+              onSizeTo(next);
+            }}
+            // Focus leaving mid-promise abandons it. Committing would be the same silent edit the
+            // arrows were just stopped from making.
+            onBlur={() => {
+              if (sizing !== null) onSizeCancel();
+            }}
+          />
+        )}
+        {ghosts > 0 && (
+          /**
+           * ❗**Where the track has already come round, drawn but not operable.**
+           *
+           * A row shorter than the loop is a *polymeter*, not a short recording: 16 steps against a
+           * 32-step grid plays twice, and the second pass is sounding out there. `.row` stopped
+           * drawing that region because drawing it as cells read as "cells that failed to load"
+           * (`.row`'s `--strip`) — right about the resting state, and it left the gesture with
+           * nowhere to land. Asked as *"what does it mean if a user clicks in a dead cell area?"*,
+           * and the answer is: they want the track to be that long.
+           *
+           * ❗**These were buttons for one day, and that was the wrong answer.** Reported as *"REALLY
+           * easy to click by mistake and hard to fix"*, which is exactly right and is not a case for
+           * a confirmation: this is apparent empty space, so a press here carries no intent to
+           * confirm, and doubling a track from a stray click costs two undos to find and reverse.
+           * **A dialog mitigates an accident; not being a control prevents it.** So there is no
+           * `onClick` here at all — the anchor above is the deliberate gesture, and these boxes are
+           * what it draws. They keep pointer events only because `pointerenter` on them is how the
+           * drag reads where it has got to, the same way `resize` and `move` do.
+           *
+           * ❗**They are the answer to "do we copy the notes?", shown instead of asked.** On a whole
+           * multiple they carry the notes the repeat will put there; off one they are empty, because
+           * a partial tile is a different musical claim from a repeat and guessing it is worse than
+           * leaving the space free. See `growPlan`.
+           *
+           * ❗**Out of flow, like `.row__flash`**, and for the same reason: `.row` is
+           * `min-width: max-content` over `grid-template-columns: var(--head-w) var(--strip)`, so a
+           * ghost in the flex line would put back the empty box that "a track ends where its music
+           * ends" removed.
+           */
+          <div className="ghosts" style={{ '--ghosts': String(ghosts) } as CSSProperties}>
+            {Array.from({ length: ghosts }, (_, k) => {
+              const i = len + k;
+              // Inside what the drag is promising — these boxes become real on release.
+              const taken = i < to;
+              // The cell this column would hold, which exists only when the growth is a repeat.
+              const from = tiling && taken ? row.cells[i % len] : undefined;
+              const carries = from !== undefined && (lit[i % len] ?? false);
+              return (
+                <div
+                  key={i}
+                  className={`ghost ${taken ? 'ghost--in' : ''} ${carries ? 'ghost--on' : ''}`}
+                  aria-hidden="true"
+                >
+                  {carries &&
+                    (row.pitched ? (
+                      <span className="cell__deg">{cellRoot(row.cells[i % len]!)}</span>
+                    ) : (
+                      <span className="cell__hits">
+                        {Array.from({ length: Math.min(4, row.cells[i % len]!.sub) }, (_, j) => (
+                          <i key={j} />
+                        ))}
+                      </span>
+                    ))}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* ❗**Nothing follows the cells.** A `clr` and an `×` used to sit in a third column here, and

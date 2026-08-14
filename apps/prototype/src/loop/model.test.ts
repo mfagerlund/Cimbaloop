@@ -107,9 +107,13 @@ import {
   setSub,
   setVoice,
   shiftSteps,
+  growPlan,
+  lengthStops,
+  snapLength,
   starterLoop,
   updateRow,
   loopVoices,
+  wouldLose,
 } from '@cimbaloop/sequencer-model/model';
 import { variantCount } from '@cimbaloop/sequencer-model/samples';
 import { PRESETS } from './presets.ts';
@@ -720,6 +724,210 @@ describe('editing', () => {
     expect(setLength(five, 'r1', 8).rows[0]!.cells.map((c) => c.on)).toEqual([
       true, false, true, false, true, false, false, false,
     ]);
+  });
+
+  /**
+   * What the length panel asks about, and — more to the point — what it stays quiet about.
+   *
+   * ❗**The quiet cases are the load-bearing ones.** A confirmation that fires whenever you press a
+   * smaller number is a confirmation that means "you pressed a smaller number", and it is dismissed
+   * on reflex within a day; the whole value of asking is that it only happens when something is
+   * actually about to go. So every `toBe(0)` below is a test of the feature, not of an edge.
+   */
+  describe('what shrinking a row would cost', () => {
+    const eight = soloRow({ cells: [1, 0, 1, 0, 1, 0, 1, 0].map((n) => ({ on: !!n, sub: 1 })) }).rows[0]!;
+
+    test('the hits past the new end are counted', () => {
+      // Lit at 0, 2, 4, 6. Cutting to 4 drops 4 and 6.
+      expect(wouldLose(eight, 4)).toBe(2);
+      expect(wouldLose(eight, 1)).toBe(3);
+    });
+
+    test('a tail of rests costs nothing, and is the case that must not ask', () => {
+      const front = soloRow({
+        cells: [1, 1, 1, 1, 0, 0, 0, 0].map((n) => ({ on: !!n, sub: 1 })),
+      }).rows[0]!;
+      expect(wouldLose(front, 4)).toBe(0);
+    });
+
+    test('growing never costs anything', () => {
+      expect(wouldLose(eight, 8)).toBe(0);
+      expect(wouldLose(eight, 16)).toBe(0);
+    });
+
+    test('a dark step carrying an override is work too', () => {
+      // ❗The grid draws this one with a corner mark for exactly this reason — `isCustom`. Counting
+      // only the lit cells would let a row of hand-tuned rests go without a word.
+      const tuned = setCell(soloRow({}, 8), 'r1', 7, { gain: 0.2 }).rows[0]!;
+      expect(tuned.cells[7]!.on, 'the fixture lit the cell, so this proves nothing').toBe(false);
+      expect(wouldLose(tuned, 4)).toBe(1);
+    });
+
+    test('the count describes the edit that will happen, not the number that was asked for', () => {
+      // `setLength` clamps 0 to 1, so a row of four hits loses three, not four. A count taken from
+      // the raw argument would have promised one number and performed another.
+      const four = soloRow({ cells: [1, 1, 1, 1].map((n) => ({ on: !!n, sub: 1 })) }).rows[0]!;
+      expect(wouldLose(four, 0)).toBe(3);
+      expect(wouldLose(four, -5)).toBe(3);
+      expect(wouldLose(four, 2.7)).toBe(2);
+      // The guard `setLength` has, in the shape that got past a comparison-only version of it.
+      expect(wouldLose(four, Number.NaN)).toBe(0);
+    });
+
+    test('and it agrees with what setLength actually drops', () => {
+      // ❗The two functions are separate and could drift; this is the only thing tying the sentence
+      // the panel prints to the edit it is printed about.
+      for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 12]) {
+        const after = setLength({ ...starterLoop(), rows: [eight] }, eight.id, n).rows[0]!;
+        const lit = (r: typeof eight): number => r.cells.filter((c) => c.on || isCustom(c)).length;
+        expect(lit(eight) - lit(after), `going to ${n} steps`).toBe(wouldLose(eight, n));
+      }
+    });
+  });
+
+  /**
+   * **The anchor at a track's end** — `Grid.tsx`'s `.row__size`, and the arithmetic behind it.
+   *
+   * Asked as *"what does it mean if a user clicks in a dead cell area?"*, then built as clickable
+   * ghosts, then reported as *"REALLY easy to click by mistake and hard to fix"*. What survived is a
+   * drag: the region past a short row is where the row has come round and is still sounding, and a
+   * deliberate pull on its end is how you say "make the track that long".
+   */
+  describe('the lengths a track can be dragged to', () => {
+    const four = soloRow({}, 4).rows[0]!;
+    const sixteen = soloRow({}, 16).rows[0]!;
+
+    test('the stops are the picker lengths plus this row own multiples, ascending', () => {
+      // Every picker length, and then the multiples of 16 add 48 and 64 past the picker's ceiling.
+      expect(lengthStops(sixteen)).toEqual([...LENGTHS, 48, 64]);
+      // ❗**Both directions.** The anchor was floored at the row's own length in the first build, on
+      // the argument that shrinking owes the question `wouldLose` asks. What that missed is why the
+      // *panel* owes it: pressing 8 in a list of numbers says nothing about what is in steps 9 to
+      // 32, and a drag has those steps on screen the whole time. So the drag shows the loss and the
+      // panel asks about it.
+      expect(lengthStops(sixteen).filter((n) => n < 16).length).toBeGreaterThan(0);
+      // The row's own length is always a stop, which is what lets a drag return to exactly where it
+      // started rather than to the nearest thing near it.
+      expect(lengthStops(sixteen)).toContain(16);
+      expect(lengthStops(four)).toContain(4);
+    });
+
+    test('and never a length no other gesture in the app can reach', () => {
+      // ❗The one that matters. 13, 15, 17-19, 21-23 and 25-31 are in no picker and on no tiling, so
+      // a free anchor would be the only door to them — and the `len` panel would then open on a
+      // 25-step row with no button selected.
+      for (const row of [four, sixteen, soloRow({}, 8).rows[0]!, soloRow({}, 12).rows[0]!]) {
+        for (const n of lengthStops(row)) {
+          const reachable = LENGTHS.includes(n) || n % row.cells.length === 0;
+          expect(reachable, `${row.cells.length} steps can stop at ${n}`).toBe(true);
+          expect(n).toBeLessThanOrEqual(MAX_LENGTH);
+        }
+      }
+    });
+
+    test('a row with no cells gets no stops, and so gets no anchor', () => {
+      // The grid draws the anchor on `stops.length > 1`, so this is the case that switches it off.
+      expect(lengthStops({ ...four, cells: [] })).toEqual([]);
+      // ❗And the case that used to: a 40-step row cannot grow, because LENGTHS stops at 32 and x2
+      // is 80. It still has somewhere to go now that the anchor comes down as well.
+      const forty = soloRow({}, 40).rows[0]!;
+      expect(lengthStops(forty).filter((n) => n > 40)).toEqual([]);
+      expect(lengthStops(forty).length).toBeGreaterThan(1);
+      // 32 is the other edge of the same fact — x2 is exactly MAX_LENGTH, so it can still double.
+      expect(lengthStops(soloRow({}, 32).rows[0]!).filter((n) => n > 32)).toEqual([64]);
+    });
+
+    test('a drag snaps to the nearest stop, and a tie goes to the repeat', () => {
+      expect(snapLength(sixteen, 16)).toBe(16);
+      expect(snapLength(sixteen, 17)).toBe(16);
+      expect(snapLength(sixteen, 30)).toBe(32);
+      expect(snapLength(sixteen, 25)).toBe(24);
+      // Past either end it stays on the last stop rather than running off.
+      expect(snapLength(sixteen, 200)).toBe(64);
+      expect(snapLength(sixteen, 1)).toBe(2);
+      expect(snapLength(sixteen, -5)).toBe(2);
+      // ❗Dragging back to where it started lands *exactly* there, never one stop either side —
+      // `lengthStops` always contains the row's own length, so undoing a pull is always reachable.
+      expect(snapLength(sixteen, 16)).toBe(16);
+      expect(snapLength(four, 4)).toBe(4);
+      // ❗The tie needs a picker length competing with a multiple, which rules out 8: every stop
+      // above 16 there is a multiple of 8 as well. From 12, 32 is a picker length and 36 is 12 × 3,
+      // and 34 is two from each — so the repeat wins, because it is the one with an answer for what
+      // fills the new space.
+      const twelve = soloRow({}, 12).rows[0]!;
+      expect(lengthStops(twelve)).toContain(32);
+      expect(lengthStops(twelve)).toContain(36);
+      expect(32 % 12, 'the picker length in this tie must not also be a multiple').not.toBe(0);
+      expect(snapLength(twelve, 34)).toBe(36);
+    });
+
+    test('a whole multiple repeats and everything else fills with rests', () => {
+      expect(growPlan(sixteen, 32)).toEqual({ kind: 'repeat', times: 2 });
+      expect(growPlan(sixteen, 48)).toEqual({ kind: 'repeat', times: 3 });
+      // ❗16 to 24 is not a whole number of 16s. The candidates are "the first 8 again" or silence,
+      // and a partial tile is a different musical claim from a repeat — so it is not guessed.
+      expect(growPlan(sixteen, 24)).toEqual({ kind: 'length', length: 24 });
+      expect(growPlan(sixteen, 20)).toEqual({ kind: 'length', length: 20 });
+      // Not a growth at all.
+      expect(growPlan(sixteen, 16)).toEqual({ kind: 'length', length: 16 });
+      expect(growPlan(sixteen, 8)).toEqual({ kind: 'length', length: 8 });
+    });
+
+    /**
+     * ❗**Every stop the anchor offers is one the model will perform**, which is the property that
+     * nothing else in this repo would notice breaking: no test renders the grid, so a stop the
+     * commit silently declines would look exactly like a drag that did nothing.
+     */
+    test('every stop commits to the length it promised', () => {
+      for (const len of [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 40, 64]) {
+        const row = soloRow({}, len).rows[0]!;
+        for (const n of lengthStops(row)) {
+          const plan = growPlan(row, n);
+          const loop = { ...starterLoop(), rows: [row] };
+          const after =
+            plan.kind === 'repeat'
+              ? repeatRow(loop, row.id, plan.times).rows[0]!
+              : setLength(loop, row.id, plan.length).rows[0]!;
+          expect(after.cells.length, `${len} steps to ${n}`).toBe(n);
+        }
+      }
+    });
+
+    /**
+     * ❗**The drag shows what the panel asks**, and this is the tie between the two. The grid marks a
+     * step `cell--doomed` when it sits past the promised length and `cell--losing` when it also had
+     * something on it — the second test being `on || isCustom`, which is `wouldLose`'s own. So the
+     * number the panel prints and the boxes the drag strikes through are the same set, counted once.
+     */
+    test('what a shrinking drag marks is what the panel would have counted', () => {
+      const busy = setCell(
+        soloRow({ cells: [1, 0, 1, 0, 1, 0, 1, 0].map((n) => ({ on: !!n, sub: 1 })) }),
+        'r1',
+        5,
+        { gain: 0.2 },
+      ).rows[0]!;
+      for (const to of lengthStops(busy).filter((n) => n < busy.cells.length)) {
+        const marked = busy.cells.filter((c, i) => i >= to && (c.on || isCustom(c))).length;
+        expect(marked, `dragging down to ${to}`).toBe(wouldLose(busy, to));
+      }
+      // And the case that must pass in silence: a tail of rests marks nothing.
+      const front = soloRow({ cells: [1, 1, 1, 1, 0, 0, 0, 0].map((n) => ({ on: !!n, sub: 1 })) })
+        .rows[0]!;
+      expect(front.cells.filter((c, i) => i >= 4 && (c.on || isCustom(c))).length).toBe(0);
+      expect(wouldLose(front, 4)).toBe(0);
+    });
+
+    test('a repeat leaves what you are already hearing bit-identical, and padding does not', () => {
+      // ❗This is why the plan is chosen from the number instead of asked on release: the two
+      // answers sound different, and on a multiple the honest one is free.
+      const beat = soloRow({ cells: [1, 0, 1, 1].map((n) => ({ on: !!n, sub: 1 })) }).rows[0]!;
+      const loop = { ...starterLoop(), rows: [beat] };
+      const doubled = repeatRow(loop, beat.id, 2).rows[0]!;
+      expect(doubled.cells.slice(0, 4).map((c) => c.on)).toEqual(beat.cells.map((c) => c.on));
+      expect(doubled.cells.slice(4).some((c) => c.on)).toBe(true);
+      const padded = setLength(loop, beat.id, 8).rows[0]!;
+      expect(padded.cells.slice(4).some((c) => c.on)).toBe(false);
+    });
   });
 
   test('rows can be added and removed without colliding ids', () => {

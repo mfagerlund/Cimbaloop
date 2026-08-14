@@ -8,7 +8,7 @@
  * carries overrides and inherits everything it does not set, which is why `Cell`'s control fields
  * are optional rather than defaulted.
  */
-import type { JSX } from 'react';
+import { type JSX, useState } from 'react';
 import { ChordHelp, FilterHelp, SpreadHelp } from './Help.tsx';
 import { Info } from './Info.tsx';
 import { type Anchor, Field, OfTrack, PanelAction, Popover } from './Popover.tsx';
@@ -57,6 +57,7 @@ import {
   isSweep,
   lengthOptions,
   shapeAt,
+  wouldLose,
   type Row,
   SPANS,
   SPEEDS,
@@ -1181,9 +1182,13 @@ export function RowMenu({
             </option>
           ))}
         </select>
-        <span className="readout">
-          {row.shift === 0 ? '—' : `${row.shift > 0 ? '+' : '−'}${Math.abs(row.shift).toFixed(4)}`}
-        </span>
+        {/* ❗**There was a `+0.0833` readout here, and it was the same fact in a unit nothing else in
+            this panel uses.** `offered` above is built to always contain the current nudge and
+            `fraction` falls back to a 2-decimal step figure, so this select can never be blank and
+            never rounds silently — the state is always written in *steps*, which is what the control
+            chooses in. The readout wrote it again in cycles, and being the last field here whose
+            control was two boxes, it was also the last one that wrapped: a select cannot give up
+            width the way a slider can, because in a select the words are the value. */}
       </Field>
 
       <Field label="rev" hint="Play the cycle backwards.">
@@ -1256,6 +1261,22 @@ export function RowMenu({
       </Field>
       </div>
 
+      {/* ❗**Both filters in one column, because the third column held one control.**
+          These two filters have a `shape`, a `range` and a `rate` each, spelled identically, and the
+          low-pass additionally owns `resonance`, `envelope` and `attack` — so a single flat list
+          reads `lpf … resonance envelope attack hpf …` and puts the low-pass's three *between* the
+          two filters, where they look like they might belong to either. That was the report, and a
+          column boundary was the first answer to it.
+
+          ❗It was the wrong-sized answer. A column is a promise that what is in it is a peer of what
+          is beside it, and the high-pass has **one** control against the low-pass's four and the
+          voice's six — so the panel drew three columns of which the last was 85% empty air, and the
+          reader's question moved from "whose resonance is this" to "what is missing from that
+          column". What the original report needed was a **boundary**, and `.pop__group` is already
+          that: the word `high-pass` sits between the two lists and says the same thing a column
+          boundary said, in the one form that also survives the stack. `.pop__cols` is `auto-fit`, so
+          this is precisely the reading a narrow window has always produced — it is now the only one,
+          which means it is also the only one that has to be right. */}
       <div className="pop__col">
         <FilterField
           lpf={row.lpf}
@@ -1265,18 +1286,6 @@ export function RowMenu({
           onFilter={(lpf) => onRow({ lpf })}
           onRow={onRow}
         />
-      </div>
-
-      {/* ❗**Its own column, because a control's owner is read off what it sits under.** These two
-          filters have a `shape`, a `range` and a `rate` each, spelled identically, and the low-pass
-          additionally owns `resonance`, `envelope` and `attack`. In one column that reads
-          `lpf … resonance envelope attack hpf … ` — so the three that belong to the low-pass appear
-          *between* the two filters and look like they might belong to either, which is exactly how
-          it was reported. A column boundary is the cheapest thing that says which filter a `shape`
-          is the shape of, and it costs no label text.
-          `.pop__cols` is `auto-fit`, so on a narrow window this stacks back into the reading it had
-          — worse than three columns, no worse than before, and never overlapping. */}
-      <div className="pop__col">
         <HighPassField hpf={row.hpf} onFilter={(hpf) => onRow({ hpf })} />
       </div>
       </div>
@@ -1552,6 +1561,17 @@ export function LengthMenu({
   onRepeat: (times: number) => void;
 }): JSX.Element {
   const steps = row.cells.length;
+  /**
+   * The length that has been pressed and not yet agreed to — `null` almost always.
+   *
+   * ❗**Panel state, not document state.** Which number you are hesitating over is a property of
+   * this session's attention, exactly as the roll's expanded/collapsed is, and putting it in `Loop`
+   * would put it on the wire and in everybody else's editor. It also dies with the panel, which is
+   * the behaviour you want: closing the popover is a way of saying no.
+   */
+  const [asking, setAsking] = useState<number | null>(null);
+  /** What agreeing would cost, recomputed rather than stored — the row can change under an open panel. */
+  const lost = asking === null ? 0 : wouldLose(row, asking);
 
   return (
     <Popover
@@ -1567,15 +1587,22 @@ export function LengthMenu({
     >
       <Field
         label="steps"
-        hint="How many steps this track has. Growing it pads the new steps with rests; shrinking drops the ones off the end."
+        hint="How many steps this track has. Growing it pads the new steps with rests; shrinking drops the ones off the end, and asks first if any of them have anything on them."
       >
         <span className="hits hits--wrap">
           {lengthOptions(steps).map((n) => (
             <button
               key={n}
               type="button"
-              className={`hits__b ${n === steps ? 'hits__b--sel' : ''}`}
-              onClick={() => onLength(n)}
+              className={`hits__b ${n === steps ? 'hits__b--sel' : ''} ${n === asking ? 'hits__b--ask' : ''}`}
+              /**
+               * ❗**The question is asked from `wouldLose`, not from `n < steps`.** Shrinking a row
+               * whose tail is rests costs nothing, and stopping to ask about it would make the
+               * question mean "you pressed a smaller number" instead of "this destroys work" — at
+               * which point it is dismissed on reflex and the one press that mattered goes with it.
+               * Growing never asks because growing never drops anything.
+               */
+              onClick={() => (wouldLose(row, n) > 0 ? setAsking(n) : (setAsking(null), onLength(n)))}
               title={
                 n === base
                   ? `${n} steps — in step with the grid`
@@ -1587,6 +1614,36 @@ export function LengthMenu({
           ))}
         </span>
       </Field>
+
+      {/* ❗**Under the numbers rather than in place of them**, and not a `window.confirm`. Two
+          reasons, and only the second is about looks: a native dialog blocks the main thread, and
+          the thread it blocks is the one the scheduler wakes on, so agreeing to a shrink would drop
+          ticks and stop the music (`Library.tsx` argues the same for delete). And leaving the
+          numbers on screen means the answer to "no" is not only the `keep` button — pressing a
+          different number is also an answer, and the one you pressed is still marked while you
+          decide. */}
+      {asking !== null && (
+        <p className="pop__ask">
+          <span>
+            {asking} steps drops {lost} step{lost === 1 ? '' : 's'} that {lost === 1 ? 'has' : 'have'}{' '}
+            something on {lost === 1 ? 'it' : 'them'}. ctrl+Z takes it back.
+          </span>
+          <button
+            type="button"
+            className="hits__b hits__b--bad"
+            onClick={() => {
+              const n = asking;
+              setAsking(null);
+              onLength(n);
+            }}
+          >
+            shorten
+          </button>
+          <button type="button" className="hits__b" onClick={() => setAsking(null)}>
+            keep {steps}
+          </button>
+        </p>
+      )}
 
       <Field
         label="repeat"

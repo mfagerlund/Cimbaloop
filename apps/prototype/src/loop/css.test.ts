@@ -876,7 +876,9 @@ describe('a full-bleed page beats the width it overrides', () => {
  * because the token nearest to hand was a shade off. Once one lands the ladder is decorative again.
  */
 describe('every type size is on the ladder', () => {
-  const RUNGS = ['--t-2xs', '--t-xs', '--t-sm', '--t-md', '--t-lg', '--t-xl', '--t-2xl'];
+  // `--t-2xl` was the top rung and is gone: its one user was `.modal__brand`, the second wordmark
+  // About and How drew under the header's own. A rung nothing is set in is not a rung.
+  const RUNGS = ['--t-2xs', '--t-xs', '--t-sm', '--t-md', '--t-lg', '--t-xl'];
 
   /**
    * ❗Sizes as *used*, not as declared: the `font:` shorthand carries one and `font-size` carries
@@ -920,5 +922,45 @@ describe('every type size is on the ladder', () => {
     for (let i = 1; i < px.length; i++) {
       expect(px[i]! / px[i - 1]!, `${RUNGS[i]} is not a visible step above ${RUNGS[i - 1]}`).toBeGreaterThan(1.1);
     }
+  });
+});
+
+/**
+ * A row's step column is the row's own length, and the mechanism is easy to delete by accident.
+ *
+ * ❗**A custom property inherits its *computed* value.** `--strip` is declared on `.grid` as
+ * `calc(var(--steps) * …)`, so the `var(--steps)` inside it resolves **there**, once, against the
+ * longest row — and a descendant setting `--steps` inherits the number `.grid` already arrived at.
+ * `Grid.tsx` writes `--steps` per row precisely so a short track stops where its cells stop, and
+ * that only works because `.row` **re-declares** `--strip` from its own `--steps`.
+ *
+ * Delete that one declaration and nothing breaks loudly: the inline style is still written, the
+ * property is still inherited, every test still passes, and the grid quietly goes back to drawing
+ * eight-step tracks across thirty-two columns of beat rules — which is the defect this replaced,
+ * reported as *"grid cells where the track has looped, they look like they're empty, when they in
+ * fact don't exist"*.
+ */
+describe('a row draws its own length', () => {
+  const block = (sel: string): string => {
+    const i = BODY.indexOf(`\n${sel} {`);
+    expect(i, `no \`${sel}\` rule in loop.css at all — this guard is scanning nothing`).toBeGreaterThan(-1);
+    return BODY.slice(i, BODY.indexOf('\n}', i));
+  };
+
+  test('`.grid` declares the full strip, and `.row` re-derives its own', () => {
+    // The control first: both halves have to be present for the assertion below to mean anything.
+    expect(block('.grid'), '`.grid` no longer declares `--strip`').toContain('--strip:');
+    expect(
+      block('.row'),
+      '`.row` does not re-declare `--strip`, so the per-row `--steps` written by `Grid.tsx` is inherited-over and does nothing',
+    ).toContain('--strip: calc(var(--steps)');
+  });
+
+  test('the row that writes `--steps` is the row that redraws itself', () => {
+    const tsx = readFileSync(fileURLToPath(new URL('./Grid.tsx', import.meta.url)), 'utf8');
+    expect(
+      tsx,
+      '`Grid.tsx` no longer sets `--steps` per row — the CSS above is then deriving every row from the grid’s value',
+    ).toContain("'--steps': String(row.cells.length)");
   });
 });

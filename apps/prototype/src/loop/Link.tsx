@@ -36,6 +36,15 @@ export interface LinkProps {
   title?: string;
   'aria-label'?: string;
   /**
+   * `page` when this link points at the page you are already on.
+   *
+   * ❗**The visual mark is not enough on its own and neither is this** — they are the same statement
+   * to two audiences. A screen reader announces "current page" from the attribute and cannot see the
+   * pill; a sighted person reads the pill and never hears the attribute. `.top__link--here` is
+   * always set with it for that reason.
+   */
+  'aria-current'?: 'page';
+  /**
    * Anything the click should do *besides* navigate. Runs only for the intercepted plain click — a
    * ctrl-click is opening a second tab, and doing local work for it would apply the side effect
    * here while the actual navigation happened somewhere else.
@@ -67,6 +76,7 @@ export function Link({
       className={className}
       title={title}
       aria-label={rest['aria-label']}
+      aria-current={rest['aria-current']}
       onClick={onClick}
     >
       {children}

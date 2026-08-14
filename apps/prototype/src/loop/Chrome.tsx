@@ -61,6 +61,28 @@ export interface PageProps {
    */
   error: string | null;
   onDismiss: () => void;
+  /**
+   * Which nav entry is the page being drawn — and for the editor, *which song*, since the entry is a
+   * link and there is no address for "the editor with nothing open".
+   *
+   * ❗**Reported as "there's no indication what page you're on when you're on about or how it
+   * works".** Those routes drew the nav exactly as every other route draws it — three identical
+   * links, none marked — so the only thing saying which of the two you had opened was the title, and
+   * the word you had just pressed looked untouched.
+   *
+   * ❗**Then marking two of them made the other two worse, which is the follow-up: *"once we have
+   * that, we should have one for the loop editor, otherwise that becomes confusing too"*.** A nav
+   * where some pages light up and some never do does not read as "this one is not listed", it reads
+   * as *nowhere* — a mark is only information once its absence is also information. So the nav stops
+   * being a list of site pages and becomes the list of places: songs, the editor, about, how it
+   * works. `/privacy` stays unmarkable on purpose, because it opens in another tab and "current"
+   * there would be a claim about a different document.
+   *
+   * ❗**`loop editor` is present only when a song is**, rather than being drawn disabled. There is no
+   * such address otherwise (`route.ts`: no "the editor with nothing open"), and a dead entry in a nav
+   * whose whole job is now saying where you are would be the one lie in it.
+   */
+  here?: 'songs' | 'about' | 'how' | { song: Route } | undefined;
   /** Extra classes on `.shell` — `shell--zen` and `shell--held`, both the editor's. */
   className?: string | undefined;
   children: ReactNode;
@@ -72,9 +94,21 @@ export function Page({
   chrome,
   error,
   onDismiss,
+  here,
   className,
   children,
 }: PageProps): JSX.Element {
+  /**
+   * The mark, in one expression, so a fourth entry cannot be added with it left off.
+   *
+   * ❗Both halves together: `--here` is what a sighted person reads and `aria-current` is what a
+   * screen reader announces, and neither substitutes for the other. Splitting them across two call
+   * sites is how one of them ends up on three entries and the other on two.
+   */
+  const nav = (at: 'songs' | 'about' | 'how'): { className: string; 'aria-current'?: 'page' } =>
+    here === at ? { className: 'top__link top__link--here', 'aria-current': 'page' } : { className: 'top__link' };
+  /** The song the `loop editor` entry points at, or `null` when there is nothing open to point at. */
+  const song = typeof here === 'object' ? here.song : null;
   return (
     <div className={`shell ${className ?? ''}`}>
       {/**
@@ -117,11 +151,24 @@ export function Page({
             tears down the scheduler, the session and the room. Two of the three are now gone and the
             third is a `target="_blank"` below. */}
 
-        <nav className="top__nav" aria-label="about this site">
-          <Link to={ABOUT} overlay className="top__link">
+        {/* ❗The label was "about this site", which was true of three links about the site and is not
+            true of a nav that now lists where you can be. */}
+        <nav className="top__nav" aria-label="the places in this app">
+          <Link to={HOME} overlay {...nav('songs')}>
+            songs
+          </Link>
+          {/* ❗`replace`, not `push`: this entry is only ever drawn on the page it points at, so a
+              push would stack a second identical history entry and make Back appear to do nothing —
+              the same defect `overlay` exists to prevent one link along. */}
+          {song !== null && (
+            <Link to={song} how="replace" className="top__link top__link--here" aria-current="page">
+              loop editor
+            </Link>
+          )}
+          <Link to={ABOUT} overlay {...nav('about')}>
             about
           </Link>
-          <Link to={HOW} overlay className="top__link">
+          <Link to={HOW} overlay {...nav('how')}>
             how it works
           </Link>
           {/* ❗**A new tab, because this one may be making noise.** `about` and `how it works` are

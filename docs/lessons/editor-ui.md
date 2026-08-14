@@ -488,3 +488,278 @@ were silent — read the whole file before working in the area it covers.
   Combined with rows that had no resting border at all, a shelf holding one song was a line of text
   adrift in a dark page. The fix is two statements the stylesheet had never made: a song is an object
   (it gets a background, a border and a radius) and the object is what responds to the pointer.
+
+- **❗A flexible spacer between two groups makes the relationship between them a property of the
+  monitor.** Symptom: the transport bar's ▶/tempo cluster sat at the far left of the screen and
+  `undo`/`+ track`/`zen` at the far right, with nothing in between — measured, **537px of nothing**
+  on a 1440px window, and it would have been 1650 on a 2560 one. The cause is one line,
+  `<span className="spacer" />` with `flex: 1`, which is the standard way to push a group to the
+  right and is right only when the container's width means something. Here it did not: the bar was
+  stretched to the window while its contents wanted 823px, so the two ends of the toolbar were a
+  screen apart and neither aligned with anything. Two separate fixes, and both were needed — the
+  bar stopped being window-width (`.deck`), and the spacer became a 1px rule (`.transport__seam`),
+  because what is actually between those groups is a **boundary**, not a gap: left of it things
+  play and report, right of it things edit and show. Generalises: `flex: 1` on an empty element is
+  a claim that the distance is the point. If the distance is not the point, say what is.
+
+- **❗An `overflow: auto` box still widens a `fit-content` ancestor — the scrollbar buys you
+  nothing.** Found while making the editor one column as wide as its widest block. The arrangement
+  strip is a horizontal scroller by design (`overflow-x: auto`, one fixed `--bar-w` per bar), so it
+  looked incapable of affecting anyone's width — but max-content contribution is computed from the
+  *content*, scrollbars notwithstanding, and a 40-bar song would therefore have opened the whole
+  editor to the full window: every other block stretched to a width nothing on screen had asked for,
+  for a song that is long rather than wide. `contain: inline-size` is the tool — the element's
+  intrinsic width becomes zero to its parent while its children lay out and scroll unchanged.
+  **Controlled by planting forty bars**: contained, the column held at 837px; with `contain: none`
+  the same forty bars took it to 1360. Note the asymmetry, which is the design and not an oversight:
+  `.grid` is also a scroller and is deliberately *not* contained, because the instrument should set
+  the column and the timeline should not.
+
+- **❗Drawing a container to the widest sibling's size is a claim about what is inside it.** Symptom,
+  reported by the owner: *"the expanded grid shows grid cells where the track has looped — they look
+  like they're empty, when they in fact don't exist. The empty note cells that separate them from
+  actual note cells are very faint."* Every row's step column was `--strip`, derived from `--steps`,
+  which is the **longest** row's length — so an 8-step track in a loop whose longest track was 32
+  was drawn as a card spanning all 32 columns, with cells in the first eight and the beat-rule
+  overlay carrying on across the remaining three quarters. Rules crossing panel look like column
+  separators, so the tail read as two dozen empty cells; the only thing distinguishing a real empty
+  cell from an absent one was a border two shades apart, at 1× invisible. **The choice worth noting
+  is what got fixed**: raising the contrast of the empty cells was the obvious move and would have
+  made the falsehood easier to read rather than removing it. The row now derives `--strip` from its
+  own length and stops there — an absent cell has no panel under it, which no amount of shading can
+  imitate. Vertical register survives because it never depended on equal widths: every row starts at
+  `--rules-x` and a cell is `--pitch` wide, so column *n* is at the same x on every row that has one.
+  **The trap in the fix**: a custom property inherits its *computed* value, so `--strip`'s
+  `var(--steps)` resolves in `.grid`, where it is declared — writing `--steps` on a row changes
+  nothing unless the row also re-declares `--strip`. Guarded, with the control run: deleting that
+  one line fails `css.test.ts` and is otherwise completely silent.
+
+- **🛑 A click activated from the keyboard carries `clientX = clientY = 0`, so every panel in this
+  editor opened in the top-left corner of the window for anyone pressing Enter.** `anchorAt(e)`
+  returned the pointer position verbatim, and fifteen call sites used it: bpm, grid, key and preset,
+  both sound browsers, and a row's length, density, sound, cell and `⋯`. Nothing errors — the panel
+  opens, it is populated, every control works. It is simply a screen away from the thing that opened
+  it, which reads as the app having lost its place. **`SignIn` found this in a real browser and fixed
+  it for its own button**, which is the part worth remembering: a defect in a shared helper was
+  patched at one call site, the docblock recorded it beautifully, and the other fifteen callers kept
+  the bug for as long as nobody pressed Enter on them. When a fix has to explain the helper's
+  behaviour, the fix belongs in the helper. Found by a survey script that opens every panel with
+  `.click()` — which produces exactly the coordinates a keyboard does, so the probe was the reproduction.
+  **The near-miss in the fix**: `detail === 0` is the obvious test for "no pointer" and is wrong here,
+  because a `contextmenu` event also reports `detail === 0` while carrying real coordinates — and
+  right-click *is* this popover's primary gesture, so that test would have moved every right-click
+  panel onto the element it was opened from. The test is on the coordinates.
+
+- **❗A wrap that fires in the common case is not a backstop, it is the layout — and nobody chose
+  it.** `.pop__control` is a flex row with `flex-wrap: wrap`, documented as the last resort for
+  anything that legitimately cannot shrink. Measured in the track panel: **five of its six two-part
+  fields were wrapping**, because `flex: 1 1 auto` on a range input asks for the browser's natural
+  width (~129px in Chrome, a number this stylesheet never chose) and that plus a 61px readout does
+  not fit a 172px cell. So `room`, `delay`, `resonance`, `envelope` and `attack` drew as slider-then-
+  value-below while `gain`, in the full-width row, drew as label-slider-value — the same field in two
+  shapes in one panel, and `align-items: center` then hung each wrapped label *between* its own two
+  lines, aligned with neither. `flex: 1 1 0` makes the slider ask for nothing and take what is left,
+  which is what `gain` was already doing; a `min-width` floor keeps the wrap available for the case
+  it was written for. **Then the fix uncovered the next fault**: with the control back on the label's
+  line, `resonance` (70px) and `envelope` (62px) were shown to be overflowing a 51px label track and
+  colliding with it — invisible for as long as those two rows wrapped, because the control had been
+  on the line below. A layout fault can hide behind another one, so re-measure after fixing the first.
+
+- **❗A select cannot give up width the way a slider can, because in a select the words *are* the
+  value.** The last field wrapping in the track panel after the `flex: 1 1 0` fix above was `nudge`,
+  and the same remedy would have made it worse: its `<select>` needs ~150px for `on the grid`, the
+  readout floors at 61, and the control cell is 153 — so basis-`0` would have clipped the option text
+  to `on the gr…`, which is not a narrower control but an unreadable one. Nor is it a wrap that can
+  be argued for: **flex decides wrapping from the items' hypothetical sizes, before shrinking is ever
+  attempted**, so `flex: 1 1 auto` on a control whose natural width is already the whole cell drops
+  the second box to a new line without either box getting narrower. What actually did not fit was the
+  *information*: the readout said `+0.0833` — `row.shift` in cycles — beside a select that already
+  said `1/3 step`, and `offered` is built to always contain the current value with a 2-decimal
+  fallback, so the select can never be blank and never rounds silently. The second box was the same
+  fact in a unit nothing else in the panel uses. **Before making a two-part control fit, check that
+  it is two parts**; here the cheapest 39px came from deleting the redundant one.
+
+- **❗The same measure with the opposite anchor, because a layout policy lived in two selectors.**
+  `/songs` and `/about` were both `min(72rem, 100%)` wide, and one was `margin: 0` and the other
+  `margin: 0 auto` — so on a 1440px window the shelf's content began at x=32 with the brand and the
+  about page's began at x=136, and walking between two pages of one app moved every left edge by a
+  hundred pixels. The shelf's own docblock had already argued this out (*"Left, not centred, and it
+  is the same left as the brand… one margin for every surface is most of what 'one design' means"*)
+  and the fix could not reach About, because About is a `Modal` and the two containers share no
+  selector — the rule was a *comment* in one place and an unrelated declaration in the other. A
+  distance that must be identical on every surface is a **named token** (`--gutter`), not an
+  expression copied into whichever rules happen to need it; the copy is what makes the second
+  surface's disagreement invisible to the person fixing the first.
+
+- **❗A border is drawn on the padding edge, so indenting with padding moves the text and leaves the
+  rule behind.** First spelling of that fix was `width: min(calc(72rem + 2 * var(--gutter)), 100%)`
+  with `padding-inline: var(--gutter)`, which put the text at exactly x=32 as intended — and ran
+  `.modal__title`'s `border-bottom` from **x=0**, so the page's own heading rule started at the window
+  edge while the words it underlined started 32px in. The box has to *be* the content box for its
+  border to agree with its text: `width: min(72rem, calc(100% - 2 * var(--gutter)))` with
+  `margin-inline: var(--gutter) auto`. Same left edge either way, and only one of them draws the same
+  page. Measuring `getBoundingClientRect().left` cannot tell these apart — it reported 0 and 32 for
+  two layouts that render the text identically — so the check is a screenshot, not a number.
+
+- **❗A lid that becomes a page brings its own identity with it, and then there are two.** About and
+  How each opened with a `.modal__brand` band: the mark and `cimbaloop` at `--t-2xl`, centred. That
+  was right while they were modals *over* the editor, covering the header — the band was then the
+  only thing on screen saying whose app this was. Once they became routes drawn **under** `.top__bar`
+  the header's own wordmark was already there, 100px higher, at a smaller size, on a different left
+  edge: one screen, two wordmarks, disagreeing about where the page starts. Nothing in the CSS or the
+  markup changed on the day this became wrong — **the surrounding chrome did**, which is why a
+  component's self-identification is worth re-reading every time its container changes. The rung it
+  was the only user of (`--t-2xl`) went with it: a type scale keeps a size nothing is set in only if
+  nobody minds the ladder being decorative.
+
+- **❗A mark is only information once its absence is also information.** Reported as *"there's no
+  indication what page you're on when you're on about or how it works"* — the nav drew three
+  identical links on every route and marked none, so on the two pages where it is the *only*
+  navigation, the word you had just pressed looked exactly like the two you had not. Marking those
+  two fixed the complaint and immediately produced the follow-up: *"once we have that, we should have
+  one for the loop editor, otherwise that becomes confusing too."* **A nav where some surfaces light
+  up and some never do does not read as "this one isn't listed", it reads as *nowhere***, so the
+  half-fix was worse on the editor and the shelf than no fix had been. The nav stopped being a list
+  of site pages (`about · how it works · privacy`) and became the list of *places*
+  (`songs · loop editor · about · how it works · privacy`), which is a different component with the
+  same markup. Two rules fell out: `loop editor` is **absent** rather than disabled when no song is
+  open, because there is no such address and a dead entry in a nav whose whole job is saying where
+  you are would be its one lie; and the entry links with `replace`, since it is only ever drawn on
+  the page it points at and a push would stack a duplicate history entry.
+
+- **❗The visible mark and the announced one are one statement to two audiences, and they drift.**
+  `.top__link--here` is what a sighted person reads; `aria-current="page"` is what a screen reader
+  announces. Neither substitutes for the other and nothing makes them agree — so they are set by one
+  expression that returns both, and the smoke asserts **they are on the same entry**, not merely that
+  each exists. The control proves it matters: deleting `aria-current` from `Link` alone left every
+  screenshot identical and every one of the four route checks failed. The other half of that gate is
+  `a typo`, which is not a place and where **nothing** may be marked — without it, a nav that lit
+  `songs` unconditionally would pass every other line.
+
+- **❗Ctrl-click and right-click are one gesture, and this app disagreed with itself about that on
+  three neighbouring controls.** Reported as *"is there a reason to distinguish between ctrl-click
+  and right click? some thing I assumed would work the same didn't"*, and there was no reason —
+  only three handlers written at different times. Measured before the fix: a **grid cell** answered
+  right-click (the step panel) and ignored ctrl-click (it painted); a track's **mute** answered
+  ctrl-click (solo) and ignored right-click (the browser's own menu); a **roll lane** answered
+  right-click (the chord menu) and ignored ctrl-click (it placed a note). The two gestures diverged
+  in *opposite directions* on controls an inch apart, which is worse than either being unimplemented:
+  whatever you learn on one control is wrong on the next, so there is nothing to learn. **The
+  generalisation is that a modifier is not a feature of a control, it is a habit of a hand** — it has
+  to mean the same thing everywhere it means anything, and the place to decide that is once, not per
+  handler. The platform half cannot be tried locally and is the reason this is not merely tidiness:
+  **on macOS ctrl-click *is* the system right-click**, so the browser dispatches `contextmenu` and
+  suppresses the `click` — the mute button's ctrl-click-to-solo, advertised in that button's own
+  tooltip, reached nothing at all on a Mac, while the cell's ctrl-click already opened the panel
+  there and did nothing of the sort on Windows. Answering both events on all three is the only
+  spelling that means one thing on both platforms. `modifiers.test.ts` is the guard, and because
+  nothing under vitest renders the editor it is a source scan — so every assertion names the anchor
+  it read, asserts the anchor was found, and asserts the ctrl branch sits **before** the branch it
+  would otherwise be shadowed by. Its negative control (strip the three gestures) fails exactly three
+  of seven.
+
+- **❗A confirmation that fires when nothing is at stake stops being information** — the same rule as
+  the nav mark two entries up, arriving from the other side. This app's standing position is that
+  there are no confirmations (`Library.tsx`): everything is undoable, so a dialog for a reversible
+  act is an interruption pretending to be a safeguard, and the one exception is a delete, which has
+  nothing behind it. Shrinking a track was asked to become the second, and it is undoable — so what
+  earns it is not the verb but the *loss*: it is the only edit in the grid whose damage is **unbounded
+  and off-screen**, since 32 → 4 destroys twenty-eight steps in one press and the steps it destroys
+  are the ones you can no longer look at. The consequence is that the question is asked from the
+  **content**, never from the gesture: `wouldLose` counts the steps past the new end that are lit *or*
+  carry an override, and 16 → 8 on a row whose second half is rests applies in silence. It counts
+  against the **clamped** length that `setLength` will really use, not the number that was pressed, or
+  a `0` would promise "drops 12" and perform "drops 15". And it is inline rather than a
+  `window.confirm` for the reason the delete is: a native dialog blocks the thread the scheduler
+  wakes on, so agreeing to it would drop ticks and stop the music.
+
+- **❗Removing a thing from the screen removed the only place a gesture had to land, and the gesture
+  was one somebody wanted.** A row shorter than the loop used to be drawn as a card stretching across
+  every column of the widest row, with beat rules running over the empty three quarters — reported as
+  *"grid cells where the track has looped: they look like they're empty, when they in fact don't
+  exist"*, and the fix was to end each card where its music ends. Right about the resting state, and
+  it left a second question underneath: *"what does it mean if a user clicks in a dead cell area?
+  What do they want to happen?"* The area is not dead. A short row is a **polymeter**, so it has come
+  round and is sounding out there; the reason it looked like nothing is that it *is* nothing to
+  React, not that nothing is happening. **So the click means "make the track that long", and the edit
+  that grants it is a tiling, not a resize** — `repeatRow` to `ceil((i + 1) / len)` copies leaves the
+  pass you are listening to bit-identical, where `setLength` would pad with rests and silence the
+  very thing you clicked on. The shape that lets both answers be true at once is **hover**: the
+  ghosts are `opacity: 0` and out of flow, absolute against `.cells`, so at rest the card is still
+  exactly its own music and no footprint changed — the rule `.row__flash` follows, for the same
+  reason. Two further consequences worth having in advance. **A control offered for an edit the model
+  will decline is a button that does nothing**, so the ghost count is bounded by the largest whole
+  tiling under `MAX_LENGTH` rather than by the grid (a 40-step row offers *none*, because ×2 is 80),
+  and `tileReach`/`tileTimes` are one arithmetic that `model.test.ts` holds together — the grid counts
+  with one and labels with the other, and nothing else in this repo would notice them drifting.
+  **And a per-column affordance is a per-column tab stop**: a four-step row inside a 32-step loop
+  would have added twenty-eight of them between two tracks, so the ghosts are `tabIndex={-1}` and the
+  `len` panel, which already has ×2 and ×3, stays the keyboard route to the same edit.
+
+- **❗A column is a promise that what is in it is a peer of what is beside it**, and the track panel
+  drew three columns of which the last held **one control**. It got there by over-correcting a real
+  report. The low-pass and the high-pass have a `shape`, a `range` and a `rate` each, spelled
+  identically, and the low-pass additionally owns `resonance`, `envelope` and `attack` — so a flat
+  list reads `lpf … resonance envelope attack hpf …` and puts three of the low-pass's controls
+  *between* the two filters, where they look like they might belong to either. The fix was to give
+  the high-pass its own column, which does say whose `shape` is whose, and also says that the
+  high-pass is a third of this panel. It is a fifteenth of it: six fields, four fields, **one** — so
+  the reader's question moved from *"whose resonance is this"* to *"what is missing from that
+  column"*, and 85% of the panel's bottom-right corner was empty air answering it. **The report
+  needed a boundary and was given a container.** `.pop__group` — a word, added later, for the case
+  where `auto-fit` stacks the columns and position stops meaning anything — was already the
+  right-sized answer, so both filters now share one column with `high-pass` written between them.
+  Measured: the two columns went 231px wide and 187 vs 53 tall, to **354px wide and 187 vs 202** —
+  balanced, and every slider inside them grew by half. The corollary is small and worth having:
+  **a heading that follows a field needs more room above it than a field does**, or an evenly-spaced
+  column makes the heading read as one more row in the list rather than as the start of the next
+  group; `.pop__col > * + .pop__group` and not `.pop__group`, because the first heading in a column
+  sits against the column's top edge and an indent there is the panel's padding stated twice.
+
+- **❗A dialog mitigates an accident; not being a control prevents it.** The columns past a short
+  row's end were made clickable — click one and the track tiled to cover it — and that lasted a day.
+  Reported as *"REALLY easy to click by mistake and hard to fix"*, which is exactly right and is not
+  an argument for a confirmation: the region **looks like empty space**, so a press there carries no
+  intent for a dialog to confirm, and the dialog would be answered by the same reflex that produced
+  the stray click. Doubling a track also costs two undos to reverse and is easy not to notice. The
+  answer was to take the pointer away entirely — `pointer-events: none`, no `onClick` — and move the
+  gesture onto a **deliberate** target: a grab handle on the row's last cell, which is the same
+  gesture `roll__grip` already provides one level down for a note's length. **A gesture's safety is a
+  property of how hard it is to start, not of what it asks once started.** What the ghosts became is
+  the drag's *preview*: on a whole multiple they carry the notes the repeat will place, off one they
+  are empty — so "do we copy the notes?" is answered on screen instead of asked on release, which
+  matters because growing loses nothing and a question with nothing at stake is the one that trains
+  the hand to dismiss `wouldLose`'s question, which is about real loss.
+
+- **❗The drag shows what the panel has to ask, and that is why the same edit can owe a confirmation
+  in one control and none in another.** The anchor was floored at the row's own length on the
+  argument that shrinking is unbounded off-screen loss and owes `wouldLose`'s question. Asked for as
+  *"trying to shorten should graphically warn what will be overwritten"*, and the request exposed
+  what the floor had missed: the panel owes a question because **pressing `8` in a list of numbers
+  tells you nothing about what is in steps 9 to 32** — and it covers those steps while asking. A drag
+  has them under the pointer for as long as it is held. So the doomed steps are struck through live
+  (`cell--doomed`, and `cell--losing` where `on || isCustom` — `wouldLose`'s own test, so the boxes
+  marked and the number counted are one set), and release commits with nothing further asked. Two
+  things this got wrong first. **The warning must be louder than its neighbours**: the losing cells
+  were dimmed along with the empty ones, which made the one box carrying the warning the quietest
+  thing in the row. And **the rules lost the cascade in silence** — `.cell--losing` is a single-class
+  selector like `.cell--on`, so source order alone decided, and written above `.cell` it rendered as
+  an ordinary lit cell with a hairline over it. Both rules present, both matching, declarations
+  overruled, nothing to see.
+
+- **❗A promise nothing released must be abandoned, not applied — and the keyboard is what proves
+  which.** The length anchor commits on `pointerup`, and that was wired into the grid's shared `stop`
+  handler, which runs on *any* release anywhere in the grid. Invisible while the only way to hold a
+  pending length was to keep the mouse button down. Then the arrow keys became a real analogue of the
+  drag — moving the promise rather than committing it, so a keystroke could not destroy steps without
+  showing them first — and a pending length could outlive the press that made it. **A click on an
+  unrelated cell then committed it**, and the anchor never even blurred, because a cell's
+  `pointerdown` calls `preventDefault`. Two rules fell out. A shared release handler should **cancel**
+  what it did not start; the control that owns a gesture is the only thing entitled to commit it. And
+  a release arrives **more than once** — `pointerup` at the captured target, the same event bubbling
+  to the grid, then `lostpointercapture` — all in one batch reading the same stale state, which
+  committed `×2` twice and turned an 8-step row released at 16 into 32. The commit reads and clears a
+  ref, so it is idempotent however many routes call it. Related: **capture is not optional here.**
+  Driving the drag off `pointerenter` on the boxes it passes over — the pattern the note resize uses —
+  ended the gesture at column 14, because the runway is wider than the grid's visible box and
+  crossing out of it fired the grid's `onPointerLeave`.

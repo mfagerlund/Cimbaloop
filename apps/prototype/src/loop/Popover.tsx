@@ -19,11 +19,43 @@ export interface Anchor {
   y: number;
 }
 
-/** Where a pointer event happened, in viewport coordinates. */
-export const anchorAt = (e: { clientX: number; clientY: number }): Anchor => ({
-  x: e.clientX,
-  y: e.clientY,
-});
+/**
+ * Where a pointer event happened, in viewport coordinates — **or under the control, when there was
+ * no pointer.**
+ *
+ * 🛑 **A click activated from the keyboard carries `clientX = clientY = 0`**, so every panel in this
+ * editor opened in the top-left corner of the window for anyone pressing Enter on the chip: the bpm,
+ * grid, key and preset panels, both sound browsers, and a row's length, density, sound and `⋯`.
+ * Fifteen call sites, one function, and the panel is *correct* — it opens, it works, it is simply a
+ * screen away from the thing that opened it, which reads as the app having lost its place.
+ *
+ * `SignIn` hit this first and fixed it locally (Enter on `Sign in` put the account panel in the
+ * corner); it is fixed here now, so the fix is not per-caller. `SignIn` keeps its own placement
+ * because it wants the panel's *right* edge under a right-aligned button — a different intent, not a
+ * duplicate.
+ *
+ * ❗**Tested for `(0, 0)`, not for `detail === 0`.** `detail` is the obvious signal and it is wrong
+ * here: a `contextmenu` event also reports `detail === 0` while carrying perfectly good coordinates,
+ * and right-click *is* this popover's primary gesture — so that test would have moved every
+ * right-click panel off the pointer to fix a keyboard bug. A real pointer event at exactly (0, 0) is
+ * possible in principle and costs nothing, because `placeAt` clamps that corner to the same 8px
+ * margin either way.
+ *
+ * ❗Duck-typed rather than `instanceof Element`, so the rule is checkable without a DOM — every test
+ * in this package runs without one.
+ */
+export const anchorAt = (e: {
+  clientX: number;
+  clientY: number;
+  currentTarget?: { getBoundingClientRect?: () => { left: number; bottom: number } } | null;
+}): Anchor => {
+  if (e.clientX === 0 && e.clientY === 0 && typeof e.currentTarget?.getBoundingClientRect === 'function') {
+    const r = e.currentTarget.getBoundingClientRect();
+    // The control's left edge, just under it — where a menu belongs when nothing pointed at it.
+    return { x: r.left, y: r.bottom + 6 };
+  }
+  return { x: e.clientX, y: e.clientY };
+};
 
 /** Clear of the viewport edge, both axes. Matches `.pop`'s `max-height: calc(100vh - 1rem)`. */
 const MARGIN = 8;

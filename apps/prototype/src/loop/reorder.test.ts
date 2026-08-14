@@ -177,15 +177,49 @@ describe('the drag stays off the scheduler’s thread and off the mouse', () => 
    * the per-input `setDoc`, all three of which showed up as `skip query: too late` and silence. The
    * measurement belongs at the press and nowhere else.
    */
-  test('the rows are measured once, at the press', () => {
-    const grid = read('Grid.tsx');
+  test('every measurement is taken at a press, and none on a move', () => {
+    /**
+     * ❗**This counted occurrences until the grid grew a second gesture, and the count was never the
+     * claim.** It required exactly one `getBoundingClientRect` in the file, which the length anchor
+     * broke by measuring the step pitch at *its* press — a second correct measurement, in the right
+     * place, failing a guard that could not tell where anything was. Worse, one of the four hits it
+     * then counted was inside a **comment explaining the rule**, so the guard was reading prose.
+     *
+     * What matters is not how many measurements there are but which handler each one is in: at a
+     * press it is free, on a move it is a forced synchronous layout per animation frame, on the
+     * thread Strudel's cyclist wakes on. So this strips the comments and asks, of every remaining
+     * call, whether the handler it sits in is one that runs once.
+     */
+    const grid = read('Grid.tsx')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/^[ \t]*\/\/.*$/gm, '');
     const calls = [...grid.matchAll(/getBoundingClientRect/g)];
-    expect(calls.length, 'the grid measures the DOM in more than one place').toBe(1);
+    expect(calls.length, 'nothing in the grid measures the DOM — this scan is reading nothing').
+      toBeGreaterThan(0);
+
+    for (const call of calls) {
+      const before = grid.slice(0, call.index);
+      // The nearest thing above it that opens a handler or the named measurement.
+      const once = Math.max(
+        before.lastIndexOf('onPointerDown'),
+        before.lastIndexOf('function measureRows'),
+      );
+      const perMove = Math.max(
+        before.lastIndexOf('onPointerMove'),
+        before.lastIndexOf('onPointerEnter'),
+        before.lastIndexOf('requestAnimationFrame'),
+      );
+      const where = grid.slice(Math.max(0, call.index - 90), call.index).split('\n').pop();
+      expect(once, `a measurement sits in no press handler at all: …${where}`).toBeGreaterThan(-1);
+      expect(
+        once,
+        `a measurement runs per pointer move rather than at the press: …${where}`,
+      ).toBeGreaterThan(perMove);
+    }
+
     const fn = /function measureRows\([\s\S]*?\n\}/.exec(grid);
-    expect(fn, 'measureRows is gone — the measurement moved somewhere unnamed').not.toBeNull();
-    expect(fn![0], 'the one measurement is not the one taken at the press').toContain(
-      'getBoundingClientRect',
-    );
+    expect(fn, 'measureRows is gone — the reorder measurement moved somewhere unnamed').not.toBeNull();
+    expect(fn![0], 'measureRows no longer measures anything').toContain('getBoundingClientRect');
   });
 
   /**

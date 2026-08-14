@@ -544,7 +544,18 @@ export function Editor({
 
   if (playing === null) {
     return (
-      <Page account={account} server={server} error={error} onDismiss={onDismiss}>
+      // ❗Marked while it is still opening, and from `route` rather than from the song, because the
+      // song is exactly what is not here yet. Waiting for `playing` would leave the nav saying
+      // "nowhere" for the whole of the one moment the reader is most likely to be checking.
+      <Page
+        account={account}
+        server={server}
+        error={error}
+        onDismiss={onDismiss}
+        {...(route.kind === 'song'
+          ? { here: { song: { kind: 'song' as const, projectId: route.projectId, panel: null } } }
+          : {})}
+      >
         <section className="page">
           {/* ❗One read, and it says so rather than showing an empty grid. The alternative — mount
               the mirror's song while the real one loads — is the flash this page was split to
@@ -1301,12 +1312,17 @@ function SongSession({
     return () => window.removeEventListener('keydown', onKey);
   }, [undo, redo]);
 
+  // ❗The nav's `loop editor` entry points at `roomId` — the song this surface *is*, and the same id
+  // `closeOverlay` and the log already use. `song.projectId` would be the document currently held,
+  // and a swap moves that one render ahead of the address, so for that render the entry marked
+  // "current" would link somewhere else.
   return (
     <Page
       account={account}
       server={server}
       error={error}
       onDismiss={onDismiss}
+      here={{ song: { kind: 'song', projectId: roomId, panel: null } }}
       className={`${zen ? 'shell--zen' : ''} ${canEdit ? '' : 'shell--held'}`}
       chrome={
         <>
@@ -1383,6 +1399,20 @@ function SongSession({
         </p>
       )}
 
+      {/**
+        * ❗**One column, as wide as the instrument, rather than three blocks stretched to the
+        * window.** Measured before it was changed: on a 1440px window the transport, the arrangement
+        * and the grid were all 1360px wide, and their *contents* wanted 823, 403 and 649. The
+        * transport's own `.spacer` was 537px of nothing, so ▶ and `+ track` sat at opposite corners
+        * of the screen and the distance between them was a property of the monitor.
+        *
+        * ❗**`width: fit-content` on the deck, and the children stay `stretch`** — that is what makes
+        * the three share one right edge instead of each finding its own. The width is the widest
+        * child's, so it grows with the music: more steps is a wider grid is a wider deck, which is
+        * the same rule `.grid`'s rows follow one level down. The header above is deliberately *not*
+        * in here — it is the app's, not the song's, and an app bar spans.
+        */}
+      <div className="deck">
       {/**
         * ❗**Readouts, not controls.** This was seven widgets across the full width of the page —
         * a tempo slider, three selects, a toggle and a second select — above the instrument,
@@ -1486,7 +1516,13 @@ function SongSession({
           </button>
         </div>
 
-        <span className="spacer" />
+        {/* ❗**It was a `.spacer`, and a spacer is a claim that the gap is the point.** Elastic, it
+            measured 537px on this window and would measure 1650 on the next one — the two ends of
+            the bar related to the screen and to nothing else. What is actually here is a boundary:
+            everything left of it *plays* or *reports*, everything right of it *edits* or *shows*.
+            A hairline says that at any width, and it is the same seam the header grew between its
+            readouts and its verbs. */}
+        <span className="transport__seam" aria-hidden="true" />
 
         <div className="undo" role="group" aria-label="undo and redo">
           <button
@@ -1633,6 +1669,7 @@ function SongSession({
         menu={menu}
         onMenu={setMenu}
       />
+      </div>
 
       {/* The second panel that names no track, so `Grid` falls through it too. Same component as the
           attached browser and deliberately so — the catalogue, the arrow-key ring, the hush, the

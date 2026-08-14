@@ -15,7 +15,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
-import { placeAt } from './Popover.tsx';
+import { anchorAt, placeAt } from './Popover.tsx';
 
 const HERE = import.meta.url;
 const read = (f: string): string => readFileSync(fileURLToPath(new URL(`./${f}`, HERE)), 'utf8');
@@ -156,5 +156,38 @@ describe('the sound browser is re-pointed, not re-mounted', () => {
       /\b(setSong|command|edit)\(/,
     );
     expect(panel![0], 'the scratch row is not what a pick updates').toMatch(/onPick=[\s\S]*?patchBrowse/);
+  });
+});
+
+/**
+ * ❗**A click that came from the keyboard has no coordinates**, and until this was here every panel
+ * in the editor opened in the corner of the window for anyone who pressed Enter rather than clicked.
+ * The bug is invisible to every other test: the panel opens, it is populated, it works. It is just
+ * somewhere else. `SignIn` found it in a real browser and fixed it for one button; these cover the
+ * other fifteen call sites, which all go through `anchorAt`.
+ */
+describe('an anchor when there was no pointer', () => {
+  const button = { getBoundingClientRect: () => ({ left: 420, bottom: 96 }) };
+
+  test('a pointer event is taken at its word', () => {
+    expect(anchorAt({ clientX: 300, clientY: 200, currentTarget: button })).toEqual({ x: 300, y: 200 });
+  });
+
+  test('a keyboard activation lands under the control instead of at the origin', () => {
+    // The control. Without the fallback this is `{ x: 0, y: 0 }` — the top-left corner, which
+    // `placeAt` then clamps to the 8px margin and which looks exactly like a placement bug.
+    expect(anchorAt({ clientX: 0, clientY: 0, currentTarget: button })).toEqual({ x: 420, y: 102 });
+  });
+
+  test('and with nothing to measure it is still the origin rather than a crash', () => {
+    expect(anchorAt({ clientX: 0, clientY: 0 })).toEqual({ x: 0, y: 0 });
+    expect(anchorAt({ clientX: 0, clientY: 0, currentTarget: null })).toEqual({ x: 0, y: 0 });
+  });
+
+  test('a right-click is a pointer event even though its `detail` is 0', () => {
+    // Why the test is on the coordinates and not on `detail`: a contextmenu event reports
+    // `detail === 0` while knowing exactly where the pointer is, and right-click is this popover's
+    // primary gesture. Keying off `detail` would have moved every one of them onto the element.
+    expect(anchorAt({ clientX: 640, clientY: 480, currentTarget: button })).toEqual({ x: 640, y: 480 });
   });
 });

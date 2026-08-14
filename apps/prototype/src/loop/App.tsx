@@ -461,7 +461,7 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
 
   if (route.kind === 'page') {
     return (
-      <Page {...frame}>
+      <Page {...frame} here={route.page}>
         {route.page === 'about' ? (
           <Modal title="About Cimbaloop" page wide onClose={() => closeOverlay(HOME)}>
             <About server={server.url} />

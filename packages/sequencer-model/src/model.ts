@@ -1754,6 +1754,93 @@ export function repeatRow(loop: Loop, id: string, times: number): Loop {
 }
 
 /**
+ * The lengths a drag on a row's end anchor is allowed to stop at, ascending — **the guide rail.**
+ *
+ * Two families, and they are here together because a free drag would be a third one nobody asked
+ * for. `LENGTHS` is what the picker offers; the multiples of this row's own length are what a
+ * *repeat* produces, and they reach past the picker's ceiling of 32 the same way `×2` and `×3` do.
+ *
+ * ❗**A drag must not be able to reach a length no other gesture can.** 13, 15, 17–19, 21–23 and
+ * 25–31 exist nowhere in this app: the picker does not list them and no tiling lands on them. A
+ * free-running anchor would make itself the only door to them, and the `len` panel would then open
+ * on a 25-step row with **no button selected**, which reads as a broken panel rather than as an
+ * unusual length. So the anchor reaches exactly what everything else reaches, and nothing more.
+ *
+ * ❗**It goes both ways, and the anchor is the one control that may shrink without asking.** The
+ * first build floored it at the row's own length, on the argument that shrinking is unbounded loss
+ * and owes the question `wouldLose` asks. What that missed is *why* the panel owes it: pressing `8`
+ * in a list of numbers tells you nothing about what is in steps 9 to 32. **A drag does** — the steps
+ * about to be destroyed are on screen, under the pointer, for as long as you hold it. So the drag
+ * shows the loss and the panel asks about it, and each is doing the thing its own shape allows.
+ *
+ * ❗**Fewer than two stops is the caller's cue to draw no anchor at all** — a handle that can only be
+ * dragged back to where it started is a control that declines, and a control that declines is worse
+ * than an absent one, because it is pressed twice before it is believed. Now that the anchor shrinks
+ * as well as grows, `LENGTHS` always contributes, so only a row with **no cells** reaches that state
+ * — but the caller checks the count rather than the case, because a guard that reads the number is
+ * still right when the lists change and one that names the case is not.
+ */
+export function lengthStops(row: Row): number[] {
+  const len = row.cells.length;
+  if (len === 0) return [];
+  const out = new Set<number>();
+  for (const n of LENGTHS) if (n <= MAX_LENGTH) out.add(n);
+  // `k` from 1, so the row's own length is always a stop — which is what lets a drag come back to
+  // exactly where it started rather than to the nearest thing near it.
+  for (let k = 1; len * k <= MAX_LENGTH; k++) out.add(len * k);
+  return [...out].sort((a, b) => a - b);
+}
+
+/**
+ * The stop a drag reaching `columns` lands on — nearest, with the tie going to a repeat.
+ *
+ * ❗**The tie-break is not arbitrary.** Where a picker length and a whole tiling are the same
+ * distance away, the tiling is the one with an answer for what fills the new space, and landing
+ * there means the drag shows notes rather than rests for the same effort. Below that, the tie goes
+ * to the smaller stop: an anchor that rounds up under the finger overshoots what was aimed at, and
+ * an overshoot on a *growing* gesture is the one that costs a second drag.
+ */
+export function snapLength(row: Row, columns: number): number {
+  const stops = lengthStops(row);
+  if (stops.length === 0) return row.cells.length;
+  const len = row.cells.length;
+  let best = stops[0]!;
+  for (const n of stops) {
+    const d = Math.abs(n - columns);
+    const b = Math.abs(best - columns);
+    if (d < b) best = n;
+    else if (d === b && n % len === 0 && best % len !== 0) best = n;
+  }
+  return best;
+}
+
+/**
+ * Which edit makes this row `length` long — **the whole of "do we copy the notes?"**, decided from
+ * the number rather than asked on release.
+ *
+ * ❗**A whole multiple repeats; anything else fills with rests, and there is no third answer.** 16 →
+ * 24 is not a whole number of 16s, so the only candidates are "the first 8 steps again" or silence —
+ * and a *partial* tile is a different musical claim from a repeat. "Sixteen long, then half of it
+ * again" is a phrase somebody writes on purpose; guessing it and leaving the player to audit the
+ * result is worse than leaving the space empty, which is what `setLength` has always done.
+ *
+ * ❗So nothing is asked at the end of the gesture. Growing loses nothing, and a confirmation that
+ * fires when nothing is at stake stops being information — it gets dismissed on reflex, and the
+ * reflex it trains is the one that dismisses `wouldLose`'s question, which is about real loss. The
+ * answer is *shown* during the drag instead: on a multiple the ghosts carry the notes they will
+ * hold, and off one they are empty.
+ */
+export type GrowPlan = { kind: 'repeat'; times: number } | { kind: 'length'; length: number };
+
+export function growPlan(row: Row, length: number): GrowPlan {
+  const len = row.cells.length;
+  if (len > 0 && length > len && length % len === 0 && length <= MAX_LENGTH) {
+    return { kind: 'repeat', times: length / len };
+  }
+  return { kind: 'length', length };
+}
+
+/**
  * ❗**Clamped, and it was not until R3.** The picker only ever offers a legal length, so nothing in
  * the editor could reach a bad one — but a `row.length` command carries a number off a wire, and
  * `Array.from({length}, …)` is the allocation. Measured before the clamp: `200` and `5000` were
@@ -1770,6 +1857,39 @@ export function setLength(loop: Loop, id: string, length: number): Loop {
     euclid: null,
     cells: Array.from({ length: n }, (_, i) => r.cells[i] ?? cell()),
   }));
+}
+
+/**
+ * How many steps with something on them `setLength(row, length)` would throw away — **asked before
+ * the edit, so a panel can ask the player only when there is something to ask about.**
+ *
+ * ❗**This app's rule is that there are no confirmations** (`Library.tsx`): everything is undoable,
+ * so a dialog for a reversible act is an interruption pretending to be a safeguard, and the one
+ * gesture that gets one is the one with nothing behind it. Shrinking *is* undoable — offline through
+ * `history.ts`'s ring, online through an inverse edit — and it is still worth a question, because it
+ * is the only edit in the grid whose loss is **unbounded and off-screen**: 32 → 4 destroys
+ * twenty-eight steps of work in one press, and the steps it destroys are the ones you can no longer
+ * look at to see what you did. The ring is 80 deep and coalescing, so "undo it later" is a promise
+ * with an end.
+ *
+ * ❗**So the question is asked from the content, not from the verb.** 16 → 8 on a row whose second
+ * half is rests loses nothing and must not stop to ask — a confirmation that fires when nothing is
+ * at stake stops being information, exactly the way a nav mark on every entry does.
+ *
+ * ❗`on || isCustom`, not `on` alone. A dark step carrying a gain, a sample or a filter override is
+ * work — the grid draws it with a corner mark for that reason — and counting only the lit ones would
+ * let a row of hand-tuned rests go silently. `degs` and `hold` are deliberately not consulted: a
+ * dark cell remembers its pitch so a re-click comes back at it, which is a convenience nobody would
+ * notice losing.
+ *
+ * ❗Clamped the same way `setLength` clamps, so the number describes **the edit that will happen**
+ * rather than the number that was asked for. A count taken from the raw argument would have said
+ * "drops 12 steps" for a `0` that the clamp turns into a 1-step row dropping 15.
+ */
+export function wouldLose(row: Row, length: number): number {
+  if (!Number.isFinite(length)) return 0;
+  const n = Math.max(1, Math.min(MAX_LENGTH, Math.floor(length)));
+  return row.cells.slice(n).filter((c) => c.on || isCustom(c)).length;
 }
 
 /**

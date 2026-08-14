@@ -111,6 +111,7 @@ export function Collection({
       server={server}
       error={error}
       onDismiss={onDismiss}
+      here="songs"
     >
       <Library
         rows={library.rows}
