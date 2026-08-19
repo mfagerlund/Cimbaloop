@@ -19,7 +19,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SongCommand } from '@cimbaloop/sequencer-model/commands';
-import { NO_TOUCHES } from './presence.ts';
+import { NO_FEED, NO_TOUCHES } from './presence.ts';
 import { CollabSession, type SessionState } from './session.ts';
 import type { ClockSync } from './sync.ts';
 import { socketTransport } from './transport.ts';
@@ -35,6 +35,11 @@ export const LOCAL_ONLY: SessionState = {
   fault: null,
   canEdit: false,
   canUndo: false,
+  lapsed: false,
+  // Same argument as `NO_TOUCHES` below: shared constants for a permanently empty value, so a render
+  // with no server does not hand every memo downstream a fresh identity for nothing.
+  here: [],
+  feed: NO_FEED,
   // Nobody else is here, so nobody else has touched anything. The shared constant matters: a fresh
   // `{tracks:{},sections:{}}` per render would be a new identity every time for a permanently empty
   // value, invalidating every memo keyed on it.

@@ -19,6 +19,18 @@
  * drifted would still read as a promise. So there is one component, it takes the server as an
  * argument, and **neither caller can state the posture without it**.
  *
+ * ## What the page is *about*, which was wrong in a quieter way
+ *
+ * ❗**It led with the sequencer and then spent three of its five sections on identity**, so a person
+ * reading it came away thinking the subject was anonymity. It is not. The subject is making songs
+ * with other people; anonymity is a *mechanism* underneath it — the thing that lets a class
+ * collaborate without anybody filing a consent form — and no-messaging is a **design decision**
+ * rather than a feature that has not been built yet. Both were being reported as if they were the
+ * product's pitch, which undersells the tool and, worse, reads as skittishness about something.
+ *
+ * The order now is what it is for, how you do it with somebody, where the work lives, then who you
+ * are. Identity is answered where it belongs — third, briefly, pointing at the policy.
+ *
  * ❗**Not a marketing page**, and that is the scope guardrail rather than taste: the PoC is
  * closed-source and must not be shown to the Strudel community, because outside contributions are
  * the one irreversible act. Crediting Strudel is required and correct — it is AGPL and this app runs
@@ -158,15 +170,33 @@ export function About({ server }: { server: string | null }): JSX.Element {
   return (
     <>
       <p>
-        <strong>Cimbaloop</strong> is a step sequencer for building loops — drums on a grid, melodies
-        on the same grid or on a piano roll, arranged into sections that play in order. The music
-        never stops while you edit it: there is no play-to-hear step and no submit button anywhere,
-        because every change is meant to be a thing you hear rather than a thing you commit.
+        <strong>Cimbaloop is for making songs, and for making them with other people.</strong> You
+        build loops on a grid — drums as hits, melodies on the same grid or on a piano roll — and
+        arrange those loops into sections that play in order. A loop is where you start; a song is
+        what you end up with.
       </p>
       <p>
-        It runs in the browser and it runs <strong>together</strong> — two or more people editing one
-        song at once, each seeing the other’s changes as they land. Your songs live on the server, so
-        they are on every machine you sign in from rather than on the one that made them.
+        The music never stops while you edit it. There is no play-to-hear step and no submit button
+        anywhere, because every change is meant to be a thing you <em>hear</em> rather than a thing
+        you commit — which is also what makes two people editing at once feel like playing together
+        rather than taking turns.
+      </p>
+
+      <h3>Working on something together</h3>
+      <p>
+        Send somebody the song’s link and they are in it — no install, no account, no waiting to be
+        approved. Two, three, four people can edit one song at the same time, each seeing the others’
+        changes land as they happen and hearing the result immediately. You can also make an{' '}
+        <strong>invitation</strong> instead of handing out the song’s own address: a separate link
+        you can name, limit and withdraw later, for when you want to let a group in without giving
+        away something you cannot take back.
+      </p>
+      <p>
+        <strong>There is no chat, and that is deliberate.</strong> No messages, no comments, no
+        nicknames to type — the only thing you can send another person here is music. It keeps the
+        tool usable by a class without becoming somewhere children can be contacted, and it keeps
+        everyone’s attention on the song. Finding people to work with is meant to happen elsewhere;
+        this is the room, not the noticeboard.
       </p>
 
       <h3>Where your work lives</h3>
@@ -190,12 +220,18 @@ export function About({ server }: { server: string | null }): JSX.Element {
         anonymously has no owner and cannot be given one afterwards. Some servers are set up with no
         sign-in at all, and there the header says so.
       </p>
+      {/* ❗Scoped to the signed-out reader, and it must stay that way. This read "Nothing is
+          collected: no email" — flatly, one paragraph after the page offers Google sign-in, which
+          stores exactly an email. Same defect as the lede this file was created to fix, and the same
+          shape as every other one here: prose written for one configuration and left standing when
+          a second one shipped. `privacy.test.ts` forbids the unconditional form on the policy page;
+          the honest version of it is a condition on the *reader*, which does not expire. */}
       <p className="modal__aside">
-        Nothing is collected: no email, no profile, no nickname you could type, and no way to send
-        anybody text. Two visits by the same person are two strangers. What the server does keep is
-        the music itself, the times it was saved, and a log of which anonymous id made which edit —
-        which is what lets the history panel say what happened and what lets undo know whose edit was
-        whose. The full account is on the{' '}
+        If you have not signed in, nothing is collected: no email, no profile, no nickname you could
+        type. Two visits by the same person are two strangers. What the server keeps either way is
+        the music itself, the times it was saved, and a log of which id made which edit — which is
+        what lets the history panel say what happened and what lets undo know whose edit was whose.
+        The full account, including what an account holds if you make one, is on the{' '}
         <a href="/privacy.html" target="_blank" rel="noreferrer noopener">
           privacy page
         </a>

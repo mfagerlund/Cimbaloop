@@ -108,6 +108,51 @@ export function touch(current: Touches, actorId: string, events: readonly SongEv
 }
 
 /**
+ * One line of the room bar's ticker: somebody else's edit, in the words the log would use.
+ *
+ * ❗**`nonce` restarts the animation and is not a time**, exactly as `Touch.nonce` is not. The same
+ * rule governs both and for the same reason: a ticker that expired its own lines would need a timer,
+ * and a timer per arriving edit is React state churn on the thread the cyclist wakes on. A line
+ * simply stays until it is pushed off the end.
+ */
+export interface Said {
+  nonce: number;
+  actorId: string;
+  text: string;
+  /** How many times running this actor has done this same thing — see `said`. 1 for a single edit. */
+  times: number;
+}
+
+export const NO_FEED: readonly Said[] = [];
+
+/**
+ * How many lines the ticker keeps. Small on purpose: it is a strip, not the log panel, and the log
+ * panel is two clicks away and complete.
+ */
+export const FEED_MAX = 12;
+
+/**
+ * Fold one remote edit into the ticker. Newest first.
+ *
+ * ❗**Consecutive identical edits by one actor coalesce, and without this the feed is unreadable
+ * after any drag.** A held control puts a command on the wire every `DRAG_MS` — 100 ms, ten a second
+ * (`session.ts`) — and every one of them describes as the same sentence, "changed hh:1’s low-pass".
+ * Ten lines a second would push everything else off the strip in one gesture and read as a fault.
+ * So a repeat bumps the count and takes a fresh `nonce`, which re-flashes the line that is already
+ * there: the room still sees the sweep happening, in one place, as one thing.
+ *
+ * ❗**Only the *head* is compared.** Two people dragging at once must not collapse into one another,
+ * and an edit that returns to a sentence used earlier in the strip is genuinely a new event.
+ */
+export function said(feed: readonly Said[], actorId: string, text: string, nonce: number): readonly Said[] {
+  const top = feed[0];
+  if (top !== undefined && top.actorId === actorId && top.text === text) {
+    return [{ ...top, nonce, times: top.times + 1 }, ...feed.slice(1)];
+  }
+  return [{ nonce, actorId, text, times: 1 }, ...feed].slice(0, FEED_MAX);
+}
+
+/**
  * A stable hue for an actor, 0–359.
  *
  * FNV-1a, because it is four lines and has no collision cliff at small counts — the alternative that

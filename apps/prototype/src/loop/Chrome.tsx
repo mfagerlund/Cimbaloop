@@ -24,7 +24,7 @@
  * descending from the root, so a header lifted out of `.shell` would silently stop responding to
  * zen. `css.test.ts` reads that rule; nothing would have failed.
  */
-import type { JSX, ReactNode } from 'react';
+import { type JSX, type ReactNode, useState } from 'react';
 import type { Account } from './useAccount.ts';
 import type { ServerConfig } from './config.ts';
 import { type Route } from './route.ts';
@@ -86,6 +86,49 @@ export interface PageProps {
   /** Extra classes on `.shell` — `shell--zen` and `shell--held`, both the editor's. */
   className?: string | undefined;
   children: ReactNode;
+}
+
+/**
+ * The one fault banner, with a way to take the words away with you.
+ *
+ * ❗**An error you cannot copy is one you have to retype to report.** These sentences name the thing
+ * that went wrong and are the only record of it — the banner is dismissible, nothing logs it, and
+ * the next reload is a fresh page. Retyping one by hand is where "could not reach the server" turns
+ * into "server error" in the report, and the useful half is always the part in the brackets.
+ *
+ * ❗**Its own component so it can hold the `copied` flag**, which `Page` must not: `Page` renders on
+ * every route change in the app, and a `useState` up there for a transient label would be state
+ * about a banner living in the thing that draws every page.
+ */
+function Fault({ error, onDismiss }: { error: string; onDismiss: () => void }): JSX.Element {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="error">
+      {/* ❗The text is its own element so the copy button cannot be dragged into a selection of it,
+          and so the buttons stay together at the end whatever the sentence's length. */}
+      <span className="error__what">{error}</span>
+      <button
+        type="button"
+        className="toggle"
+        title="Copy this message, so it can be pasted into a bug report rather than retyped."
+        onClick={() => {
+          // ❗Optional call and a `catch`, the same shape as `room__copy`. A refused or absent
+          // clipboard — an insecure origin, a denied permission — must not throw into a render tree
+          // that is *already* showing a fault; and the label not changing is the honest report that
+          // the button did nothing.
+          void navigator.clipboard
+            ?.writeText(error)
+            .then(() => setCopied(true))
+            .catch(() => setCopied(false));
+        }}
+      >
+        {copied ? 'copied' : 'copy'}
+      </button>
+      <button type="button" className="toggle" onClick={onDismiss}>
+        dismiss
+      </button>
+    </div>
+  );
 }
 
 export function Page({
@@ -208,14 +251,7 @@ export function Page({
         <SignIn account={account} />
       </header>
 
-      {error !== null && (
-        <div className="error">
-          {error}
-          <button type="button" className="toggle" onClick={onDismiss}>
-            dismiss
-          </button>
-        </div>
-      )}
+      {error !== null && <Fault error={error} onDismiss={onDismiss} />}
 
       {children}
     </div>

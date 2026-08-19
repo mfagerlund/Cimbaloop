@@ -123,6 +123,21 @@ export interface GridProps {
    */
   soloed: ReadonlySet<string>;
   onSolo: (id: string) => void;
+  /**
+   * Attach this row's level meter — `useMeters`, given a row id and handing back a `ref`.
+   *
+   * ❗**A bound callback rather than an orbit, and the grid is better off not knowing.** The meter
+   * taps superdough's per-orbit bus, and the orbit lives on `Track`, not on `Row` — a `Row`'s id
+   * *is* its track's, which is exactly what makes the orbit stable, so the lookup belongs to
+   * whoever is holding the song. Handed the number instead, this file would need the mapping, and a
+   * component whose whole job is drawing steps would have acquired an opinion about the mixer.
+   *
+   * ❗**The level never arrives as a prop, and that is P1 rather than taste.** A number that moved
+   * through here would re-render every row twenty-five times a second; the hook writes a custom
+   * property straight onto the element instead, and CSS turns it into a compositor-only transform.
+   * React draws a row when the *song* changes, exactly as before.
+   */
+  bindMeter: (rowId: string) => (el: HTMLElement | null) => void;
   /** `degs` is the pitched row's other half of a click — which notes to place. Ignored on a drum row. */
   onPaint: (id: string, index: number, on: boolean, degs?: number[]) => void;
   onSub: (id: string, index: number, sub: number) => void;
@@ -781,6 +796,7 @@ function RowView({
   section,
   soloed,
   onSolo,
+  bindMeter,
   remote,
 }: GridProps & {
   row: Row;
@@ -1015,6 +1031,30 @@ function RowView({
            * the ctrl-click above — advertised in this button's own tooltip — reaches nothing. The
            * `preventDefault` is what stops the browser menu opening over the track.
            */}
+          {/**
+           * ❗**The level, immediately before the mute, because that is where a mixer puts it.**
+           * Every channel strip ever built pairs a meter with the control that silences it, and the
+           * pairing is not decoration: the question "is this the track I am hearing" and the action
+           * "stop hearing it" are one thought, and a meter parked somewhere else makes you look in
+           * two places to complete it.
+           *
+           * ❗**Not a control, and drawn so.** No border, no hover, no focus — it is the one thing in
+           * this row that answers a question without being pressable, and giving it any of a
+           * button's affordances would make it the fourth round thing in a line of three that all
+           * do something. `aria-hidden` for the same reason: it is a continuous physical quantity
+           * with no text form, it is announced by nothing, and a screen reader stopping on "group"
+           * between the grip and the mute would be pure noise. What it says is available to
+           * everybody through the sound itself.
+           *
+           * ❗**It is real, not an animation of the pattern.** The bar is RMS off an `AnalyserNode`
+           * tapping this track's orbit, so it shows what is *audible* — a step whose sample failed
+           * to load reads flat, a track drowned by its own low-pass reads quiet. Drawing it from the
+           * steps instead would have been much easier and would have been a picture of the document
+           * rather than of the music, which is the distinction P2 is built on.
+           */}
+          <span className="row__vu" ref={bindMeter(row.id)} aria-hidden="true">
+            <i className="row__vu-fill" />
+          </span>
           <button
             type="button"
             className={`row__mute ${row.muted ? 'row__mute--on' : ''} ${solo ? 'row__mute--solo' : ''}`}

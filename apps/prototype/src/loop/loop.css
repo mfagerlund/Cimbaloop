@@ -154,6 +154,23 @@
    * surface can ask for it instead of copying the expression.
    */
   --gutter: clamp(0.8rem, 2.5vw, 2rem);
+
+  /**
+   * ❗**Two durations, because "juicy" is a claim about time and there was no name for any.** Every
+   * transition in this file until now spelled its own number, so the press response of one control
+   * and the press response of the next were unrelated values that happened to be close. A hand feels
+   * inconsistency here long before an eye sees it.
+   *
+   * `--juice-fast` is the *reaction*: hover charge, press recoil, release. It has to be under the
+   * ~100ms where a change stops reading as caused by the click and starts reading as a separate
+   * event. `--juice-enter` is *arrival* — a surface that was not there being there — and is allowed
+   * to be slower because there is nothing to feel caused by.
+   *
+   * ❗Neither is on the scheduler's thread and neither may become so: the global reduced-motion rule
+   * kills both with `transition: none`, and P1 says nothing decorative gets a frame budget.
+   */
+  --juice-fast: 90ms;
+  --juice-enter: 140ms;
 }
 
 * {
@@ -208,6 +225,19 @@ button {
   }
 
   /**
+   * ❗**Same conclusion as `.row__flash`, reached the same way.** The ticker line's animation carries
+   * one fact the static strip cannot: *this one is new*. With a coalesced repeat that is the only
+   * signal at all — the line is already on screen and its words do not change, so switching the
+   * animation off makes a fader sweep look like a strip that has stopped updating.
+   *
+   * What reduced motion asks for is no *movement*, and the keyframes above travel. So this replaces
+   * them rather than keeping them: no slide, and the arrival is said by a step from dim to full.
+   */
+  .roombar__said {
+    animation: roombar-said-still 1200ms steps(1, end) !important;
+  }
+
+  /**
    * ❗**And this one is not motion at all, so switching it off is a straight regression.** The
    * transition here has a zero duration: nothing moves, nothing fades, and the only thing it does is
    * *wait* 400 ms before showing a counter — which is what stops it flashing on every click. The
@@ -237,6 +267,17 @@ button {
   display: flex;
   flex-direction: column;
   gap: 0.9rem;
+  /**
+   * ❗**Full height so a bottom strip has a bottom to sit at.** `.roombar` is `margin-top: auto`, and
+   * on a page shorter than the window that only pushes it down if the column is taller than its
+   * content — otherwise the strip lands directly under the grid, which is where it first shipped and
+   * is not what "along the bottom" means.
+   *
+   * ❗Costs no scrollbar, and that is the `box-sizing: border-box` above doing the work: the padding
+   * is inside the 100vh rather than added to it. Without the global reset this line would put a few
+   * pixels of overflow on every page in the app.
+   */
+  min-height: 100vh;
 }
 
 /**
@@ -702,6 +743,19 @@ kbd {
   color: var(--bad);
   font: var(--t-sm) var(--mono);
   background: var(--ground);
+}
+
+/**
+ * The sentence, held apart from the two buttons that act on it.
+ *
+ * ❗**`flex: 1` with `min-width: 0`, so `copy` and `dismiss` stay at the end and a long message
+ * wraps instead of widening the banner.** A flex item's default `min-width: auto` is its content, so
+ * without the second half a message with no spaces in it — a stack frame, a URL — pushes the buttons
+ * off the right of a banner that is already reporting that something is wrong.
+ */
+.error__what {
+  flex: 1;
+  min-width: 0;
 }
 
 /**
@@ -1951,6 +2005,67 @@ a.chip:focus-visible {
 
 .row__grip:active {
   cursor: grabbing;
+}
+
+/**
+ * The track's level, immediately before its mute — the channel-strip pairing, for the reason
+ * `Grid.tsx` gives at the markup.
+ *
+ * ❗**A vertical bar, and the orientation is the informative choice.** Horizontal was tried first
+ * and is wrong here for a structural reason: this row is a *timeline*, everything else on it grows
+ * to the right, and a second horizontal bar that grows to the right reads as another sixteen steps.
+ * Vertical is the one axis in this layout that means nothing else, which is also why every mixer
+ * ever built uses it.
+ *
+ * ❗**Narrow on purpose.** It sits in a line of 1.5rem round controls that all *do* something, and
+ * anything approaching their size would read as a fourth button. A 4px column reads as an
+ * instrument, which is what it is. Its height is the mute's, so the cluster has one baseline.
+ */
+.row__vu {
+  width: 4px;
+  height: 1.5rem;
+  flex: none;
+  border-radius: 2px;
+  background: var(--line);
+  /* The fill is drawn from the bottom, so the box has to be the frame the child scales inside. */
+  overflow: hidden;
+  display: block;
+  position: relative;
+  /* ❗Declared here so it always resolves. A custom property read before anything has written it
+     falls back to the *initial* value — for an unregistered property that is the guaranteed-invalid
+     value, so `scaleY(var(--vu))` would be an invalid transform and the whole rule would drop, and
+     a row whose orbit has never played would draw a full-height bar rather than an empty one.
+     `useMeters` writes over this 25 times a second once the transport is live; this is what it says
+     before the first write and after the last. */
+  --vu: 0;
+}
+
+/**
+ * ❗**`transform`, not `height` — and this is the P1 half of the whole feature.** A height animated
+ * 25 times a second on eight rows is 200 layout invalidations a second on the thread Strudel's
+ * cyclist is queueing on, and a late query is a *dropped* tick with the music going silent. A
+ * `scaleY` is composited: it never touches layout or paint, so the meter cannot take the scheduler's
+ * time however many rows there are.
+ *
+ * `transform-origin: bottom` because a level rises from the floor. No transition — the ballistics
+ * are in `meters.ts`, where the attack and release are asymmetric and measured in the same units for
+ * every machine; a CSS transition on top would be a second, slower, frame-rate-dependent smoothing
+ * fighting the first, and the visible result is a meter that lags its own sound.
+ */
+.row__vu-fill {
+  position: absolute;
+  inset: 0;
+  display: block;
+  background: var(--lit);
+  transform: scaleY(var(--vu));
+  transform-origin: bottom;
+}
+
+/* ❗A muted track's meter is not zero — it is *not measuring*. The orbit is silent because the layer
+   was dropped before it reached the engine, so the bar would honestly read empty; drawing it in the
+   mute's own red instead says which of the two silences this is. */
+.row__vu:has(+ .row__mute--on) .row__vu-fill {
+  background: var(--bad);
 }
 
 .row__mute {
@@ -4705,6 +4820,23 @@ a.chip:focus-visible {
 }
 
 /**
+ * ❗**A fault, drawn as one — see `SignIn.tsx`.** `--none` above is the same size and shape and is
+ * deliberately the calm grey of a *setting*, because a server with no sign-in is a decision somebody
+ * made. This one is a request that did not arrive, and painting it in that same grey is how it read
+ * as a decision for two browsers running at once.
+ *
+ * ❗`--bad` is the palette's one word for *something is wrong here*, and this is the only state in
+ * the header that qualifies. It is emphatically not `--lit`: that means "this sounds", and a header
+ * label wearing the grid's amber would read as part of the music. `help` is the cursor for a label
+ * whose whole content is in its `title`.
+ */
+.account--lost {
+  color: var(--bad);
+  font: var(--t-xs) var(--mono);
+  cursor: help;
+}
+
+/**
  * Our sign-in button — the one in the header.
  *
  * 🛑 **Google's button is not here any more, and `SignIn.tsx` records why.** It draws into a
@@ -4871,4 +5003,467 @@ a.chip:focus-visible {
   /* A cursor is worth more than the dimming here: it is the one signal that arrives while the
      pointer is already over the thing that will not respond. */
   cursor: progress;
+}
+
+/**
+ * ── The room strip ────────────────────────────────────────────────────────────────────────────
+ *
+ * Who is here, and the last few things they did. `RoomBar.tsx` has the argument for why this is
+ * neither the room chip nor the log panel; this is how it is drawn.
+ *
+ * ❗**`sticky`, not `fixed`, and that is the whole layout.** `.shell` is a flex column, so a sticky
+ * last child sits at the end of the content on a short page and pins to the bottom of the window on
+ * a long one. Fixed would take it out of flow, and everything below the fold would then need the
+ * body padded by the strip's height — a number that would have to be kept in step with a box whose
+ * height depends on how many people are in the room.
+ *
+ * ❗**It scrolls nothing and clips instead.** Both lists are `overflow: hidden` with the feed running
+ * right-to-left from the newest line, so a busy room loses its oldest line off the end rather than
+ * growing a scrollbar the page has to reserve room for. A strip that changed height when somebody
+ * joined would move the grid under the pointer that is painting it — the same failure the deck's
+ * `fit-content` note records one direction over.
+ */
+.roombar {
+  /* Pushed to the foot of the column on a short page; `sticky` takes over on a long one. Both are
+     needed — see `.shell`'s `min-height`. */
+  margin-top: auto;
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: 2rem;
+  padding: var(--s-1) var(--s-2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  font: var(--t-xs)/1.5 var(--mono);
+  color: var(--ink-dim);
+}
+
+/* Shut, the strip is its own handle and nothing else — one row of the grid's height back. */
+.roombar--shut {
+  background: transparent;
+  border-color: transparent;
+  min-height: 0;
+  padding: 0;
+}
+
+.roombar__lid {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  flex: none;
+  padding: 0 var(--s-1);
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  font: inherit;
+  color: var(--ink-faint);
+  cursor: pointer;
+}
+
+.roombar__lid:hover,
+.roombar__lid:focus-visible {
+  color: var(--ink);
+  border-color: var(--sel-line);
+}
+
+/* ❗Rotates rather than swapping glyph, so the two states are one object in two positions. Transform
+   only — nothing in this strip may ask for layout, see the file header. */
+.roombar__chev {
+  display: inline-block;
+  transition: transform 120ms ease-out;
+}
+
+.roombar--shut .roombar__chev {
+  transform: rotate(-90deg);
+}
+
+/* The word, at the weight every other key in a chip is drawn at. */
+.roombar__lidk {
+  letter-spacing: 0.04em;
+}
+
+.roombar__who {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex: none;
+  max-width: 45%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: hidden;
+}
+
+/* The pre-roster relay's answer — see `RoomBar.tsx`. Nothing but a sentence. */
+.roombar__none {
+  white-space: nowrap;
+}
+
+.roombar__p {
+  --actor-hue: 200;
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  flex: none;
+  padding: 0 var(--s-2);
+  border: 1px solid hsl(var(--actor-hue) 40% 30%);
+  border-radius: 999px;
+  background: hsl(var(--actor-hue) 45% 55% / 0.1);
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+/* ❗Your own entry is the one a reader is hunting for, so it is the one with full contrast. */
+.roombar__p--me {
+  border-color: hsl(var(--actor-hue) 50% 45%);
+  background: hsl(var(--actor-hue) 45% 55% / 0.2);
+}
+
+.roombar__dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: hsl(var(--actor-hue) 70% 60%);
+}
+
+.roombar__you {
+  color: var(--ink-faint);
+}
+
+/**
+ * The ticker. Newest first, running away to the right.
+ *
+ * ❗**`min-width: 0`, or the flex item refuses to shrink and the strip widens the page.** A flex
+ * item's default `min-width: auto` is its content, so an `overflow: hidden` box still reports the
+ * width of the longest sentence in it — the recorded failure that an `overflow: auto` box still
+ * widens a `fit-content` ancestor, in its other spelling.
+ */
+.roombar__feed {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: hidden;
+  mask-image: linear-gradient(to right, #000 80%, transparent);
+}
+
+/**
+ * One edit, said once.
+ *
+ * ❗**The flash is the arrival, and it is information rather than decoration** — the same argument
+ * `.row__flash` makes. A line appears and lights up; a repeat of the same gesture takes a new nonce,
+ * remounts, and lights up again in place. Nothing here is timed by JavaScript: the animation is
+ * one-shot and `forwards`, so a finished line is inert.
+ *
+ * ❗**`opacity` and `transform` only.** This runs while the cyclist is scheduling on the same thread,
+ * and P1 is what a dropped tick costs. No width, no margin, no shadow spread.
+ */
+.roombar__said {
+  flex: none;
+  white-space: nowrap;
+  animation: roombar-said 900ms ease-out;
+}
+
+@keyframes roombar-said {
+  from {
+    opacity: 0;
+    transform: translateX(calc(-1 * var(--s-3)));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Whoever did it, in their own colour — the same hue the row flashed. */
+.roombar__by {
+  --actor-hue: 200;
+  color: hsl(var(--actor-hue) 70% 68%);
+}
+
+.roombar__times {
+  color: var(--ink-faint);
+}
+
+/**
+ * ❗**Hidden in zen, with everything else that is about the app rather than the music.** Zen already
+ * takes the header — and with it the room chip — so leaving this one strip behind would make zen a
+ * mode that hides the readouts and keeps the chrome. It is collapsible by hand for the same reason
+ * and independently: the two switches answer *right now* and *in general*.
+ */
+.shell--zen .roombar {
+  display: none;
+}
+
+/**
+ * The reduced-motion spelling of an arriving line — see the `prefers-reduced-motion` block.
+ *
+ * ❗Declared out here rather than inside the media block, because a `@keyframes` that only exists
+ * under a media query is a rule the rest of the stylesheet cannot see: the animation would resolve
+ * to nothing for anybody the query does not match, and a name that silently means "no animation" is
+ * exactly the kind of quiet nothing this file has been bitten by. Two steps, no travel.
+ */
+@keyframes roombar-said-still {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════════════════════════
+ * JUICE — hover charge, press recoil, keyboard parity
+ *
+ * ❗**Reported as "the buttons aren't juicy when hovered… the play button has NO reaction"**, and
+ * the play button was the exact right example: `.btn--play` set a fill and a border and had no
+ * `:hover`, no `:active` and no local focus rule, so the app's primary verb — the one control the
+ * whole page is arranged around — was the *least* responsive thing on screen. Meanwhile a
+ * throwaway `.chip` got a border colour on hover. The reaction map had nothing to do with
+ * importance; it was wherever somebody had happened to write a rule.
+ *
+ * ## The three states, and why all three
+ *
+ * - **Hover is anticipation.** It says *this is a target* before anything is committed. It is a
+ *   paint, never a movement: a control that shifts under an approaching pointer is one you can miss.
+ * - **Press is compression.** It says *the click landed*, and it is the one that was missing
+ *   everywhere. Audio has latency — a cold sample's first hit is discarded, a swap waits for a cycle
+ *   boundary — so the press response is often the only proof the machine heard you for a whole beat.
+ *   That is why it is `scale()` and `opacity`, both compositor-only: it must never queue behind the
+ *   scheduler, which shares this thread.
+ * - **Focus is the same anticipation, for a hand that never touches the mouse.** The cool `--focus`
+ *   ring is left exactly as it was and is never replaced by the warm fill — the ring says *focus*,
+ *   the fill says *target*, and those are two different facts.
+ *
+ * ## What is excluded, and why the exclusions are the load-bearing part
+ *
+ * This block is appended, so it wins the cascade over everything above it — which is precisely the
+ * danger. Every rule here that touches a control with *meaning* in its paint excludes that meaning
+ * by name:
+ *
+ * - `:not(:disabled)` on every press rule. A disabled control that recoils is lesson 16 exactly: it
+ *   looks like it acted and it did not.
+ * - `.cell--doomed` / `.cell--losing` and `.roll__cell--under` / `.roll__cell--going` are drawings
+ *   of what is about to be destroyed (lesson 60) or of somebody else's claim (lessons 11, 13). A
+ *   hover fill painted over one of those hides a warning, so they are excluded by name rather than
+ *   ordered around.
+ * - `.chip--sect` keeps its section identity: that fill is data, not decoration.
+ * - Mute, solo and every `--kill` keep `--bad` / `--good`. A neutral hover that erased them would
+ *   make the control lie about what pressing it does.
+ *
+ * ## What is deliberately NOT here
+ *
+ * No transform on any drag target — `.cell`, `.roll__cell` and both grips get opacity only. Scaling
+ * a hitbox mid-drag moves it out from under the pointer that captured it, and drag-to-paint,
+ * note-move and length-resize all depend on that hitbox standing still (lessons 5, 10, 29, 61).
+ * ═══════════════════════════════════════════════════════════════════════════════════════════════ */
+
+/* ── The play button ────────────────────────────────────────────────────────────────────────── */
+
+/* ❗The halo is an `::after` rather than a `box-shadow` on the button, so it fades independently of
+   the button's own border and cannot be mistaken for the `--focus` ring. `inset` is negative, so it
+   grows *outward* into the transport's existing gap and moves nothing. `pointer-events: none`
+   because it overhangs its neighbours. */
+.btn--play {
+  position: relative;
+  transition: transform var(--juice-fast) ease-out, opacity var(--juice-fast) ease-out;
+}
+
+.btn--play::after {
+  content: '';
+  position: absolute;
+  inset: calc(-1 * var(--s-1));
+  border-radius: 9px;
+  box-shadow: 0 0 var(--s-2) var(--s-1) var(--lit);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--juice-fast) ease-out;
+}
+
+.btn--play:hover:not(:disabled)::after,
+.btn--play:focus-visible::after {
+  opacity: 0.55;
+}
+
+/* ── Press recoil, for every verb that commits something ────────────────────────────────────── */
+
+.btn--play:active:not(:disabled) {
+  transform: scale(0.9);
+  opacity: 0.78;
+}
+
+.add__b:active:not(:disabled),
+.browse__sound:active,
+.browse__v:active,
+.pick--voice:active,
+.hits__b:active:not(:disabled),
+.spread:active {
+  transform: scale(0.97);
+  opacity: 0.8;
+  transition: transform var(--juice-fast) ease-out, opacity var(--juice-fast) ease-out;
+}
+
+.seg__b:active,
+button.chip:active,
+button.toggle:active:not(:disabled) {
+  transform: scale(0.96);
+  opacity: 0.8;
+  transition: transform var(--juice-fast) ease-out, opacity var(--juice-fast) ease-out;
+}
+
+/* The small square verbs — undo, redo, close, the panel actions, mute, the section tools. They are
+   already small, so they need a deeper compression to be felt at all. */
+.undo__b:active:not(:disabled),
+.pop__act:active,
+.pop__close:active,
+.row__mute:active,
+.arr__add:active:not(:disabled),
+.sec__t:active:not(:disabled),
+.strip__t:active:not(:disabled) {
+  transform: scale(0.88);
+  opacity: 0.75;
+  transition: transform var(--juice-fast) ease-out, opacity var(--juice-fast) ease-out;
+}
+
+/* ── The pads: the things that make a sound ─────────────────────────────────────────────────── */
+
+/* Opacity only — see the drag note in the header. */
+.cell:not(.cell--doomed):not(.cell--losing):active,
+.roll__cell:not(.roll__cell--going):not(.roll__cell--under):active {
+  opacity: 0.72;
+  transition: opacity var(--juice-fast) ease-out;
+}
+
+/* ❗Empty pads fill; lit pads do not. A lit pad already carries `--lit` at full saturation, and
+   painting `--sel` over it would make a sounding step look *less* certain the closer the pointer
+   got. Sounding steps get a brighter edge instead, one rule down. */
+.cell:not(.cell--on):not(.cell--doomed):not(.cell--losing):hover,
+.cell:not(.cell--on):not(.cell--doomed):not(.cell--losing):focus-visible,
+.roll__cell:not(.roll__cell--on):not(.roll__cell--going):not(.roll__cell--under):hover,
+.roll__cell:not(.roll__cell--on):not(.roll__cell--going):not(.roll__cell--under):focus-visible {
+  background: color-mix(in srgb, var(--sel) 45%, var(--panel-lift));
+  border-color: var(--sel-line);
+}
+
+.cell--on:not(.cell--doomed):not(.cell--losing):hover,
+.roll__cell--on:not(.roll__cell--going):not(.roll__cell--under):hover {
+  border-color: var(--ink);
+}
+
+/* ── Row controls and readouts ──────────────────────────────────────────────────────────────── */
+
+/* ❗The mute/solo state rules live above this block and are more specific, so they keep `--bad` and
+   `--good` over this neutral charge. That is the whole reason this is a plain `.row__mute:hover`
+   and not something that tries to be clever about it. */
+.row__mute:hover,
+.row__mute:focus-visible,
+.pick--voice:hover,
+.pick--voice:focus-visible,
+.pick--oct:hover,
+.pick--oct:focus-visible {
+  background: var(--sel);
+  border-color: var(--sel-line);
+  color: var(--ink);
+}
+
+/* ❗`button.chip`, not `.chip`: a chip is a readout by default and a *door* only when it is a
+   button, and a fill on a static readout would promise a click that is not there. */
+button.chip:not(.chip--sect):hover,
+button.chip:not(.chip--sect):focus-visible {
+  background: var(--sel);
+  border-color: var(--sel-line);
+}
+
+/* ── Keyboard parity for the panel controls ─────────────────────────────────────────────────── */
+
+.toggle:focus-visible:not(:disabled),
+.hits__b:focus-visible:not(:disabled),
+.pop__act:focus-visible,
+.seg__b:focus-visible {
+  background: var(--sel);
+  border-color: var(--sel-line);
+  color: var(--ink);
+}
+
+.toggle:hover:not(:disabled),
+.hits__b:hover:not(:disabled),
+.pop__act:hover,
+.pop__close:hover {
+  background: var(--sel);
+}
+
+/* Danger keeps its colour through every one of the rules above — a red verb that turns neutral on
+   the way to being pressed is the one place a hover fill could actually cost somebody a track. */
+.toggle--danger:hover:not(:disabled),
+.hits__b--bad:hover:not(:disabled),
+.pop__act--danger:hover,
+.sec__t--kill:hover:not(:disabled),
+.strip__t--kill:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--bad) 22%, transparent);
+  border-color: var(--bad);
+  color: var(--bad);
+}
+
+/* ── A panel arrives rather than appearing ──────────────────────────────────────────────────── */
+
+/* ❗`top`/`left` are measured once and never animated (lesson 47). This animates only `opacity` and
+   `transform`, which is why an anchored panel cannot drift away from the control that opened it. */
+.pop {
+  animation: pop-in var(--juice-enter) ease-out;
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(calc(-1 * var(--s-1))) scale(0.98);
+  }
+}
+
+/* ── The grips take weight while held ───────────────────────────────────────────────────────── */
+
+.row__grip:active,
+.roll__grip:active,
+.row__size:active {
+  opacity: 0.62;
+  transition: opacity var(--juice-fast) ease-out;
+}
+
+/**
+ * ❗**Reduced motion needs its own rule here, and the global one does not cover it.** That rule is
+ * `transition: none !important; animation: none !important` — which removes the *tween* and leaves
+ * the endpoint. So `scale(0.88)` would still happen, just instantly: the same movement, delivered
+ * harder. What the setting asks for is no movement at all, so every transform is cancelled while the
+ * opacity change is kept, which is a legible press response that does not travel.
+ *
+ * `*` at (0,0,0) loses to every selector here, so this has to restate them. It is a list, and a list
+ * rots — `css.test.ts` is what stops a new recoil being added above without a line here.
+ */
+@media (prefers-reduced-motion: reduce) {
+  .btn--play:active:not(:disabled),
+  .add__b:active:not(:disabled),
+  .browse__sound:active,
+  .browse__v:active,
+  .pick--voice:active,
+  .hits__b:active:not(:disabled),
+  .spread:active,
+  .seg__b:active,
+  button.chip:active,
+  button.toggle:active:not(:disabled),
+  .undo__b:active:not(:disabled),
+  .pop__act:active,
+  .pop__close:active,
+  .row__mute:active,
+  .arr__add:active:not(:disabled),
+  .sec__t:active:not(:disabled),
+  .strip__t:active:not(:disabled) {
+    transform: none;
+  }
 }

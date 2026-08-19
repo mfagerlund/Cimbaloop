@@ -42,6 +42,7 @@ import { Modal } from './Info.tsx';
 import { LoopMenu } from './menus.tsx';
 import { type Anchor, anchorAt } from './Popover.tsx';
 import { PRESETS } from './presets.ts';
+import { useMeters } from './useMeters.ts';
 import { Sections } from './Sections.tsx';
 import { SoundMenu } from './SoundMenu.tsx';
 import { DEFAULT_DRUM } from '@cimbaloop/sequencer-model/samples';
@@ -72,6 +73,7 @@ import type { Account } from './useAccount.ts';
 import { useCollab } from './useCollab.ts';
 import { useSong } from './useSong.ts';
 import { Room } from './Room.tsx';
+import { RoomBar } from './RoomBar.tsx';
 import { History, useChronicle } from './History.tsx';
 import { AccessPanel, useAccess, useInvites, whatYouCanDo } from './Access.tsx';
 import { namesOf } from './chronicle.ts';
@@ -702,6 +704,24 @@ function SongSession({
     actor: account.actor,
   });
 
+  /**
+   * 🛑 **A sign-in the server has ended is dropped, and the app carries on anonymously.**
+   * `session.ts` sets `lapsed` when the handshake is refused for a credential the server does not
+   * know; forgetting it changes `account.actor`, which is a dependency of the effect above, so the
+   * socket re-opens as the anonymous actor without anything having to remember to reconnect.
+   *
+   * ❗**Here rather than in `useCollab`, because the credential is not the session's to write.** A
+   * session is *handed* what to present; reaching back into the storage it came from would be the
+   * second reading of "who am I" that `signin.ts` exists to prevent.
+   *
+   * ❗Guarded by `lapsed` on both sides — the session latches it, and `forget` is idempotent once
+   * the storage is clear — because `connect_error` repeats for every retry.
+   */
+  const { forget } = account;
+  useEffect(() => {
+    if (collab.lapsed) forget();
+  }, [collab.lapsed, forget]);
+
   const {
     song,
     command,
@@ -920,6 +940,35 @@ function SongSession({
   const soloed = useMemo(
     () => new Set(song.tracks.filter((t) => t.soloed).map((t) => t.id)),
     [song.tracks],
+  );
+
+  /**
+   * Level meters, bound per row.
+   *
+   * ❗**The lookup is here because this is where the song is.** A meter taps superdough's per-orbit
+   * bus, and the orbit is a field on `Track` — never a position in the array, which is exactly what
+   * makes it survive adding, removing and reordering tracks. `Row.id` *is* `Track.id`, so this is
+   * the whole mapping, and `Grid` gets a bound callback rather than a number (see `bindMeter`).
+   *
+   * ❗Keyed on `running`, not on `playing`: the meters follow whether there is an **engine**, which
+   * is what decides whether any orbit exists to tap. Hush is deliberately not consulted — it mutes
+   * the layers, so the orbits genuinely go quiet and the bars fall on their own, which is a true
+   * reading rather than a rule about a mode.
+   */
+  const meter = useMeters(running);
+  const orbits = useMemo(
+    () => new Map(song.tracks.map((t) => [t.id, t.orbit] as const)),
+    [song.tracks],
+  );
+  const bindMeter = useCallback(
+    (rowId: string) => {
+      const orbit = orbits.get(rowId);
+      // A row with no track is not a state this reaches — `resolve` builds rows from tracks — but a
+      // `ref` that throws would take the whole grid down, and a meter is the last thing that should
+      // be able to do that. `-1` is an orbit nothing plays on, so it simply never fills.
+      return meter(orbit ?? -1);
+    },
+    [meter, orbits],
   );
 
   /**
@@ -1627,6 +1676,7 @@ function SongSession({
         silent={silent}
         section={{ name: current.name, hue: current.hue }}
         soloed={soloed}
+        bindMeter={bindMeter}
         onSolo={(id) => command({ kind: 'track.solo', trackId: id })}
         // ❗One command, both directions, because the two are not independent: silencing **shelves**
         // the part so that un-silencing gives it back. Two callbacks would have been two chances to
@@ -1795,6 +1845,13 @@ function SongSession({
           onClose={closePanel}
         />
       )}
+
+      {/* ❗**Last child of `.shell`, which is what lets it stick to the bottom without leaving the
+          flow.** `.shell` is a flex column, so a `position: sticky; bottom: 0` item sits at the end
+          of the content on a short page and pins to the viewport on a long one — no fixed
+          positioning, and therefore no padding on the body to keep the grid clear of it. The modals
+          below are `position: fixed` and out of flow, so they do not care where this sits. */}
+      <RoomBar collab={collab} />
 
       {source && (
         <SourceModal

@@ -123,11 +123,27 @@ async function signIn(url: string, token = mint()): Promise<SignedIn> {
 
 /** Resolves to the handshake's verdict — the connection, or the message it was refused with. */
 function handshake(url: string, actor: unknown): Promise<'connected' | string> {
+  return refusal(url, actor).then((r) => (r === null ? 'connected' : r.message));
+}
+
+/**
+ * The refusal itself: its message **and** the code beside it, or `null` for a connection.
+ *
+ * 🛑 **The code is the half a client can act on, and it is the half that was missing.** socket.io
+ * raises `connect_error` for a middleware refusal and for a relay that is not there, so a client
+ * reading only `message` cannot tell "you are not welcome" from "nobody answered" — and reported
+ * an expired sign-in as *"Could not reach the server"* over a working connection, permanently,
+ * because nothing cleared the dead credential either. `err.data` is socket.io's own channel for
+ * this; `io.ts`'s `refuse` puts the code there.
+ */
+function refusal(url: string, actor: unknown): Promise<{ message: string; code: unknown } | null> {
   const socket = connect(url, { auth: { actor }, transports: ['websocket'], reconnection: false });
   sockets.push(socket);
   return new Promise((resolve) => {
-    socket.on('connect', () => resolve('connected'));
-    socket.on('connect_error', (e: Error) => resolve(e.message));
+    socket.on('connect', () => resolve(null));
+    socket.on('connect_error', (e: Error & { data?: { code?: unknown } }) =>
+      resolve({ message: e.message, code: e.data?.code }),
+    );
   });
 }
 
@@ -263,6 +279,20 @@ describe('two credential formats, one slot', () => {
     expect(await handshake(url, `cs1.${'0'.repeat(32)}`)).toBe('that sign-in has expired');
     expect(await handshake(url, 'not-a-secret')).toBe('that is not an actor secret');
     expect(await handshake(url, undefined)).toBe('this server needs an identity');
+  });
+
+  test('🛑 and each refusal carries a code, because the wording cannot be branched on', async () => {
+    const { url } = await start();
+    expect(await refusal(url, `cs1.${'0'.repeat(32)}`)).toMatchObject({ code: 'session_expired' });
+    expect(await refusal(url, 'not-a-secret')).toMatchObject({ code: 'bad_actor' });
+    expect(await refusal(url, undefined)).toMatchObject({ code: 'no_identity' });
+  });
+
+  test('a connection that is accepted has no refusal to report', async () => {
+    // The control: without it every assertion above would pass against a server that refused
+    // *everything*, since a refusal is the only thing this helper is built to see.
+    const { url } = await start();
+    expect(await refusal(url, newSecret())).toBeNull();
   });
 });
 

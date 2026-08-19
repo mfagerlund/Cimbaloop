@@ -43,7 +43,9 @@ const base = (): Song => ({ ...starterSong(), createdAt: AT, updatedAt: AT });
 function rig(song = base()) {
   const none = (): (() => void) => (): void => {};
   let open: (() => void) | null = null;
-  let unreachable: ((reason: string) => void) | null = null;
+  // ❗Indexed off the interface, not restated — the lesson three other fakes taught when `onPeers`
+  // grew a roster and they went on claiming it hands over a number.
+  let unreachable: Parameters<CollaborationTransport['onUnreachable']>[0] | null = null;
   let close: ((reason: string) => void) | null = null;
   const seen: SessionState[] = [];
 
@@ -72,7 +74,7 @@ function rig(song = base()) {
     },
     onEvent: none as (fn: (b: EventEnvelope) => void) => () => void,
     onRejection: none as (fn: (r: Rejection) => void) => () => void,
-    onPeers: none as (fn: (n: number) => void) => () => void,
+    onPeers: none as CollaborationTransport['onPeers'],
     onEviction: none as (fn: (w: { projectId: string; error: string }) => void) => () => void,
     sample: () => Promise.reject(new Error('no clock in this rig')),
     close(): void {},
@@ -94,9 +96,14 @@ function rig(song = base()) {
     session,
     seen,
     live,
-    fail: (reason = 'xhr poll error'): void => {
+    /**
+     * A failed connection *attempt*. `code` is `null` by default because that is what an
+     * unreachable relay looks like — the socket never got far enough to be refused. A string means
+     * the server answered and said no, which is a different situation entirely (`io.ts`).
+     */
+    fail: (reason = 'xhr poll error', code: string | null = null): void => {
       if (unreachable === null) throw new Error('the session never subscribed to connect_error');
-      unreachable(reason);
+      unreachable(reason, code);
     },
     drop: (reason = 'transport close'): void => {
       if (close === null) throw new Error('the session never subscribed to closes');
@@ -183,5 +190,95 @@ describe('a drop after a connection', () => {
     r.fail();
 
     expect(latest(r.seen).status).toBe('offline');
+  });
+});
+
+/**
+ * # A server that answers and says no
+ *
+ * ## The symptom
+ *
+ * Reported from a browser, with the relay running perfectly: *"Could not reach the server (that
+ * sign-in has expired). Your songs are on the server, so they are not lost — this browser just
+ * cannot see them right now."* Two claims, the first false and the second unactionable, for
+ * somebody whose actual situation was a stored sign-in the server no longer knew.
+ *
+ * ## The mechanism
+ *
+ * socket.io raises `connect_error` for a middleware refusal **and** for a connection that never got
+ * through, and until `io.ts` attached a code the only difference between them was the wording. So a
+ * refusal fell into the branch written for a dead relay, wore its sentence, and — because nothing
+ * cleared the dead credential — did it again on every reload, for ever. `io.ts` had a docblock
+ * saying the client "drops back to anonymous and offers the button again"; nothing implemented it.
+ *
+ * ## What is pinned here
+ *
+ * That a coded refusal does not claim the server is unreachable, that an expired sign-in is
+ * recoverable rather than terminal, and that the recovery is announced **once** however many times
+ * socket.io retries.
+ */
+describe('a server that refuses the handshake', () => {
+  test('🛑 an expired sign-in does not say the server could not be reached', () => {
+    const r = rig();
+    r.fail('that sign-in has expired', 'session_expired');
+
+    const { error } = latest(r.seen);
+    expect(error).not.toBeNull();
+    expect(error, 'the reported symptom, verbatim').not.toContain('Could not reach the server');
+    expect(error).toContain('expired');
+  });
+
+  test('it asks the app to drop the credential, which is the whole recovery', () => {
+    const r = rig();
+    expect(r.seen[0]?.lapsed, 'a fresh session has not lapsed').toBe(false);
+
+    r.fail('that sign-in has expired', 'session_expired');
+
+    // ❗`Editor` watches this and calls `account.forget()`, which changes `actor`, which re-opens
+    // the socket as the anonymous actor. Without it the dead key is presented again for ever.
+    expect(latest(r.seen).lapsed).toBe(true);
+  });
+
+  test('it is not `failed`, because it is not terminal and there is nothing to escape from', () => {
+    const r = rig();
+    r.fail('that sign-in has expired', 'session_expired');
+
+    // `failed` renders `no server` and offers the download escape. Neither is right here: the server
+    // is fine, and the connection is about to be re-made as somebody it knows.
+    expect(latest(r.seen).status).not.toBe('failed');
+  });
+
+  test('a retrying socket asks once, not once per attempt', () => {
+    const r = rig();
+    const before = r.seen.length;
+
+    r.fail('that sign-in has expired', 'session_expired');
+    r.fail('that sign-in has expired', 'session_expired');
+    r.fail('that sign-in has expired', 'session_expired');
+
+    expect(r.seen.length - before, 'forgetting a session once per retry is a loop, not a recovery').toBe(1);
+  });
+
+  test('a refusal this build has no handling for still does not claim unreachability', () => {
+    // The open case: a newer relay refusing for a reason this client has never heard of. It answered,
+    // so "could not reach" is false whatever the reason was.
+    const r = rig();
+    r.fail('you are not welcome here', 'some_future_code');
+
+    const { error, status } = latest(r.seen);
+    expect(status).toBe('failed');
+    expect(error).not.toContain('Could not reach the server');
+    expect(error).toContain('you are not welcome here');
+  });
+
+  /** The negative control: with no code, the original sentence is still the right one. */
+  test('an unreachable relay still says the songs are not lost', () => {
+    const r = rig();
+    r.fail('websocket error', null);
+
+    const { error } = latest(r.seen);
+    expect(error).toContain('Could not reach the server');
+    expect(error).toContain('not lost');
+    expect(latest(r.seen).lapsed, 'a dead relay is not a dead credential').toBe(false);
   });
 });

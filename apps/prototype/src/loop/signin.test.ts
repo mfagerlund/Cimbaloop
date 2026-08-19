@@ -13,7 +13,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { SECRET_PATTERN, newSecret } from './identity.ts';
-import { SESSION_PATTERN, credential, heldSession, signIn, signOut } from './signin.ts';
+import { SESSION_PATTERN, credential, forgetSession, heldSession, signIn, signOut } from './signin.ts';
 
 const ORIGIN = 'https://relay.example';
 const SESSION = `cs1.${'a'.repeat(32)}`;
@@ -262,5 +262,48 @@ describe('the account avatar', () => {
     expect(out.ok).toBe(true);
     if (!out.ok) return;
     expect(out.me.account?.picture).toBeNull();
+  });
+});
+
+/**
+ * Dropping a session the **server** has already ended.
+ *
+ * ❗**Not signing out, and the difference is what makes it usable.** Signing out posts to a server to
+ * end a session; this is the recovery for a session the server has told us it does not know — an
+ * expired one, or one belonging to a database rebuilt under it. Posting a sign-out for a secret the
+ * server cannot recognise is a request that can only fail, reported to somebody whose real problem
+ * is that they are holding a dead key.
+ */
+describe('forgetting a lapsed sign-in', () => {
+  test('the stored session goes, and the credential falls back to anonymous', () => {
+    const held = store({ [`cimbaloop.session.${ORIGIN}`]: SESSION });
+    expect(credential(ORIGIN, held)).toBe(SESSION);
+
+    forgetSession(ORIGIN, held);
+
+    expect(heldSession(ORIGIN, held)).toBeNull();
+    // ❗The point of the whole exercise: what goes on the wire next is a secret the server derives an
+    // actor from, so the socket comes back up as somebody it knows rather than refusing for ever.
+    const next = credential(ORIGIN, held);
+    expect(next).not.toBe(SESSION);
+    expect(SESSION_PATTERN.test(next), 'the fallback is an anonymous secret, not another session').toBe(false);
+  });
+
+  test('it touches only this origin', () => {
+    const other = `cimbaloop.session.https://other.example`;
+    const held = store({ [`cimbaloop.session.${ORIGIN}`]: SESSION, [other]: SESSION });
+
+    forgetSession(ORIGIN, held);
+
+    expect(heldSession(ORIGIN, held)).toBeNull();
+    expect(heldSession('https://other.example', held), 'a second relay was signed out too').toBe(SESSION);
+  });
+
+  test('forgetting nothing is not an error', () => {
+    // The recovery path runs on a `connect_error` that repeats per retry, so this is called again
+    // after it has already worked. "You were not signed in anyway" is not news to anybody.
+    const held = store();
+    expect(() => forgetSession(ORIGIN, held)).not.toThrow();
+    expect(heldSession(ORIGIN, held)).toBeNull();
   });
 });

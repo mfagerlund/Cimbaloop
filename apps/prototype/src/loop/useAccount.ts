@@ -25,6 +25,7 @@ import {
   type ServerAddress,
   type SignInResult,
   credential,
+  forgetSession,
   signIn as postSignIn,
   signOut as postSignOut,
   whoAmI,
@@ -39,8 +40,24 @@ export interface Account {
   ready: boolean;
   /** The Google client id this server accepts, or `null` for a server with no sign-in. */
   clientId: string | null;
+  /**
+   * Why `/api/me` did not answer, or `null` when it did.
+   *
+   * ❗**Not folded into `me === null`**, which is the defect this exists to fix: a server that
+   * offers no sign-in and a server that could not be asked both left `me` null, and the header drew
+   * *"no sign-in here"* over both. One of those is S9's classroom mode and the other is a fault, and
+   * they need different sentences — see `WhoAmI`.
+   */
+  unreachable: string | null;
   signIn: (googleCredential: string) => Promise<SignInResult>;
   signOut: (everywhere?: boolean) => Promise<void>;
+  /**
+   * Drop a stored sign-in the server has already ended, and carry on anonymously.
+   *
+   * ❗**Not `signOut`, and the distinction is the whole point.** `signOut` tells the server to end a
+   * session; this is for one the server has told *us* it does not know. See `forgetSession`.
+   */
+  forget: () => void;
 }
 
 export function useAccount(server: { url: string | null; token?: string | undefined }): Account {
@@ -52,6 +69,7 @@ export function useAccount(server: { url: string | null; token?: string | undefi
    */
   const [generation, setGeneration] = useState(0);
   const [me, setMe] = useState<Me | null>(null);
+  const [unreachable, setUnreachable] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
 
   const address = useMemo<ServerAddress | null>(
@@ -69,6 +87,8 @@ export function useAccount(server: { url: string | null; token?: string | undefi
   useEffect(() => {
     if (address === null) {
       setMe(null);
+      // ❗Not a fault: no server configured is the local-only mode, and there is nothing to reach.
+      setUnreachable(null);
       setReady(true);
       return;
     }
@@ -78,7 +98,8 @@ export function useAccount(server: { url: string | null; token?: string | undefi
     setReady(false);
     void whoAmI(address).then((said) => {
       if (!live) return;
-      setMe(said);
+      setMe(said.ok ? said.me : null);
+      setUnreachable(said.ok ? null : said.why);
       setReady(true);
     });
     return () => {
@@ -107,5 +128,14 @@ export function useAccount(server: { url: string | null; token?: string | undefi
     [address],
   );
 
-  return { actor, me, ready, clientId: me?.signIn ?? null, signIn, signOut };
+  const forget = useCallback((): void => {
+    if (server.url === null) return;
+    // ❗The bump is what makes this a recovery rather than a note to self: it re-runs the `actor`
+    // memo, which now reads the anonymous secret, which re-opens every door as somebody the server
+    // knows. Without it the storage is clean and the live socket is still holding the dead key.
+    forgetSession(server.url);
+    setGeneration((n) => n + 1);
+  }, [server.url]);
+
+  return { actor, me, ready, clientId: me?.signIn ?? null, unreachable, signIn, signOut, forget };
 }

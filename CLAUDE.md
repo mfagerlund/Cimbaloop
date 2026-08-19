@@ -17,7 +17,7 @@ countersigned lives there — this table is only what is true *now*.
 | **R3** commands | **BUILT** 2026-08-07 | countersign needs **two people**, not two browsers — one person driving both sides cannot falsify "is this faster than working alone" |
 | **R4** identity | **BUILT** 2026-08-08, both halves | 3 of 4 signoff boxes ticked; the 4th needs two *accounts* sharing a private project |
 | **R4.5** history/flash/sync | **BUILT** 2026-08-08 | 1 of 5 boxes; four are human — a remote edit *noticed*, the peer-fed soak **run**, two real *machines* synced, the call |
-| **S3** Google sign-in | **BUILT** 2026-08-08 | ❗**untested against real Google** |
+| **S3** Google sign-in | signed off 2026-08-15 | — exercised against **real Google**, locally and on production |
 | **S1 · S2.5 · B2** song administration | **BUILT** 2026-08-08 | ❗**never opened in a browser** — tests, a live HTTP probe and `npm run build` only |
 | **U0–U7** the UI plan | **COMPLETE** 2026-08-10, `docs/UI-PLAN.md` §9 has what each did | **DEPLOYED 2026-08-12**. `Make this mine` is deliberately absent: §10 **Q2 was answered no** |
 | **S4** invitations | **BUILT** 2026-08-10 as U7 | gate met in four real browsers; deployed with the rest |
@@ -77,6 +77,21 @@ npx vitest run spikes/a-headless/04-period-semantics.test.ts   # one file
 npx vitest run -t 'slowcat'          # one test by name
 npm run spike:browser                # Vite dev server for the browser spikes (B, D, S1)
 npm run prototype                    # the vertical prototype — needs a human with headphones
+
+# 🛑 RUNNING IT LOCALLY. Two processes, and the ports are NOT negotiable.
+pwsh scripts/dev-relay.ps1           # the relay on 8787, WITH sign-in. Never `npm start` by hand:
+                                     # the server reads env only, so a bare shell boots it with
+                                     # CIMBALOOP_GOOGLE_CLIENT_ID unset — which is a valid mode
+                                     # (classroom), not an error, so it fails SILENTLY and the app
+                                     # honestly reports "no sign-in here". Cost hours on 2026-08-14.
+npm run prototype                    # the app on http://localhost:5190 — PINNED (strictPort).
+                                     # Google checks the origin and an origin includes the port, so
+                                     # any other port means adding a line in the Cloud Console by
+                                     # hand before sign-in stops failing `origin_mismatch`.
+                                     # ❗Relay has no hot reload: RE-RUN THE SCRIPT after any server
+                                     # edit. Never `npm run dev` (--watch) — it restarts into its own
+                                     # 15s database lock and then just stops, looking like a dead
+                                     # relay. The script kills the holder and waits it out.
 
 node tools/ingest/extract-corpus.mjs <strudel-checkout>   # regenerate corpus/ (text only)
 node tools/ingest/period-histogram.mjs                    # ~1 min, EXECUTES the corpus
@@ -148,11 +163,23 @@ boundary is a directory with a scan on it rather than a `package.json`.**
 
 ## What this is
 
-A game that teaches loop-building: a real community [Strudel](https://strudel.cc) pattern plays
-with one layer surgically removed, and the player rebuilds the missing layer from a palette of
-operator tiles while the music keeps running. Three artefacts in dependency order — **LoopGraph**
-(the IR: Strudel source ↔ editable graph), **Studio** (visual editor built on it, doubles as the
-level-curation tool), **Game** (Phases 1→3→4→5).
+**A tool for building songs, and for building them with other people.** Loops on a grid, arranged
+into sections that play in order; two to four people in one song at once; the music never stops
+while it is edited. Built on [Strudel](https://strudel.cc).
+
+❗**It is not a privacy product, and the published texts drifted into sounding like one** (fixed
+2026-08-14). Anonymity is a *mechanism*, not the pitch: a tab invents its own identity so that a
+class can collaborate without anybody filing a consent form, and signing in buys exactly one thing,
+which is ownership. **The absence of any messaging — no chat, no comments, no nickname field — is a
+design decision**, and it is what makes the school case safe rather than merely unaddressed. When
+writing copy, lead with what somebody can *make*; identity is answered afterwards, briefly.
+
+**It began as a game** that taught loop-building — a community pattern with one layer surgically
+removed, rebuilt from a palette of operator tiles against a fading reference ghost. Phase 0's
+playtest found the interesting artefact was the *editor*, not the game around it, and the tree
+followed. The game's code stays because `equiv.md` §8 obliges a re-validation run over the authored
+levels whenever the scoring whitelist changes. Its three planned artefacts were **LoopGraph** (the
+IR: Strudel source ↔ editable graph), **Studio**, and **Game**.
 
 ❗**`apps/studio/` and `apps/game/` were the planned layout and were never built.** The prototype's
 board is as far as the game got, and the sequencer took the tree instead: `packages/loopgraph/`,
@@ -198,7 +225,7 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
 
 ## Things that bite
 
-**197 observed failures are written up in `docs/lessons/`, and they are the most expensive thing in
+**203 observed failures are written up in `docs/lessons/`, and they are the most expensive thing in
 this repo.** Nearly all of them were *silent* — green suite, plausible readout, wrong music — so they
 are not rediscoverable by trying. They were moved out of this file on 2026-08-08 because loading
 123 KB of them on every turn cost ~30k tokens a turn to answer questions that were mostly about
@@ -213,8 +240,8 @@ above names which file governs which directory.
 | `docs/lessons/loopgraph-equiv.md` (18) | `packages/loopgraph/`, `spikes/`, `tools/ingest/`, `docs/specs/` | D12's four escapes, all "the whitelist was consulted, and then something else decided what ran" · `equiv` is two relations · `period()` errs upward or it is worthless, and has failed that twice · `queryArc` swallowing exceptions reports the *best possible* answer |
 | `docs/lessons/editor-ui.md` (61) | `apps/prototype/src/loop/*.tsx`, `loop.css`, the hooks, `src/soak/` | the scheduler shares the main thread and losing that race stops the music · `el.value = x` does not drive a React input · reordering a keyed list blurs the control that did it, **downwards only** · a custom property is a name in a namespace shared by every scope · an effect cleanup is not a teardown · **a class name is a claim about what a thing is**, and `.chip--song` made the page's subject a numeric readout · a `flex: 1` spacer makes the gap between two groups a property of the monitor · an `overflow: auto` box still widens a `fit-content` ancestor · **drawing a row to the widest row’s width** drew cells that do not exist · **a keyboard click has no coordinates**, so every panel opened in the corner · **a border is drawn on the padding edge**, so an indent by padding leaves the rule at x=0 · a distance every surface must share is a **named token**, never an expression copied per rule · a lid that becomes a page brings its own wordmark, and then there are two · **a mark is only information once its absence is** — half a nav marked read as *nowhere* · **a modifier is a habit of a hand, not a feature of a control**, and ctrl-click *is* right-click on a Mac · a confirmation that fires when nothing is at stake stops being information · **removing a thing from the screen removed the only place a gesture had to land**, and past a short row the track has *looped*, so a click there means tile — never pad · **a column is a promise of peerhood**, and the report that earned a boundary was given a container · **a dialog mitigates an accident, not being a control prevents it** · a shared release handler must cancel what it did not start, and a release arrives more than once |
 | `docs/lessons/song-model.md` (32) | `packages/sequencer-model/src/` | a command is untrusted input, and checking its targets is not checking its **result** · a pure function that mints an id is not deterministic · widening a field's type breaks every key derived from it, silently · AGPL §13 and why the edit core links no engine |
-| `docs/lessons/server-collab.md` (37) | `apps/server/`, `session.ts` and its neighbours | two tabs is not two browsers · a cross-origin fetch with a custom header is refused before it is sent, and Node's `fetch` cannot see it · a client-asserted identity looks exactly like a real one · the permission matrix's **default row** is the one nobody designs · a bound that is only stated is not a bound · **a migration is only executed by a database that predates it, so the test suite proves nothing about it** |
-| `docs/lessons/guards-and-tests.md` (30) | any source scan, benchmark, or periodicity fixture | a source scan goes green when the files move out from under it · a benchmark measures its own garbage unless each measurement gets a process · **run the negative control** — it is what caught five of these · `rg -r` is `--replace` and rewrites the evidence · never let a regex conversion be its own evidence |
+| `docs/lessons/server-collab.md` (41) | `apps/server/`, `session.ts` and its neighbours | two tabs is not two browsers · a cross-origin fetch with a custom header is refused before it is sent, and Node's `fetch` cannot see it · a client-asserted identity looks exactly like a real one · the permission matrix's **default row** is the one nobody designs · a bound that is only stated is not a bound · **a migration is only executed by a database that predates it, so the test suite proves nothing about it** · **the wire carries the events, not the command**, so a live reader can say that something changed and not what · **a supported mode and a lost configuration look identical**, so restarting the relay turns sign-in off silently and every layer below reports it correctly |
+| `docs/lessons/guards-and-tests.md` (32) | any source scan, benchmark, or periodicity fixture | a source scan goes green when the files move out from under it · a benchmark measures its own garbage unless each measurement gets a process · **run the negative control** — it is what caught five of these · `rg -r` is `--replace` and rewrites the evidence · never let a regex conversion be its own evidence · **a type signature copied into a test fake is a second declaration, and it rots** |
 
 ### The few that must fire without opening a file
 

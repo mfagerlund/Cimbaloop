@@ -690,7 +690,7 @@ button over a policy that does not describe it.
 |---|---|---|
 | ~~**S0.5**~~ | ~~Stop anonymous actors claiming ownership; migration frees the orphans~~ | ✅ done — freed 5 on production |
 | ~~**P**~~ | ~~`privacy.html`, a build input, linked from the about modal~~ | ✅ done — live at `/privacy` |
-| ~~**S3**~~ | ~~Google sign-in~~ | ✅ **built 2026-08-08** — `account` table, `session` table, named derivation, JWT verification, the exchange route, the credential slot on both doors, and the button. Needs `CIMBALOOP_GOOGLE_CLIENT_ID` set and the privacy page deployed (§7.6). **Not yet exercised against real Google** — every test signs its own tokens |
+| ~~**S3**~~ | ~~Google sign-in~~ | ✅ **built 2026-08-08** — `account` table, `session` table, named derivation, JWT verification, the exchange route, the credential slot on both doors, and the button. Needs `CIMBALOOP_GOOGLE_CLIENT_ID` set and the privacy page deployed (§7.6). ✅ **Exercised against real Google 2026-08-15**, locally on `localhost:5190` and on production — the suite signs its own tokens, so this is the only thing that could confirm the Cloud Console origins, the published-key fetch and the `aud` check against a token nobody in this repo minted |
 | **S1** | The access panel — private/link toggle, grant list | S3 |
 | **S2b** | The sharing axis — private / link-edit / link-view / public+fork | S1 |
 | **S8** | Licence on a song, attribution on a published one | S3 |

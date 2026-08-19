@@ -1,57 +1,62 @@
 # Cimbaloop
 
-**Cimbaloop is a collaborative live loop sequencer:** two to four people editing the same piece at
-once, in the browser, with the music never stopping. Songs are built from tracks, parts and
-sections; every gesture is a serialisable command; a relay reconciles two people's edits and keeps
-the durable copy.
+**Cimbaloop is for building songs and building them with other people.** You make loops on a grid —
+drums as hits, melodies on the same grid or on a piano roll — and arrange those loops into sections
+that play in order. A loop is where you start; a song is what you end up with. It runs in the
+browser, two to four people can be in the same song at once, and **the music never stops while you
+edit it**.
+
+Send somebody the link and they are in it: no install, no account, no approval. Or issue an
+**invitation** — a separate link you can name, limit and withdraw — for when you want to let a group
+in without handing over something you cannot take back.
 
 [`docs/ROADMAP.md`](docs/ROADMAP.md) is **the build order and the place to start** — R0 through R5,
 with a signoff per phase. [Collaborative Sequencer](docs/COLLABORATIVE-SEQUENCER.md) is the product
 direction it implements.
 
-The game direction below is retained as project history. Its prototype produced the sequencer and
-the research still explains many implementation decisions, but the game is no longer the intended
-product. Its code is still in the tree and still tested — `equiv.md` §8 obliges a re-validation run
-over the authored levels whenever the scoring whitelist changes, and that job needs the levels.
+## What it is shaped by
 
-## Previous direction
+- **The music never stops.** No submit button, no play-to-hear step. An edit takes effect at the top
+  of the next cycle, and that latency is the feature — it is also what makes two people editing at
+  once feel like playing together rather than taking turns.
+- **A song, not a loop.** Fixed tracks (what the sound *is*), per-track parts (what it plays),
+  sections picking one part per track, and an ordered list of occurrences. A repeat is a second
+  occurrence with its own id, never a `repeats: 2`.
+- **Ugly is unreachable.** A pitched row holds scale *degrees*, not note names, so a wrong note is
+  not a thing a gesture can produce. That is in the model rather than in the UI.
+- **Everybody is anonymous by default, and signing in is the option.** A tab invents a random
+  identity for itself, and it dies with the tab. **Signing in buys exactly one thing — ownership**,
+  so your songs survive the tab and can carry your name. A server can be run with sign-in switched
+  off entirely, which is the classroom configuration.
+- **There is no chat, and that is a decision.** No messages, no comments, no nickname field, no way
+  to reach another person. The only thing two people can send each other here is music — which keeps
+  it usable by a class without becoming somewhere children can be contacted, and keeps the attention
+  on the song. Finding collaborators is expected to happen elsewhere.
+- **Nothing is graded and nothing is scored.** That was the previous direction; see below.
 
-A game that teaches you to build music loops by handing you a loop with a hole in it.
+## Previous direction: the game
 
-A backing pattern plays. One layer is missing — the bassline, the hats, the counter-rhythm.
-You build the missing part from a palette of graphical tiles, live, while the music keeps
-playing. As your part gets closer, the muffled reference ghost fades out, until the only
-thing you hear is your own loop locked into the groove.
+Cimbaloop began as a game that teaches loop-building — a real community pattern plays with one layer
+surgically removed, and you rebuild the missing layer from a palette of operator tiles while the
+music keeps running, the muffled reference ghost fading as you converge.
 
-Loops are written in [Strudel](https://strudel.cc), the JavaScript port of the TidalCycles
-pattern language.
+**It is no longer the intended product**, and the reason is what the prototype's playtest found: the
+interesting artefact was the *editor*, not the game around it. So the editor grew pitched rows, a
+piano roll, a song model, a mixer, and then two people editing one song at once.
 
-> **This used to say something stronger, and the stronger claim did not survive contact with the
-> corpus.** It read: *"Levels are not hand-authored from scratch. They are real loops written by
-> real people, with one part surgically removed. The corpus is the curriculum."* A census on
-> 2026-08-02 found **8–12 viable level candidates against a threshold of 25 set before counting**
-> — the good community tunes are *songs*, not loops, and most either exceed the period cap or
-> lean on operators that cannot be graded. So **levels are authored**, and found loops are a
-> source of material and validation rather than the curriculum
-> ([`docs/DECISIONS.md`](docs/DECISIONS.md) D9).
+The game's code is still in the tree and still tested, because `equiv.md` §8 obliges a re-validation
+run over the authored levels whenever the scoring whitelist changes, and that job needs the levels.
+The research is still load-bearing too — the hap-diff relation that scored a player's attempt is the
+same one that verifies a roundtrip, and `packages/loopgraph` exists because of it.
 
-## Why this shape
-
-- **Filling a hole, not taking dictation.** The backing track is your band, not your
-  adversary. It gives you the key, the tempo and the pocket for free — you cannot get lost.
-  The reference part is audible but muffled, and fades as you converge; the open design
-  question is keeping that a scaffold rather than an answer key.
-- **We grade what you played, not how you wrote it.** Scoring diffs the *events your pattern
-  produces* against the target's, so any code that makes the right noise wins.
-- **The music never stops.** No submit button. Edits take effect at the top of the next
-  cycle. That latency is the feature.
-- **The grid is a signal path, not a timeline.** The game is in the operators, not in placing
-  notes on a step sequencer. *Caveat, measured: this is a claim about the game we are designing,
-  not a description of the corpus. Counting the community tunes, `every` appears once and `jux`
-  three times, while euclidean rhythm — 24 occurrences — lives almost entirely inside
-  mini-notation, the one place this principle quarantines. Real Strudel is dominated by sound
-  design. Choosing operators as the subject is a deliberate design decision that the source
-  material does not make for us.*
+> **The game's own strongest claim did not survive contact with the corpus.** It read: *"Levels are
+> not hand-authored from scratch. They are real loops written by real people, with one part
+> surgically removed. The corpus is the curriculum."* A census on 2026-08-02 found **8–12 viable
+> level candidates against a threshold of 25 set before counting** — the good community tunes are
+> *songs*, not loops, and most either exceed the period cap or lean on operators that cannot be
+> graded. So **levels are authored**, and found loops are a source of material and validation rather
+> than the curriculum ([`docs/DECISIONS.md`](docs/DECISIONS.md) D9). That finding is also the first
+> hint of where this ended up: what people actually make is songs.
 
 ## Repo
 

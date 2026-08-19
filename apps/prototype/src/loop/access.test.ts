@@ -165,7 +165,7 @@ function rig(song = base()) {
     },
     onEvent: none as (fn: (b: EventEnvelope) => void) => () => void,
     onRejection: none as (fn: (r: Rejection) => void) => () => void,
-    onPeers: none as (fn: (n: number) => void) => () => void,
+    onPeers: none as CollaborationTransport['onPeers'],
     onEviction(fn) {
       evict = fn;
       return () => {};

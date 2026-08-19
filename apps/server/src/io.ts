@@ -41,7 +41,7 @@
 import type { Server as HttpServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
 import { type Action, OPEN_ACCESS, may, roleOf } from './access.ts';
-import { sameActor, sameSecret } from './actor.ts';
+import { isNamedActor, sameActor, sameSecret } from './actor.ts';
 import { actorFrom, isSessionSecret } from './session.ts';
 import type { ProjectId } from './core.ts';
 import type { Db } from './db.ts';
@@ -50,6 +50,23 @@ import { checkEnvelope, isProjectId } from './wire.ts';
 
 /** Above this many batches, a snapshot is cheaper than the tail — and exercises the other path. */
 export const TAIL_LIMIT = 200;
+
+/** Why a handshake was refused, as a value rather than as a sentence. See the identity middleware. */
+export type RefusalCode = 'no_identity' | 'session_expired' | 'bad_actor';
+
+/**
+ * A middleware refusal the client can act on.
+ *
+ * ❗**`data` is socket.io's own channel for this** — whatever is on `err.data` is serialised to the
+ * client and arrives as `connect_error`'s `data`. The message stays, because it is what a human
+ * reads in a server log; the code is what a program branches on, and the two must not be derived
+ * from one another.
+ */
+function refuse(code: RefusalCode, message: string): Error {
+  const e = new Error(message) as Error & { data?: { code: RefusalCode } };
+  e.data = { code };
+  return e;
+}
 
 export interface IoOptions {
   rooms: Rooms;
@@ -170,17 +187,24 @@ export function attachIo(http: HttpServer, opts: IoOptions): Attached {
     // route, and never here.
     const actorId = actorFrom(db, offered, nowMs());
     if (actorId === null) {
+      // ❗A session secret that is well-formed but unknown is a *lapsed sign-in*, not junk, and the
+      // client acts on the difference: it drops back to anonymous and offers the button again rather
+      // than reporting a broken connection.
+      //
+      // 🛑 **The code is what it acts on, and until it existed the sentence was all there was.** A
+      // client cannot distinguish "this server refused my identity" from "this server is not there"
+      // by reading `connect_error.message` — socket.io raises the same event for a dead relay, and
+      // its message is then `websocket error`. So the whole of this branch arrived on screen as
+      // *"Could not reach the server (that sign-in has expired)"*, which is two claims of which the
+      // first is false and the second unactionable, over a connection that was working perfectly.
+      // Matching on the sentence would work and is the thing this codebase keeps being bitten by;
+      // `fault` on the join answer already sets the precedent of a code beside the wording.
       next(
-        new Error(
-          offered === undefined
-            ? 'this server needs an identity'
-            : // ❗A session secret that is well-formed but unknown is a *lapsed sign-in*, not junk, and
-              // the client acts on the difference: it drops back to anonymous and offers the button
-              // again rather than reporting a broken connection.
-              isSessionSecret(offered)
-              ? 'that sign-in has expired'
-              : 'that is not an actor secret',
-        ),
+        offered === undefined
+          ? refuse('no_identity', 'this server needs an identity')
+          : isSessionSecret(offered)
+            ? refuse('session_expired', 'that sign-in has expired')
+            : refuse('bad_actor', 'that is not an actor secret'),
       );
       return;
     }
@@ -206,11 +230,38 @@ export function attachIo(http: HttpServer, opts: IoOptions): Attached {
 
   const where = new WeakMap<Socket, Joined>();
 
+  /**
+   * Who is here, and how many connections that is. Presence, and nothing durable — invariant 10.
+   *
+   * ❗**A roster, and the comment that stood on this line said not to build one.** Its argument was
+   * that naming who is present has a privacy shape and *"no obvious place to get a name from"* —
+   * true when it was written, and no longer: `presence.ts`'s `assignedName` derives two words from
+   * the id, so every client already has the words and already shows them in the flash, in the log
+   * and on the room chip. What this adds is the **id of somebody who has not touched anything yet**.
+   * Nothing is stored: the list is read off the adapter per announcement and kept nowhere.
+   *
+   * ❗**`count` is connections and `actors` is people, and they are allowed to disagree.** One human
+   * with two tabs is two sockets and one name. The count keeps its old meaning because `here` in
+   * `http.ts` and the room chip were both specified against it (§6.6); a roster deduplicated by
+   * actor is the honest answer to a different question.
+   *
+   * ❗**A name only for a named actor, and only out of the account row.** An anonymous id is `a…`
+   * and has no name anywhere on this server (`actor.ts`) — the client makes one from the id itself.
+   * A signed-in account may still have a null name, because the token is not obliged to carry one,
+   * and that is sent as an absence rather than as the word "Anonymous": the same rule the `account`
+   * table's own docblock states, and the one `chronicle.ts` follows for a command it cannot word.
+   */
   const announce = (projectId: string): void => {
-    // Presence, and nothing durable — invariant 10. A count, not a roster: who is here is a bigger
-    // question than R4 needs to answer and one with a privacy shape to it.
-    const n = io.sockets.adapter.rooms.get(projectId)?.size ?? 0;
-    io.to(projectId).emit('peers', { count: n });
+    const room = io.sockets.adapter.rooms.get(projectId);
+    const n = room?.size ?? 0;
+    const named = new Map<string, string | null>();
+    for (const socketId of room ?? []) {
+      const actorId = (io.sockets.sockets.get(socketId)?.data as Partial<Who> | undefined)?.actorId;
+      if (actorId === undefined || named.has(actorId)) continue;
+      named.set(actorId, isNamedActor(actorId) ? (db.account(actorId)?.name ?? null) : null);
+    }
+    const actors = [...named].map(([id, name]) => (name === null ? { id } : { id, name }));
+    io.to(projectId).emit('peers', { count: n, actors });
   };
 
   const part = (socket: Socket): void => {
@@ -445,8 +496,27 @@ export function attachIo(http: HttpServer, opts: IoOptions): Attached {
       }
 
       reply({ ok: true });
-      if ('sequence' in result) io.to(at.projectId).emit('event', result);
-      else socket.emit('rejected', result);
+      if ('sequence' in result) {
+        /**
+         * ❗**The broadcast carries the command beside the facts, and `EventEnvelope` has no field
+         * for it.** That omission is deliberate and stays: `decide` is apply-then-diff, so the
+         * events are what *happened* and the command is only what was *asked*. Nothing that builds
+         * a document may read this — giving the shared model a field for it would be an invitation
+         * to — so it is added here, on the wire, where only a reader can see it.
+         *
+         * What needs it is the room bar's ticker. `chronicle.ts` opens by saying why: intent is
+         * structurally unrecoverable from resolved events, which is exactly why `project_event`
+         * keeps a `command` column at all. Without this the ticker could say *that* somebody
+         * changed a track and never *what* they did to it, while the log panel two clicks away
+         * says the whole sentence.
+         *
+         * ❗It is `checked.value.command` — the object `decide` just accepted — and every reader
+         * treats it as untrusted regardless. `describeCommand` guards each field read with
+         * `Object.hasOwn` and a `typeof`, because the rows it was written for come off a disk this
+         * same server wrote. That is the property being relied on here, not the sender's goodwill.
+         */
+        io.to(at.projectId).emit('event', { ...result, command: checked.value.command });
+      } else socket.emit('rejected', result);
     }));
 
     // ❗**The clock, and it is the one handler that needs neither a room nor a body.** A peer asks

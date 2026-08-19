@@ -541,3 +541,48 @@ were silent — read the whole file before working in the area it covers.
   test nobody can act on, so scratch removal swallows its own errors: a leaked temp file is not what
   any of these tests is about. Generalisation: cleanup in a `finally` must never be able to throw
   over the body's exception.
+- **The wire carries the *events*, not the command — so a live reader can say that something changed
+  and not what.** `EventEnvelope` is `{sequence, commandId, actorId, events}`: `decide` is
+  apply-then-diff, so an event holds a whole entity and the intent behind it is structurally
+  unrecoverable, which is precisely why `project_event` keeps a `command` column and why the history
+  panel reads it back over HTTP. Building the room strip's ticker, I planned it as "the same sentence
+  the log shows, from the batch already arriving" and **said so before checking the type** — the
+  batch has no such field, and what a ticker could honestly have said from events alone is "somebody
+  changed a track". The fix is one line in `io.ts`: broadcast `{...result, command}`. What makes it
+  safe is that `describeCommand` was already written for untrusted input — every field read behind
+  `Object.hasOwn` and a `typeof` — because the rows it was built for come off a disk this server
+  wrote. The generalisation is the one this file keeps re-learning in new places: **a resolved fact
+  and the request that produced it are two different pieces of information, and a surface that wants
+  to explain *why* needs the second one put there deliberately.**
+- **`count` is connections and a roster is people, and collapsing them would have made the
+  irreversible sentence lie.** Adding the roster, the obvious tidy-up is to report `actors.length`
+  everywhere and delete the count. But `here` is what the access panel prints under *"N people have
+  this song open right now"* before you make a song private, and one person with two tabs is two
+  connections holding two grants' worth of reach. So the server emits both, they are allowed to
+  disagree, and `presence.test.ts` pins the disagreement with a same-secret two-socket case.
+  Generalisation: when a new readout is *nearly* the same as an old one, find the sentence the old
+  one is printed under before replacing it.
+- **A supported mode and a broken configuration look identical, so the mode hides the breakage.**
+  `CIMBALOOP_GOOGLE_CLIENT_ID` unset is S9's classroom switch — a *deliberate* configuration in which
+  the relay boots cleanly, `/api/signin` answers `501`, and the app draws "no sign-in here". It is
+  also what you get from `npm start` in a shell that happens not to have the variable, because
+  `main.ts` reads `process.env` and there is no `.env` file. Restarting the relay during unrelated
+  work therefore *silently* turned sign-in off on a developer machine where it had worked for days,
+  and every layer downstream reported the situation correctly: the server said `sign-in off`, the
+  client said "no sign-in here", every test stayed green. Hours went into looking for the bug —
+  in Firefox, in CORS, and finally on the production box, which was never involved. Nothing was
+  broken at any point. **Generalisation: when "off" is a legitimate mode, losing the configuration is
+  indistinguishable from choosing it, and no amount of honesty further down the stack can recover the
+  difference.** The fix is not a better message — every message was already true — it is to stop the
+  configuration living somewhere a restart can drop it: `scripts/dev-relay.ps1` carries it, and
+  `-NoSignIn` is how you ask for the mode on purpose. Same family as the `--watch` entry above: the
+  state that decides how this server behaves is outside the repo, so nothing in the repo can tell you
+  it changed.
+- **Reporting a local symptom as if it were production is its own defect, and it is expensive.** Mid-
+  investigation I quoted the local relay's `CIMBALOOP_GOOGLE_CLIENT_ID is unset` banner while
+  discussing a deployed site, and separately read `401 this server needs a token` from an
+  unauthenticated `curl` against production as evidence that production was broken — it is the
+  correct answer to a request with no token, and `/api/health` said `protectedApi: true` right beside
+  it. Both readings sent the owner looking for damage to a live system that had not been touched.
+  **Generalisation: before reporting evidence, say which machine produced it — and a negative result
+  from a probe you did not authenticate is a fact about the probe.**

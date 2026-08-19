@@ -3,22 +3,61 @@
 The relay. One process, one SQLite file, and R3's authority behind a socket — so a song stops living
 in one browser and two browsers can edit one song.
 
+## 🛑 Starting it locally — use the script, not `npm start`
+
+```powershell
+pwsh scripts/dev-relay.ps1        # relay on 8787, WITH sign-in
+npm run prototype                 # the app on 5190 — pinned, never change it
 ```
-npm start -w @cimbaloop/server          # 127.0.0.1:8787 by default in dev
-npm run dev -w @cimbaloop/server        # the same, with --watch
+
+**Why a script for a one-line command.** This server reads its whole configuration from
+`process.env` and loads no `.env` file (`main.ts:17-41`). So `npm start` in a fresh terminal boots a
+relay with `CIMBALOOP_GOOGLE_CLIENT_ID` unset — and **that is not an error**. It is S9's classroom
+mode, a real supported configuration: the process starts happily, prints `sign-in off`, and the app
+correctly draws *"no sign-in here"* because that is the truth about that server.
+
+❗**So the failure is invisible unless you read the boot banner.** On 2026-08-14 the relay was
+restarted from a bare shell during unrelated work and sign-in "disappeared" locally. Nothing was
+broken, nothing had been deployed, and the code was working exactly as specified — the configuration
+had been living in one terminal's environment and died with that terminal. Hours went into hunting a
+bug that did not exist, in the browser, in CORS and on the production box.
+
+The generalisation is the same one the `--watch` note below makes: **the state that decides how this
+server behaves lives outside the repo, so nothing in the repo can tell you it changed.** The only
+defence is a start command that carries the configuration with it, and a banner you actually read.
+
+`scripts/dev-relay.ps1 -NoSignIn` reproduces classroom mode on purpose, which is how you tell the
+two apart.
+
+❗**The app's port is `5190` and it is pinned** (`vite.config.ts`, `strictPort: true`). Google checks
+the *origin*, and an origin includes the port, so every other port is a line somebody has to add by
+hand in the Cloud Console before sign-in stops failing `origin_mismatch`. Never start it elsewhere.
+
+❗**`?server=` is no longer remembered** — `config.ts` §"Two sources" has the argument. The dev build
+already points at `http://localhost:8787` through `.env.development`, so the bare URL is correct and
+`?server=` is only for pointing a browser at a relay this build does not know about.
+
+### The rest
+
+```
+npm start -w @cimbaloop/server          # no sign-in unless the env already carries it
 npx vitest run apps/server              # its tests
 ```
 
-Then open the editor pointed at it:
+❗**The relay has no hot reload, so it must be restarted after every server edit.** A change to
+`io.ts` is served stale until the process goes away, and a client talking to a stale relay produces
+symptoms that look exactly like client bugs. That cost an afternoon on 2026-08-14: a refusal code had
+been added, the browser never saw it, and the message under investigation was being produced by code
+that no longer existed on disk.
 
-```
-npm run prototype
-# http://localhost:5173/?server=http://127.0.0.1:8787
-```
-
-`?server=` is remembered in `localStorage`, so subsequent loads need only the bare URL. The **work
-offline** button in the room chip forgets it again — which is the only way back if the server is
-configured and unreachable, because the editor accepts no edits at all in that state.
+🛑 **And `npm run dev` (`--watch`) is NOT the fix — it makes the relay worse.** `db.ts` allows one
+process per database and releases `server_lock` on a **15-second heartbeat**; `--watch` starts the
+replacement immediately, so it asks for a lock the dying process still holds, prints
+`cimbaloop.sqlite is already open by another cimbaloop server`, and then sits in
+`Waiting for file changes before restarting` — **not running at all**, and from outside
+indistinguishable from a relay that is simply down. Measured 2026-08-14, one hour after `--watch` was
+recommended here as the cure for the stale-relay problem. The script is the answer to both: re-running
+`scripts/dev-relay.ps1` kills the holder, waits out the heartbeat, and starts clean.
 
 ## Configuration
 

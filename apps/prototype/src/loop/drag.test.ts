@@ -87,7 +87,10 @@ function rig(song = base()): Rig {
       return () => {};
     },
     onRejection: none as (fn: (r: Rejection) => void) => () => void,
-    onPeers: none as (fn: (n: number) => void) => () => void,
+    // ❗Indexed off the interface rather than restated. A copied signature is a second declaration
+    // that has to be kept in step with the first, and this one was not: `onPeers` grew a roster and
+    // three fakes went on claiming it hands over a number.
+    onPeers: none as CollaborationTransport['onPeers'],
     onEviction: none as (fn: (why: { projectId: string; error: string }) => void) => () => void,
     sample() {
       return Promise.reject(new Error('no clock in this rig'));

@@ -25,12 +25,13 @@
  * — queue and hope — is offline multi-master collaboration, which §1 rules out and which a rebase
  * against an hour of other people's edits cannot honestly do.
  */
-import type { CommandEnvelope, EventEnvelope, Rejection } from '@cimbaloop/sequencer-model/authority';
+import type { CommandEnvelope, Rejection } from '@cimbaloop/sequencer-model/authority';
 import { decide, envelope } from '@cimbaloop/sequencer-model/authority';
 import { coalesce } from '../coalesce.ts';
 import { type SongCommand, type UndoCommand, dragKey } from '@cimbaloop/sequencer-model/commands';
 import { type SongEvent, invert } from '@cimbaloop/sequencer-model/events';
-import { type Touches, NO_TOUCHES, touch } from './presence.ts';
+import { type Said, type Touches, NO_FEED, NO_TOUCHES, said, touch } from './presence.ts';
+import { describeCommand, namesOf } from './chronicle.ts';
 import {
   type Replica,
   accept,
@@ -44,7 +45,13 @@ import {
 } from '@cimbaloop/sequencer-model/replica';
 import { type Song, newId, newSeed } from '@cimbaloop/sequencer-model/song';
 import { type ClockSync, type TimeSample, clockSync } from './sync.ts';
-import { type CollaborationTransport, type InitialSync, TransportError } from './transport.ts';
+import {
+  type CollaborationTransport,
+  type InitialSync,
+  type Present,
+  type RemoteBatch,
+  TransportError,
+} from './transport.ts';
 
 /**
  * ❗**`'removed'` is its own status and not a flavour of `'failed'`**, because the two call for
@@ -92,6 +99,34 @@ export interface SessionState {
    * anybody looks for in a log.
    */
   actorId: string | null;
+  /**
+   * The stored sign-in this session presented is not one the server knows.
+   *
+   * ❗**A fact to act on, not a message to draw.** The holder of the credential — `useAccount`, via
+   * `Editor` — forgets the session, which changes `actor`, which re-opens this socket anonymously.
+   * Nothing here can do that: a session is handed the credential and has no business writing to the
+   * storage it came from.
+   */
+  lapsed: boolean;
+  /**
+   * Who is in the room, deduplicated by identity — `transport.ts`'s `Present`.
+   *
+   * ❗**Not the same number as `peers`, and neither is wrong.** `peers` counts connections, which is
+   * what the room chip has always said and what the server means by `here`; this counts people. One
+   * person with two tabs makes them differ by one.
+   *
+   * Empty whenever the socket is not up, because a roster remembered across a disconnection is a
+   * list of who *was* here presented as who *is*.
+   */
+  here: readonly Present[];
+  /**
+   * The last few remote edits in words, newest first — `presence.ts`'s `said`.
+   *
+   * ❗**Not cleared by a disconnection.** Unlike the roster this is a record of things that did
+   * happen, and it stays true after the socket drops. The same reasoning as `remote`: nothing here
+   * is on a timer, and a line leaves only when a newer one pushes it off the end.
+   */
+  feed: readonly Said[];
   /**
    * What **somebody else** last changed, per target — `presence.ts`.
    *
@@ -185,7 +220,19 @@ export class CollabSession {
    * should say so.
    */
   private connected = false;
+  /**
+   * The credential this session presented is one the server does not know — see `onUnreachable`.
+   *
+   * ❗**Latched, because `connect_error` repeats.** socket.io retries with backoff and every attempt
+   * refuses again; without this the app would be told to forget a session it has already forgotten,
+   * once per attempt, for ever.
+   */
+  private lapsed = false;
   private peers = 0;
+  /** The roster. Emptied whenever the socket is not up — see `SessionState.here`. */
+  private here: readonly Present[] = [];
+  /** The ticker. Kept across a disconnection, unlike the roster — see `SessionState.feed`. */
+  private feed: readonly Said[] = NO_FEED;
   /** See `presence.ts`. Accumulated in `absorb`, never cleared, never timed. */
   private remote: Touches = NO_TOUCHES;
   /** Strictly increasing across the session's whole life, so a remount always happens. */
@@ -198,7 +245,7 @@ export class CollabSession {
    * that instant is delivered — correctly — to a client that does not yet have a replica to apply
    * it to. Dropping it leaves a permanent one-batch gap that only the next reconnection repairs.
    */
-  private waiting: EventEnvelope[] = [];
+  private waiting: RemoteBatch[] = [];
   private joining = false;
   /**
    * A reconnection that arrived while a join was still outstanding — see `rejoin`.
@@ -246,24 +293,55 @@ export class CollabSession {
        * change keeps one banner per outage rather than one per attempt, which is the same rule
        * `report` follows in `useLibrary`.
        */
-      this.transport.onUnreachable((reason) => {
+      this.transport.onUnreachable((reason, code) => {
+        /**
+         * 🛑 **A refused handshake is not an unreachable server, and reporting it as one is the
+         * defect this branch was reported for.** A stored sign-in the server no longer knows came
+         * out as *"Could not reach the server (that sign-in has expired). Your songs are on the
+         * server, so they are not lost — this browser just cannot see them right now."* Every part
+         * of that is wrong for this case: the server answered, nothing is unreachable, and the
+         * sentence sends somebody to check their network for a credential problem. Worse, it was
+         * **permanent** — nothing cleared the dead secret, so every reload presented it again.
+         *
+         * ❗**Reported, then recovered from.** `lapsed` is what the app acts on: forget the session
+         * and the credential becomes the anonymous one, which re-opens this socket as a person the
+         * server does know. `io.ts` claimed in a docblock that the client did this; it never did.
+         */
+        if (code === 'session_expired') {
+          if (this.lapsed) return;
+          this.lapsed = true;
+          this.connected = false;
+          this.status = 'connecting';
+          this.error =
+            'Your sign-in on this server has expired, so this browser is carrying on anonymously. ' +
+            'Sign in again to see the songs on your account.';
+          this.announce();
+          return;
+        }
         if (this.everConnected) return;
         if (this.status === 'failed') return;
         this.connected = false;
         this.status = 'failed';
-        this.error = `Could not reach the server (${reason}). Your songs are on the server, so they are not lost — this browser just cannot see them right now.`;
+        // ❗`code` is named when there is one: a server that refused for a reason this build has no
+        // handling for is still a server that answered, and "could not reach" would be false again.
+        this.error =
+          code === null
+            ? `Could not reach the server (${reason}). Your songs are on the server, so they are not lost — this browser just cannot see them right now.`
+            : `The server refused this connection (${reason}).`;
         this.announce();
       }),
       this.transport.onClose(() => {
         this.connected = false;
         this.status = 'offline';
         this.peers = 0;
+        this.here = [];
         this.announce();
       }),
       this.transport.onEvent((batch) => this.incoming(batch)),
       this.transport.onRejection((r) => this.refused(r)),
-      this.transport.onPeers((n) => {
-        this.peers = n;
+      this.transport.onPeers((p) => {
+        this.peers = p.count;
+        this.here = p.actors;
         this.announce();
       }),
       this.transport.onEviction((why) => {
@@ -282,6 +360,7 @@ export class CollabSession {
         this.status = 'removed';
         this.error = why.error;
         this.peers = 0;
+        this.here = [];
         this.announce();
       }),
     );
@@ -336,6 +415,9 @@ export class CollabSession {
       canEdit: live,
       canUndo: live && this.undos.length > 0,
       actorId: this.actorId,
+      lapsed: this.lapsed,
+      here: this.here,
+      feed: this.feed,
       remote: this.remote,
     };
   }
@@ -597,7 +679,7 @@ export class CollabSession {
     for (const batch of sync.events) this.absorb(batch);
   }
 
-  private incoming(batch: EventEnvelope): void {
+  private incoming(batch: RemoteBatch): void {
     if (this.replica === null || this.joining) {
       this.waiting.push(batch);
       return;
@@ -612,7 +694,7 @@ export class CollabSession {
     for (const batch of held) if (this.replica !== null) this.absorb(batch);
   }
 
-  private absorb(batch: EventEnvelope): void {
+  private absorb(batch: RemoteBatch): void {
     if (this.replica === null) return;
     const before = this.replica.confirmed;
     const wasPending = this.replica.pending.some((p) => p.commandId === batch.commandId);
@@ -633,6 +715,22 @@ export class CollabSession {
     if (batch.actorId !== this.actorId) {
       this.nonce += 1;
       this.remote = touch(this.remote, batch.actorId, batch.events, this.nonce);
+      /**
+       * ❗**Named off the document *after* the batch, which is what makes it agree with the log
+       * panel.** `chronicle.ts` says names are a claim about the present: a track is known by its
+       * sound, so a line says what the thing is called now rather than what it was called when the
+       * edit landed. A lookup that misses degrades to "a track", which is the normal outcome for
+       * something that has just been removed — and is why this reads `replica`, the value `accept`
+       * returned, rather than `before`.
+       *
+       * ❗**Silence for a command this build cannot word.** `describeCommand` distinguishes "no
+       * command was recorded" and "a kind I have never heard of" from a sentence, and neither of
+       * those may become a ticker line: a strip that says "an edit" for anything it does not
+       * understand reads as information and is not. The flash still fires — that half is driven by
+       * the events and does not need the intent.
+       */
+      const told = describeCommand(batch.command, namesOf(replica.confirmed));
+      if (told.kind === 'said') this.feed = said(this.feed, batch.actorId, told.text, this.nonce);
     }
     // ❗Only *our own* accepted commands become undo entries, and `wasPending` is how that is known —
     // `actorId` alone would also match a second tab signed in as the same person, whose edits this

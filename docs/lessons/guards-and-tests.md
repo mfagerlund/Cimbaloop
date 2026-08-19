@@ -285,3 +285,35 @@ were silent — read the whole file before working in the area it covers.
   durable kind of wrong, because the next reader has no reason to doubt it. The rule the file already
   states for guards holds for fixes: *assert what you looked at*. A change that prevents nothing is
   indistinguishable from one that prevents something, unless you remove it and watch.
+- **A type signature copied into a test fake is a second declaration, and it rots silently.** Three
+  session fakes wrote `onPeers: none as (fn: (n: number) => void) => () => void` — restating the
+  transport interface rather than pointing at it. When `onPeers` grew from a count to a roster, all
+  three went on asserting it hands over a number. TypeScript did catch these, because the fakes are
+  annotated `CollaborationTransport` and the widening was in the argument position; the failure mode
+  it is worth naming is the one where it does **not** — a restated signature that stays assignable
+  while meaning something else, at which point the fake is a rig testing a protocol the app no longer
+  speaks. `none as CollaborationTransport['onPeers']` cannot drift, and reads better. Same family as
+  the hand-written field lists elsewhere in this file: **anything the type system can enumerate for
+  you is a thing you must not enumerate by hand.**
+- **🛑 A GUARD KEYED TO A *PHRASE* IS DEFEATED BY REWRITING THE PHRASE, AND ITS OUTPUT IS
+  INDISTINGUISHABLE FROM A CLEAN PASS.** `privacy.test.ts` carried the one guard in this repo written
+  purely to protect the future: while no sign-in code existed, the policy page had to carry a "not
+  built yet" marker; the moment any sign-in code appeared, the marker became forbidden. Exactly the
+  right idea — there is no state in which somebody has to remember. It was keyed to the literal
+  `Not available yet`. The flag was later reworded to **"Being rolled out"**, sign-in shipped on
+  2026-08-12, and the guard went green over a deployed public privacy policy that said *"Cimbaloop
+  does not have accounts"*, *"the sign-in button is not on the page yet"*, and *"nothing described
+  here has happened to anybody so far"* — three false statements on the one page whose entire job is
+  to be true, under a suite of 2 155 tests, for two days. Checked afterwards against the deployed
+  file: the replacement list matches **four** separate claims in it.
+  The trap is specific and worth naming, because it is the opposite of the usual advice: **every
+  branch of that assertion was a `not.toMatch`**, and a `not.toMatch` passes just as happily against
+  a pattern that has stopped matching anything at all. A negative assertion is only evidence if
+  something proves the matcher can still see a positive. So: key the guard to the **claim** and
+  collect every phrasing of it in one named list; hold that list in the one place both surfaces use,
+  because the About page and the policy page had drifted onto two private spellings and each was
+  watching for a sentence the other no longer said; and give it a **two-sided control** — planted
+  text that must match, and innocent text that must not, since a regex matching everything makes the
+  guard impossible to satisfy rather than trivial to, and both failures are silent. Same family as
+  the source scan that went green when the files moved out from under it, and as this guard's own
+  neighbour, which enumerated `actor.ts` and missed `google.ts`.

@@ -42,6 +42,42 @@ export type InitialSync = { actorId?: string } & (
 
 export type Unsubscribe = () => void;
 
+/**
+ * One person in the room.
+ *
+ * ❗**`name` is the account's, and `null` is the normal case rather than a failure.** An anonymous
+ * actor has no name anywhere on the server, and a signed-in one may have none either — Google is
+ * not obliged to hand over a display name. Both resolve to `assignedName(id)` at the point of
+ * drawing, which is where every other surface already gets its words.
+ */
+export interface Present {
+  id: string;
+  name: string | null;
+}
+
+/**
+ * Presence, as it comes off the socket.
+ *
+ * ❗**Two numbers that need not agree.** `count` is connections — it is what the room chip has
+ * always said and what `http.ts` means by `here` — and `actors` is people, deduplicated by identity
+ * on the server. One person with two tabs makes them differ, and that is the true report.
+ */
+export interface Peers {
+  count: number;
+  actors: readonly Present[];
+}
+
+/**
+ * An accepted batch as it arrives, which is `EventEnvelope` plus one field the model does not have.
+ *
+ * ❗**`command` is the intent, and it is `unknown` for the same reason `HistoryEntry.command` is.**
+ * `decide` is apply-then-diff, so intent cannot be recovered from the events — the server sends it
+ * so the ticker can say the same sentence the log panel says (`io.ts`, the broadcast). Typing it as
+ * `unknown` is what forces a visible cast at any call site that ever wants to do more than describe
+ * it, and describing it is the only thing anything is allowed to do.
+ */
+export type RemoteBatch = EventEnvelope & { command?: unknown };
+
 export interface CollaborationTransport {
   /** Fires on the first connection and on every reconnection. The session joins from here. */
   onOpen(fn: () => void): Unsubscribe;
@@ -60,14 +96,21 @@ export interface CollaborationTransport {
    * is one fact — *we have never got through*. socket.io keeps retrying underneath it, so a session
    * that reports this is still allowed to come up later, and does, through `onOpen`.
    */
-  onUnreachable(fn: (reason: string) => void): Unsubscribe;
+  /**
+   * ❗**`code` is the second argument because the first one cannot answer the question.** `null`
+   * means the connection never got far enough to be refused — a dead relay, a wrong port, a sleeping
+   * laptop. A string means the server was **there and said no**, and `session.ts` branches on it:
+   * `'session_expired'` is a stored credential the server no longer knows, which is a recoverable
+   * situation and not a broken connection.
+   */
+  onUnreachable(fn: (reason: string, code: string | null) => void): Unsubscribe;
   join(projectId: string, afterSequence: number): Promise<InitialSync>;
   /** Resolves when the server has the command. Rejects only if it could not be delivered. */
   submit(env: CommandEnvelope): Promise<void>;
-  onEvent(fn: (batch: EventEnvelope) => void): Unsubscribe;
+  onEvent(fn: (batch: RemoteBatch) => void): Unsubscribe;
   onRejection(fn: (rejection: Rejection) => void): Unsubscribe;
-  /** Presence, and nothing durable — invariant 10. A count, not a roster. */
-  onPeers(fn: (count: number) => void): Unsubscribe;
+  /** Presence, and nothing durable — invariant 10. See `Peers`. */
+  onPeers(fn: (peers: Peers) => void): Unsubscribe;
   /**
    * 🛑 **The room has been taken away** — the song went private, or this actor's grant was revoked,
    * while the socket was open. `SONG-MANAGEMENT.md` §A2.
@@ -129,6 +172,27 @@ export interface TransportOptions {
  * tolerance of ±1 000 ms, which is not a sync, so waiting for it is waiting for nothing.
  */
 export const SAMPLE_TIMEOUT_MS = 2_000;
+
+/** What an actor id may look like. Matches the server's `WIRE_ID` — bounded, and printable. */
+const WIRE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/**
+ * How much of a display name the roster will carry.
+ *
+ * ❗**A bound, because this is the one string on this surface a *person* chose.** It comes from a
+ * Google profile rather than from anything here, and the strip it lands in is a fixed-height row
+ * shared with everybody else's name. Clamping is what stops one long name from being a layout
+ * decision for the whole room. React escapes it, so this is about width and nothing else.
+ */
+const NAME_MAX = 40;
+
+/** One roster entry, or nothing. Never a defaulted one — see `onPeers`. */
+const shapePresent = (raw: unknown): Present[] => {
+  if (typeof raw !== 'object' || raw === null) return [];
+  const { id, name } = raw as { id?: unknown; name?: unknown };
+  if (typeof id !== 'string' || !WIRE_ID.test(id)) return [];
+  return [{ id, name: typeof name === 'string' && name !== '' ? name.slice(0, NAME_MAX) : null }];
+};
 
 type Ack = { ok: true } & Record<string, unknown> | { ok: false; error: string; reason?: string };
 
@@ -204,7 +268,18 @@ export function socketTransport(opts: TransportOptions): CollaborationTransport 
       // this arrives repeatedly for one dead server. The session must therefore treat it as a level,
       // not an edge: setting a status is idempotent, announcing a *new* banner per attempt would not
       // be. `session.ts` is where that is enforced.
-      return on('connect_error', (e: Error) => fn(e.message));
+      //
+      // ❗**One event, two completely different situations, and the code is what separates them.**
+      // A refused handshake and an unreachable relay both arrive here — `io.ts` explains why the
+      // message alone cannot tell them apart, and what it looked like on screen when nothing did.
+      return on('connect_error', (e: Error & { data?: unknown }) => {
+        const data = e.data;
+        const code =
+          typeof data === 'object' && data !== null && typeof (data as { code?: unknown }).code === 'string'
+            ? (data as { code: string }).code
+            : null;
+        fn(e.message, code);
+      });
     },
     async join(projectId, afterSequence) {
       const reply = await emit('join', { projectId, afterSequence });
@@ -228,7 +303,16 @@ export function socketTransport(opts: TransportOptions): CollaborationTransport 
       return on<Rejection>('rejected', fn);
     },
     onPeers(fn) {
-      return on<{ count: number }>('peers', (p) => fn(p.count));
+      // ❗**Shaped, not trusted, and this one is rendered as text.** `onEviction` below already
+      // follows the rule; the roster needs it more, because a name goes on screen beside a colour
+      // that says "this is a person". A malformed entry is dropped rather than defaulted — an
+      // invented row in a list of who is present is worse than a short list.
+      return on<{ count?: unknown; actors?: unknown }>('peers', (p) =>
+        fn({
+          count: typeof p?.count === 'number' && Number.isFinite(p.count) ? p.count : 0,
+          actors: Array.isArray(p?.actors) ? p.actors.flatMap(shapePresent) : [],
+        }),
+      );
     },
     onEviction(fn) {
       // ❗Shaped, not trusted, and the fallback is a sentence rather than the empty string: this is

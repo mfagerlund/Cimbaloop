@@ -265,14 +265,43 @@ describe('what it discloses about other services is what the browser actually co
 
 describe('the sign-in section is marked unbuilt, and must stop being so when it is built', () => {
   /**
-   * ❗**The one guard that protects the future rather than the present.** The policy describes
-   * Google sign-in in the future tense because it does not exist. The dangerous moment is the day it
+   * ❗**The one guard that protects the future rather than the present.** The policy described
+   * Google sign-in in the future tense because it did not exist. The dangerous moment is the day it
    * does and nobody revisits this page — the site would then be collecting something under a policy
    * that says it is "not available yet", which is worse than having said nothing.
    *
    * So: the marker is required *while* no sign-in code exists, and forbidden once any does. There is
    * no state in which somebody has to remember.
+   *
+   * 🛑 **AND IT WENT GREEN WHILE THE PAGE WAS WRONG, WHICH IS THE POINT OF THIS PARAGRAPH.**
+   * Sign-in shipped 2026-08-12. The page still carried a flag reading *"Being rolled out — the
+   * sign-in button is not on the page yet, so nothing described here has happened to anybody so
+   * far"*, and the lede still said Cimbaloop *"does not have accounts"*. The suite was green
+   * throughout, because this guard was keyed to the **literal string** `Not available yet` and the
+   * flag had been reworded at some point to `Being rolled out`. The forbidden phrase was gone; the
+   * forbidden *claim* was still on a public policy page.
+   *
+   * Same family as the source scan that went green when the files moved out from under it, and as
+   * the enumeration below that named `actor.ts` and missed `google.ts`: **a guard keyed to one
+   * spelling of a thing is defeated by respelling the thing, and nothing about its output
+   * distinguishes that from a clean pass.** The fix is to key it to the *claims*, plural, with the
+   * phrasings collected in one place — and to hold a control that proves the matcher can still see
+   * one, so that "no forbidden claim found" is a finding rather than a broken regex.
    */
+  /**
+   * Every way the page has said, or could plausibly say, that sign-in has not arrived. A claim, not
+   * a phrase: each of these is false the day sign-in ships, whichever words carry it.
+   */
+  const NOT_YET = [
+    /Not available yet/i,
+    /Being rolled out/i,
+    /not on the page yet/i,
+    /does not have accounts/i,
+    /there are no accounts/i,
+    /coming soon/i,
+    /nothing described here has happened/i,
+    /when this ships/i,
+  ];
   const SIGN_IN = /(accounts\.google\.com|VITE_GOOGLE_CLIENT_ID|google\.accounts\.id|GOOGLE_CLIENT_ID)/;
 
   /**
@@ -307,14 +336,32 @@ describe('the sign-in section is marked unbuilt, and must stop being so when it 
   it('says so plainly while it is not built', () => {
     const built = SIGN_IN.test(clientSources()) || SIGN_IN.test(serverSources().text);
     if (built) {
-      expect(POLICY, 'sign-in exists — remove the "Not available yet" flag').not.toMatch(
-        /Not available yet/i,
-      );
+      for (const claim of NOT_YET) {
+        expect(
+          POLICY,
+          `sign-in exists — the policy still carries a "not yet" claim matching ${String(claim)}`,
+        ).not.toMatch(claim);
+      }
     } else {
-      expect(POLICY, 'sign-in does not exist — the section must say so').toMatch(
-        /Not available yet/i,
-      );
+      expect(
+        NOT_YET.some((c) => c.test(POLICY)),
+        'sign-in does not exist — the section must say so, in one of the NOT_YET phrasings',
+      ).toBe(true);
     }
+  });
+
+  it('the control: the matcher can still recognise a "not yet" claim when one is present', () => {
+    // ❗**Without this the assertion above is unfalsifiable.** Every branch of it is a `not.toMatch`,
+    // and a `not.toMatch` passes just as happily against a regex that has stopped matching anything
+    // — which is precisely how the previous version of this guard sat green over a page that said
+    // sign-in had not shipped. So: prove the list bites, on text that is not the policy.
+    const wrong = 'Being rolled out. The sign-in button is not on the page yet.';
+    expect(NOT_YET.some((c) => c.test(wrong))).toBe(true);
+    // ...and prove it is not simply matching everything, which would make the guard above impossible
+    // to satisfy rather than trivial to satisfy. Both failure modes are silent; both are covered.
+    expect(NOT_YET.some((c) => c.test('Signing in with Google lets you own what you make.'))).toBe(
+      false,
+    );
   });
 
   it('the About modal stops claiming there are no accounts, on the same trigger', () => {
@@ -324,13 +371,36 @@ describe('the sign-in section is marked unbuilt, and must stop being so when it 
     // "There are no accounts, and nothing here asks who you are" is true today and false the day
     // sign-in ships, and nothing about shipping sign-in would draw an eye to it.
     const built = SIGN_IN.test(clientSources()) || SIGN_IN.test(read('../../../server/src/actor.ts'));
+    // ❗The same list as the policy, deliberately. This assertion used to carry its own private
+    // phrase, which is how the two surfaces drifted: the policy's spelling was updated and this
+    // one's was not, so each guard was watching for a sentence the other page no longer used.
     if (built) {
-      expect(ABOUT, 'sign-in exists — About.tsx still says there are no accounts').not.toMatch(
-        /There are no accounts/i,
-      );
+      for (const claim of NOT_YET) {
+        expect(ABOUT, `sign-in exists — About.tsx still claims ${String(claim)}`).not.toMatch(claim);
+      }
     } else {
-      expect(ABOUT).toMatch(/There are no accounts/i);
+      expect(NOT_YET.some((c) => c.test(ABOUT))).toBe(true);
     }
+  });
+
+  it('and About does not state the "nothing is collected" claim unconditionally either', () => {
+    // ❗**The defect this caught.** About.tsx carried "Nothing is collected: no email, no profile"
+    // as a flat sentence, one paragraph below the one offering Google sign-in — which stores an
+    // email. The policy has been held to this rule since S3 (see the two tests below); the page
+    // people actually read was not, so the rule was enforced on the document nobody opens.
+    // ❗Comments stripped first, because the docblock and the inline note both *quote* the wrong
+    // sentence in order to explain it. A guard that reads its own explanation as a violation is one
+    // somebody deletes.
+    const stripped = ABOUT.replace(/\/\*[\s\S]*?\*\//g, '');
+    // ❗**Case-sensitive, and that is the whole assertion.** `Nothing` capitalised is the sentence
+    // opening — the unconditional claim. `nothing` lower-case is the same words as the tail of a
+    // clause that has already named its condition. The distinction between the lie and the truth
+    // here is one letter, so the matcher has to be able to see one letter.
+    expect(stripped, 'the flat claim is back — scope it to a signed-out reader').not.toMatch(
+      /Nothing is collected/,
+    );
+    expect(stripped, 'the scoped claim must actually be present, not merely the flat one absent').
+      toMatch(/If you have not signed in, nothing is collected/);
   });
 
   it('names every thing an account will store, so adding a fourth is a visible edit', () => {

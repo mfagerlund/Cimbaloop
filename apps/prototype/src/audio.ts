@@ -15,7 +15,7 @@
  */
 
 /** The slice of `@strudel/webaudio` this app uses. Typed here because the package ships none. */
-interface WebAudio {
+export interface WebAudio {
   initAudio(): Promise<void>;
   /** ❗Synchronous in superdough 1.3.0 (`synth.mjs`). Awaiting a non-promise is harmless; claiming
    *  it returns one in a hand-written interface the compiler cannot check is not. */
@@ -32,6 +32,41 @@ interface WebAudio {
    * this resolves the **same URL** the hap will, `getSoundIndex`'s modulo-wrap included.
    */
   getSampleBuffer(hapValue: { s: string; n: number }, bank: unknown): Promise<unknown>;
+  /**
+   * superdough's mixer. `nodes` is its per-orbit bus map, and `nodes[n].output` is the live stereo
+   * node everything on orbit `n` is summed into — which is where a level meter taps. Re-exported
+   * through `@strudel/webaudio` (`index.mjs` ends `export * from 'superdough'`), so this stays
+   * inside the one declared dependency rather than reaching into a hoisted transitive one.
+   *
+   * ❗**`nodes` is sparse, and that is a fact about timing rather than a quirk.** `getOrbit` creates
+   * an `Orbit` the first time a sound is scheduled on it, so an orbit that has not played yet is
+   * simply absent — a tap cannot be attached at boot and the attempt has to be repeated. Typed as
+   * possibly-`undefined` per entry so that cannot be forgotten at a call site.
+   */
+  getSuperdoughAudioController(): { nodes: Record<number, { output: AudioNode } | undefined> };
+}
+
+/**
+ * The node everything on one orbit is summed into, or `null` if nothing has played there yet.
+ *
+ * ❗**Here rather than in the meter, because this is the only file that knows what an engine is.**
+ * `useMeters` owns a `setTimeout` and some `style.setProperty` calls and should stay that boring;
+ * the moment it also knows superdough's mixer layout, the meter becomes a second place that has to
+ * be updated when the engine changes, and `runtime.ts`'s claim to be the vocabulary starts to slip.
+ *
+ * ❗Synchronous and total: it never boots audio. A meter must not be able to start an `AudioContext`
+ * — that has to come from a user gesture (see `ensureAudio`) — and a meter that quietly did would
+ * also be a second context, which is the failure `main.tsx` avoids `StrictMode` for. `null` here
+ * means "not yet", and the caller retries.
+ */
+export function orbitOutput(webaudio: WebAudio, orbit: number): AudioNode | null {
+  try {
+    return webaudio.getSuperdoughAudioController().nodes[orbit]?.output ?? null;
+  } catch {
+    // The controller is built lazily too, and asking before the context exists throws rather than
+    // answering. Indistinguishable from "not yet" to the caller, and it recovers the same way.
+    return null;
+  }
 }
 
 /**

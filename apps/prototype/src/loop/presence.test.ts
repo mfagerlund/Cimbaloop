@@ -12,7 +12,17 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import type { SongEvent } from '@cimbaloop/sequencer-model/events';
-import { NO_TOUCHES, actorHue, assignedName, targetsOf, touch } from './presence.ts';
+import {
+  type Said,
+  FEED_MAX,
+  NO_FEED,
+  NO_TOUCHES,
+  actorHue,
+  assignedName,
+  said,
+  targetsOf,
+  touch,
+} from './presence.ts';
 import type { Occurrence, Part, Section, Track } from '@cimbaloop/sequencer-model/song';
 
 const SRC = dirname(fileURLToPath(import.meta.url));
@@ -177,7 +187,10 @@ describe('it costs the scheduler nothing', () => {
   test('nothing in the presence path sets a timer or asks for a frame', () => {
     // The rAF playhead, `rowText` per render and `setDoc` per input event each stopped the music
     // once. A highlight driven by any of them would be the fourth.
-    for (const file of ['presence.ts', 'session.ts']) {
+    // ❗`RoomBar.tsx` is the one that had to be argued about rather than written: a ticker is the
+    // obvious place for a line that fades out after five seconds, and that spelling is one
+    // `setTimeout` per arriving edit — ten a second while somebody drags a fader.
+    for (const file of ['presence.ts', 'session.ts', 'RoomBar.tsx']) {
       const src = strip(file);
       expect(src, `${file} schedules work`).not.toMatch(/setTimeout|setInterval|requestAnimationFrame/);
     }
@@ -199,5 +212,85 @@ describe('it costs the scheduler nothing', () => {
     // session never held pending, i.e. almost all of them.
     expect(session).toMatch(/batch\.actorId !== this\.actorId/);
     expect(session).toMatch(/this\.remote = touch\(/);
+  });
+});
+
+/**
+ * The ticker's fold — `RoomBar.tsx`'s feed.
+ *
+ * ❗**The claim under test is that a drag does not destroy the strip.** Everything else here is
+ * arithmetic; that one is the reason the function exists at all, and its negative control is in the
+ * same describe: without the head comparison, one held fader is the whole feed.
+ */
+describe('what the ticker keeps', () => {
+  const feed = (...lines: { by: string; text: string }[]): readonly Said[] =>
+    lines.reduce<readonly Said[]>((acc, l, i) => said(acc, l.by, l.text, i + 1), NO_FEED);
+
+  test('a line goes on the front, newest first', () => {
+    const f = feed({ by: 'a1', text: 'drew step 1 on bd' }, { by: 'a2', text: 'cleared the hat' });
+    expect(f.map((l) => l.text)).toEqual(['cleared the hat', 'drew step 1 on bd']);
+  });
+
+  test('every line carries who said it and how many times', () => {
+    const f = feed({ by: 'a1', text: 'drew step 1 on bd' });
+    expect(f[0]).toMatchObject({ actorId: 'a1', text: 'drew step 1 on bd', times: 1, nonce: 1 });
+  });
+
+  /**
+   * 🛑 **The one that matters.** A held control puts a command on the wire every `DRAG_MS` — ten a
+   * second — and each describes identically. Ten lines would push everything else off a strip that
+   * keeps twelve, so one gesture would erase the room's whole recent history and read as a fault.
+   */
+  test('a drag is one line, however long it is held', () => {
+    let f: readonly Said[] = said(NO_FEED, 'a1', 'added a track', 1);
+    for (let i = 0; i < 30; i += 1) f = said(f, 'a2', 'changed hh:1’s low-pass', i + 2);
+    expect(f).toHaveLength(2);
+    expect(f[0]).toMatchObject({ actorId: 'a2', times: 30 });
+    expect(f[1], 'the line before the drag was pushed out by it').toMatchObject({ text: 'added a track' });
+  });
+
+  test('and it takes a fresh nonce each time, which is what re-plays the flash', () => {
+    // Without this the repeat is invisible: the words do not change and the element does not
+    // remount, so a fader sweep looks like a strip that has stopped updating. The nonce IS the
+    // signal — see `RoomBar.tsx`, where it is the React key.
+    const once = said(NO_FEED, 'a1', 'changed the volume', 7);
+    const again = said(once, 'a1', 'changed the volume', 8);
+    expect(again[0]?.nonce).toBe(8);
+    expect(again[0]?.times).toBe(2);
+  });
+
+  /** The negative control for the coalescing: two people are two lines, whatever they are doing. */
+  test('two people dragging at once do NOT collapse into one another', () => {
+    let f: readonly Said[] = NO_FEED;
+    for (let i = 0; i < 6; i += 1) f = said(f, i % 2 === 0 ? 'a1' : 'a2', 'changed the volume', i + 1);
+    expect(f, 'alternating actors coalesced, so the head is not being compared by actor').toHaveLength(6);
+  });
+
+  test('only the head is compared, so a sentence used earlier is a new event', () => {
+    // Somebody mutes a track, somebody else does something, the first unmutes and mutes again. That
+    // third one is genuinely a new thing that happened, and burying it in a count two lines up would
+    // be a report about the wrong moment.
+    const f = feed(
+      { by: 'a1', text: 'muted the hat' },
+      { by: 'a2', text: 'drew step 3 on bd' },
+      { by: 'a1', text: 'muted the hat' },
+    );
+    expect(f).toHaveLength(3);
+    expect(f[0]).toMatchObject({ text: 'muted the hat', times: 1 });
+  });
+
+  test('it is bounded, and the oldest is what goes', () => {
+    let f: readonly Said[] = NO_FEED;
+    for (let i = 0; i < FEED_MAX + 5; i += 1) f = said(f, 'a1', `edit ${i}`, i + 1);
+    expect(f).toHaveLength(FEED_MAX);
+    expect(f[0]?.text).toBe(`edit ${FEED_MAX + 4}`);
+    expect(f.at(-1)?.text).toBe(`edit ${5}`);
+  });
+
+  test('the input is never mutated — a fold, so React sees a new identity or none', () => {
+    const before = said(NO_FEED, 'a1', 'drew step 1 on bd', 1);
+    const after = said(before, 'a1', 'drew step 2 on bd', 2);
+    expect(before).toHaveLength(1);
+    expect(after).not.toBe(before);
   });
 });

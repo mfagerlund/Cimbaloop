@@ -670,7 +670,7 @@ question truthfully instead of a broader one falsely.
 
 ### 7.4 What happens when they sign in later
 
-Google sign-in (S3, built, ❗untested against real Google). On success `account.actor` changes, the
+Google sign-in (S3, built; verified against real Google 2026-08-15). On success `account.actor` changes, the
 socket reopens and the store is rebuilt (`App.tsx:345`, `useLibrary.ts:130`).
 
 The server view regroups: songs created while signed in land under `Yours`. Songs created anonymously

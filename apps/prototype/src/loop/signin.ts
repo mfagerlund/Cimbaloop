@@ -85,6 +85,22 @@ export function credential(origin: string, storage?: Storage): string {
   return heldSession(origin, storage) ?? actorSecret(origin);
 }
 
+/**
+ * Drop the stored session for one server, so `credential` falls back to the anonymous secret.
+ *
+ * ❗**Local only, and that is the difference from `signOut`.** Signing out asks the server to end the
+ * session as well; this is for a session the server has *already* ended — an expired one, or one
+ * belonging to a database that has been rebuilt under it. Posting a sign-out for a secret the server
+ * does not recognise is a request that can only fail, and the failure would be reported to somebody
+ * whose actual problem is that they are holding a dead key.
+ *
+ * ❗Silent when there was nothing to forget, because the caller is a recovery path and "you were not
+ * signed in anyway" is not news to anybody.
+ */
+export function forgetSession(origin: string, storage?: Storage): void {
+  remember(origin, null, storage);
+}
+
 /** What the server says about the caller. `signIn` is the client id, or `null` for no sign-in here. */
 export interface Me {
   actorId: string | null;
@@ -115,6 +131,27 @@ export interface ServerAddress {
 }
 
 /**
+ * What asking the server who we are came back with.
+ *
+ * ❗**Three outcomes, because there were three all along and two of them were spelled `null`.**
+ * Reported from a browser: *"in chrome I can sign in, in ff it says 'no sign-in here'"*, and then
+ * the same sentence in Chrome after signing in successfully. That sentence is what the header draws
+ * when there is no client id — and `whoAmI` returned `null` for a server that offers no sign-in
+ * **and** for a request that never arrived, so a failed fetch was rendered as a deliberate
+ * configuration. Nothing distinguished them, in the code or on the screen.
+ *
+ * `/api/me` cannot answer non-200 — `meRoute` sends 200 unconditionally — so `no` here means the
+ * request did not complete: offline, a refused CORS preflight (the actor header makes every one of
+ * these a preflighted request, and a browser refuses that *before sending it*), or an extension or
+ * tracking-protection mode that dropped it. `why` is kept because it is the only description of
+ * that failure anybody will ever see; the `catch` used to eat it.
+ *
+ * Same family as `session_expired` on the socket: a server that answered and a server that did not
+ * are different facts, and collapsing them produces a confident sentence about the wrong one.
+ */
+export type WhoAmI = { ok: true; me: Me } | { ok: false; why: string };
+
+/**
  * Who the server thinks we are, and whether it offers sign-in at all.
  *
  * ❗**One round trip answering both questions.** The button cannot be drawn without the client id,
@@ -122,14 +159,18 @@ export interface ServerAddress {
  * client that asked those separately would have a state where it draws a signed-in name against a
  * credential the server has already forgotten.
  */
-export async function whoAmI({ url, token }: ServerAddress): Promise<Me | null> {
+export async function whoAmI({ url, token }: ServerAddress): Promise<WhoAmI> {
   try {
     const res = await fetch(`${url}/api/me`, { headers: headers(token, credential(url)) });
-    if (!res.ok) return null;
-    return (await res.json()) as Me;
-  } catch {
-    // Offline, or no server. Not an error to report: the editor works without one.
-    return null;
+    // Unreachable through `meRoute` today, and kept because "the server answered with a number I do
+    // not understand" is a failure to reach the *account*, not a server without accounts.
+    if (!res.ok) return { ok: false, why: `the server answered ${res.status}` };
+    return { ok: true, me: (await res.json()) as Me };
+  } catch (e) {
+    // ❗The message is carried out rather than swallowed. A browser says "NetworkError when
+    // attempting to fetch resource" for a refused preflight and something else for offline, and that
+    // string is the only clue the person in front of the screen can pass on.
+    return { ok: false, why: e instanceof Error ? e.message : 'the request did not complete' };
   }
 }
 

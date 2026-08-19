@@ -153,7 +153,7 @@ export function SignIn({ account }: { account: Account }): React.JSX.Element | n
    * up set without the other, and the panel opens in the corner of the screen.
    */
   const [at, setAt] = useState<Anchor | null>(null);
-  const { clientId, me, ready, signIn, signOut } = account;
+  const { clientId, me, ready, unreachable, signIn, signOut } = account;
   const signedIn = me?.account ?? null;
 
   /**
@@ -265,6 +265,32 @@ export function SignIn({ account }: { account: Account }): React.JSX.Element | n
    * A statement, not a disabled button: there is nothing to press, and a control that cannot work is
    * worse than a line of text that explains why.
    */
+  /**
+   * ❗**The server was never asked, so nothing here is known — including whether there is sign-in.**
+   *
+   * Reported from two browsers on one afternoon: *"in chrome I can sign in, in ff it says 'no
+   * sign-in here'"*, and then the same words in Chrome **after a successful sign-in**. Both were
+   * this: `/api/me` failed, `whoAmI` returned `null`, and `null` was also how a server with no
+   * sign-in configured said so — so a fetch that never arrived was drawn as somebody's deliberate
+   * decision to run without accounts. The second report is the sharper one, because a person who had
+   * *just signed in* was told the server has no sign-in.
+   *
+   * ❗**It must be visibly a fault rather than a mode.** `--none` is the calm grey of a configuration
+   * and reads as settled; this is the state where the right move is to reload or check the network,
+   * and the reason is carried in the title because it is the only description of the failure that
+   * exists — a refused CORS preflight leaves nothing on screen and only a line in the console.
+   */
+  if (unreachable !== null) {
+    return (
+      <span
+        className="account account--lost"
+        title={`Could not ask the server who you are: ${unreachable}. Sign-in, and your songs, may still be fine — this browser could not complete the request.`}
+      >
+        sign-in unavailable
+      </span>
+    );
+  }
+
   if (clientId === null) {
     return (
       <span className="account account--none" title="Sign-in is not configured on this server, so everybody here is anonymous. Songs still work; they just have no owner.">
