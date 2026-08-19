@@ -21,10 +21,12 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  type DeleteAccountResult,
   type Me,
   type ServerAddress,
   type SignInResult,
   credential,
+  deleteAccount as postDeleteAccount,
   forgetSession,
   signIn as postSignIn,
   signOut as postSignOut,
@@ -58,6 +60,14 @@ export interface Account {
    * session; this is for one the server has told *us* it does not know. See `forgetSession`.
    */
   forget: () => void;
+  /**
+   * Delete the account, having asked what happens to the songs it owns.
+   *
+   * ❗**Separate from `signOut` even though it ends in the same place**, because the one thing they
+   * share — you are anonymous afterwards — is the least important thing about either. This one is
+   * not undoable and it takes an answer about somebody else's work with it.
+   */
+  deleteAccount: (songs: 'delete' | 'keep') => Promise<DeleteAccountResult>;
 }
 
 export function useAccount(server: { url: string | null; token?: string | undefined }): Account {
@@ -128,6 +138,18 @@ export function useAccount(server: { url: string | null; token?: string | undefi
     [address],
   );
 
+  const deleteAccount = useCallback(
+    async (songs: 'delete' | 'keep'): Promise<DeleteAccountResult> => {
+      if (address === null) return { ok: false, why: 'unavailable' };
+      const out = await postDeleteAccount(address, songs);
+      // ❗Bumped on success only, exactly as `signIn` is: a refused deletion has changed no
+      // credential, and re-opening every connection would draw a reconnection over a failure.
+      if (out.ok) setGeneration((n) => n + 1);
+      return out;
+    },
+    [address],
+  );
+
   const forget = useCallback((): void => {
     if (server.url === null) return;
     // ❗The bump is what makes this a recovery rather than a note to self: it re-runs the `actor`
@@ -137,5 +159,15 @@ export function useAccount(server: { url: string | null; token?: string | undefi
     setGeneration((n) => n + 1);
   }, [server.url]);
 
-  return { actor, me, ready, clientId: me?.signIn ?? null, unreachable, signIn, signOut, forget };
+  return {
+    actor,
+    me,
+    ready,
+    clientId: me?.signIn ?? null,
+    unreachable,
+    signIn,
+    signOut,
+    forget,
+    deleteAccount,
+  };
 }

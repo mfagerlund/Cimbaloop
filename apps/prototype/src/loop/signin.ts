@@ -116,6 +116,16 @@ export interface Me {
      * picture gets anyway.
      */
     picture?: string | null;
+    /**
+     * ❗**How many songs this account owns** — the number in the sentence the deletion question has
+     * to put, because `privacy.html` promises *"you will be asked what should happen to songs you
+     * own"* and a question that cannot say how many is not the one that was promised.
+     *
+     * Optional on the wire for the same reason `picture` is: a relay older than this build does not
+     * send it, and `undefined` has to read as *"not answered"* rather than as zero — the panel says
+     * nothing about songs rather than telling somebody with forty of them that they have none.
+     */
+    owns?: number;
   } | null;
 }
 
@@ -253,4 +263,46 @@ export async function signOut(
   } catch {
     /* see above: local first, and the session expires on its own */
   }
+}
+
+export type DeleteAccountResult =
+  | { ok: true; songs: number }
+  | { ok: false; why: 'offline' | 'refused' | 'unavailable' };
+
+/**
+ * Delete the account behind the held session — `privacy.html`'s promise, from this end.
+ *
+ * 🛑 **The local secret is forgotten only on success, which is the opposite of `signOut`, and the
+ * inversion is deliberate.** Signing out locally when the request fails is right, because the point
+ * of that button is to stop being signed in *on this machine* and the server session expires on its
+ * own. A failed deletion is the reverse: the account is still there, and throwing the credential
+ * away leaves somebody unable to ask again — signed out of an account they were told was deleted,
+ * with nothing on any screen that could correct them. So the credential survives a failure, and the
+ * caller gets a `why` it can say out loud.
+ *
+ * ❗**`songs` is passed through rather than defaulted here.** The server refuses a request that does
+ * not carry it; a default in this function would satisfy that refusal with a choice the person was
+ * never shown, which is the exact failure the requirement exists to prevent.
+ */
+export async function deleteAccount(
+  { url, token }: ServerAddress,
+  songs: 'delete' | 'keep',
+  storage?: Storage,
+): Promise<DeleteAccountResult> {
+  const held = heldSession(url, storage);
+  if (held === null) return { ok: false, why: 'refused' };
+  let res: Response;
+  try {
+    res = await fetch(`${url}/api/me?songs=${songs}`, {
+      method: 'DELETE',
+      headers: headers(token, held),
+    });
+  } catch {
+    return { ok: false, why: 'offline' };
+  }
+  if (res.status === 405 || res.status === 404) return { ok: false, why: 'unavailable' };
+  if (!res.ok) return { ok: false, why: 'refused' };
+  const body = (await res.json()) as { songs?: number };
+  remember(url, null, storage);
+  return { ok: true, songs: typeof body.songs === 'number' ? body.songs : 0 };
 }

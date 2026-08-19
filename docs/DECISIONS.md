@@ -1680,3 +1680,51 @@ stays **duplicate it while signed in**, which costs a copy — and a copy can be
 ❗`db.claim` therefore keeps its tests and has no caller among the routes. That is the state, not an
 oversight: what is missing is a **door**, not the mechanism.
 
+
+---
+
+## D24 — A signed-in account stores a display name, and deleting one is a route rather than an email address
+
+**Settled 2026-08-19, closing `SONG-MANAGEMENT.md` §10.1a.** That section asked whether a signed-in
+actor has a *name* the server stores, weighed three answers, and said **decide before S3 ships**. S3
+shipped on 2026-08-08 and was exercised against real Google on 2026-08-15 with `account(actor_id,
+email, name, picture, …)` in the schema. So the decision was made by implementation and never
+written down, which is the state this entry ends: **the name is stored, deliberately, and the price
+it brings is paid rather than deferred.**
+
+**Why stored.** §10.1a's middle option — the inviter labels the seat, nothing from Google touches
+the database — is the better privacy answer and the worse product one, and R4.5's roster is what
+settled it: a list of who is here that reads `zesty otter` for somebody who signed in with their
+real name is a roster nobody can use to say *"leave that track alone for a minute"*. The label
+option also does not survive contact with the case it was designed for, since a teacher labelling
+eight seats by hand is the coordination the tool exists to remove. `presence.ts`'s assigned name
+stays exactly as it is for the anonymous tier, which is still the default.
+
+**The price, and it was overdue.** `privacy.html` shipped on 2026-08-12 saying that deleting an
+account removes the name, the address, the picture address and the identifier, that *"you will be
+asked what should happen to songs you own"*, and that somebody who *"cannot get to the control"* may
+ask by email. **There was no control, no route, and no statement anywhere deleting an account row.**
+The page was published; the mechanism was not written. That is the sharpest version of this repo's
+recurring failure — a claim and its implementation kept in two places, disagreeing silently — with
+the twist that the reader relying on it is by construction the one person who could not check.
+
+**What is settled, therefore:**
+
+- **Account deletion is a control in the product**, not a mailbox. `DELETE /api/me`, reached from the
+  account panel behind the picture in the header.
+- **The songs question is a required parameter with no default.** *"You will be asked"* is a promise
+  about the flow, and a default would honour its letter while choosing on somebody's behalf between
+  two answers that differ by every song they ever made.
+- **`keep` disowns and relinks.** An unowned *private* project is reachable by no role in the matrix,
+  so keeping it while leaving it private would mean keeping it where nobody can ever open it. Same
+  rule S0.5's `freeAnonymouslyOwned` reached from the other direction, and `ownership.test.ts` now
+  requires the two spellings to agree.
+- **Grants and invitations go with the identifier.** A grant on somebody else's song *is* the id
+  filed where its holder cannot see it; an invitation minted by an account that no longer exists is
+  a live capability with nobody behind it.
+- **The identifier is not erasable, only unstorable**, and the page must not imply otherwise:
+  `deriveNamedActor(sub)` is a pure function of Google's subject, so signing in again produces the
+  same id — into a database where nothing is filed under it.
+- **`privacy.test.ts` holds the page and the mechanism together, in both directions.** The page may
+  not carry the promise without the route, and the route may not be removed while the page promises
+  it.

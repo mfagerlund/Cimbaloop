@@ -405,8 +405,83 @@ export function httpApi(opts: HttpOptions) {
               name: account.name,
               email: account.email,
               picture: account.picture,
+              // ❗**Counted only for somebody who has an account to delete**, because it exists for
+              // one sentence — *"you own N songs"* — on the panel that asks the question
+              // `privacy.html` promises. An anonymous caller owns nothing by construction (S0.5), so
+              // the count would be a `0` computed on every boot to say what the tier already says.
+              owns: db.ownedBy(account.actorId).length,
             },
     });
+    return true;
+  }
+
+  /**
+   * Delete an account — `privacy.html`'s *"deleting it removes the fields the table above lists, and
+   * you will be asked what should happen to songs you own"*.
+   *
+   * 🛑 **The published page is the specification, and it shipped 2026-08-12 with nothing behind it.**
+   * That is the defect this route closes: a promise made to the people who signed in, in the text
+   * Google's consent screen links to, with no route, no control and no `DELETE FROM account`
+   * anywhere in this directory. `privacy.test.ts` now reads the page and requires the promise and
+   * the mechanism to move together.
+   *
+   * ❗**`songs` has no default, and refusing without it is the feature.** *"You will be asked"* is a
+   * commitment about the *flow*, not about the storage — a default would let a client honour the
+   * letter of it while quietly choosing on somebody's behalf, and the two answers are not close: one
+   * of them destroys every song they made. So the parameter is required, it is named rather than
+   * boolean, and a request that omits it is refused with both words in the error.
+   *
+   * ❗**Songs first, account last, and the account is not touched if a single song failed.** The two
+   * halves cannot be one transaction — deleting a song is `store.remove`, which discards a live room
+   * and broadcasts, and neither of those rolls back. So the order is chosen for what a half-finished
+   * run leaves: an account whose songs are partly gone can be retried by the person who asked, and
+   * they can still see what is left. The other order leaves songs nobody can reach owned by nobody,
+   * and no way to ask again.
+   */
+  async function forgetMeRoute(
+    res: ServerResponse,
+    url: URL,
+    asker: string | null,
+  ): Promise<boolean> {
+    // ❗`isNamedActor`, not `asker !== null` — the same distinction that was a live defect at the
+    // ownership claim (line ~1121). An anonymous caller has no account, and telling them a deletion
+    // succeeded would be a confident answer about a thing that never existed.
+    if (!isNamedActor(asker)) {
+      send(res, 401, { error: 'sign in to delete an account' });
+      return true;
+    }
+    const songs = url.searchParams.get('songs');
+    if (songs !== 'delete' && songs !== 'keep') {
+      send(res, 400, { error: 'say what happens to your songs: ?songs=delete or ?songs=keep' });
+      return true;
+    }
+
+    const owned = db.ownedBy(asker);
+    const touched: string[] = [];
+    for (const projectId of owned) {
+      if (songs === 'delete') {
+        const out = await store.remove(projectId);
+        if (!out.ok) {
+          // Nothing below has run, so the account is intact and the person can ask again.
+          send(res, 500, { error: out.error, deleted: touched.length, of: owned.length });
+          return true;
+        }
+      } else {
+        db.disown(projectId);
+      }
+      touched.push(projectId);
+      // 🛑 **Both answers change who may reach the room**, and this is S2.5's rule taken to the case
+      // it did not have: a deletion leaves readers subscribed to a project that is gone, and a
+      // release turns a private song into a link one whose former owner is about to stop existing.
+      onAccessChanged(projectId);
+    }
+
+    const gone = db.forgetAccount(asker, now());
+    // 🛑 **And the connections.** `signoutRoute`'s `everywhere` learned this: the socket pins the
+    // identity at the handshake, so deleting the session rows leaves the tab that asked still
+    // editing as an actor with no account behind it.
+    onSessionsEnded(asker);
+    send(res, 200, { ok: true, songs: touched.length, kept: songs === 'keep', ...gone });
     return true;
   }
 
@@ -853,7 +928,12 @@ export function httpApi(opts: HttpOptions) {
 
     if (url.pathname === '/api/signin') return signinRoute(req, res);
     if (url.pathname === '/api/signout') return signoutRoute(req, res, url);
-    if (url.pathname === '/api/me' && req.method === 'GET') return meRoute(res, asker);
+    if (url.pathname === '/api/me') {
+      if (req.method === 'GET') return meRoute(res, asker);
+      if (req.method === 'DELETE') return forgetMeRoute(res, url, asker);
+      send(res, 405, { error: 'method not allowed' });
+      return true;
+    }
 
     if (url.pathname === '/api/projects' && req.method === 'GET') {
       const out = await store.list();

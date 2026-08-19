@@ -4988,6 +4988,99 @@ a.chip:focus-visible {
 }
 
 /**
+ * Deleting the account — the quiet half of the panel.
+ *
+ * ❗**Text, not a button, and it is the only control here that is neither.** `sign out` is bordered
+ * because it is the thing you came for; this sits under it as a sentence you have to mean. Drawing
+ * it as a second button beside `sign out` makes two acts look interchangeable when one of them is
+ * the only irreversible thing in the application.
+ *
+ * ❗**No red until it has asked.** A control coloured `--bad` before it does anything says *danger*
+ * about a press that is entirely safe — it opens a question — and by the time the genuinely
+ * destructive press arrives the colour has already been spent. The red is on `--bad` below, on the
+ * act itself.
+ */
+.account__erase {
+  display: block;
+  margin-top: 0.55rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-faint);
+  font: var(--t-xs)/1 var(--sans);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.account__erase:hover {
+  color: var(--ink-dim);
+}
+
+.account__erase:disabled,
+.account__erase:disabled:hover {
+  color: var(--line-strong);
+  cursor: default;
+}
+
+/* The question the panel becomes. A rule above it, because it replaces the controls rather than
+   joining them, and a boundary is what says so. */
+.account__ask {
+  margin-top: 0.8rem;
+  padding-top: 0.7rem;
+  border-top: 1px solid var(--line);
+}
+
+.account__gone {
+  margin: 0 0 0.5rem;
+  color: var(--ink-dim);
+  font: var(--t-xs)/1.45 var(--sans);
+}
+
+/* ❗Stacked, not a row. The two answers are sentences of different lengths and a row would set their
+   widths from their wording — and the longer one is the one that has to be read. */
+.account__acts {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  align-items: flex-start;
+}
+
+.account__act {
+  width: 100%;
+  min-height: 1.7rem;
+  padding: 0.3rem 0.7rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  background: var(--panel-lift);
+  color: var(--ink-dim);
+  font: var(--t-xs)/1.35 var(--sans);
+  text-align: left;
+  cursor: pointer;
+}
+
+.account__act:hover {
+  border-color: var(--sel-line);
+  color: var(--ink);
+}
+
+.account__act--bad {
+  color: var(--bad);
+}
+
+.account__act--bad:hover {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+
+.account__act:disabled,
+.account__act:disabled:hover {
+  border-color: var(--line);
+  color: var(--ink-faint);
+  cursor: default;
+}
+
+/**
  * The grid while the room is not accepting edits — `specs/collaboration-protocol.md` §7.3.
  *
  * ❗**Both halves, and neither alone is enough.** `pointer-events: none` is what actually stops a

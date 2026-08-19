@@ -460,3 +460,83 @@ describe('the deployment posture', () => {
     expect(POLICY).toMatch(/a link to a song is permission to open and edit it/i);
   });
 });
+
+/**
+ * 🛑 **The page promised a deletion nothing implemented, from 2026-08-12 until this block was
+ * written.** `privacy.html` says *"deleting it removes the fields the table above lists, and you
+ * will be asked what should happen to songs you own"*, and points somebody who cannot reach *"the
+ * control"* at an email address — while `/api/me` was the only account route on the server and no
+ * file under `apps/server/src/` contained a `DELETE FROM account`.
+ *
+ * That is the worst shape this file exists to catch and the one it did not have a rule for: every
+ * other claim here is about something the code *does*, and this one was about something a person is
+ * *owed*. A promise with no mechanism reads exactly like a promise with one, and the person relying
+ * on it is by construction not the person who could check.
+ *
+ * ❗**Both directions, as with the sign-in section.** The page may not carry the promise without the
+ * mechanism, and — the half that would otherwise rot — the mechanism may not be removed while the
+ * page still promises it.
+ */
+describe('deleting an account is promised and built', () => {
+  const serverDir = resolve(here, '../../../server/src');
+  const serverFiles = readdirSync(serverDir).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'));
+  const SERVER = serverFiles
+    .map((f) => readFileSync(resolve(serverDir, f), 'utf8'))
+    .join('\n');
+  const SIGNIN_TSX = read('./SignIn.tsx');
+
+  /** The promise, in the page's own words. */
+  // ❗`\s+` between every word, because the page is hand-wrapped HTML and the promise straddles a
+  // line break — the first spelling of this matched nothing and would have gone in as a guard that
+  // could only ever fail, which is the mirror image of one that can only ever pass.
+  const PROMISE = /deleting it\s+removes\s+the\s+fields\s+the\s+table\s+above\s+lists/i;
+  const ASKED = /you\s+will\s+be\s+asked\s+what\s+should\s+happen\s+to\s+songs\s+you\s+own/i;
+  /** The mechanism: a statement that erases the row, and a door that reaches it. */
+  const ERASES = /DELETE FROM account WHERE actor_id/;
+  const DOOR = /req\.method === 'DELETE'\) return forgetMeRoute/;
+
+  it('the scan read the whole server, including files added after it was written', () => {
+    // ❗A scan asserts what it looked at — the rule that has already retired six guards in this repo
+    // by being skipped. `db.ts` and `http.ts` are named because they are the two this block is about.
+    expect(serverFiles.length).toBeGreaterThan(8);
+    expect(serverFiles).toContain('db.ts');
+    expect(serverFiles).toContain('http.ts');
+  });
+
+  it('the page promises it', () => {
+    expect(POLICY).toMatch(PROMISE);
+    expect(POLICY).toMatch(ASKED);
+  });
+
+  it('and the server can actually do it', () => {
+    expect(SERVER, 'the policy promises account deletion and no statement deletes one').toMatch(ERASES);
+    expect(SERVER, 'nothing on the outside of the server reaches that statement').toMatch(DOOR);
+  });
+
+  it('and a person can reach it without writing an email', () => {
+    // *"If you would rather have it done for you, or cannot get to the control"* — the sentence
+    // presumes a control. This is the assertion that there is one.
+    expect(SIGNIN_TSX).toMatch(/deleteAccount/);
+    expect(SIGNIN_TSX).toMatch(/delete account/i);
+  });
+
+  it('and the question about songs is asked rather than answered for you', () => {
+    // ❗**The promise is about the *flow*, so the guard has to be too.** A route with a default would
+    // satisfy every assertion above while quietly choosing — and the two answers differ by every
+    // song the person ever made. The refusal is what makes "you will be asked" true.
+    expect(SERVER).toMatch(/songs !== 'delete' && songs !== 'keep'/);
+    expect(SIGNIN_TSX).toMatch(/erase\('delete'\)/);
+    expect(SIGNIN_TSX).toMatch(/erase\('keep'\)/);
+  });
+
+  it('the control: each matcher can fail', () => {
+    // Six patterns, and a guard is only worth what its negative control is. Each is run against text
+    // that is plausibly close to the real thing and is missing exactly the part that matters.
+    expect(PROMISE.test('deleting it removes some things')).toBe(false);
+    expect(ASKED.test('your songs are deleted with it')).toBe(false);
+    expect(ERASES.test('DELETE FROM session WHERE actor_id = ?')).toBe(false);
+    expect(DOOR.test("if (req.method === 'DELETE') return removeProjectRoute(res, url, asker);")).toBe(false);
+    expect(/deleteAccount/.test('const signOut = () => post("/api/signout");')).toBe(false);
+    expect(/songs !== 'delete' && songs !== 'keep'/.test("const songs = url.searchParams.get('songs') ?? 'keep';")).toBe(false);
+  });
+});

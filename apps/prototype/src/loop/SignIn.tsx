@@ -153,7 +153,17 @@ export function SignIn({ account }: { account: Account }): React.JSX.Element | n
    * up set without the other, and the panel opens in the corner of the screen.
    */
   const [at, setAt] = useState<Anchor | null>(null);
-  const { clientId, me, ready, unreachable, signIn, signOut } = account;
+  /**
+   * Whether the account panel is showing the deletion question.
+   *
+   * ❗**A state of this panel rather than a dialog**, and the argument is `Library.tsx`'s, made for
+   * the one other irreversible act in this app: a `window.confirm` blocks the main thread, and the
+   * thread it blocks is the one the cyclist wakes on — so confirming would drop ticks and stop the
+   * music. The row-turns-into-a-question idiom is what the shelf already uses for delete, and this
+   * is the same shape one level up.
+   */
+  const [erasing, setErasing] = useState(false);
+  const { clientId, me, ready, unreachable, signIn, signOut, deleteAccount } = account;
   const signedIn = me?.account ?? null;
 
   /**
@@ -299,13 +309,49 @@ export function SignIn({ account }: { account: Account }): React.JSX.Element | n
     );
   }
 
-  const close = (): void => setAt(null);
+  const close = (): void => {
+    setAt(null);
+    // ❗Reset with the panel, or re-opening it lands you back inside the question you dismissed —
+    // the same defect the shared `at` field produced when a sign-in silently became the account
+    // panel. A question is asked when it is reached, not remembered.
+    setErasing(false);
+    setWhy(null);
+  };
 
   if (signedIn !== null) {
     const label = signedIn.name ?? signedIn.email ?? 'signed in';
     // ❗Read here rather than in an effect: it is derived from two values React already has, and an
     // effect would draw initials for one frame before swapping in a picture that was never missing.
     const shown = broken ? null : (signedIn.picture ?? null);
+    const owns = signedIn.owns;
+
+    /**
+     * Take the answer and act on it.
+     *
+     * ❗**The panel closes only on success.** A failure has to leave the question on screen with the
+     * reason under it, for the same reason a refused sign-in does: this is the one place the failure
+     * is described, and closing the panel takes the description with it and leaves somebody who has
+     * just pressed *delete my songs too* with no idea whether it happened.
+     */
+    const erase = (songs: 'delete' | 'keep'): void => {
+      setBusy(true);
+      setWhy(null);
+      void deleteAccount(songs).then((out) => {
+        setBusy(false);
+        if (out.ok) {
+          close();
+          return;
+        }
+        setWhy(
+          out.why === 'offline'
+            ? 'the server is not answering — nothing was deleted'
+            : out.why === 'unavailable'
+              ? 'this server cannot delete accounts yet'
+              : 'that was not accepted — nothing was deleted',
+        );
+      });
+    };
+
     return (
       <span className="account">
         {/* ❗**The picture IS the button**, which is the convention every application with accounts
@@ -357,17 +403,106 @@ export function SignIn({ account }: { account: Account }): React.JSX.Element | n
             {signedIn.email !== null && signedIn.email !== label && (
               <p className="account__mail">{signedIn.email}</p>
             )}
-            <button
-              type="button"
-              className="account__out"
-              onClick={() => {
-                close();
-                void signOut();
-              }}
-              disabled={busy}
-            >
-              sign out
-            </button>
+            {!erasing && (
+              <>
+                <button
+                  type="button"
+                  className="account__out"
+                  onClick={() => {
+                    close();
+                    void signOut();
+                  }}
+                  disabled={busy}
+                >
+                  sign out
+                </button>
+                {/* ❗**Quiet, and last.** It is the one control here that cannot be undone, and the
+                    house rule from the shelf is that such a thing is neither hidden nor loud: it is
+                    where you would look for it, drawn as text rather than as a button competing with
+                    `sign out`, and it does nothing until it has asked. */}
+                <button
+                  type="button"
+                  className="account__erase"
+                  onClick={() => {
+                    setWhy(null);
+                    setErasing(true);
+                  }}
+                  disabled={busy}
+                >
+                  delete account
+                </button>
+              </>
+            )}
+            {erasing && (
+              <div className="account__ask">
+                {/* ❗**It says what goes, in the words `privacy.html` uses**, because that page is
+                    where this promise was made and a person deciding here should not have to go and
+                    read it to find out what "delete" covers. */}
+                <p className="account__gone">
+                  This deletes your name, your address, the address of your picture, and your account
+                  identifier. It is not undoable.
+                </p>
+                {owns === undefined ? (
+                  // A relay older than this build does not send the count. It is still an answer
+                  // somebody has to give — it is just given without the number.
+                  <p className="account__gone">Your songs are yours to decide about:</p>
+                ) : owns === 0 ? (
+                  <p className="account__gone">You own no songs, so there is nothing else to lose.</p>
+                ) : (
+                  <p className="account__gone">
+                    You own {owns} {owns === 1 ? 'song' : 'songs'}.
+                  </p>
+                )}
+                <div className="account__acts">
+                  {owns !== 0 && (
+                    <>
+                      <button
+                        type="button"
+                        className="account__act account__act--bad"
+                        onClick={() => erase('delete')}
+                        disabled={busy}
+                      >
+                        delete my songs too
+                      </button>
+                      {/* ❗**"Anybody with the link" is the truth and it is said here**, not softened
+                          to "keep". An unowned song is exactly what the shelf's unowned group already
+                          warns about — anybody on this server can open, change and delete it — and
+                          somebody choosing this should be choosing that. */}
+                      <button
+                        type="button"
+                        className="account__act"
+                        onClick={() => erase('keep')}
+                        disabled={busy}
+                      >
+                        leave them — anybody with the link can then change them
+                      </button>
+                    </>
+                  )}
+                  {owns === 0 && (
+                    <button
+                      type="button"
+                      className="account__act account__act--bad"
+                      onClick={() => erase('keep')}
+                      disabled={busy}
+                    >
+                      delete my account
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="account__act"
+                    onClick={() => {
+                      setErasing(false);
+                      setWhy(null);
+                    }}
+                    disabled={busy}
+                  >
+                    keep my account
+                  </button>
+                </div>
+                {why !== null && <span className="account__why">{why}</span>}
+              </div>
+            )}
           </Popover>
         )}
       </span>

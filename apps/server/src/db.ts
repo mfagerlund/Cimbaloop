@@ -403,6 +403,25 @@ export interface Db {
    */
   claim(projectId: string, ownerId: string): boolean;
   /**
+   * Every project a named actor owns, oldest first.
+   *
+   * ❗**This is the list an account deletion has to ask about**, and it is a reader on purpose: the
+   * question *"what happens to my songs"* is put to the person before anything is written, so the
+   * count they answer about and the rows the answer acts on are read from the same statement.
+   */
+  ownedBy(actorId: string): string[];
+  /**
+   * Take the owner off a project without deleting it — the *keep* half of deleting an account.
+   *
+   * ❗**A private project is relinked at the same time, and that is not tidiness.** `access.ts` gives
+   * `visitor` nothing on a private project and `custodian` is derived from ownership, so an unowned
+   * private row is a document no role in the matrix can reach: not deleted, not readable, not
+   * grantable, and no owner left to change its mind. `freeAnonymouslyOwned` learned this in S0.5 and
+   * this is the same rule reached by the other road, so the two spellings are pinned against each
+   * other in `ownership.test.ts`.
+   */
+  disown(projectId: string): void;
+  /**
    * Run several writes as one, so a failure part-way through leaves none of them.
    *
    * `PUT /access` is the caller: a visibility change plus up to `MAX_GRANTS` grant statements is a
@@ -492,6 +511,26 @@ export interface Db {
    * been lost, when the key on it is exactly what the asker does not have.
    */
   endSessions(actorId: string): void;
+  /**
+   * Erase everything filed under a named actor — the other half of deleting an account.
+   *
+   * 🛑 **What it removes is exactly what `privacy.html` says it removes**, and that page shipped
+   * first: the account row (name, address, picture address, identifier), every session, every grant
+   * held *on somebody else's* song, and every invitation this actor minted. The published text is
+   * the specification here, not a description of the code — `privacy.test.ts` reads it and this
+   * method is what has to match.
+   *
+   * ❗**It does not touch the projects.** Those are the caller's, because deleting one is a room
+   * that has to be discarded and a broadcast that has to go out — `store.remove`'s job, not this
+   * layer's. A `forgetAccount` that also deleted songs would be a write nobody could stop half way
+   * through to answer the question the person was asked.
+   *
+   * ❗**An invitation is revoked rather than deleted.** `revoked_at` is what tells a redeemer the
+   * code is dead; a missing row says the same thing to the redeemer and nothing at all to the owner
+   * of the song, who is still looking at a list of live-looking codes on a panel that can no longer
+   * explain them.
+   */
+  forgetAccount(actorId: string, at: string): { grants: number; invites: number };
   /** Drop expired rows. Returns how many. Called on sign-in, which is the only bounded moment. */
   pruneSessions(nowMs: number): number;
   /**
@@ -809,6 +848,21 @@ export function openDb(path: string, opts: { defer?: boolean } = {}): Db {
   const selectAccount = db.prepare(
     'SELECT actor_id, email, name, picture, created_at, seen_at FROM account WHERE actor_id = ?',
   );
+  const selectOwned = db.prepare(
+    'SELECT project_id FROM project_head WHERE owner_id = ? ORDER BY created_at, project_id',
+  );
+  // ❗Two statements rather than one with a `CASE`: `disown` is called per project by a caller that
+  // is already looping, and a visibility rewrite that fires on rows it does not apply to is a write
+  // nobody asked for on somebody's live document.
+  const disownHead = db.prepare('UPDATE project_head SET owner_id = NULL WHERE project_id = ?');
+  const relinkHead = db.prepare(
+    "UPDATE project_head SET visibility = 'link' WHERE project_id = ? AND visibility = 'private'",
+  );
+  const deleteAccountRow = db.prepare('DELETE FROM account WHERE actor_id = ?');
+  const dropGrantsOf = db.prepare('DELETE FROM project_grant WHERE actor_id = ?');
+  const revokeInvitesOf = db.prepare(
+    'UPDATE project_invite SET revoked_at = ? WHERE created_by = ? AND revoked_at IS NULL',
+  );
   // ❗`COALESCE(excluded.x, account.x)` rather than `excluded.x` — see `rememberAccount`. A token
   // that carries no name is not a token saying the name is empty, and the difference only shows up
   // as a display name quietly disappearing off somebody's published song.
@@ -1006,6 +1060,16 @@ export function openDb(path: string, opts: { defer?: boolean } = {}): Db {
     claim(projectId, ownerId) {
       return Number(run(claimHead, ownerId, projectId).changes) > 0;
     },
+    ownedBy(actorId) {
+      const rows = selectOwned.all(actorId) as Record<string, unknown>[];
+      return rows.map((r) => String(r['project_id']));
+    },
+    disown(projectId) {
+      transact(() => {
+        run(disownHead, projectId);
+        run(relinkHead, projectId);
+      });
+    },
     setVisibility(projectId, visibility) {
       run(setVisible, visibility, projectId);
     },
@@ -1082,6 +1146,19 @@ export function openDb(path: string, opts: { defer?: boolean } = {}): Db {
     },
     endSessions(actorId) {
       run(deleteSessionsOf, actorId);
+    },
+    forgetAccount(actorId, at) {
+      return transact(() => {
+        const grants = Number(run(dropGrantsOf, actorId).changes);
+        const invites = Number(run(revokeInvitesOf, at, actorId).changes);
+        run(deleteSessionsOf, actorId);
+        // ❗**Last, so a failure anywhere above leaves the account intact rather than leaving a
+        // person signed in to nothing.** The transaction makes that academic on a working disk; the
+        // ordering is what makes the intent readable when somebody reads this without the `transact`
+        // wrapper in view.
+        run(deleteAccountRow, actorId);
+        return { grants, invites };
+      });
     },
     pruneSessions(nowMs) {
       return Number(run(deleteExpired, nowMs).changes);

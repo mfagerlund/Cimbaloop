@@ -21,6 +21,13 @@ countersigned lives there — this table is only what is true *now*.
 | **S1 · S2.5 · B2** song administration | **BUILT** 2026-08-08 | ❗**never opened in a browser** — tests, a live HTTP probe and `npm run build` only |
 | **U0–U7** the UI plan | **COMPLETE** 2026-08-10, `docs/UI-PLAN.md` §9 has what each did | **DEPLOYED 2026-08-12**. `Make this mine` is deliberately absent: §10 **Q2 was answered no** |
 | **S4** invitations | **BUILT** 2026-08-10 as U7 | gate met in four real browsers; deployed with the rest |
+| **D24** account deletion | **BUILT** 2026-08-19 | `DELETE /api/me`, the panel's question, and the guard tying `privacy.html` to it. The page had promised this since 2026-08-12 with **nothing behind it** |
+
+✅ **Deployed 2026-08-19, `de42cd9`, `v3.8`** — five builds that had been sitting on `main` since the
+deploy below: the type scale, the track-end pull, the roster, and the criterion for deleting songs
+nobody made. `npm run check` green (2 157) and `scripts/smoke.mjs` 25/25 first. ❗**`smoke.mjs` needs
+the relay up**, because `.env.development` points a dev build at `localhost:8787` — with no relay it
+fails at *"+ New song"* with a 20-second timeout that reads exactly like a regression in the app.
 
 ✅ **Deployed 2026-08-12, `0701fdd`, `v1.2`** — U0–U7, S4, the revised privacy page, and the fix for
 the songs nobody made. The privacy page went first, which is what `DEPLOY.md` §7.6 requires, so
@@ -102,6 +109,7 @@ node tools/ingest/sound-census.mjs                        # → corpus/sound-cen
 |---|---|---|
 | `docs/ROADMAP.md` | **The build order, R0–R5, signoff per phase. Start here.** §4 is the measured brief on what a "mixer" can be; §6 the end-to-end contract every command owes. Both stayed at their numbers when the history split out — ~20 source files cite them by section | |
 | `docs/ROADMAP-HISTORY.md` | Signoff records R0–R3: what each established, what it cost, who countersigned | |
+| `docs/GATES.md` | **The human gates, written as scripts.** Eight signoff boxes wait on people rather than code; §1 is R4's last box, runnable by one person with two Google accounts | |
 | `docs/DECISIONS.md` | Settled (D1–D21), Verified (Strudel facts), Measured, Open. **Append-only** | |
 | `docs/specs/{equiv,period,security}.md` · `docs/GLOSSARY.md` | The three pinned specs; terms used precisely | |
 | `docs/{R3,R4}-FINDINGS.md` | Each phase's write-up: what was measured, what was tried and rejected, what it did **not** settle | |
@@ -225,7 +233,7 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
 
 ## Things that bite
 
-**203 observed failures are written up in `docs/lessons/`, and they are the most expensive thing in
+**205 observed failures are written up in `docs/lessons/`, and they are the most expensive thing in
 this repo.** Nearly all of them were *silent* — green suite, plausible readout, wrong music — so they
 are not rediscoverable by trying. They were moved out of this file on 2026-08-08 because loading
 123 KB of them on every turn cost ~30k tokens a turn to answer questions that were mostly about
@@ -240,7 +248,7 @@ above names which file governs which directory.
 | `docs/lessons/loopgraph-equiv.md` (18) | `packages/loopgraph/`, `spikes/`, `tools/ingest/`, `docs/specs/` | D12's four escapes, all "the whitelist was consulted, and then something else decided what ran" · `equiv` is two relations · `period()` errs upward or it is worthless, and has failed that twice · `queryArc` swallowing exceptions reports the *best possible* answer |
 | `docs/lessons/editor-ui.md` (61) | `apps/prototype/src/loop/*.tsx`, `loop.css`, the hooks, `src/soak/` | the scheduler shares the main thread and losing that race stops the music · `el.value = x` does not drive a React input · reordering a keyed list blurs the control that did it, **downwards only** · a custom property is a name in a namespace shared by every scope · an effect cleanup is not a teardown · **a class name is a claim about what a thing is**, and `.chip--song` made the page's subject a numeric readout · a `flex: 1` spacer makes the gap between two groups a property of the monitor · an `overflow: auto` box still widens a `fit-content` ancestor · **drawing a row to the widest row’s width** drew cells that do not exist · **a keyboard click has no coordinates**, so every panel opened in the corner · **a border is drawn on the padding edge**, so an indent by padding leaves the rule at x=0 · a distance every surface must share is a **named token**, never an expression copied per rule · a lid that becomes a page brings its own wordmark, and then there are two · **a mark is only information once its absence is** — half a nav marked read as *nowhere* · **a modifier is a habit of a hand, not a feature of a control**, and ctrl-click *is* right-click on a Mac · a confirmation that fires when nothing is at stake stops being information · **removing a thing from the screen removed the only place a gesture had to land**, and past a short row the track has *looped*, so a click there means tile — never pad · **a column is a promise of peerhood**, and the report that earned a boundary was given a container · **a dialog mitigates an accident, not being a control prevents it** · a shared release handler must cancel what it did not start, and a release arrives more than once |
 | `docs/lessons/song-model.md` (32) | `packages/sequencer-model/src/` | a command is untrusted input, and checking its targets is not checking its **result** · a pure function that mints an id is not deterministic · widening a field's type breaks every key derived from it, silently · AGPL §13 and why the edit core links no engine |
-| `docs/lessons/server-collab.md` (41) | `apps/server/`, `session.ts` and its neighbours | two tabs is not two browsers · a cross-origin fetch with a custom header is refused before it is sent, and Node's `fetch` cannot see it · a client-asserted identity looks exactly like a real one · the permission matrix's **default row** is the one nobody designs · a bound that is only stated is not a bound · **a migration is only executed by a database that predates it, so the test suite proves nothing about it** · **the wire carries the events, not the command**, so a live reader can say that something changed and not what · **a supported mode and a lost configuration look identical**, so restarting the relay turns sign-in off silently and every layer below reports it correctly |
+| `docs/lessons/server-collab.md` (43) | `apps/server/`, `session.ts` and its neighbours | two tabs is not two browsers · a cross-origin fetch with a custom header is refused before it is sent, and Node's `fetch` cannot see it · a client-asserted identity looks exactly like a real one · the permission matrix's **default row** is the one nobody designs · a bound that is only stated is not a bound · **a migration is only executed by a database that predates it, so the test suite proves nothing about it** · **the wire carries the events, not the command**, so a live reader can say that something changed and not what · **a supported mode and a lost configuration look identical**, so restarting the relay turns sign-in off silently and every layer below reports it correctly |
 | `docs/lessons/guards-and-tests.md` (32) | any source scan, benchmark, or periodicity fixture | a source scan goes green when the files move out from under it · a benchmark measures its own garbage unless each measurement gets a process · **run the negative control** — it is what caught five of these · `rg -r` is `--replace` and rewrites the evidence · never let a regex conversion be its own evidence · **a type signature copied into a test fake is a second declaration, and it rots** |
 
 ### The few that must fire without opening a file

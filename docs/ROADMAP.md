@@ -625,7 +625,11 @@ after there is evidence anyone wants the room.
       which is not installed on either development machine, so the procedure could not be run at all.
       Replaced with `npm run backup` over `VACUUM INTO`.
 - [ ] **Countersigned:** two accounts share a private project asynchronously without either losing work.
-      Blocked on accounts. ❗**R3's countersign, which this phase existed to unblock, is not** — the
+      ▸ **No longer blocked**, and the script is `docs/GATES.md` §1: S3 shipped and was exercised
+      against real Google on 2026-08-15, S4's invitations met their gate in four browsers on
+      2026-08-10. It needs two Google accounts, two browsers and one person for half an hour — the
+      word in this box is *asynchronously*, so it is not the two-people gate R3 is waiting for.
+      ~~Blocked on accounts.~~ ❗**R3's countersign, which this phase existed to unblock, is not** — the
       relay runs and two browsers converge live (2026-08-07), so what is left of it is a human gate
       needing **two people**, two browsers and twenty minutes.
 

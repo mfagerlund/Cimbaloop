@@ -652,7 +652,14 @@ is the feature: *"You are in for this session. Sign in to keep access after you 
 ❗The one thing that must not be built is a silent middle: an anonymous grant that *looks* durable.
 That is the failure mode this whole section exists to avoid.
 
-### 10.1a ❗Does a signed-in actor have a *name* the server stores?
+### 10.1a ▸ CLOSED — a signed-in actor has a name, and deleting the account is a control
+
+**Settled 2026-08-19 as D24**, and settled late: S3 shipped storing `email`, `name` and `picture`,
+so the answer below was chosen by implementation before it was chosen by anybody. The paragraphs
+that follow are kept as written, because the price they name is real and D24 is what pays it — the
+deletion path, which `privacy.html` had been promising since 2026-08-12 with nothing behind it.
+
+The original question, unedited:
 
 Not decided, and it is the sharpest question S3 raises. Everything in §1.1 works with the `sub` and
 nothing else — no table, no PII, no deletion policy. But an invitation is addressed to a person, and

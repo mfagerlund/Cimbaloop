@@ -23,7 +23,7 @@
  *   node scripts/smoke.mjs http://localhost:5188  # against a server you already have up
  */
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, existsSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -94,6 +94,35 @@ async function until(cdp, expression, what, ms = 15_000) {
     if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
     await sleep(150);
   }
+}
+
+/**
+ * Say so, loudly, when the relay this build talks to is not running.
+ *
+ * 🛑 **Every step below step 1 needs it, and nothing said so.** `apps/prototype/.env.development`
+ * points a dev build at `http://localhost:8787`, and D22 made the server the library — so with no
+ * relay up, `+ New song` writes nowhere and step 2 fails as *"timed out waiting for the new song to
+ * open"* after twenty seconds. That reads exactly like a regression in the app, and on 2026-08-19 it
+ * stopped a deploy that turned out to be fine. The docblock at the top of this file says the harness
+ * "starts its own vite, picks its own port", which is true, and is why nobody expects a second
+ * process to be needed.
+ *
+ * A warning rather than a refusal: running against a build with no server configured is legitimate,
+ * and this cannot tell that apart from a relay somebody forgot to start.
+ */
+async function relayIsUp() {
+  const env = 'apps/prototype/.env.development';
+  const relay = /VITE_CIMBALOOP_SERVER=(\S+)/.exec(existsSync(env) ? readFileSync(env, 'utf8') : '');
+  if (relay === null) return;
+  try {
+    if ((await fetch(`${relay[1]}/api/health`)).ok) return;
+  } catch {
+    /* falls through to the warning */
+  }
+  console.log(
+    `\x1b[33m! ${relay[1]} is not answering — this build talks to it, so every step past "it boots"`,
+  );
+  console.log(`  will fail as a timeout. Start it first:  pwsh scripts/dev-relay.ps1\x1b[0m\n`);
 }
 
 /** A real key, down and up, with the text a printable key would insert. */
@@ -224,6 +253,7 @@ async function main() {
   await until(cdp, `document.querySelector('#root')?.children.length > 0`, 'the app to mount');
 
   console.log(`\nsmoke: ${url}\n`);
+  await relayIsUp();
   console.log('1 · it boots');
   ok('mounted');
 

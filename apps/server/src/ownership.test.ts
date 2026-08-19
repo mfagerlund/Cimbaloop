@@ -174,6 +174,48 @@ describe('freeing the projects an anonymous actor claimed', () => {
   });
 });
 
+/**
+ * ❗**The same rule, reached by the other road.** S0.5's sweep frees a project whose anonymous owner
+ * can never return; deleting an account frees one whose named owner has just chosen to stop
+ * existing. Both leave a row with no owner, and both therefore owe the relink — an unowned *private*
+ * project is reachable by no role in the matrix, so "kept" and "freed" would otherwise both mean
+ * "hidden for ever".
+ *
+ * 🛑 **Two implementations of one rule is this repo's oldest failure shape** (`rational.ts` records
+ * it), and the honest mitigation when they cannot be one function — `freeAnonymouslyOwned` runs
+ * against a bare `DatabaseSync` before any statement is prepared, `disown` is a `Db` method — is a
+ * test that requires them to agree.
+ */
+describe('disown and the S0.5 sweep leave a project in the same state', () => {
+  test('both clear the owner and both relink a private one', () => {
+    const { db, reopen } = freshDb();
+    const swept = seedProject(db, deriveActor(newSecret())!, 'private');
+    // A named owner: the sweep must leave this one alone, which is what makes it the control.
+    const deleted = seedProject(db, 'u0123456789abcdef', 'private');
+
+    const fresh = reopen();
+    expect(fresh.access(swept)).toMatchObject({ ownerId: null, visibility: 'link' });
+    expect(fresh.access(deleted), 'the sweep took a named owner').toMatchObject({
+      ownerId: 'u0123456789abcdef',
+      visibility: 'private',
+    });
+
+    fresh.disown(deleted);
+    expect(fresh.access(deleted)).toEqual(fresh.access(swept));
+    expect(roleOf(null, fresh.access(deleted)!)).toBe('custodian');
+  });
+
+  test('the control: disown leaves a link project’s visibility alone', () => {
+    // ❗The relink is conditional in the statement rather than unconditional, so this is the half
+    // that says the condition is real — a blanket `SET visibility = 'link'` would pass the test
+    // above and quietly rewrite rows it had no business touching.
+    const { db } = freshDb();
+    const id = seedProject(db, 'u0123456789abcdef', 'link');
+    db.disown(id);
+    expect(db.access(id)).toMatchObject({ ownerId: null, visibility: 'link' });
+  });
+});
+
 describe('the duplicated shape cannot drift', () => {
   test('db.ts spells the anonymous id the same way actor.ts does', async () => {
     // ❗`db.ts` is storage and deliberately imports no identity logic — it takes only *types* from

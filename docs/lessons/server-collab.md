@@ -586,3 +586,30 @@ were silent — read the whole file before working in the area it covers.
   it. Both readings sent the owner looking for damage to a live system that had not been touched.
   **Generalisation: before reporting evidence, say which machine produced it — and a negative result
   from a probe you did not authenticate is a fact about the probe.**
+- **🛑 A PUBLISHED PROMISE IS A SPECIFICATION, AND NOTHING WAS EXECUTING IT.** `privacy.html` shipped
+  on 2026-08-12 saying that deleting your account removes your name, your address, the address of
+  your picture and your identifier; that *"you will be asked what should happen to songs you own"*;
+  and that somebody who *"cannot get to the control"* may ask by email. There was no control. There
+  was no route — `/api/me` was the only account endpoint on the server — and no file under
+  `apps/server/src/` contained a `DELETE FROM account`. The page is the one Google's consent screen
+  links to, so the promise was made to exactly the people who had signed in, at the moment they were
+  deciding whether to. 2 157 tests were green, `privacy.test.ts` was already checking a dozen of that
+  page's sentences against the code, and none of them was this one — because every rule in that file
+  was about something the code *does*, and this was about something a person is *owed*. **Generalisation:
+  a claim with no mechanism reads exactly like a claim with one, and the reader relying on it is by
+  construction the one person who cannot check. A published page needs the same guard shape as a
+  duplicated fact — both directions, so the promise cannot outlive the mechanism and the mechanism
+  cannot be removed while the promise stands.** Found by reading the page against `grep`, not by any
+  test. Fixed as D24, and `privacy.test.ts` now fails in both directions with a negative control per
+  matcher — the first spelling of one of them matched nothing at all, because the promise straddles
+  a line break in hand-wrapped HTML, and a guard that can only fail is the mirror image of one that
+  can only pass.
+- **A deletion is two writes that cannot be one transaction, so the ORDER is the design.** Deleting
+  an account deletes songs through `store.remove` — which discards a live room and broadcasts — and
+  neither of those rolls back, so wrapping the account row and the songs in one `transact` is not
+  available. Songs first and the account last is chosen for what a half-finished run leaves: an
+  account whose songs are partly gone can be retried by the person who asked, and they can still see
+  what is left. The other order leaves songs nobody can reach owned by nobody, and nobody to ask
+  again. **Generalisation: when atomicity is unavailable, pick the order by what its failure state
+  lets somebody do next — and say so where the loop is written, because the reason is invisible in
+  the code.**

@@ -1,0 +1,146 @@
+# The human gates, written as scripts you can run
+
+Eight signoff boxes across `ROADMAP.md` are waiting on people rather than on code. Each is one
+sentence in that document, and a sentence is not a procedure — the 2026-08-04 playtest is the
+standing warning: **its observations were never written down and are declared lost**, so a ticked box
+ended up pointing at a memory. The rule that came out of it is that *a playtest's write-up is part of
+the playtest*, and this file is where the scripts live so the write-up has somewhere to go.
+
+**This file does not tick anything.** The boxes stay in `ROADMAP.md`; this says how to reach one.
+
+| Gate | Needs | Scripted here |
+|---|---|---|
+| **R4** box 4 — two accounts share a private project asynchronously | two Google accounts, two browsers, one person, ~30 min | ✅ §1 |
+| **R4.5** box 2 — a remote edit is *noticed* | a second person who was not told to expect one | `ROADMAP.md` R4.5 |
+| **R4.5** box 3 — the peer-fed soak | `npm run soak` in a browser plus `npm run soak:peer` | `ROADMAP.md` R4.5 |
+| **R4.5** box 4 — two *machines* synced to a stated tolerance | two real machines on a network | `ROADMAP.md` R4.5 |
+| **R4.5** countersign — two people, one press of sync | two people on a call | `ROADMAP.md` R4.5 |
+| **R1** countersign — the library | 6–8 people, two sessions a week apart | `ROADMAP.md` R1 |
+| **R3** countersign — collaboration felt | **two people**, not two browsers, twenty minutes | `ROADMAP.md` R3 |
+| **R5** — the three-browser experiment | three people | `ROADMAP.md` R5 |
+
+---
+
+## 1. R4 box 4 — two accounts share a private project asynchronously without either losing work
+
+**Status of the blocker:** gone. The box has read *"blocked on accounts"* since 2026-08-08; S3
+shipped, and was exercised against **real Google** on 2026-08-15 both locally and on production. S4's
+invitations shipped 2026-08-10 and met their gate in four real browsers. Nothing further is owed by
+the code.
+
+**Why it is one person's job and not two.** The word in the box is **asynchronously**. This gate is
+not about two people in a room — that is R3's countersign, and it needs two humans. This one is about
+a grant, a credential and a document surviving *the gaps in between*: browsers closed, sessions
+ended, edits arriving into a document the other person has not looked at since. One person with two
+accounts can falsify all of it, which is exactly why it should not keep waiting for a diary.
+
+### What you need
+
+- **Two Google accounts.** Any two; the second can be a throwaway.
+- **Two different browsers** — Chrome and Firefox, say. 🛑 **Not two tabs and not two windows of the
+  same browser.** They share `localStorage`, which is the thing under test; R4's relay was once
+  "verified in two browsers" that were two tabs of one Chrome profile and it proved nothing. Two
+  Chrome *profiles* are genuinely separate storage and are acceptable; two tabs never are.
+- **Production**, `https://cimbaloop.com`. It is the deployment where sign-in is configured and
+  verified. Running it locally works too (`pwsh scripts/dev-relay.ps1`, then `npm run prototype` on
+  **5190** — the port is Google's registered origin and any other one fails `origin_mismatch`), but
+  production is the honest rig: real Google, real network, real latency.
+
+Call them **A** and **B** throughout. Keep a note open; the write-up is part of the gate.
+
+### The run
+
+**1 · A owns something private.**
+
+1. In browser A, sign in with account A (the picture in the top-right corner is the button).
+2. `+ New song`. Give it a name you will recognise, then edit it: paint a few steps on two different
+   tracks, and change something structural — add a section, or rename a track.
+3. Press **access** in the room strip, beside the song's name. Confirm it says you are the **owner**.
+4. Set the song to **private**. It must be enabled; if it is disabled, you are not signed in, and
+   ownership is claimed at creation and never afterwards — start again from step 1.
+
+**2 · B cannot reach it.**
+
+5. Copy the song's address, `/s/<id>`.
+6. Open it in browser B, **signed out**. Expected: nothing. A private song answers a stranger with
+   **404**, deliberately — a 403 would confirm the song exists. ❗If B can open it, stop: the gate has
+   failed at the first assertion and everything after it is meaningless.
+
+**3 · The invitation.**
+
+7. In browser A, **access** → mint an invitation, role **editor**, and copy the link. It is shown
+   **once**.
+8. In browser B, sign in with account B, then open the invitation link.
+9. Expected: B lands in the song and reads the **durable** sentence — *"It stays on your list
+   because you are signed in"* — and **not** *"You are in for this session … close this tab and the
+   access ends"*, which is what an anonymous redeemer is told. Note which one you got. ❗The
+   session-scoped wording here means the grant dies with the tab, and step 14 is then guaranteed to
+   fail.
+
+**4 · Asynchronously — the actual subject of this gate.**
+
+10. B edits: paint on a track A did **not** touch, and change something A can recognise later.
+11. **Close browser B completely.** Not the tab — the application.
+12. In browser A, reload. Expected: B's edits are there, and every one of A's own from step 2 is
+    still there.
+13. A edits again, on a track B did not touch. **Close browser A completely.**
+14. Reopen browser B. Expected: still signed in as B, the song still opens — this is the half a
+    `sessionStorage` identity would fail — and A's newest edits are present.
+
+**5 · The credential is what carries it.**
+
+15. In browser B, sign out and reload. Expected: the song is now **404** for B. The grant is to the
+    account, not to the browser.
+16. Sign back in as B. Expected: it opens again, with everything intact.
+17. Optional, and the sharpest version if you have a second machine: sign in as **A** on it and
+    confirm the song is listed as yours there. That is S3's own gate re-run against a real document
+    rather than a fixture.
+
+**6 · Count what was lost.** Reopen both. Every edit from steps 2, 10 and 13 must be present. Name
+them individually in the write-up; *"looks right"* is what this repo's gates exist to refuse.
+
+### What counts as a failure
+
+- Any edit from any step missing at the end, or a document that differs between A and B once both
+  have reloaded.
+- B reaching the song at step 6, or **not** reaching it at step 14 or 16.
+- The durable/session sentence at step 9 being the wrong one for a signed-in redeemer.
+- A no longer being the owner, or the access panel disagreeing with itself about who anybody is.
+- 🛑 **A silent middle** — anything that *looks* durable and is not. That is the failure
+  `SONG-MANAGEMENT.md` §10.1 exists to prevent, and it is the one worth watching for most.
+
+### Writing it up
+
+In `ROADMAP.md`, under R4's fourth box: the date, which browsers, which of the six sections passed,
+and **verbatim** anything that surprised you. A box that says only ✅ is the state this file exists
+to stop returning to.
+
+---
+
+## 2. D24's account deletion, once, in a browser
+
+Not a signoff box — an owed **first render**. `DELETE /api/me` and the panel that asks the songs
+question were built on 2026-08-19 against twelve route tests, four client tests and a guard tying
+`privacy.html` to the mechanism in both directions. ❗**None of that opens a browser**, and this repo
+has a standing entry on exactly that: round 6 found two affordances that render, look right and do
+nothing, invisible to two thousand passing tests. `scripts/smoke.mjs` cannot reach this one, because
+reaching it needs a real Google sign-in.
+
+**Not on production.** It is committed and not deployed; run it locally.
+
+1. `pwsh scripts/dev-relay.ps1`, then `npm run prototype` (port **5190**, non-negotiable).
+2. Sign in with a **throwaway** Google account. Make two songs, so the count has something to say.
+3. Press your picture in the corner → **delete account**. The panel becomes a question.
+4. Read it. It should say what goes, and *"You own 2 songs."* — the number is the whole reason
+   `/api/me` carries `owns`.
+5. Press **keep my account**. Nothing should have happened: the account is still there, the panel is
+   back to `sign out` and `delete account`.
+6. Press **delete account** again → **leave them — anybody with the link can then change them**.
+   Expected: signed out, and both songs still on the shelf with no owner.
+7. Sign in again with the same account. Expected: a *new* account row with the same identifier, and
+   the two songs are **not** yours again — the grant is gone with the old row, and the songs are a
+   commons now.
+8. Make one more song and repeat with **delete my songs too**. Expected: it is gone from the shelf,
+   and nobody else's is.
+
+Anything surprising goes in `docs/lessons/server-collab.md`, symptom first.

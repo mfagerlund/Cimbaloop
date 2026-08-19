@@ -13,7 +13,15 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { SECRET_PATTERN, newSecret } from './identity.ts';
-import { SESSION_PATTERN, credential, forgetSession, heldSession, signIn, signOut } from './signin.ts';
+import {
+  SESSION_PATTERN,
+  credential,
+  deleteAccount,
+  forgetSession,
+  heldSession,
+  signIn,
+  signOut,
+} from './signin.ts';
 
 const ORIGIN = 'https://relay.example';
 const SESSION = `cs1.${'a'.repeat(32)}`;
@@ -170,6 +178,58 @@ describe('signing out', () => {
       return Promise.resolve(answer(200, { ok: true }));
     });
     await signOut({ url: ORIGIN }, { storage: store() });
+    expect(asked).toEqual([]);
+  });
+});
+
+// ── deleting the account ────────────────────────────────────────────────────────────────────────
+
+describe('deleting the account', () => {
+  test('the answer about the songs is in the request, and is never invented here', async () => {
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', (u: string) => {
+      asked.push(u);
+      return Promise.resolve(answer(200, { ok: true, songs: 2 }));
+    });
+    await deleteAccount({ url: ORIGIN }, 'delete', store({ [`cimbaloop.session.${ORIGIN}`]: SESSION }));
+    await deleteAccount({ url: ORIGIN }, 'keep', store({ [`cimbaloop.session.${ORIGIN}`]: SESSION }));
+    expect(asked).toEqual([`${ORIGIN}/api/me?songs=delete`, `${ORIGIN}/api/me?songs=keep`]);
+  });
+
+  test('a success forgets the credential and reports what moved', async () => {
+    vi.stubGlobal('fetch', () => Promise.resolve(answer(200, { ok: true, songs: 3 })));
+    const held = store({ [`cimbaloop.session.${ORIGIN}`]: SESSION });
+    expect(await deleteAccount({ url: ORIGIN }, 'delete', held)).toEqual({ ok: true, songs: 3 });
+    expect(heldSession(ORIGIN, held)).toBeNull();
+  });
+
+  test('🛑 a failure keeps the credential, which is the opposite of signing out', async () => {
+    // The account is still there. Throwing the credential away would leave somebody signed out of an
+    // account they were told was deleted, with no way to ask again and nothing on screen to correct
+    // them — see `deleteAccount`'s docblock for why the two orders differ.
+    for (const [fetcher, why] of [
+      [() => Promise.reject(new TypeError('NetworkError')), 'offline'],
+      [() => Promise.resolve(answer(401, { error: 'sign in first' })), 'refused'],
+      [() => Promise.resolve(answer(400, { error: 'say what happens to your songs' })), 'refused'],
+      [() => Promise.resolve(answer(405, { error: 'method not allowed' })), 'unavailable'],
+    ] as const) {
+      vi.stubGlobal('fetch', fetcher);
+      const held = store({ [`cimbaloop.session.${ORIGIN}`]: SESSION });
+      expect(await deleteAccount({ url: ORIGIN }, 'keep', held)).toEqual({ ok: false, why });
+      expect(heldSession(ORIGIN, held), `${why} threw the credential away`).toBe(SESSION);
+    }
+  });
+
+  test('a browser that is not signed in asks nothing, rather than asking as somebody else', async () => {
+    // ❗The anonymous secret is a perfectly good credential and the server would answer it — with a
+    // 401, because it names no account. Sending it anyway would make an anonymous tab's refusal
+    // indistinguishable from a real failure.
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', (u: string) => {
+      asked.push(u);
+      return Promise.resolve(answer(200, { ok: true }));
+    });
+    expect(await deleteAccount({ url: ORIGIN }, 'keep', store())).toEqual({ ok: false, why: 'refused' });
     expect(asked).toEqual([]);
   });
 });

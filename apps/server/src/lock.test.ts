@@ -167,6 +167,7 @@ describe('the fence', () => {
     'allAccess',
     'invites',
     'account',
+    'ownedBy',
     'sessionActor',
     'takeLock',
     'beatLock',
@@ -205,6 +206,10 @@ describe('the fence', () => {
     access: (db) => db.access('g1'),
     allAccess: (db) => db.allAccess(),
     claim: (db) => db.claim('g1', 'a1'),
+    ownedBy: (db) => db.ownedBy('u0123456789abcdef'),
+    // ❗Writers, and fenced *before* `BEGIN` like everything else that runs inside `transact`.
+    disown: (db) => db.disown('g1'),
+    forgetAccount: (db) => db.forgetAccount('u0123456789abcdef', 'a'),
     setVisibility: (db) => db.setVisibility('g1', 'private'),
     setGrant: (db) => db.setGrant('g1', 'a1', 'editor', 'a'),
     mintInvite: (db) =>
