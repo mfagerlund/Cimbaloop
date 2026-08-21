@@ -6,6 +6,14 @@
 #
 # Note this is a request, honoured by well-behaved crawlers and by nothing else. It is not
 # access control and is not doing the work of any.
+#
+# ❗The privacy policy is the one exception, and it is not an inconsistency. It is the page
+# Google's consent screen points at (`DEPLOY.md` §7), it is the published text S3's sign-in
+# depends on, and somebody deciding whether to trust this thing must be able to find it
+# without already being inside it. The studio stays unadvertised; the promise made to its
+# users does not. `Allow` is a prefix, so this covers `/privacy` and `/privacy.html` both —
+# `try_files {path} {path}.html` serves the same file at each.
 
 User-agent: *
+Allow: /privacy
 Disallow: /

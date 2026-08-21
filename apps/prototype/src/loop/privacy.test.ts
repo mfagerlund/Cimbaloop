@@ -448,10 +448,33 @@ describe('the sign-in section is marked unbuilt, and must stop being so when it 
 });
 
 describe('the deployment posture', () => {
+  /** The file as a crawler meets it: no comments, so no rule is proved by its own rationale. */
+  const ROBOTS = read('../../public/robots.txt')
+    .split('\n')
+    .filter((line) => !line.trimStart().startsWith('#'))
+    .join('\n');
+
   it('robots.txt disallows everything', () => {
-    const robots = read('../../public/robots.txt');
-    expect(robots).toMatch(/User-agent:\s*\*/);
-    expect(robots).toMatch(/Disallow:\s*\//);
+    expect(ROBOTS).toMatch(/User-agent:\s*\*/);
+    expect(ROBOTS).toMatch(/^Disallow:\s*\/\s*$/m);
+  });
+
+  it('except the privacy policy, which is the one page somebody must be able to find', () => {
+    // ❗The carve-out added 2026-08-21. `Allow: /privacy` is a *prefix*, so it covers `/privacy` and
+    // `/privacy.html` both — Caddy's `try_files {path} {path}.html` serves the same file at each,
+    // and a rule naming only the clean URL would leave the other one blocked.
+    //
+    // The reasoning is in the file, and the reason it is a rule here is that a blanket disallow is
+    // exactly what a well-meaning tidy-up would restore: it reads as the consistent version.
+    expect(ROBOTS).toMatch(/^Allow:\s*\/privacy\s*$/m);
+  });
+
+  it('and does not carve out anything else', () => {
+    // The control. The whole point of the disallow is that the studio stays unadvertised, so an
+    // `Allow` naming a path outside the policy is the failure this pair exists to catch — including
+    // a bare `Allow: /`, which grants everything while still reading as an exception.
+    const allows = [...ROBOTS.matchAll(/^Allow:\s*(\S+)\s*$/gm)].map((m) => m[1]);
+    expect(allows).toEqual(['/privacy']);
   });
 
   it('states that a link is permission, on the page as well as in the app', () => {

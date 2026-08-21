@@ -200,7 +200,18 @@ export function groupShelf(
     {
       key: 'everyone',
       title: 'Everyone’s',
-      hint: 'Nobody owns these, or you are here because you have the link — so anybody on this server can open, change and delete them.',
+      /**
+       * ❗**This sentence used to end "open, change and delete them", and it was a second copy of
+       * the permission matrix — in prose, on the one surface where nobody would look for one.** It
+       * was wrong twice over: `visitor.delete` is `false`, and a `custodian` may delete only while
+       * the song is still unedited (`access.ts`). This heading holds **both** rows plus any row
+       * whose role has not arrived yet, so no single sentence can state a delete rule truthfully.
+       *
+       * It now says only what is true of every row here, and sends the question about the rest to
+       * the panel that asks the server — which is the same shape *Shared with you* above already
+       * uses, and the reason `Access.tsx` carries no second matrix either.
+       */
+      hint: 'Nobody owns these, or you are here because you have the link — so anybody with the link can open and change them. What else is allowed depends on the song, and the access panel on the song says.',
       rows: of.everyone,
     },
     // ❗Empty groups are dropped rather than drawn with "nothing here". Three permanent headings over

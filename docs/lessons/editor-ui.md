@@ -763,3 +763,29 @@ were silent — read the whole file before working in the area it covers.
   Driving the drag off `pointerenter` on the boxes it passes over — the pattern the note resize uses —
   ended the gesture at column 14, because the runway is wider than the grid's visible box and
   crossing out of it fired the grid's `onPointerLeave`.
+
+- **❗The shelf heading said songs nobody owns can be "opened, changed and deleted", and the
+  matrix refuses two thirds of that.** `Library.tsx`'s *Everyone's* hint had carried the sentence
+  since the headings shipped, and it is wrong in both directions of the group it labels:
+  `visitor.delete` is `false`, and a `custodian` may delete only while the song is still *unedited*.
+  Nothing behavioural could see it — the buttons were always drawn from the server's `can`, so the
+  app refused correctly while the heading above it promised otherwise. The mechanism is that the
+  heading covers **more than one role** (`custodian`, `visitor`, and any row whose role has not
+  arrived yet), so *no* sentence stating what those rows may do can be true of all of them. The
+  generalisation: **copy is a second copy of the permission matrix, and it rots exactly like the
+  first one.** `Access.tsx` has a source scan forbidding a client matrix; the surface that had no
+  scan is where the second copy actually was. Prose about permissions must either name the one role
+  it is talking about or send the reader to the thing that asks the server.
+
+- **❗A fixed sentence next to a control that varies is a lie for every value but one.** The
+  invitation panel offers one, five or thirty seats, and the note under the freshly minted link read
+  *"Whoever opens it gets the role you chose, and then the link is used up"* — a string constant, so
+  the classroom option that the select's own comment calls *the whole point* was described as
+  single-use. The code is shown **once**, so that sentence is read at the only moment it can be, by
+  the person who has to decide whether to send one link or thirty. The invitation itself was correct
+  throughout; `invites.ts` took `max_uses` up to 200 and the roster counted uses properly. The
+  generalisation is a smell worth grepping for: **a `note`/`title`/`hint` that is a literal, sitting
+  beside a `<select>` or a prop that changes it, is a defect until shown otherwise.** The fix is also
+  the test strategy — the sentence became an exported pure function (`freshNote`), because every
+  vitest file here runs with no DOM and a sentence built inside a `return` is one nothing can check.
+  `groupShelf` is exported for the same reason and after the same class of defect.

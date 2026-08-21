@@ -757,6 +757,13 @@ already takes toward songs — **reachable by address, not advertised**:
 - ✅ a `robots.txt` disallowing everything — `apps/prototype/public/robots.txt`, live and served.
   It is a request honoured by well-behaved crawlers and by nothing else, so it is not access control
   and is not doing the work of any
+- ❗**`/privacy` is the one carve-out, added 2026-08-21** — `Allow: /privacy`, above the disallow.
+  It is the page Google's consent screen points at (§7), and somebody deciding whether to trust this
+  thing has to be able to find the promise made to them without already being inside the app. The
+  studio stays unadvertised; the policy does not. `Allow` is a prefix, so it covers `/privacy` and
+  `/privacy.html` both — `try_files {path} {path}.html` serves the same file at each, and naming only
+  the clean URL would leave the other blocked. `privacy.test.ts` pins the pair **and** the control
+  that nothing else is carved out, because a blanket disallow is what a tidy-up would restore
 - don't link it from anywhere, don't post it
 - `board.html` and `soak.html` are currently build inputs and would be published too. Neither is
   harmful — one is the abandoned game board, one is the R0 soak harness — but they are internal, and

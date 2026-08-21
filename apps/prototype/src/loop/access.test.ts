@@ -19,7 +19,7 @@ import { resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import type { CommandEnvelope, EventEnvelope, Rejection } from '@cimbaloop/sequencer-model/authority';
 import { type AccessRole, type AccessState } from './httpStore.ts';
-import { whatYouAre, whyNot } from './Access.tsx';
+import { freshNote, whatYouAre, whyNot } from './Access.tsx';
 import { CollabSession } from './session.ts';
 import { type Song, starterSong } from '@cimbaloop/sequencer-model/song';
 import type { CollaborationTransport, InitialSync } from './transport.ts';
@@ -239,5 +239,49 @@ describe('being removed from a room', () => {
     r.evict({ projectId: 'gsomethingelse00', error: 'gone' });
     expect(r.session.snapshot().status).toBe('live');
     expect(r.session.snapshot().canEdit).toBe(true);
+  });
+});
+
+describe('what a fresh invitation link says it does', () => {
+  /**
+   * 🛑 **The note was a fixed string ending *"and then the link is used up"*, and the panel offers
+   * one, five and thirty seats.** So the two multi-seat options — including the classroom one the
+   * select's own comment calls *the whole point* — were described as single-use at the only moment
+   * the description is ever read, because the code is shown once and never again.
+   *
+   * This is the family this repo keeps meeting: not a broken control, a **correct control with copy
+   * that contradicts it**. Nothing behavioural could see it; the invitation really did take five
+   * people. Only reading the sentence against the number does.
+   */
+  test('one seat is the sentence that was always true', () => {
+    expect(freshNote(1)).toMatch(/only time it is shown/);
+    expect(freshNote(1)).toMatch(/then the link is used up/);
+    expect(freshNote(1)).not.toMatch(/[0-9]+ people/);
+  });
+
+  test('🛑 more than one seat says how many, and does not claim to be spent on the first use', () => {
+    for (const seats of [5, 30, 200]) {
+      const note = freshNote(seats);
+      expect(note).toContain(String(seats));
+      // The precise defect: this phrase, on a link that takes more than one person.
+      expect(note).not.toMatch(/Whoever opens it gets the role you chose, and then the link is used up/);
+    }
+  });
+
+  test('and the control: a fixed sentence would fail that', () => {
+    // What was live until 2026-08-21. Without this, the rule above passes on any wording that
+    // happens to omit the phrase — including copy that says nothing about seats at all.
+    const wasLive =
+      'Copy it now: this is the only time it is shown. Whoever opens it gets the role you chose, and then the link is used up.';
+    expect(wasLive).not.toContain('5');
+    expect(wasLive).toMatch(/Whoever opens it gets the role you chose, and then the link is used up/);
+  });
+
+  test('a nonsense seat count still reads as a sentence', () => {
+    // `maxUses` crosses the wire and `shapeInvite` floors it at 0 rather than at 1, so 0 is
+    // reachable from a malformed row. The closed value is the single-seat sentence: it promises the
+    // least, which is the same rule `shapeInvite` applies to `state`.
+    expect(freshNote(0)).toBe(freshNote(1));
+    expect(freshNote(-3)).toBe(freshNote(1));
   });
 });

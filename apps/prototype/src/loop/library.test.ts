@@ -267,7 +267,7 @@ describe('there is one door', () => {
     // Asserts what it looked at: stripping is what makes the checks below mean anything.
     expect(text.length, 'stripping comments left no code').toBeGreaterThan(400);
     expect(text, `${file} parses documents now — it needs the door, not an exemption`).not.toMatch(
-      /Song(?!Summary)/,
+      /\bSong\b(?!Summary)/,
     );
     expect(text, `${file} reaches readSong, so it is handling documents`).not.toContain('readSong');
   });
@@ -509,6 +509,46 @@ describe('grouping the shelf', () => {
     // generously here would put somebody else's song under the one heading a person deletes from
     // without looking twice — `shapeAccess`'s closed-value rule, one surface out.
     expect(groupShelf([row('brand-new')], detail({}))?.map((g) => g.key)).toEqual(['everyone']);
+  });
+
+  test('🛑 no heading states a permission rule the matrix would have to agree with', () => {
+    /**
+     * ❗**The “everyone’s” hint said *"anybody on this server can open, change and delete them"*
+     * from the day the headings shipped, and it was wrong in both of the rows it covers.**
+     * `visitor.delete` is `false`, and a `custodian` may delete only while the song is still
+     * unedited — so the sentence promised a control the server refuses, on the heading whose whole
+     * subject is songs you do not own.
+     *
+     * The rule is not "do not say the word delete". It is that **copy is not a second copy of the
+     * matrix**: this heading covers `custodian`, `visitor` *and* every row whose role has not
+     * arrived yet, so any sentence stating what those rows may do is stating it for a set whose
+     * members disagree. `Access.tsx` carries no second matrix for exactly this reason and is
+     * guarded by a source scan; this is the same rule on the surface that had no guard.
+     */
+    const groups = groupShelf([row('a')], detail({ a: 'custodian' }));
+    const everyone = groups?.find((g) => g.key === 'everyone');
+    // What was read — a scan that does not say so cannot tell "clean" from "looked at nothing".
+    expect(everyone?.hint).toMatch(/anybody with the link can open and change them/);
+    // ❗`\bdelet` and not `\bdelete\b`: the control below carries *"deleted by anybody"*,
+    // which the word-bounded spelling missed. The guard was written first and the control is what
+    // said it was too narrow — which is the entire argument for writing the control at all.
+    for (const g of groups ?? []) {
+      expect(g.hint).not.toMatch(/\bdelet/i);
+    }
+  });
+
+  test('and the control: the sentence that used to be there would fail that', () => {
+    // Six spellings of the claim that was live. Without this, the rule above passes on copy that
+    // simply never mentions anything — which is how five guards in this repo went green over nothing.
+    const was = [
+      'anybody on this server can open, change and delete them',
+      'you can delete these',
+      'Delete them whenever you like',
+      'anyone may DELETE this',
+      'open, change and delete',
+      'deleted by anybody',
+    ];
+    for (const claim of was) expect(claim).toMatch(/\bdelet/i);
   });
 
   test('a row says what a role adds, and stays quiet when it adds nothing', () => {

@@ -409,7 +409,7 @@ export interface Invites {
    * `localStorage`, not in the address, not in the listing. The server hands it over once; this is
    * the only place it exists on this machine, and it goes away when the panel closes.
    */
-  fresh: { code: string; label: string | null } | null;
+  fresh: { code: string; label: string | null; maxUses: number } | null;
   reload: () => void;
   mint: (ask: { role: AccessGrant; maxUses: number; expiresInHours: number; label: string | null }) => void;
   revoke: (id: string) => void;
@@ -434,7 +434,7 @@ export function useInvites(
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [fresh, setFresh] = useState<{ code: string; label: string | null } | null>(null);
+  const [fresh, setFresh] = useState<{ code: string; label: string | null; maxUses: number } | null>(null);
   const [nonce, setNonce] = useState(0);
 
   const about = useRef(projectId);
@@ -487,7 +487,10 @@ export function useInvites(
             return;
           }
           setError(null);
-          setFresh({ code: out.value.code, label: out.value.invite.label });
+          // ❗`maxUses` comes off the **minted row**, never off `ask`. The server clamps to
+          // `MAX_USES` and is the authority on what it actually stored; echoing the request back
+          // would be the panel describing its own hope rather than the invitation that exists.
+          setFresh({ code: out.value.code, label: out.value.invite.label, maxUses: out.value.invite.maxUses });
           setRows((was) => [out.value.invite, ...was]);
         });
     },
@@ -645,7 +648,7 @@ function Invitations({ invites }: { invites: Invites }): JSX.Element {
           <ShareLink
             title={fresh.label === null ? 'Send this link' : `Send this link — ${fresh.label}`}
             route={{ kind: 'invite', code: fresh.code }}
-            note="Copy it now: this is the only time it is shown. Whoever opens it gets the role you chose, and then the link is used up."
+            note={freshNote(fresh.maxUses)}
           />
         </div>
       )}
@@ -694,6 +697,26 @@ function Invitations({ invites }: { invites: Invites }): JSX.Element {
       )}
     </>
   );
+}
+
+/**
+ * What a freshly minted link does, in words — **and it has to read the seat count**.
+ *
+ * 🛑 **This was a fixed string ending "and then the link is used up", which was false for two of
+ * the three options the select above offers.** The panel lets an owner mint a link for one, five
+ * or thirty people; the server takes up to `MAX_USES` (200). So the moment an owner chose the
+ * classroom option — the one the select's own comment calls *the whole point* — the panel told
+ * them it was single-use. The closest thing this app has to a group, described as its opposite,
+ * at the one moment the description is read.
+ *
+ * Exported and pure so it is testable: every test in this repo runs with no DOM, so a sentence
+ * built inside a `return` is a sentence nothing can check. `groupShelf` is exported for the same
+ * reason and after the same class of defect.
+ */
+export function freshNote(maxUses: number): string {
+  const shown = 'Copy it now: this is the only time it is shown.';
+  if (maxUses <= 1) return `${shown} Whoever opens it gets the role you chose, and then the link is used up.`;
+  return `${shown} The first ${maxUses} people who open it each get the role you chose; after that the link is used up.`;
 }
 
 /**
