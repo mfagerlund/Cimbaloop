@@ -86,13 +86,16 @@ function watcher(url: string, actor: string) {
   const batches: unknown[] = [];
   const evictions: { projectId?: unknown; error?: unknown }[] = [];
   const peers: number[] = [];
+  const roles: { projectId?: unknown; role?: unknown }[] = [];
   socket.on('event', (b: unknown) => batches.push(b));
+  socket.on('role', (r: { projectId?: unknown; role?: unknown }) => roles.push(r));
   socket.on('evicted', (e: { projectId?: unknown; error?: unknown }) => evictions.push(e));
   socket.on('peers', (p: { count: number }) => peers.push(p.count));
   const handle = {
     batches,
     evictions,
     peers,
+    roles,
     connected: new Promise<void>((resolve) => socket.on('connect', () => resolve())),
     call: (event: string, payload: unknown): Promise<Record<string, unknown>> =>
       new Promise((resolve) => socket.emit(event, payload, resolve)),
@@ -332,6 +335,58 @@ describe('a revoked grant empties one seat', () => {
     await guest.settle();
     expect(guest.evictions).toEqual([]);
     expect((await edit(guest, bob.actorId, song, 8))['ok']).toBe(true);
+
+    // ❗**And they are told what they are now.** Keeping the room is the *quiet* outcome: nothing
+    // is refused, nothing stops, and a surface showing the role would go on saying `viewer` for as
+    // long as the socket stayed up. `evicted` covers the loud case; this is the same silent middle
+    // one notch in.
+    expect(guest.roles).toEqual([{ projectId: song.projectId, role: 'visitor' }]);
+  });
+
+  test('the role rides the join ack, so a surface has it before anything changes', async () => {
+    const { server, url } = await start();
+    const alice = caller(url);
+    const bob = caller(url);
+    const song = await own(server, alice, 'who am i');
+    await alice.put(`/api/projects/${song.projectId}/access`, { grants: { [bob.actorId]: 'editor' } });
+
+    const owner = watcher(url, alice.secret);
+    await owner.connected;
+    const mine = await owner.call('join', { projectId: song.projectId, afterSequence: 0 });
+    expect(mine['role'], 'the owner is not told they own it').toBe('owner');
+
+    const guest = watcher(url, bob.secret);
+    await guest.connected;
+    const theirs = await guest.call('join', { projectId: song.projectId, afterSequence: 0 });
+    expect(theirs['role']).toBe('editor');
+
+    // The control. A role that arrived from the *client* would be whatever the client said, so what
+    // has to be shown is that two connections to one project get two different answers, decided by
+    // the server from the grant rather than from anything either socket offered.
+    expect(mine['role']).not.toBe(theirs['role']);
+  });
+
+  test('a promotion is pushed too, not only a demotion', async () => {
+    const { server, url } = await start();
+    const alice = caller(url);
+    const bob = caller(url);
+    const song = await own(server, alice, 'promote me');
+    await alice.put(`/api/projects/${song.projectId}/access`, {
+      visibility: 'private',
+      grants: { [bob.actorId]: 'viewer' },
+    });
+
+    const owner = watcher(url, alice.secret);
+    await owner.connected;
+    await owner.call('join', { projectId: song.projectId, afterSequence: 0 });
+    const guest = watcher(url, bob.secret);
+    await guest.connected;
+    expect((await guest.call('join', { projectId: song.projectId, afterSequence: 0 }))['role']).toBe('viewer');
+
+    await alice.put(`/api/projects/${song.projectId}/access`, { grants: { [bob.actorId]: 'editor' } });
+    await guest.settle();
+    expect(guest.evictions, 'a promotion threw somebody out').toEqual([]);
+    expect(guest.roles).toEqual([{ projectId: song.projectId, role: 'editor' }]);
   });
 });
 

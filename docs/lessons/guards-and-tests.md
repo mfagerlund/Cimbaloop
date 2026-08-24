@@ -317,3 +317,81 @@ were silent — read the whole file before working in the area it covers.
   guard impossible to satisfy rather than trivial to, and both failures are silent. Same family as
   the source scan that went green when the files moved out from under it, and as this guard's own
   neighbour, which enumerated `actor.ts` and missed `google.ts`.
+
+- **❗Four fake transports failed the build and the fifth failed at runtime, because the fifth was
+  cast.** Adding one member to `CollaborationTransport` broke every hand-built fake in the package,
+  which is the good outcome and exactly what the *"a signature copied into a test fake is a second
+  declaration"* entry predicts: the compiler named all four, each took one line, done before anything
+  ran. `sync.test.ts` built its rig with `as unknown as CollaborationTransport` — so it compiled
+  clean and then threw `this.transport.onRole is not a function` **from the session's constructor**,
+  which meant two unrelated clock tests failed with a message about roles. The cast was reasonable
+  where it was written (the rig's whole point is a transport that answers nothing, so most members
+  are deliberately absent), and that is the trap: **a cast is a promise that this object is that
+  type, and it keeps the promise silently after it stops being true.** The generalisation:
+  `as unknown as T` on a test double converts a compile error into a runtime one **in a different
+  test** — grep for it whenever an interface grows a member, because the build will not.
+
+- **🛑 A comment-stripper deleted a quarter of the file it was scanning, and the scan stayed green.**
+  `title.test.ts` opened with `/\{\s*\/\*[\s\S]*?\*\/\s*\}/g`, meaning *lift the JSX comments out of
+  the markup*. But `{` and `/*` are adjacent in a JSX comment only **by convention**, and the first
+  `{` in `Editor.tsx` opens an interface whose first member carries a docblock. The lazy body then
+  ran to the first comment terminator that happened to be followed by whitespace and a `}` — **26 588
+  characters later, 25% of the file** — taking the whole acquire effect with it. Nothing failed,
+  because every assertion in that file is about markup living outside the hole. It was found only
+  when a second scan of the same file went looking for something inside it and could not find code
+  that is plainly there. Two rules, both already in this file, and neither was applied: **a scan must
+  assert what it looked at** — landmarks from both ends *and the middle*, plus a floor on how much of
+  the file survived, which is now the first `describe` in that file with the old expression as its
+  executed control; and **never let a regex conversion be its own evidence**. The generalisation is
+  about the regex, though: **a lazy `[\s\S]*?` between two anchors is bounded only by where the
+  *closing* anchor next appears, so if the opening anchor is ambiguous the span is unbounded in
+  practice.** Here `{` is the most common character in the file. Every other source scan in this tree
+  strips block comments *first* and never anchors on a brace, which is why this was a population of
+  one — a JSX comment simply collapses to an empty `{}`, and nothing cares.
+
+- **🛑 `prettier --write` on a repo with no prettier config rewrote 629 lines of a file I was making
+  a six-line change to.** Reached for out of habit after a hand-edit, on the assumption that a
+  TypeScript repo has a formatter. **This one does not** — no `.prettierrc`, no `prettier` key in
+  any `package.json`, no format script — so the defaults applied: 80 columns instead of the ~100 the
+  file is written to, and double quotes instead of single. `git diff --stat` went from 6 lines to
+  **629 insertions and 388 deletions**, and a `css.test.ts` scan of `PLAY_GLYPH` failed immediately
+  because the reformat had changed the shape it matches. That failure is the only reason it was
+  caught in the same minute rather than being committed as a diff nobody could review. ❗**`git diff
+  -w --ignore-blank-lines` does not separate the two**, and it is worth knowing why before reaching
+  for it in this state: `-w` ignores whitespace *within* a line, while rewrapping moves words
+  *across* lines, so it still reported 426/185. `--word-diff` is the one that sees through it, and
+  what it showed was every import in the file requoted. The recovery was `git checkout HEAD --` and
+  re-applying five known edits by hand, which only worked because the semantic changes were small
+  and written down. **Check for a formatter's config before running the formatter**; a tool with
+  defaults will always do *something*, and in a repo that has never run it that something is a
+  whole-file rewrite wearing the same commit as your fix.
+
+- **🛑 A guard keyed on the *shape* of a control cannot see the control that is shaped differently.**
+  `held.test.ts` enumerated every `<input>`/`<select>` in the song panel whose handler matched
+  `on(Loop|Name|Preset)` and asserted `disabled={!canEdit}` on each, with a working negative control.
+  It passed while `import` — a `<label>` around a hidden file input, calling `onImport` — could
+  replace the entire document during a refusal. Both halves of the key were wrong: the element was
+  not in the shape list, and the handler was not in the family. The repair is a second guard keyed on
+  **what the prop does to the document** rather than on what draws it, and the older lesson restated:
+  a scan must assert *what it looked at*, and "the fields" is not the same set as "the writers".
+
+- **🛑 A probe that discriminates is not necessarily discriminating on what you think.** Sign-in
+  looked broken, so `accounts.google.com/gsi/button` was `curl`ed once per origin with an `Origin`
+  header: every `localhost` port came back **403**, production came back **400**, and a made-up
+  domain came back 403 — which reads exactly like an allow-list, negative control and all. It was
+  reported to the owner as the blocker. It was wrong: that endpoint refuses a request lacking GSI's
+  own generated parameters, and the 400/403 split was about the parameters, not the origin. The real
+  answer came from loading the app in a browser, where Google initialised happily at
+  `http://localhost:5190` and drew its button. **A control only controls for the variable you
+  varied** — same origin-minus-one-thing is not the same as same-request-minus-one-thing — and the
+  second attempt at inferring it was wrong too (`renderButton` inserts a 0×0 iframe whether or not
+  the fetch succeeds, so "is there an iframe" could only ever answer yes). Where a fact belongs to a
+  third party, **report their words rather than deducing them**.
+
+- **❗An instrument that has never been made to fire is not an instrument.** The console watcher that
+  repeats `[GSI_LOGGER]` lines wrote its own output through the `console.log` it had just wrapped,
+  and its output quotes Google's text — so it matched its own filter, on every line, for ever. 1.6 MB
+  of `Google says: Google says:` before the harness gave up. Nothing about the code looked wrong;
+  what found it was forcing a real refusal with a client id that lists no origins, *before* handing
+  the thing over. A diagnostic added to save a console can destroy it, and it will do so on exactly
+  the occasion it was written for.

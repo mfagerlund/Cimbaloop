@@ -76,6 +76,7 @@ function rig(song = base()) {
     onRejection: none as (fn: (r: Rejection) => void) => () => void,
     onPeers: none as CollaborationTransport['onPeers'],
     onEviction: none as (fn: (w: { projectId: string; error: string }) => void) => () => void,
+    onRole: none as CollaborationTransport['onRole'],
     sample: () => Promise.reject(new Error('no clock in this rig')),
     close(): void {},
   };

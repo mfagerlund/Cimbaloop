@@ -294,6 +294,14 @@ describe('a server that does not answer', () => {
         onRejection: none,
         onPeers: none,
         onEviction: none,
+        // ❗**`as unknown as CollaborationTransport` below is why this one had to be found at
+        // runtime.** The four other fakes in this package are typed, so adding `onRole` to the
+        // interface failed the build in all four and each was fixed before anything ran. This one
+        // is cast, so it compiled cleanly and then threw `this.transport.onRole is not a function`
+        // from the session's constructor — the same "a signature copied into a fake is a second
+        // declaration" rot, with the compiler switched off. Left cast rather than typed for now
+        // because the point of this rig is a transport that answers nothing.
+        onRole: none,
         join: () => new Promise(() => {}),
         submit: () => Promise.resolve(),
         close: () => {},

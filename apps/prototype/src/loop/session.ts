@@ -45,6 +45,7 @@ import {
 } from '@cimbaloop/sequencer-model/replica';
 import { type Song, newId, newSeed } from '@cimbaloop/sequencer-model/song';
 import { type ClockSync, type TimeSample, clockSync } from './sync.ts';
+import type { AccessRole } from './httpStore.ts';
 import {
   type CollaborationTransport,
   type InitialSync,
@@ -99,6 +100,19 @@ export interface SessionState {
    * anybody looks for in a log.
    */
   actorId: string | null;
+  /**
+   * What the server says this actor is on this project, or `null` when it has not said.
+   *
+   * ❗**From the socket, never computed and never cached from the share panel.** `useAccess` asks
+   * `GET /access` only while that panel is open — on purpose, because a permission refreshed in the
+   * background is a poll for a panel nobody is looking at, and a stale one is worse than none. This
+   * arrives on the join ack and moves on the `role` push, so a surface that shows it permanently is
+   * reading something that is live rather than something that was true once.
+   *
+   * ❗`null` is *unknown*, not a role. It is what a relay predating this answers with, and what a
+   * malformed push leaves behind — both cases where saying nothing is the honest draw.
+   */
+  role: AccessRole | null;
   /**
    * The stored sign-in this session presented is not one the server knows.
    *
@@ -195,6 +209,8 @@ export class CollabSession {
    * with no author must not be the way that is discovered.
    */
   private actorId: string | null = null;
+  /** See `SessionState.role`. Cleared with the connection, because it is a fact about a join. */
+  private role: AccessRole | null = null;
   private readonly mintId: () => string;
   private readonly listeners = new Set<(s: SessionState) => void>();
   private readonly undos: Undoable[] = [];
@@ -344,6 +360,15 @@ export class CollabSession {
         this.here = p.actors;
         this.announce();
       }),
+      this.transport.onRole((said) => {
+        // ❗Same guard as the eviction below and for the same reason: one socket is in at most one
+        // room, so this cannot normally be about another project — but acting on one that was would
+        // relabel the room we are actually in.
+        if (said.projectId !== '' && said.projectId !== this.projectId) return;
+        if (said.role === this.role) return;
+        this.role = said.role;
+        this.announce();
+      }),
       this.transport.onEviction((why) => {
         // ❗**Ignored for a project this session is not in.** One socket is in at most one room, so
         // this cannot normally arrive for anything else — but a notice about a song we have since
@@ -415,6 +440,7 @@ export class CollabSession {
       canEdit: live,
       canUndo: live && this.undos.length > 0,
       actorId: this.actorId,
+      role: this.role,
       lapsed: this.lapsed,
       here: this.here,
       feed: this.feed,
@@ -655,6 +681,12 @@ export class CollabSession {
     // reconnected to a *different* server kept the first one's answer about who it is.
     if (sync.actorId === undefined) throw new Error(CollabSession.ANONYMOUS);
     this.actorId = sync.actorId;
+    // ❗**Assigned on every join, including the reconnections** — which is the whole point of
+    // putting it here. A grant taken back while this browser was offline is invisible to the `role`
+    // push (there was no socket to push to), and the rejoin is the moment that can be repaired.
+    // `?? null` rather than a keep-the-old-value: a server that stops saying is a server we no
+    // longer know the answer from.
+    this.role = sync.role ?? null;
     if (sync.kind === 'snapshot') {
       this.replica =
         this.replica === null

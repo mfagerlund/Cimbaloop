@@ -14,6 +14,7 @@
  */
 import { type CSSProperties, type JSX, useState } from 'react';
 import { actorHue, assignedName } from './presence.ts';
+import { whatYouAre } from './Access.tsx';
 import type { Collab } from './useCollab.ts';
 
 export interface RoomProps {
@@ -125,6 +126,30 @@ export function Room({ collab, onSync, canSync, syncedMs, onLog, onAccess }: Roo
           title={`Everyone in this room sees your edits under this name and this colour. It is assigned, it lasts as long as this tab, and it is not stored anywhere. Your id is ${collab.actorId}.`}
         >
           {assignedName(collab.actorId)}
+        </span>
+      )}
+      {collab.role !== null && (
+        /**
+         * ❗**What you are on this song, in the server's own word.** Asked for after the share panel
+         * was found to be the only place it appeared — and the panel has to be *opened* to answer,
+         * which makes it the wrong place for a fact that decides whether the next thing you try will
+         * work. `owner`, `custodian`, `viewer`: the vocabulary is `access.ts`'s and it is not
+         * translated here, because translating it would be this surface's own copy of the matrix.
+         *
+         * ❗**It is a readout and it sits with the readouts**, above the `room__acts` seam. Pressing
+         * it does nothing; `access` is the verb, and it is already three controls to the right.
+         *
+         * ❗**Drawn for every role rather than only the surprising ones**, which is the lesson about
+         * a half-marked nav: if the chip appeared only when you were *not* the owner, its absence
+         * would have to mean "owner", and an absence teaches nobody anything. `null` — no server, or
+         * a relay too old to say — is the one case that draws nothing, because then nothing has
+         * decided.
+         *
+         * ❗**The sentence is `whatYouAre`'s**, imported rather than written again. The share panel
+         * and the header must not be two accounts of what a `custodian` is.
+         */
+        <span className="room__role" title={whatYouAre(collab.role)}>
+          {collab.role}
         </span>
       )}
       {/* ❗**Two kinds of thing, and the header was drawing them as one run of six pills.** Everything

@@ -142,6 +142,55 @@
   --s-6: 2.1rem;
 
   /**
+   * ❗**And the same argument again for depth, which is the one that had already gone wrong.**
+   *
+   * Observed: the pen beside the song's name opened the song panel *behind* the room strip. The
+   * panel is correct, opens in the right place, and is simply underneath — `.pop` was `11` and every
+   * piece of chrome was `20`–`22`.
+   *
+   * 🛑 **Nothing was mis-set; the layers had never been compared.** Each number was chosen against
+   * the one neighbour that prompted it — `.error` at 22 to beat `.top__bar` at 21 to beat a page
+   * scrim at 20 — and `.pop` at 11 was picked long before any of them existed, against a grid whose
+   * top rung is 3. Popovers had *always* been below the chrome; it never showed because every
+   * control that opened one lived below the header, so the panel dropped away from it. A trigger in
+   * the header is all it took, and the same latent bug is under every popover the room strip could
+   * ever grow.
+   *
+   * This is the `--s-*` lesson in another dimension: a value that several surfaces must agree about
+   * is a **named rung**, never a number chosen per rule. Five rungs, and the order is the argument:
+   *
+   * - `--z-page` — a full-bleed route: the shelf, About, How. **Below the chrome**, which is the
+   *   whole distinction `Modal`'s `page` prop draws — a place you navigated to, not something
+   *   interrupting you — and the header is what says where you are.
+   * - `--z-chrome` — the header and the room strip. Above the page, so a full-bleed route cannot
+   *   cover the way home.
+   * - `--z-pop` — anchored panels. **Above the chrome**, because a popover is summoned by a click
+   *   and a summoned surface that hides under furniture reads as the app having ignored you.
+   * - `--z-modal` — the scrim'd panels. Above popovers: `underAModal()` lets both be open at once
+   *   (`modality.ts`), so this order is reachable rather than theoretical. Above the chrome too, and
+   *   that is not an oversight: a dialog is an interruption and takes the header with it.
+   * - `--z-error` — what went wrong, above everything. It is the rung that was fought for once
+   *   already; see `.error`.
+   *
+   * 🛑 **`--z-page` was missing from the first version of this ladder, and its absence was a
+   * regression the ladder itself introduced.** Both scrims shared `.modal__scrim`, so `--z-modal`
+   * lifted the page variant along with the dialog — from the 20 it had been to 40 — and a
+   * full-bleed route began painting its opaque `--ground` over the header at 21. The rule directly
+   * below still explained, correctly, that `.top__bar` is lifted *above* this scrim; that sentence
+   * had simply stopped being true. Nothing failed: it is one surface covering another, which is the
+   * class of defect this file exists to catch and which no test in this repo had ever been able to
+   * see until the rungs were named. **Two surfaces sharing a class do not share a rung** — the
+   * modifier is the thing that decides, and here the modifier is the entire distinction.
+   *
+   * Gaps of ten so a rule may sit one above its rung without borrowing the next one's.
+   */
+  --z-page: 10;
+  --z-chrome: 20;
+  --z-pop: 30;
+  --z-modal: 40;
+  --z-error: 50;
+
+  /**
    * ❗**The one distance from the edge of the window to the start of the app**, and it is a variable
    * because two surfaces disagreed about it while both being "right". `.shell` spends it as padding
    * and every page inside inherits that, but `.modal--page` is full-bleed *inside* the shell — so
@@ -327,7 +376,8 @@ button {
    * pixels of the page's own title bar and never the way home — the failure that mattered.
    */
   position: relative;
-  z-index: 21;
+  /* One above its rung: the header must beat the room strip, which shares `--z-chrome`. */
+  z-index: calc(var(--z-chrome) + 1);
 }
 
 .brand {
@@ -712,6 +762,25 @@ kbd {
   background: rgb(224 163 63 / 0.12);
 }
 
+/**
+ * The option you are already on.
+ *
+ * ❗**"You cannot press this" and "this is what it already is" were the same attribute.** Both
+ * arms of the visibility control take `disabled`, for two unrelated reasons — the current state
+ * declines because pressing it would send a request with nothing behind it, and *both* decline when
+ * the caller may not `grant` at all. `.toggle:disabled` drew the pair identically at 35%, so the
+ * lit, selected option came out faded and was read as unavailable by somebody hunting for the
+ * control that was already pressed.
+ *
+ * ❗**Not `.toggle--on:disabled`**, which would have been the one-line version and is wrong: a
+ * `visitor` looking at a link song sees `--on` on a button they genuinely may not use, and that one
+ * has to keep looking declined. The class is applied only when the decline is *"already so"*.
+ */
+.toggle--settled:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
 .toggle--danger:hover:not(:disabled) {
   border-color: var(--bad);
   color: var(--bad);
@@ -723,17 +792,22 @@ kbd {
  * Observed: with the relay stopped, `/` showed *"Nothing saved yet"* and *"joining…"* — both false —
  * while the true sentence, the error, sat behind an opaque scrim. `.modal__scrim--page` is
  * `position: fixed; inset: 0` with an opaque `--ground` background at `z-index: 20`, and this rule
- * had no stacking position at all, so it painted underneath. Only `.top__bar` had been lifted (21).
+ * had no stacking position at all, so it painted underneath. Only `.top__bar` had been lifted.
  *
  * ❗`position: relative` and nothing else — deliberately not `fixed`. The banner keeps its place in
  * `.shell`'s flow, so nothing reflows and nothing is covered; it gains only the right to paint over
  * a scrim that is drawn later. `.shell` sets no `z-index` or `transform`, so it creates no stacking
- * context and this value is compared against the scrim's directly. Moving either is a change to a
- * three-element stack: scrim 20, top bar 21, the thing that says what went wrong 22.
+ * context and this value is compared against the scrim's directly.
+ *
+ * ❗**The three numbers this note used to name are four rungs now** — `--z-chrome`, `--z-pop`,
+ * `--z-modal`, `--z-error`, declared together at the top with the order argued once. That is the
+ * fix for what this comment was doing: describing a stack from the inside of one of its members,
+ * which is how a fourth surface (`.pop`, at 11) sat under all three for a year without anybody
+ * comparing it to them.
  */
 .error {
   position: relative;
-  z-index: 22;
+  z-index: var(--z-error);
   display: flex;
   gap: 0.7rem;
   align-items: center;
@@ -1902,8 +1976,9 @@ a.chip:focus-visible {
  * this app and it is most of why the owner's verdict was "nothing like proper app design".
  *
  * ❗**Removing the box is the change; the size is secondary.** A bordered pill *is* a claim that the
- * thing inside is a control, and this one is not clickable — renaming happens in the bpm panel. Two
- * rungs of type would not have fixed a name that looked like a button that did nothing.
+ * thing inside is a control, and this one is not clickable. Two rungs of type would not have fixed a
+ * name that looked like a button that did nothing. ❗**That reasoning is still right and it left the
+ * rename with nothing to press** — see `.top__pen` below, which is where the claim went.
  *
  * ❗**Capped and ellipsised**, unchanged and still load-bearing: a name is up to 60 characters and
  * sits at the head of a flex row. Every other control in this editor is barred from resizing to fit
@@ -1922,6 +1997,47 @@ a.chip:focus-visible {
   /* The header's own gap is 0.7rem; this asks for a little more air than a pill would, so the title
      and the room chrome after it read as two groups rather than one run of seven things. */
   margin-right: var(--s-1);
+}
+
+/**
+ * The pen that renames the song.
+ *
+ * ❗**No box, because it belongs to the title.** Every other control in this header wears a border —
+ * that is what makes them read as a tray of chrome, and dropping the title out of that tray is the
+ * whole of the rebuild above. A bordered pen would put the name straight back into it. The glyph is
+ * the affordance; hover is what confirms it.
+ *
+ * ❗**It sits inside the title's own margin, not after it.** `.top__song` asks for `--s-1` of air so
+ * the name and the room chrome read as two groups; a pen dropped between them at the header's gap
+ * would belong to neither. Pulling it back by that gap and letting the group's margin do the
+ * separating keeps "name ✎" as one object.
+ */
+.top__pen {
+  flex: none;
+  margin-left: calc(var(--s-1) * -1);
+  margin-right: var(--s-1);
+  padding: 0.1rem 0.2rem;
+  background: none;
+  border: none;
+  border-radius: 4px;
+  color: var(--ink-faint);
+  font: var(--t-sm) var(--mono);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.top__pen:hover:not(:disabled) {
+  background: var(--panel-lift);
+  color: var(--ink);
+}
+
+/* See `.hits__b:disabled`. Editing is held whenever the socket is not live, and the name is still
+   yours and still there — so the pen is greyed rather than removed, which is the rule `css.test.ts`
+   states for a field the row always holds. The bpm chip beside it still opens the same panel, so
+   nothing behind this door (download, in particular) becomes unreachable when it declines. */
+.top__pen:disabled {
+  opacity: 0.35;
+  cursor: default;
 }
 
 /* "of 3". `--ink-dim` and not `--ink-faint`: it is the only place the count of songs appears, and a
@@ -2875,12 +2991,13 @@ a.chip:focus-visible {
 .pop__scrim {
   position: fixed;
   inset: 0;
-  z-index: 10;
+  z-index: var(--z-pop);
 }
 
 .pop {
   position: fixed;
-  z-index: 11;
+  /* One above the scrim that catches the click outside it. */
+  z-index: calc(var(--z-pop) + 1);
   width: 21rem;
   max-width: calc(100vw - 1rem);
   max-height: calc(100vh - 1rem);
@@ -3612,7 +3729,7 @@ a.chip:focus-visible {
 .modal__scrim {
   position: fixed;
   inset: 0;
-  z-index: 20;
+  z-index: var(--z-modal);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3643,6 +3760,8 @@ a.chip:focus-visible {
  * P1: browsing your songs is not a reason for the music to stop.
  */
 .modal__scrim--page {
+  /* Down a rung — see `--z-page`. A page is navigated to; the header must stay above it. */
+  z-index: var(--z-page);
   background: var(--ground);
   align-items: stretch;
   /**
@@ -4512,10 +4631,46 @@ a.chip:focus-visible {
  * keep in step, and the one that drifts is whichever gets edited second. What is its own here is
  * what only this panel says: what you are on this project, and what a press is about to cost.
  */
+/**
+ * ❗**A rung above `.lib__where`, because it is an answer and that is a caveat.** Both were `--t-sm`
+ * full-width prose, one ink shade apart, with the caveat drawn first — so the sentence saying what
+ * you are on this song read as the disclaimer's second paragraph. The owner opened this panel to
+ * check he was the owner and could not find out.
+ */
 .acc__you {
   margin: 0.6rem 0 0.2rem;
   color: var(--ink);
-  font-size: var(--t-sm);
+  font-size: var(--t-md);
+}
+
+/**
+ * The role, in the server's own word.
+ *
+ * ❗**Lit, because it is the one value on the page that is not a control** — the same argument
+ * `.readout--wide` makes for the chord name: it is the answer to "what did I just ask", and the only
+ * place this fact appears. Set as a label rather than inline in the sentence so it can be found by
+ * scanning, which is how somebody checks a permission: they are looking for a word, not reading
+ * prose.
+ */
+.acc__role,
+.room__role {
+  margin-right: 0.5rem;
+  color: var(--lit);
+  font: 600 var(--t-xs) var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/**
+ * The same word in the header.
+ *
+ * ❗**One rule, two selectors, because it is one concept.** A second declaration block with the
+ * same five properties is the shape every drifted pair in this stylesheet started as — what the
+ * header needs on top of the panel's version is spacing, and nothing else.
+ */
+.room__role {
+  flex: none;
+  margin-right: 0;
 }
 
 .panel__h {
@@ -4550,7 +4705,16 @@ a.chip:focus-visible {
   white-space: nowrap;
 }
 
-.acc__role {
+/**
+ * The invite panel's pickers — role, lifetime, seats, and the roster's per-person role.
+ *
+ * ❗**It was called `.acc__role`, and only one of the four is a role.** The first one added was the
+ * role select and the other three copied its class, which is the ordinary way a name stops
+ * describing what wears it. That stayed harmless right up until something genuinely about a role
+ * wanted the obvious name, took it, and silently restyled four dropdowns. See the duplicate-block
+ * guard in `css.test.ts`.
+ */
+.acc__pick {
   flex: none;
   padding: 0.15rem 0.3rem;
   border: 1px solid var(--line);
@@ -4563,7 +4727,7 @@ a.chip:focus-visible {
 
 /* Declined while a change is in flight — a second press would send a second change against a state
    that is already moving. Greyed rather than removed, per the `:disabled` rule. */
-.acc__role:disabled {
+.acc__pick:disabled {
   border-color: var(--line);
   color: var(--ink-faint);
   cursor: default;
@@ -5089,8 +5253,33 @@ a.chip:focus-visible {
  * click. The transport keeps working — ▶, the hush and zen are about *this browser's* audio, and
  * pausing somebody's monitoring because their wifi blinked would be the wrong thing to take away.
  */
+/**
+ * 🛑 **`.shell--held .sections` named a class that does not exist, so the arrangement was never
+ * held.** The section strip's root is `.arr` — `.sections` is what the *model* calls the list
+ * (`song.sections`), and the rule was written from the field name rather than from the markup. The
+ * grid greyed out and stopped taking clicks exactly as intended, which is what made this invisible:
+ * the editor plainly *looked* held. Meanwhile `+ section`, `duplicate`, `repeat this pass`, the
+ * section name field and the bar count all stayed live, and so did the two `add track` buttons.
+ *
+ * Found by measuring rather than reading: a script that adds `shell--held` in a real browser and
+ * then asks `elementFromPoint` which controls are still hit-testable. It named twenty-two.
+ *
+ * ❗**The class-exists scan could not have caught it.** `css.test.ts` runs markup → stylesheet —
+ * every class the TSX renders must have a rule. This is the other direction, a rule naming a class
+ * nothing renders, and it is the direction where the failure is *functional* rather than cosmetic:
+ * dead styling is dead weight, but a dead **gate** is an ungated control. There is a scan for it
+ * now, over exactly the rules that gate behaviour.
+ *
+ * ❗**`pointer-events: none` is not a lock, which is the other half of this.** It stops the pointer
+ * and leaves the tab order alone, so every one of those controls was still reachable with Tab and
+ * still activated by Enter — and this repo has a standing entry on precisely that asymmetry, that a
+ * keyboard activation is not a click. The markup sets `inert` on the same two regions, which is the
+ * primitive that means what this rule was trying to say: out of hit-testing, out of the tab order,
+ * out of the accessibility tree. The rule below is what makes it *visible*; `inert` is what makes it
+ * true.
+ */
 .shell--held .grid,
-.shell--held .sections {
+.shell--held .arr {
   opacity: 0.45;
   pointer-events: none;
   /* A cursor is worth more than the dimming here: it is the one signal that arrives while the
@@ -5122,7 +5311,7 @@ a.chip:focus-visible {
   margin-top: auto;
   position: sticky;
   bottom: 0;
-  z-index: 20;
+  z-index: var(--z-chrome);
   display: flex;
   align-items: center;
   gap: var(--s-3);
@@ -5559,4 +5748,44 @@ button.chip:not(.chip--sect):focus-visible {
   .strip__t:active:not(:disabled) {
     transform: none;
   }
+}
+
+/**
+ * What a crash looks like — see `Boundary.tsx`.
+ *
+ * ❗**Colours are literal, sizes are not, and the split is deliberate.** This is the surface that has
+ * to render when something else did not, so it leans on as little as it can — but the boundary
+ * catches a *render* throwing, not a stylesheet failing to load, and if `:root` were gone the whole
+ * app would be unstyled anyway. The type ladder is a rule about the app looking like one app, and a
+ * crash page is still the app; `css.test.ts` is right to insist. The font stacks name their token
+ * with a literal fallback, which is the honest version of the resilience argument.
+ */
+.crash {
+  max-width: 52rem;
+  margin: 4rem auto;
+  padding: 0 1.5rem;
+  color: #e9ebe3;
+  font: 400 var(--t-md)/1.6 var(--sans, ui-sans-serif), system-ui, sans-serif;
+}
+
+.crash__title {
+  margin: 0 0 0.75rem;
+  font-size: var(--t-xl);
+}
+
+.crash__said {
+  margin: 0 0 1.25rem;
+  color: #8f958a;
+}
+
+.crash__code {
+  max-height: 24rem;
+  overflow: auto;
+  padding: 0.9rem 1rem;
+  border: 1px solid #3a4034;
+  border-radius: 0.4rem;
+  background: #171a16;
+  color: #e9ebe3;
+  font: 400 var(--t-sm)/1.5 var(--mono, ui-monospace), SFMono-Regular, Menlo, monospace;
+  white-space: pre-wrap;
 }

@@ -35,8 +35,22 @@
  * the same mistake as the pre-R4 client asserting its own `actorId`: it would look right in every
  * ordinary case and be evidence about nothing.
  */
+import { log, who } from './debug.ts';
 import { ACTOR_HEADER } from './httpStore.ts';
 import { actorSecret } from './identity.ts';
+
+/**
+ * Which of the two tiers a credential belongs to, by shape — the one fact that settles "am I
+ * actually signed in", and the one nothing on screen says out loud.
+ *
+ * ❗**Shape, not a flag.** The whole design of this module is that the two tiers are told apart by
+ * what the string looks like (`SESSION_PATTERN` here, `actorSecret` there) and that nothing
+ * downstream knows there are two. That makes a *stale* signed-in name and a *real* session
+ * indistinguishable on screen — the header draws whatever `/api/me` last returned — so the tier is
+ * worth printing every time it is asked for.
+ */
+const tier = (secret: string): string =>
+  SESSION_PATTERN.test(secret) ? 'SIGNED IN (cs1…)' : 'anonymous (this tab only)';
 
 /** What a session secret looks like. Must agree with the server's `SESSION_SECRET`. */
 export const SESSION_PATTERN = /^cs1\.[0-9a-f]{32}$/;
@@ -171,11 +185,26 @@ export type WhoAmI = { ok: true; me: Me } | { ok: false; why: string };
  */
 export async function whoAmI({ url, token }: ServerAddress): Promise<WhoAmI> {
   try {
-    const res = await fetch(`${url}/api/me`, { headers: headers(token, credential(url)) });
+    const mine = credential(url);
+    log('auth', 'asking', `${url}/api/me`, '— presenting', who(mine), tier(mine));
+    const res = await fetch(`${url}/api/me`, { headers: headers(token, mine) });
     // Unreachable through `meRoute` today, and kept because "the server answered with a number I do
     // not understand" is a failure to reach the *account*, not a server without accounts.
-    if (!res.ok) return { ok: false, why: `the server answered ${res.status}` };
-    return { ok: true, me: (await res.json()) as Me };
+    if (!res.ok) {
+      log('auth', 'the server answered', res.status, 'to /api/me');
+      return { ok: false, why: `the server answered ${res.status}` };
+    }
+    const me = (await res.json()) as Me;
+    log(
+      'auth',
+      'the server says I am',
+      me.account === null ? 'NOBODY — not signed in' : `${me.account.email ?? me.account.name ?? '(no email)'}`,
+      '· actor',
+      who(me.actorId),
+      '· sign-in offered here:',
+      me.signIn === null ? 'NO (no client id on this relay)' : 'yes',
+    );
+    return { ok: true, me };
   } catch (e) {
     // ❗The message is carried out rather than swallowed. A browser says "NetworkError when
     // attempting to fetch resource" for a refused preflight and something else for offline, and that
@@ -203,6 +232,10 @@ export async function signIn(
   storage?: Storage,
 ): Promise<SignInResult> {
   let res: Response;
+  // ❗The token itself is never printed — it is a bearer credential for a Google account. Its
+  // *length* is enough to tell "Google handed us something" from "the callback fired empty", which
+  // is the only question this line is here to answer.
+  log('auth', 'spending a Google credential at', `${url}/api/signin`, `(${googleCredential.length} chars)`);
   try {
     res = await fetch(`${url}/api/signin`, {
       method: 'POST',
@@ -210,8 +243,10 @@ export async function signIn(
       body: JSON.stringify({ credential: googleCredential }),
     });
   } catch {
+    log('auth', 'the sign-in request did not complete — the relay is not answering');
     return { ok: false, why: 'offline' };
   }
+  log('auth', '/api/signin answered', res.status);
   if (res.status === 501) return { ok: false, why: 'unavailable' };
   if (!res.ok) return { ok: false, why: 'refused' };
 
@@ -222,8 +257,12 @@ export async function signIn(
     email: string | null;
     picture?: string | null;
   };
-  if (!SESSION_PATTERN.test(body.secret)) return { ok: false, why: 'refused' };
+  if (!SESSION_PATTERN.test(body.secret)) {
+    log('auth', 'the relay answered 200 but the secret is not a session secret — refusing it');
+    return { ok: false, why: 'refused' };
+  }
   remember(url, body.secret, storage);
+  log('auth', 'SIGNED IN as', body.email ?? body.name ?? '(no email)', '· actor', who(body.actorId));
   return {
     ok: true,
     me: {
@@ -253,6 +292,7 @@ export async function signOut(
   opts: { everywhere?: boolean; storage?: Storage } = {},
 ): Promise<void> {
   const held = heldSession(url, opts.storage);
+  log('auth', 'signing out —', held === null ? 'there was no session to end' : 'ending session ' + who(held));
   remember(url, null, opts.storage);
   if (held === null) return;
   try {

@@ -137,13 +137,23 @@ export function useLibrary({
    * file's source scan cannot see, because the stale credential comes through a frozen object
    * rather than through a call.
    *
-   * ❗Guarded by identity so an offline caller (`injected === undefined`, stable) never re-renders,
-   * and so a caller that memoises correctly costs one comparison.
+   * 🛑 **And then it was adopted one commit too late, which is a different bug with the same
+   * symptom.** The fix above was a `useEffect` calling `setStore`, and **React runs a child's
+   * effects before its parent's** — so on the render where the credential changes, every effect in
+   * the tree below `App` fires against the store that is being replaced. `Editor`'s acquire effect
+   * is one of them: it re-reads the song precisely because identity moved, sends the *old* secret,
+   * and is answered 404 by a server that is entirely right to. Nothing re-runs it afterwards,
+   * because by the time the new store lands no dependency of that effect has moved. Observed while
+   * running R4's gate — sign out on a granted song, sign back in, and "there is no song here"
+   * stays, with the network tab showing a second request carrying the ended session.
+   *
+   * ❗**So it is adopted during render**, which is React's documented way to derive state from a
+   * prop: the re-render happens before this component's output is committed, so the children never
+   * see the stale store at all and every effect in the tree fires once, against the new one. The
+   * `!==` is what terminates it — a caller that memoises correctly costs one comparison, and an
+   * offline caller (`injected === undefined`) never enters.
    */
-  useEffect(() => {
-    if (injected === undefined) return;
-    setStore((prev) => (prev === injected ? prev : injected));
-  }, [injected]);
+  if (injected !== undefined && store !== injected) setStore(injected);
   /**
    * ❗**The pre-R1 migration runs once per session, not once per store.** `tick === 0` used to mean
    * that on its own, because `store` could not change; now that it can, a sign-in would re-run the

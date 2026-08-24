@@ -613,3 +613,33 @@ were silent — read the whole file before working in the area it covers.
   again. **Generalisation: when atomicity is unavailable, pick the order by what its failure state
   lets somebody do next — and say so where the loop is written, because the reason is invisible in
   the code.**
+
+- **❗Losing the room is not the only thing an access change does to somebody, and it was the only
+  one anybody was told about.** `reappraise` walks a project's room whenever access is written and
+  emits `evicted` to everyone who has just lost `read` — the loud case, and it was built because
+  without it "make this private" was a label. The quiet case is a **demotion that keeps the room**:
+  an `editor` made a `viewer`, or an `editor` revoked on a *link* project (who becomes a `visitor`
+  and may still edit). Nothing stops, no event fires, and the person finds out one refused command at
+  a time, or not at all. That is the same silent middle `SONG-MANAGEMENT.md` §10.1 refuses, one notch
+  further in — and the test suite already had a case pinning that this exact transition *does not
+  evict*, which is correct and was the whole of what was checked. The generalisation: **when a
+  privilege can move in more than one direction, the loud direction is the one that gets an event,
+  and the quiet one is the bug.** Now `reappraise` also pushes `role` to everyone still in the room,
+  unconditionally — the previous role is recorded nowhere, and keeping it per socket to send only on
+  a change would be a cache of the matrix living beside the matrix.
+
+- **❗A fact shown permanently needs a channel that is already live, and the obvious hook was
+  deliberately not one.** Asked for the caller's role in the room strip; the value already exists in
+  `useAccess`. But that hook is `enabled` only while the share panel is open, on purpose — *"a
+  permission refreshed in the background is a poll against the server for a panel nobody is looking
+  at"* — and it **clears its state on a failed read**, because a stale permission is worse than none
+  when every control is drawn from it. So the cheap version of "put it in the header" is a value that
+  is either a fetch per song open or quietly out of date, in the one place being out of date is the
+  failure. The right channel was the socket: the join ack carries the role now, and since joining
+  recurs on every reconnection it revalidates for free — which also repairs the one case a push
+  cannot reach, a grant taken back while the browser was offline. The generalisation: **before
+  reusing a value, read what its fetch is scoped to.** A hook scoped to a panel is not a source of
+  truth for a surface that is always on screen, and the scope is usually load-bearing rather than
+  incidental. ❗The client keeps `null` for *unknown* and never substitutes a role: a relay too old to
+  say, or a push that will not parse, draws nothing — because `visitor` and `stranger` are both
+  answers, and only the matrix may give one.

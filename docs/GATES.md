@@ -56,8 +56,13 @@ Call them **A** and **B** throughout. Keep a note open; the write-up is part of 
 2. `+ New song`. Give it a name you will recognise, then edit it: paint a few steps on two different
    tracks, and change something structural — add a section, or rename a track.
 3. Press **access** in the room strip, beside the song's name. Confirm it says you are the **owner**.
-4. Set the song to **private**. It must be enabled; if it is disabled, you are not signed in, and
-   ownership is claimed at creation and never afterwards — start again from step 1.
+4. Press **only people I have named**. ❗**That button is "private"** — the panel deliberately names
+   both states rather than offering a checkbox, so the word *private* appears nowhere on it. This
+   step used to say "set the song to private" and sent the first person to run it looking for a
+   control that does not exist. If the button is **disabled**, you are not signed in: ownership is
+   claimed at creation and never afterwards, so start again from step 1.
+   ❗The *other* button, **anyone with the link**, is disabled because it is what the song already
+   is. Both of them decline while you are on them; that is the current state, not a refusal.
 
 **2 · B cannot reach it.**
 
@@ -71,7 +76,25 @@ Call them **A** and **B** throughout. Keep a note open; the write-up is part of 
 7. In browser A, **access** → mint an invitation, role **editor**, and copy the link. It is shown
    **once**.
 8. In browser B, sign in with account B, then open the invitation link.
-9. Expected: B lands in the song and reads the **durable** sentence — *"It stays on your list
+9. ❗**Where to look:** the sentence is a one-line banner at the **top of the song page, over the
+   transport** — not in the access panel, and not on the `/i/` page, which only says *"Opening the
+   song…"*. It is drawn once on arrival, it carries a `dismiss` button, and leaving the song clears
+   it: **if you dismiss it, it does not come back**, and the only way to see it again is a fresh
+   invitation. The first run of this gate went looking for it in the access panel.
+
+   ❗**If you missed it, the assertion is still checkable and the better evidence anyway.** Read the
+   grant off the relay: an actor id beginning `u` is a named account and the grant is durable by
+   construction; one beginning `a` is anonymous and dies with the tab.
+
+   ```
+   cd apps/server && node -e "const {DatabaseSync}=require('node:sqlite');
+   console.log(new DatabaseSync('cimbaloop.sqlite',{readOnly:true})
+     .prepare('select * from project_grant').all())"
+   ```
+
+   Step 14 is the behavioural proof of the same fact, so a missed banner does not cost the gate.
+
+   Expected: B lands in the song and reads the **durable** sentence — *"It stays on your list
    because you are signed in"* — and **not** *"You are in for this session … close this tab and the
    access ends"*, which is what an anonymous redeemer is told. Note which one you got. ❗The
    session-scoped wording here means the grant dies with the tab, and step 14 is then guaranteed to

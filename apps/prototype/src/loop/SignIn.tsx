@@ -48,6 +48,7 @@
  * instrument is the wrong trade for saving one click. Signing in stays a thing you press.
  */
 import { useEffect, useRef, useState } from 'react';
+import { log, watchGoogle } from './debug.ts';
 import { type Anchor, Popover } from './Popover.tsx';
 import type { Account } from './useAccount.ts';
 
@@ -191,6 +192,9 @@ export function SignIn({ account }: { account: Account }): React.JSX.Element | n
     // and destroyed with the popover, and an effect that did not re-run would render Google's button
     // into a node that had already been removed — a panel with an empty space where the only control
     // belongs, and no error anywhere.
+    // ❗Before the script loads, so the origin refusal is caught: GSI logs it during its own
+    // initialisation, which happens inside `loadGis`.
+    watchGoogle();
     if (clientId === null || signedIn !== null || at === null) return;
     let live = true;
     void loadGis().then((id) => {
@@ -200,10 +204,15 @@ export function SignIn({ account }: { account: Account }): React.JSX.Element | n
         if (live && id === null) setWhy('sign-in could not load');
         return;
       }
+      log('auth', 'Google’s library is here; initialising with client id', clientId);
       id.initialize({
         client_id: clientId,
         callback: (r) => {
-          if (r.credential === undefined) return;
+          if (r.credential === undefined) {
+            log('auth', 'Google called back with NO credential — nothing was signed in');
+            return;
+          }
+          log('auth', 'Google called back WITH a credential — this is a real sign-in attempt');
           setBusy(true);
           void signIn(r.credential).then((out) => {
             setBusy(false);
@@ -250,6 +259,27 @@ export function SignIn({ account }: { account: Account }): React.JSX.Element | n
         text: 'signin_with',
         width: 260,
       });
+
+      /**
+       * What Google actually put in the container — **described, not judged**.
+       *
+       * 🛑 **The judged version of this line was written first and was wrong.** It read
+       * `holder.current.querySelector('iframe') !== null` and concluded from a hit that the origin
+       * was allowed. Measured: GSI inserts a **0×0** iframe next to the markup it draws itself, so
+       * the element is there either way and the check could only ever say yes. It is the exact
+       * defect this repo keeps recording one layer down — a guard that passes by seeing something
+       * that was always going to be there — and it was about to be used as evidence in an argument
+       * with the owner about whether he had signed in.
+       *
+       * A width is a fact. Whether that width means Google is happy is Google's to say, and it does
+       * say it, in `[GSI_LOGGER]` — which `watchGoogle` below repeats under our own prefix.
+       */
+      setTimeout(() => {
+        if (!live || holder.current === null) return;
+        const box = holder.current.getBoundingClientRect();
+        log('auth', 'the sign-in button container measures', `${Math.round(box.width)}×${Math.round(box.height)}`,
+          box.width < 40 ? '— that is empty, so nothing was drawn' : '— something was drawn');
+      }, 2500);
     });
     return () => {
       live = false;

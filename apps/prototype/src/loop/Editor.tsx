@@ -72,7 +72,8 @@ import { Link } from './Link.tsx';
 import type { Account } from './useAccount.ts';
 import { useCollab } from './useCollab.ts';
 import { useSong } from './useSong.ts';
-import { Room } from './Room.tsx';
+import { Room, roomState } from './Room.tsx';
+import { log, who } from './debug.ts';
 import { RoomBar } from './RoomBar.tsx';
 import { History, useChronicle } from './History.tsx';
 import { AccessPanel, useAccess, useInvites, whatYouCanDo } from './Access.tsx';
@@ -413,6 +414,15 @@ export function Editor({
    * a document the join is about to send again (§5.2 accepts it by name), and it buys the warm above
    * plus one shape instead of two — the mode no longer decides how a song opens.
    *
+   * ❗**`account.actor` is a dependency, because who is asking is an input to the answer.** A
+   * private song answers a stranger with 404 and its owner with the song, so "there is no song
+   * here" is a statement about a *pair* — this address and this credential — and it has to be
+   * re-earned when either half changes. It was keyed on the address alone: sign out on a song you
+   * are granted and the refusal is correct, but signing back in left it on screen over a song the
+   * server would now hand over, until some unrelated navigation re-ran the read. A refusal that
+   * outlives its reason is indistinguishable from a deleted song, which is the other sentence this
+   * page can say.
+   *
    * ❗`asked` is what stops a row being read twice: a row is a `Link`, so one click both navigates
    * and, in the online listing, has its own read in flight. Two reads of one song resolve into two
    * hand-overs with two distinct objects, and the later one discards anything typed between them.
@@ -431,6 +441,7 @@ export function Editor({
     // come back — the old `missing` reopened "not on this device" instantly, and the `{ok:false}`
     // branch returns without touching it, so the false modal sat beside the true storage banner. A
     // message about a state has to be re-earned every time the state is asked about.
+    log('open', 'reading', want, 'as', who(account.actor));
     setMissing(null);
     let cancelled = false;
     const done = (): void => {
@@ -442,14 +453,19 @@ export function Editor({
         if (cancelled) return;
         // ❗A store that could not be read is not a song this browser lacks, and `report` has already
         // said so in its own words. Claiming "not on this device" here would be a guess.
-        if (!out.ok) return;
+        if (!out.ok) {
+          log('open', 'the store could not be read', want, '— report has the reason');
+          return;
+        }
         // ❗**Said, not swallowed.** A `null` here is a valid-looking address for a song this browser
         // does not hold — a link from another machine, or one whose song was deleted. Doing nothing
         // left the address naming it for ever while the editor played and autosaved something else.
         if (out.song === null) {
+          log('open', 'the server has no such song', want, '— as', who(account.actor));
           setMissing(want);
           return;
         }
+        log('open', 'got it', want);
         return handOver(out.song, null);
       })
       .finally(done);
@@ -461,9 +477,10 @@ export function Editor({
       swap.current += 1;
       done();
     };
-    // `library` is rebuilt every render; the address and the mounted document are what this watches.
+    // `library` is rebuilt every render; the address, the mounted document and who is asking are
+    // what this watches.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [route, playing]);
+  }, [route, playing, account.actor]);
 
   const start = (): void => {
     if (engine !== null || booting) return;
@@ -519,11 +536,42 @@ export function Editor({
      effect now runs in both modes, and that sentence read as an explanation to somebody looking at a
      dead link *on a server*, where it is both false and unactionable. This is exactly the class U0
      went through the app to remove, arriving one phase later by a different door. */
+  /**
+   * 🛑 **It said the song did not exist while the song was open, playing and editable.** `missing`
+   * is set by the acquire effect and cleared by it, and the effect returns early — before the clear
+   * — whenever the routed song is already in hand. So once the sentence was earned it could not be
+   * un-earned by the read succeeding; it was un-earned only by navigating away. Signing in on a
+   * refused song fixed everything except the sentence about it, which is worse than either failing
+   * cleanly or working, because the reader has no way to tell which half to believe.
+   *
+   * ❗**So the condition is what is true now, not what was true once.** `playing` holding this
+   * address is a direct contradiction of the claim, and reading it here cannot rot the way a second
+   * `setMissing(null)` at every early return would. The state stays as it is — a record that a read
+   * once came back empty — and the *claim* is derived.
+   */
+  const absent =
+    route.kind === 'song' &&
+    missing === route.projectId &&
+    playing?.projectId !== route.projectId;
+  /**
+   * 🛑 **`page` only when there is no session behind it, and that is a correctness fix rather than a
+   * styling one.** `Modal`'s `page` prop means *a place, not an interruption*: no click-away, no
+   * `aria-modal`, and a scrim a rung below the chrome so the header stays usable. All three are
+   * right for the shelf and all three are wrong here, because with a session up this sentence is
+   * drawn over a **live editor** — the transport, the sections and the grid all still take clicks
+   * through a message saying the song they belong to does not exist. Worse than confusing: the
+   * editor behind is playing and autosaving song A while the address names the missing song B, and
+   * an edit made through that gap is written down. That disagreement is the entire reason this is a
+   * page rather than a banner, and leaving it interactive gave it away.
+   *
+   * Reported while running R4's gate, in the plainest possible terms: *"the sections and the upper
+   * play button bar appear editable — they should be locked down too."*
+   */
   const notHere =
-    route.kind === 'song' && missing === route.projectId ? (
+    absent ? (
       <Modal
         title={server.url === null ? 'That song is not on this device' : 'There is no song here'}
-        page
+        page={playing === null}
         onClose={() => goTo(HOME, 'replace')}
       >
         {server.url === null ? (
@@ -1386,9 +1434,47 @@ function SongSession({
               same box, in the same dim ink, in a header that already held six other pills — so the
               top bar read as a tray of undifferentiated chrome with no answer to "where am I". It is
               a title now: no box, one rung up, full ink. Nothing else about it changed. */}
-          <span className="top__song" title="The song you are editing. Rename it in the bpm panel.">
+          {/* ❗**The `title` is the name, which is what `loop.css` has said about this element since
+              it was written and was not true of it**: the attribute held a sentence about where the
+              rename lives. `.top__song` is capped at 18rem and ellipsised, so a long name was
+              truncated on screen with no way to read the rest. A stylesheet documenting behaviour
+              the markup does not have is the same defect as a comment that lies, and it survived
+              because nothing reads a `title` but a person with a mouse. */}
+          <span className="top__song" title={song.name}>
             {song.name}
           </span>
+
+          {/* ❗**The rename works and had no affordance.** It is the first field of the song panel;
+              the only thing on screen pointing at it was the `title` above, which named that panel
+              *"the bpm panel"* — the label on the chip that opens it, not the panel's own name,
+              which is **song**. Found the way these are always found: the owner, mid-signoff, could
+              not name a song, was told to click `bpm`, and said that was bizarre. It is round 6's
+              lesson one layer up — a control that renders, works and cannot be found does nothing.
+
+              ❗**A pen beside the title, and not the title made clickable.** `loop.css` explains why
+              the name carries no box: a bordered pill *is* a claim that the thing inside is a
+              control, and a title that looked like a button that did nothing is most of why the top
+              bar was rebuilt. The claim belongs on a control of its own.
+
+              ❗**A second door to the same panel, not a second panel** — same `kind`, same
+              `anchorAt`. The bpm chip still opens it, which is what keeps `download` reachable
+              while editing is held and this pen is declined. */}
+          <button
+            type="button"
+            className="top__pen"
+            disabled={!canEdit}
+            title={
+              canEdit
+                ? 'Rename this song. Opens the song panel, where the name is the first field.'
+                : // ❗The room chip's own sentence, not a second one written here. Why editing
+                  // stopped is one fact with one wording; `roomState` is where it lives.
+                  roomState(collab).title
+            }
+            aria-label={`rename ${song.name}`}
+            onClick={(e) => setMenu({ kind: 'loop', anchor: anchorAt(e) })}
+          >
+            ✎
+          </button>
 
           {/* ❗Beside the song, not in `.transport__stats` — zen hides those, and "you cannot edit
               right now" is the one readout that must not disappear when the chrome does. */}
@@ -1650,6 +1736,7 @@ function SongSession({
       </div>
 
       <Sections
+        held={!canEdit}
         song={song}
         current={live}
         onCurrent={setSectionId}
@@ -1667,6 +1754,7 @@ function SongSession({
       />
 
       <Grid
+        held={!canEdit}
         loop={loop}
         step={head.step}
         showText={showText}
@@ -1727,6 +1815,7 @@ function SongSession({
           second place for the `:n` wrap and the cold-sample lead to be got right. */}
       {menu !== null && menu.kind === 'browse' && (
         <SoundMenu
+          canEdit={canEdit}
           row={menu.row}
           loopKey={loop.key}
           anchor={menu.anchor}
@@ -1806,6 +1895,7 @@ function SongSession({
           onSwapMode={(m) => onSwapMode(m as SwapMode)}
           name={song.name}
           onName={(name) => command({ kind: 'song.update', patch: { name } })}
+          canEdit={canEdit}
           saved={saved}
           onExport={exportSong}
           onImport={onImport}

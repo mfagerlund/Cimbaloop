@@ -789,3 +789,257 @@ were silent — read the whole file before working in the area it covers.
   the test strategy — the sentence became an exported pure function (`freshNote`), because every
   vitest file here runs with no DOM and a sentence built inside a `return` is one nothing can check.
   `groupShelf` is exported for the same reason and after the same class of defect.
+
+- **❗"I don't see where to rename the song" — and the rename had shipped, worked, and was covered
+  by tests.** `song.update` carries a `name`, the song panel's first field *is* that name, and
+  `song.test.ts` pinned both the command and the 60-character cap. The only thing on screen pointing
+  at any of it was a `title` attribute on the name itself: *"The song you are editing. Rename it in
+  the bpm panel."* Two failures in one sentence. **A tooltip is not an affordance** — it is a reward
+  for hovering over something that gives no reason to hover, and the element it sat on was a `<span>`
+  deliberately stripped of its box so it would stop looking like a button. And **the panel is not
+  called the bpm panel**: `bpm` is the label on one of the four chips that open it, so the tooltip
+  named the door by the sticker on it. Reported by the owner mid-signoff, having been told to click
+  `bpm` to name a song, which he called bizarre. The generalisation is round 6's lesson one layer up:
+  round 6 found controls that render, look right and *do nothing*; **this is a control that renders,
+  works, and cannot be found — which for the person using it is the same outcome**, and it is worse
+  to diagnose because every test is green and the feature genuinely exists. The smell: a verb that
+  exists in the model, has a field in some panel, and has **no element anywhere whose visible
+  appearance is that verb**. The fix is a pen beside the title opening the same panel — a *second
+  door, not a second panel*, which is what keeps `download` behind it reachable when the pen
+  declines. ❗Two smaller things fell out of the same look: the stylesheet had claimed *"the full
+  name is in the `title`"* since `.top__song` was written, and it was not — the attribute held that
+  sentence instead, so a name past 18rem was truncated with no way to read the rest; and the panel's
+  name field had no `disabled` state, so a held session could be typed into and the command silently
+  refused.
+
+- **🛑 A popover opened from the header rendered behind the room strip, and no z-index was wrong.**
+  `.pop` was `11`; `.top__bar` was `21`, `.roombar` `20`, `.error` `22`. Every one of those was
+  chosen correctly **against the one neighbour that prompted it** — the error banner needed to beat
+  the top bar, which needed to beat a page scrim — and `.pop`'s `11` was picked years earlier against
+  a grid whose top rung is `3`. The two groups had never been compared with each other, and did not
+  need to be: every control that opened a popover lived *below* the header, so the panel dropped away
+  from the chrome and the ordering never showed. **The bug was latent until a trigger appeared in the
+  header**, which the rename pen is, and it was equally latent under any popover the room strip might
+  ever grow. The generalisation is the `--s-*` rule in a third dimension: **a value that several
+  surfaces must agree about is a named rung, never a number chosen per rule** — because a number
+  chosen per rule encodes a comparison against *one* neighbour, and stacking is a total order over
+  all of them. Now `--z-chrome` / `--z-pop` / `--z-modal` / `--z-error`, declared together with the
+  order argued once, ten apart so a rule may sit one above its rung (`.top__bar` over `.roombar`,
+  `.pop` over `.pop__scrim`) without entering the next. `css.test.ts` pins the order, pins that no
+  offset reaches the rung above, and pins that **no rule above the grid writes its own number**. ❗The
+  giveaway that this was a documentation problem too: `.error`'s docblock described the stack from
+  the inside — *"scrim 20, top bar 21, the thing that says what went wrong 22"* — a three-element
+  stack that had four elements in it.
+
+- **❗"Where should it say I'm the owner? It doesn't say I'm not."** The access panel's whole purpose
+  is answering *what am I on this song*, the server had the answer right (`owner_id` was the caller's
+  named account), and `whatYouAre(state.role)` was rendering it. Two things hid it. It was drawn as
+  `--t-sm` full-width prose immediately below `.lib__where`, which is `--t-sm` full-width prose one
+  ink shade dimmer — **the caveat came first and the answer read as its second paragraph**. And none
+  of the sentences **contains the name of the role it is about**: an owner is told *"You own this
+  song"*, a visitor *"You are here because you have the link"*. Somebody checking a permission is
+  scanning for a **word**, not reading prose, so the scan finds nothing. The generalisation, and it
+  is the sharp half of what was reported: **an answer nobody can find is indistinguishable from a
+  missing answer** — he could not tell the panel from one that had failed to load. Related to *a
+  readout that is the only copy of a fact is legible*, but not the same rule: that one is about ink
+  and size, this one is about the fact having **no token to scan for at all**. The fix is the role
+  in the server's own word (`owner`, `custodian`, `visitor` — the vocabulary `access.ts` uses and
+  `GLOSSARY.md` defines; translating it here would be the panel's second copy of the matrix),
+  lit, set as a label beside the sentence rather than inside it. The guard that matters is the
+  control: it asserts that **no sentence names its own role**, so if one ever starts to, the label
+  becomes a decision to re-take rather than a silent duplicate.
+
+- **❗A segmented control drew the option you are already on as if it were refused, and a gate script
+  named a button that does not exist.** Two findings from one press, both about the same thing: a
+  word or a pixel standing for two different facts. (1) `GATES.md` §1 said *"set the song to
+  private"*; the panel's buttons are **anyone with the link** and **only people I have named**, and
+  the word *private* is deliberately on neither — naming both states rather than offering a checkbox
+  is the decision, and a document that paraphrases them undoes it. Same defect as the rename tooltip
+  citing *"the bpm panel"*, in a procedure instead of a `title`: **a script that names a control by a
+  word not on the screen is a script nobody can follow**, and it had sat unrun for eleven days.
+  (2) Both arms take `disabled` for two unrelated reasons — *this is already what the song is*, and
+  *you may not change this at all* — and `.toggle:disabled` drew both at 35% opacity, so the lit,
+  selected option came out faded. Reported as *"'anyone with the link' (disabled)"* by somebody
+  hunting for the control that was already pressed. The generalisation: **`disabled` is a
+  mechanism, not a meaning**; when one attribute carries "already so" and "not for you", the drawing
+  has to split even though the behaviour does not. ❗The tempting fix, `.toggle--on:disabled`, is
+  wrong and the test says why: a `visitor` on a link song sees `--on` on a button they genuinely may
+  not use, and *that* one must keep looking declined. The class goes on only when the decline is
+  "already so" (`toggle--settled`, gated on `why === null`).
+
+- **🛑 The share panel promised "there is no password on it" about a song that had just been made
+  private.** `ShareLinks` rendered two fixed sentences — *"Anyone with this link can open this song
+  and change the music. There is no password on it."* and *"They get their own song."* — and took
+  only a `projectId`. It had never been told what it was describing, so on a `private` song the first
+  one states the exact opposite of what the button two rows below it does. Found by the owner opening
+  the panel on the **invited** account and asking whether those links should be there at all. They
+  should: the address is not a permission, it is in the location bar of everybody already in the
+  room, and hiding it from an editor protects nothing while removing the ordinary way to say "open
+  this with me". What was wrong was the promise. Third instance of one shape in a single sitting
+  (shelf heading, invitation note, this): **a literal sentence beside a control that changes what the
+  sentence is about** — and what this one adds is that *the control need not be adjacent*. The
+  invitation note sat next to its `<select>`; this one is two rows and one component away from the
+  toggle that falsifies it, which is why the existing grep-able smell did not find it. Widen it: **a
+  `note`/`hint`/`title` that is a literal is a defect whenever anything on the same panel can change
+  what it asserts.**
+
+- **🛑 I took a class name that was already taken, and both surfaces silently changed.** Adding a lit
+  badge for the caller's role, `.acc__role` was the obvious name — and it already existed, as the
+  styling for the invite panel's four `<select>`s, of which exactly one is a role (the other three
+  copied the class from it, which is the ordinary way a name stops describing what wears it). The new
+  block landed *above* the old one, so the dropdowns picked up `text-transform: uppercase` and
+  `letter-spacing`, which only the new rule sets, while the badge lost its colour and mono font to
+  the old rule, which is later and wins. Two surfaces wrong, nothing thrown, and the whole suite
+  green — the class-exists scan asks only whether a name is *present*. Same failure as `--head`
+  meaning both a colour and a column width, one layer up: **a name that means two things, resolved by
+  source order**. ❗The guard is a **pinned list of the sixteen classes deliberately declared twice**,
+  not a ban — a base rule plus a later refinement is normal and readable here. What is worth catching
+  is the seventeenth, and specifically the case above: a name somebody believed they were inventing.
+  ❗The other half of the fix is that the four pickers are `.acc__pick` now, because three of them
+  were never roles.
+
+- **🛑 "There is no song here" stayed on screen after the sign-in that would have opened it.** Running
+  R4's gate: signed out on a song you have an editor grant to, the page correctly says the song does
+  not exist — a private song answers a stranger with 404 rather than 403, on purpose, because a 403
+  would confirm it exists. Sign back in, and the refusal is still there until you reload. The read
+  that answers the question was keyed on `[route, playing]`, and a credential is neither, so **the
+  one gesture whose entire purpose is to change the answer could not cause the question to be asked
+  again.** `account.actor` — the counter `useAccount` ticks exactly when the credential changes, and
+  already the dependency of `useAccess`, `useInvites` and `useChronicle` — makes it a fourth reader
+  of the same fact; it was the only one not watching. The generalisation is not about React:
+  **an answer from an authorising server is about a *pair*, this address and this credential, and it
+  has to be re-earned whenever either half moves.** What makes this class dangerous is that the
+  refusal is *designed* to be indistinguishable from a deleted song, so a stale one cannot be
+  recognised as stale by the person reading it — it is `GATES.md`'s "silent middle", arriving in the
+  page whose job is to report the middle. The owner hit it mid-gate and asked *"maybe that's to be
+  expected?"*, which is the shape of the failure: it teaches the reader to doubt the app rather than
+  the message. ❗Deliberately *not* symmetrical — the effect still returns early when the song is
+  already open, so signing out does not snatch away a document you are holding.
+
+- **🛑 A CHILD'S EFFECTS RUN BEFORE ITS PARENT'S, so a store the parent swaps in an effect is one
+  commit late for the whole tree below it.** Immediately after fixing the entry above — making
+  `account.actor` a dependency of the acquire effect so signing in re-asks whether the song is there
+  — the refusal *still* did not clear, and the console showed why: a second `GET
+  /api/projects/…` was made, and answered **404 again**. `App` rebuilds the HTTP store on
+  `account.actor`, correctly; `useLibrary` adopted the new one in a `useEffect`. React commits
+  bottom-up, so on the very render where identity changes, every effect below `App` fires against the
+  store that is *being replaced* — including the one whose entire reason for firing is that identity
+  changed. It sent the ended session's secret, the server refused it exactly as designed, and nothing
+  re-ran it afterwards because by the time the new store landed no dependency had moved. ❗The fix is
+  to adopt the prop **during render** — `if (injected !== undefined && store !== injected)
+  setStore(injected)` — which is React's documented way to derive state from a prop and re-renders
+  before the children are committed, so the stale store is never visible to anybody. ❗**What makes
+  this worth a full entry is that it is invisible to every tool in this repo.** The suite passed
+  before and after; the code is the same shape either way, and only the *commit it runs in* differs.
+  A source scan can see that `setStore` is called and can never see when. It is the second bug in
+  this file's history where a correct-looking fix moved the failure one layer down rather than
+  removing it — and the pattern to carry forward is: **when a fix does not work, check whether the
+  thing it depends on is itself delivered late.** `adopt.dom.test.ts` is the first hook in this repo
+  mounted with `createRoot` for real, and it exists because that ordering is a fact about React, not
+  about us — its control puts the `useEffect` back and reads `['before', 'before']`.
+
+- **🛑 A claim held in state can be earned and never un-earned.** Third failure in one sitting behind
+  the same sentence: *"there is no song here"* stayed on screen after signing in, while the socket
+  re-authenticated and the grid took edits again. `missing` is set by the acquire effect and cleared
+  by it — and the effect returns early, *before* the clear, whenever the routed song is already in
+  hand. So every path that skipped the read also skipped the retraction. Reported as *"logging in
+  doesn't help — message still shows, though it becomes editable, so that part is working"*, which
+  is the worst reading position an app can put somebody in: two surfaces disagreeing about the same
+  fact, with nothing to say which one is stale. ❗The fix is not another `setMissing(null)` at each
+  early return — that is a list of places to remember, which this file already has a standing rule
+  against. **The state records that a read once came back empty; the *claim* is derived**, and
+  `playing` holding this address contradicts it directly. A derived claim cannot fall out of step
+  with the thing it is derived from.
+
+- **🛑 `page` is not a style, and using it for a refusal left a live editor clickable underneath.**
+  `Modal`'s `page` prop means *a place, not an interruption*, and it turns off three things at once:
+  click-away, `aria-modal`, and — since the rung split below — a scrim above the chrome. All three
+  are right for the shelf, which is somewhere you navigated to. All three are wrong for "there is no
+  song here" drawn over a session, where the transport, the sections and the grid went on taking
+  clicks through a message saying the song they belong to does not exist. ❗And the stakes are not
+  cosmetic: the editor behind is playing and **autosaving song A while the address names the missing
+  song B**, which is the exact disagreement the page was built to *notice*. An edit made through the
+  gap is written down. `page={playing === null}` — a place when there is nothing behind it, an
+  interruption when there is. Reported as *"the sections and the upper play button bar appear
+  editable — they should be locked down too."*
+
+- **🛑 THE RUNG A SURFACE SITS ON IS DECIDED BY ITS MODIFIER, NOT BY THE CLASS IT SHARES — and I
+  broke this with the ladder that exists to prevent it.** `.modal__scrim` and `.modal__scrim--page`
+  are one base class and two entirely different surfaces: a dialog that interrupts, and a full-bleed
+  route that does not. Naming the rungs replaced the page variant's old `z-index: 20` with the
+  dialog's `--z-modal` at 40, so a navigated-to page began painting its opaque `--ground` over the
+  header at 21 — while the rule immediately below went on explaining, in prose, that `.top__bar` is
+  lifted *above* this scrim. That sentence had quietly stopped being true. ❗Nothing failed, and
+  nothing could: it is one surface covering another, and the ladder's tests compared rungs to each
+  other rather than surfaces to rungs. There are five rungs now, `--z-page` below `--z-chrome`, and
+  the test asserts the **relationship** — a page under the chrome, a dialog over it — rather than
+  only that the numbers ascend. The generalisation is the uncomfortable one: **a refactor that gives
+  a shared thing a name will hand that name to every user of the shared thing, including the ones
+  that were only sharing an implementation.**
+
+- **🛑 "YOU MAY NOT EDIT THIS" WAS NEVER EXPRESSED ONCE, so most of the editor never heard it.** The
+  symptom took four rounds to pin down and the owner's summary of it is the entry: *"what the heck
+  is so hard about this seemingly simple thing?"* Nothing, once the mechanism is visible — and the
+  mechanism was that there was **no gate**, only a habit. `canEdit` reached exactly three things: a
+  CSS class on the shell, one `disabled` on one input in the song panel, and the rename pen. The
+  refusal itself was a **descendant selector**, `.shell--held .grid, .shell--held .sections`, so
+  every control's participation depended on where it happened to sit in the DOM and on somebody
+  having remembered it. Ten writing controls had not been: `+ section`, `duplicate`, `repeat this
+  pass`, the section name, the bar count, the tempo slider, the grid size, both halves of the key,
+  the preset picker, and `+ track` one panel deeper. ❗The general shape is the one this file keeps
+  recording in other dimensions — **a rule that must hold across many surfaces has to be a named
+  thing those surfaces ask for, never a property of where they are drawn.** It is `--s-*` for
+  spacing and the `--z-*` ladder for stacking, arriving a third time for *permission*, which is the
+  one of the three where being wrong is not cosmetic.
+
+- **🛑 A gate written as a descendant selector named a class the markup does not have, and the
+  editor still looked refused.** `.shell--held .sections` — the section strip's root is `.arr`;
+  `sections` is what the *model* calls the list (`song.sections`), so the rule had been written from
+  the field name. The grid greyed and stopped taking clicks exactly as designed, and that is what hid
+  it: the screen plainly looked held. ❗**`css.test.ts` runs markup → stylesheet and this is the
+  other direction.** Every class the TSX renders must have a rule; a *rule* naming a class nothing
+  renders was invisible. Usually that direction is only dead weight — but when the rule is a gate,
+  dead means **ungated**, and the scan for it now covers exactly the rules that set
+  `pointer-events: none`, with the original selector as its executed control. ❗Found by measuring,
+  not reading: a script that adds `shell--held` in a real browser and asks `elementFromPoint` which
+  controls are still hit-testable. It named twenty-two, and reading the stylesheet had named none.
+
+- **🛑 `pointer-events: none` is not a lock — it is a lock for the mouse only.** The tab order is
+  untouched, so every "held" control was still reachable with Tab and still fired on Enter. Same
+  family as *a keyboard click has no coordinates*, from the other side: there, a gesture the code did
+  not expect; here, a gesture the *refusal* did not cover. `inert` on the region is the primitive
+  that means what the stylesheet was trying to say — out of hit testing, out of the tab order, out of
+  the accessibility tree — and it is one attribute rather than a `disabled` per control, which
+  matters because the per-control list is exactly the thing that had already rotted.
+
+- **🛑 There was no error boundary anywhere, so a crash reported a component name and nothing else.**
+  The whole of what a real failure produced was *"An error occurred in the `<SongSession>`
+  component. Consider adding an error boundary…"* — React telling us, correctly, what was missing.
+  Without one it unmounts the tree, so the screen goes blank or freezes on the last painted frame and
+  the actual exception is a `console.error` several lines above whatever anybody thought to copy,
+  interleaved with Vite's client and Google's. `Boundary.tsx` is a **diagnostic, not a recovery**: it
+  does not retry, because a component that threw mid-render has left the tree in a state nothing here
+  should guess at and P1 is already lost. What it owes is that the failure be legible — the message,
+  the component stack, on screen and re-logged under one grep-able `[cimbaloop] crash` prefix.
+
+- **🛑 The one control that could replace the whole song stayed live while editing was refused, and
+  it survived two audits *by reading the file*.** Held mode declines every step, every section
+  control, the tempo, the grid, the key, the preset and the rename — and then offers `import`, whose
+  own title says *"It replaces what is open, and ctrl+Z does not reach past it."* It was missed twice
+  because it is shaped differently from everything else that writes: not a `<button>` and not a
+  `<select>`, but a `<label>` wrapping a hidden `<input type="file">`. A `<label>` **has no
+  `disabled`**, so styling it down leaves a control that looks and tabs exactly like a live one —
+  this file's oldest recurring defect — and the honest decline is to render a real
+  `<button disabled>` in its place. The generalisation: **the set of controls that change the
+  document is not the set of controls that look like fields**, so a permission audit keyed on shape
+  will always miss the one that is shaped differently. Key it on the handler.
+
+- **❗Faking the held state proves only that the stylesheet works.** The rig that found the
+  twenty-two dead-gated controls added `shell--held` to `.shell` by hand — which exercises CSS and
+  leaves every `disabled={!canEdit}` in the markup exactly as it was, so it could not have seen the
+  entry above. Reaching the state React actually renders from means taking the network away and
+  **waiting for the app to say it is held**, then enumerating what is still neither `disabled` nor
+  inside an `[inert]` subtree. `canEdit` is `status === 'live'` (`session.ts`), so CDP's
+  `Network.emulateNetworkConditions offline` plus a block on `*socket.io*` gets there in about
+  twenty seconds — the socket.io ping timeout — and that wait is the whole trick. 2 251 tests were
+  green across all of it.

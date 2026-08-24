@@ -1321,6 +1321,7 @@ export function LoopMenu({
   onSwapMode,
   name,
   onName,
+  canEdit,
   saved,
   onExport,
   onImport,
@@ -1340,6 +1341,17 @@ export function LoopMenu({
   /** The song's own name — what the exported file is called, and the only place it is editable. */
   name: string;
   onName: (name: string) => void;
+  /**
+   * Whether editing this song is possible at all right now — `useSong`'s `canEdit`, which is false
+   * from the moment the socket drops (`session.ts`) and while a role is only `viewer`.
+   *
+   * ❗**The field was live in both cases**, so a held session could be typed into and the command
+   * silently refused. Found from the other side: the new pen beside the title is declined when this
+   * is false, and a door that declines beside a door that does not is two answers to one question.
+   * Greyed rather than hidden, for the reason `css.test.ts` states about a field the row always
+   * holds — the name exists and is still the song's; nothing about it is unknown.
+   */
+  canEdit: boolean;
   /** When the autosave last ran, already formatted, or a reason it did not. */
   saved: string;
   onExport: () => void;
@@ -1354,6 +1366,7 @@ export function LoopMenu({
         <input
           className="pick pick--name"
           value={name}
+          disabled={!canEdit}
           onChange={(e) => onName(e.target.value)}
           // Same reason as the section name: `Library.tsx` already caps its rename inputs at 60, and
           // this one — the input that renames the *open* song — did not.
@@ -1373,6 +1386,7 @@ export function LoopMenu({
           max={1.1}
           step={0.01}
           value={loop.cps}
+          disabled={!canEdit}
           onChange={(e) => onLoop({ cps: Number(e.target.value) })}
         />
         <span className="readout">{Math.round(loop.cps * 60 * 4)} bpm</span>
@@ -1385,6 +1399,7 @@ export function LoopMenu({
         <select
           className="pick"
           value={loop.base}
+          disabled={!canEdit}
           onChange={(e) => onLoop({ base: Number(e.target.value) })}
         >
           {BASES.map((n) => (
@@ -1407,6 +1422,7 @@ export function LoopMenu({
           className="pick pick--tonic"
           value={loop.key.tonic}
           aria-label="key"
+          disabled={!canEdit}
           onChange={(e) => onLoop({ key: { ...loop.key, tonic: e.target.value } })}
         >
           {TONICS.map((t) => (
@@ -1419,6 +1435,7 @@ export function LoopMenu({
           className="pick pick--mode"
           value={loop.key.mode}
           aria-label="mode"
+          disabled={!canEdit}
           onChange={(e) => onLoop({ key: { ...loop.key, mode: e.target.value } })}
         >
           {MODES.map((m) => (
@@ -1439,6 +1456,7 @@ export function LoopMenu({
         <select
           className="pick pick--preset"
           value={preset}
+          disabled={!canEdit}
           onChange={(e) => onPreset(e.target.value, PRESETS.find((p) => p.id === e.target.value)?.loop)}
         >
           <option value="">load…</option>
@@ -1497,7 +1515,22 @@ export function LoopMenu({
         >
           export
         </button>
-        <label className="toggle" title="Read a .cimbaloop.json file back. It replaces what is open, and ctrl+Z does not reach past it.">
+        {/* 🛑 **The one control that could rewrite the whole song while you may not change one cell.**
+            Found by driving the real held state in a browser — every `disabled={!canEdit}` above was
+            put there by reading the file, and reading the file is exactly how this was missed twice:
+            it is not a button, it is a `<label>` wrapping a hidden `<input type="file">`, so it
+            matches no scan looking for a disabled-able control and it carries no writing handler
+            name that the audit recognised. Its own title says *"it replaces what is open"* — held
+            editing that declines a single step while offering to swap the document underneath the
+            other people in the room is worse than either answer on its own.
+
+            ❗**A real `<button disabled>` rather than a styled-down label.** A `<label>` has no
+            `disabled`: disabling the input inside it stops the picker but leaves the label looking
+            and tabbing exactly like a live control, which is this repo's oldest recurring defect —
+            an affordance that renders, looks right and does nothing. Export stays live either way;
+            reading your own song out is not an edit. */}
+        {canEdit ? (
+          <label className="toggle" title="Read a .cimbaloop.json file back. It replaces what is open, and ctrl+Z does not reach past it.">
           import
           <input
             type="file"
@@ -1512,7 +1545,12 @@ export function LoopMenu({
               if (file !== undefined) onImport(file);
             }}
           />
-        </label>
+          </label>
+        ) : (
+          <button type="button" className="toggle" disabled title="You cannot change this song right now, and importing replaces the whole of it.">
+            import
+          </button>
+        )}
         <span className="readout">{saved}</span>
       </Field>
     </Popover>

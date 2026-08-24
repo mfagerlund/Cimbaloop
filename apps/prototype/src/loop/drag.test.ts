@@ -92,6 +92,7 @@ function rig(song = base()): Rig {
     // three fakes went on claiming it hands over a number.
     onPeers: none as CollaborationTransport['onPeers'],
     onEviction: none as (fn: (why: { projectId: string; error: string }) => void) => () => void,
+    onRole: none as CollaborationTransport['onRole'],
     sample() {
       return Promise.reject(new Error('no clock in this rig'));
     },

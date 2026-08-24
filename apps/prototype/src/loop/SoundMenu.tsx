@@ -75,6 +75,7 @@ import { underAModal } from './modality.ts';
 const AUDITION_MIN_MS = 140;
 
 export function SoundMenu({
+  canEdit,
   row,
   loopKey,
   anchor,
@@ -84,6 +85,8 @@ export function SoundMenu({
   onPick,
   browse,
 }: {
+  /** Whether editing the song is possible right now — see `Sections`s `held`. */
+  canEdit: boolean;
   row: Row;
   /** Only to audition a pitched row at its own root rather than at superdough's default C3. */
   loopKey: Key;
@@ -372,6 +375,7 @@ export function SoundMenu({
               type="button"
               className={`add__b ${row.pitched ? 'add__b--pitched' : 'add__b--drum'}`}
               onClick={browse.onAdd}
+              disabled={canEdit === false}
               title="Make a track that plays this sound. The panel stays open and stays here, so the next one is one click away. It starts on four evenly spread hits, so it is audible in the loop straight away."
             >
               + track

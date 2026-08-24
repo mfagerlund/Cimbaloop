@@ -266,7 +266,7 @@ export function AccessPanel({
             opening this panel wants to send the song to somebody; the visibility control is what
             they need *after* they have decided which of the two acts they are doing. Putting the
             matrix first made this a settings dialog with a URL at the bottom. */}
-        <ShareLinks projectId={projectId} />
+        <ShareLinks projectId={projectId} visibility={state?.visibility ?? null} />
 
         <p className="lib__where">
           Everything below is what <strong>this server</strong> will actually do, asked of it just
@@ -279,17 +279,51 @@ export function AccessPanel({
 
         {state !== null && (
           <>
-            <p className="acc__you">{whatYouAre(state.role)}</p>
+            {/* ❗**The role's own name, and it was nowhere on the page.** This paragraph is the
+                answer to the only question the panel is opened with — *what am I on this song* — and
+                it was one `--t-sm` paragraph directly beneath another `--t-sm` paragraph, one ink
+                shade apart, so it read as a second line of the disclaimer above it. Worse, none of
+                `whatYouAre`'s sentences contains the word they are about: an owner is told *"You own
+                this song"*, so somebody scanning for **owner** finds nothing and cannot tell the
+                panel from a panel that failed to load. Reported as "where should it say I'm the
+                owner? it doesn't say I'm not." — which is the sharper half: an answer nobody can
+                find is indistinguishable from a missing answer.
+
+                The role is the server's own word, unchanged — the same vocabulary `access.ts` uses
+                and `GLOSSARY.md` defines. Translating it here would be this panel's second copy of
+                the matrix, which is the defect the shelf headings already had. */}
+            <p className="acc__you">
+              <span className="acc__role">{state.role}</span>
+              {whatYouAre(state.role)}
+            </p>
 
             <h3 className="panel__h">Who can open “{name}”</h3>
             <div className="lib__tools">
               {/* ❗Two buttons rather than a checkbox, because the two states are both *named* and
                   neither is the absence of the other — "not private" is not a description anybody
                   can act on. The pressed one carries `.toggle--on`, which is the same idiom every
-                  segmented control in this editor uses. */}
+                  segmented control in this editor uses.
+
+                  ❗**The word "private" is deliberately not on either of them**, and `GATES.md` §1
+                  said "set the song to private" for eleven days before anybody tried to follow it.
+                  The buttons are right; the instruction named a control that does not exist. Naming
+                  the states is the decision, and a document that paraphrases them undoes it.
+
+                  ❗**A selected option and a refused one are two different facts and they were one
+                  attribute.** `disabled` here means either *this is already what the song is* or
+                  *you may not change this*, and `.toggle:disabled` drew both at 35% — so the lit,
+                  current option came out faded and read as unavailable. Reported exactly that way:
+                  "anyone with the link (disabled)", by somebody looking for the control that was
+                  already pressed. `toggle--settled` separates them: still declined, because pressing
+                  the state you are in is a request with nothing behind it, but drawn as the answer
+                  rather than as a door that is shut. When `why !== null` the decline is a real
+                  refusal and the faded look is correct, which is why this is not simply
+                  `.toggle--on:disabled`. */}
               <button
                 type="button"
-                className={`toggle ${state.visibility === 'link' ? 'toggle--on' : ''}`}
+                className={`toggle ${state.visibility === 'link' ? 'toggle--on' : ''} ${
+                  state.visibility === 'link' && why === null ? 'toggle--settled' : ''
+                }`}
                 disabled={busy || why !== null || state.visibility === 'link'}
                 onClick={() => change({ visibility: 'link' })}
                 title="Anyone you send the address to can open this song and edit it. This is how a song is shared today — the link is the permission."
@@ -298,7 +332,9 @@ export function AccessPanel({
               </button>
               <button
                 type="button"
-                className={`toggle ${state.visibility === 'private' ? 'toggle--on' : ''}`}
+                className={`toggle ${state.visibility === 'private' ? 'toggle--on' : ''} ${
+                  state.visibility === 'private' && why === null ? 'toggle--settled' : ''
+                }`}
                 disabled={busy || why !== null || state.visibility === 'private'}
                 onClick={() => change({ visibility: 'private' })}
                 title="The link stops working for everybody who has not been given a role here. People already in the room lose it immediately."
@@ -355,7 +391,7 @@ export function AccessPanel({
                           {id === actorId ? 'you' : assignedName(id)}
                         </span>
                         <select
-                          className="acc__role"
+                          className="acc__pick"
                           value={role}
                           disabled={busy}
                           aria-label={`role for ${assignedName(id)}`}
@@ -581,7 +617,7 @@ function Invitations({ invites }: { invites: Invites }): JSX.Element {
 
       <div className="lib__tools inv__make">
         <select
-          className="acc__role"
+          className="acc__pick"
           value={role}
           disabled={busy}
           aria-label="what an invitation gives"
@@ -591,7 +627,7 @@ function Invitations({ invites }: { invites: Invites }): JSX.Element {
           <option value="viewer">can listen</option>
         </select>
         <select
-          className="acc__role"
+          className="acc__pick"
           value={hours}
           disabled={busy}
           aria-label="how long it lasts"
@@ -604,7 +640,7 @@ function Invitations({ invites }: { invites: Invites }): JSX.Element {
           ))}
         </select>
         <select
-          className="acc__role"
+          className="acc__pick"
           value={uses}
           disabled={busy}
           aria-label="how many people may use it"
@@ -749,18 +785,62 @@ function expiry(at: string | null): string {
  * the copy landing card offers "open the original instead" beside its button, so a stripped suffix
  * and a wrong click both cost one click rather than a surprise.
  */
-function ShareLinks({ projectId }: { projectId: string }): JSX.Element {
+/**
+ * What a share link actually does, given what the song's visibility is.
+ *
+ * ❗**A pure function and exported, for `freshNote`'s reason** — every test here runs with no DOM,
+ * so a sentence assembled inside a `return` is one nothing can check.
+ *
+ * 🛑 **These were two string constants, and one of them was false.** *"Anyone with this link can open
+ * this song and change the music. There is no password on it."* is a correct description of a
+ * `link` song and the exact opposite of a `private` one, where the link is inert for everybody who
+ * has not been named — which is the entire content of the button two rows below it. `ShareLinks`
+ * took only a `projectId`: it had never been told what it was describing. Reported by the owner
+ * seeing both links on the *invited* account's panel and asking whether they should be there at all.
+ *
+ * ❗**Reworded rather than removed**, and the question deserves the answer. The address is not a
+ * permission — it is in the location bar of everybody already in the room, and hiding it from an
+ * editor protects nothing while taking away the ordinary way to say "open this with me". What was
+ * wrong was a panel promising, to somebody who cannot change it, that the link needs no password.
+ *
+ * ❗`null` while the server has not answered: the panel draws these above the `state !== null` gate,
+ * so for one paint the visibility genuinely is not known, and neither sentence may be asserted then.
+ */
+export function shareNote(what: 'together' | 'copy', visibility: 'link' | 'private' | null): string {
+  const theirs = 'They get their own song. Yours is untouched, and you will not see what they do with theirs.';
+  if (visibility === null) {
+    return what === 'together'
+      ? 'Who this link works for depends on the setting below, which the server has not answered yet.'
+      : `${theirs} Who may use it depends on the setting below, which the server has not answered yet.`;
+  }
+  if (visibility === 'private') {
+    return what === 'together'
+      ? 'This song is private, so this link opens it only for the people named below. To anybody else it reads as a song that does not exist.'
+      : `Only the people named below can use this. ${theirs}`;
+  }
+  return what === 'together'
+    ? 'Anyone with this link can open this song and change the music. There is no password on it.'
+    : theirs;
+}
+
+function ShareLinks({
+  projectId,
+  visibility,
+}: {
+  projectId: string;
+  visibility: 'link' | 'private' | null;
+}): JSX.Element {
   return (
     <div className="share">
       <ShareLink
         title="Work on it together"
         route={{ kind: 'song', projectId, panel: null }}
-        note="Anyone with this link can open this song and change the music. There is no password on it."
+        note={shareNote('together', visibility)}
       />
       <ShareLink
         title="Send them a copy"
         route={{ kind: 'copy', projectId }}
-        note="They get their own song. Yours is untouched, and you will not see what they do with theirs."
+        note={shareNote('copy', visibility)}
       />
     </div>
   );

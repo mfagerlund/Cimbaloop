@@ -203,6 +203,18 @@ export interface AccessState {
 const ROLES = new Set<string>([
   'owner', 'custodian', 'editor', 'viewer', 'visitor', 'stranger', 'unauthenticated',
 ]);
+
+/**
+ * Whether a string off the wire is a role this client knows.
+ *
+ * ❗**Exported so the socket shapes against the same set the HTTP answers do.** The role now
+ * arrives by two routes — `GET /access` while the share panel is open, and the join ack plus a
+ * `role` push for as long as the socket is up — and two shaping lists would be two answers to *is
+ * this a role*, drifting the first time the matrix grows one. What the two doors may not share is
+ * the **fallback**: this predicate says only whether the word reads, and each caller decides what an
+ * unreadable one means (`stranger` for an answer that was asked for, nothing at all for a push).
+ */
+export const isAccessRole = (said: string): said is AccessRole => ROLES.has(said);
 const ACTIONS: readonly AccessAction[] = ['read', 'edit', 'write', 'delete', 'grant', 'list'];
 
 /**

@@ -89,6 +89,23 @@ import { sampleFile, soundHint, variantCount } from '@cimbaloop/sequencer-model/
 import { underAModal } from './modality.ts';
 
 export interface GridProps {
+  /**
+   * Whether editing is refused right now — reconnecting, read-only, or evicted.
+   *
+   * 🛑 **It is `inert` on the root and not a `disabled` on each control, because the list of
+   * controls is exactly the thing that rots.** `loop.css` had `.shell--held .sections`, naming a
+   * class the markup does not have, and so the arrangement was never held at all: `+ section`,
+   * `duplicate`, `repeat this pass`, the name field and the bar count all stayed live under a rule
+   * that looked like it covered them. Enumerating them here would have the same failure mode one
+   * layer in — a new control is live until somebody remembers it.
+   *
+   * ❗**And `pointer-events: none` is not a lock.** It stops the pointer and leaves the tab order
+   * untouched, so every one of those controls was still reachable with Tab and still fired on
+   * Enter. `inert` is the primitive that means what the stylesheet was trying to say: out of hit
+   * testing, out of the tab order, out of the accessibility tree, for the whole subtree. The CSS
+   * still runs — it is what makes the refusal *visible* — but it is no longer what enforces it.
+   */
+  held?: boolean | undefined;
   loop: Loop;
   /**
    * Which step of the cycle is sounding, counted on the global grid — or `null` when stopped.
@@ -587,6 +604,7 @@ export function Grid(props: GridProps): JSX.Element {
          * animation from React every cycle — a frame-timed job on the thread the scheduler needs.
          */
         className={`grid ${props.step === 0 ? 'grid--down' : ''}`}
+        inert={props.held === true}
         // `--base` is the cycle in steps, and it is what the strongest grid rule is drawn on — see
         // `loop.css`. The other two weights are fixed (every step, every four); only this one is a
         // property of the music rather than of the eye.
@@ -715,6 +733,7 @@ export function Grid(props: GridProps): JSX.Element {
       )}
       {menu !== null && open !== undefined && menu.kind === 'sound' && (
         <SoundMenu
+          canEdit={props.held !== true}
           row={open}
           loopKey={props.loop.key}
           anchor={menu.anchor}

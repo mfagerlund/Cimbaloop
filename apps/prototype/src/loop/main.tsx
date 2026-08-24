@@ -1,6 +1,7 @@
 /** No `StrictMode` — its double-invoked effects would boot a second `AudioContext`. */
 import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
+import { Boundary } from './Boundary.tsx';
 import { engineCensus } from '../engine.ts';
 import './loop.css';
 
@@ -18,4 +19,12 @@ import './loop.css';
  */
 (globalThis as unknown as { cimbaloop?: unknown }).cimbaloop = { engineCensus };
 
-createRoot(document.getElementById('root')!).render(<App />);
+/**
+ * ❗**Wrapped, and this is the one place it can be.** `App` owns the route, so a boundary inside it
+ * would be remounted by the very navigation a crashed page needs. See `Boundary`.
+ */
+createRoot(document.getElementById('root')!).render(
+  <Boundary>
+    <App />
+  </Boundary>,
+);

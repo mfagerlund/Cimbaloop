@@ -20,6 +20,13 @@ interface ImportMetaEnv {
    */
   readonly VITE_CIMBALOOP_BUILD?: string;
   readonly VITE_CIMBALOOP_BUILT_AT?: string;
+  /**
+   * Vite's own flag, and the one exception to the two-named-variables rule above: it is not a
+   * variable anybody sets, it is the build mode, and `debug.ts` gates every line it prints on it so
+   * the production bundle carries neither the strings nor the calls. Optional for the same reason
+   * the others are — under vitest there is no `import.meta.env` at all.
+   */
+  readonly DEV?: boolean;
 }
 
 interface ImportMeta {

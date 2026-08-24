@@ -964,3 +964,187 @@ describe('a row draws its own length', () => {
     ).toContain("'--steps': String(row.cells.length)");
   });
 });
+
+/**
+ * ❗**The song panel opened behind the room strip**, from the pen that now sits beside the song's
+ * name. Nothing was mis-set: `.pop` was `11`, chosen against a grid whose top rung is 3, and the
+ * chrome was `20`–`22`, each of those chosen against the one neighbour that prompted it. The two
+ * groups had never been compared, and did not need to be while every control that opened a popover
+ * lived below the header — the panel dropped away from the chrome, so the bug was latent for as
+ * long as there was no trigger in the header.
+ *
+ * That is the failure this file exists for: nothing errors, the panel is correct, and it is simply
+ * underneath. The fix is a named ladder (`--z-chrome`/`--z-pop`/`--z-modal`/`--z-error`), and this
+ * is what keeps the next number from being chosen against one neighbour again.
+ */
+describe('the stacking rungs are a ladder', () => {
+  const rungs = new Map(
+    declarations()
+      .filter((d) => d.name.startsWith('--z-'))
+      .map((d) => [d.name, Number(d.value)] as const),
+  );
+
+  test('the rungs are declared, and every one is a number', () => {
+    expect([...rungs.keys()].sort()).toEqual(['--z-chrome', '--z-error', '--z-modal', '--z-page', '--z-pop']);
+    for (const [name, value] of rungs) {
+      expect(Number.isFinite(value), `${name} is not a number`).toBe(true);
+    }
+  });
+
+  test('chrome is under popovers, popovers under modals, modals under what went wrong', () => {
+    const order = ['--z-page', '--z-chrome', '--z-pop', '--z-modal', '--z-error'];
+    const values = order.map((n) => rungs.get(n)!);
+    expect(values, order.join(' < ')).toEqual([...values].sort((a, b) => a - b));
+    // Equal rungs are not an ordering — two surfaces on one number are resolved by source order,
+    // which is the one thing about a stylesheet nobody reads.
+    expect(new Set(values).size, 'two rungs share a number').toBe(order.length);
+  });
+
+  /**
+   * The gaps are ten so a rule may sit one above its own rung — `.top__bar` over `.roombar`, `.pop`
+   * over `.pop__scrim` — without quietly entering the rung above.
+   */
+  test('a rule offset from its rung does not reach the next one', () => {
+    const sorted = [...rungs.entries()].sort((a, b) => a[1] - b[1]);
+    const offsets = [...BODY.matchAll(/z-index:\s*calc\(var\((--z-[\w-]+)\)\s*\+\s*(\d+)\)/g)];
+    expect(offsets.length, 'no rule offsets from a rung, so this test looked at nothing').toBeGreaterThan(0);
+    for (const m of offsets) {
+      const name = m[1]!;
+      const at = sorted.findIndex(([n]) => n === name);
+      expect(at, `${name} is not a declared rung`).toBeGreaterThan(-1);
+      const next = sorted[at + 1];
+      if (next === undefined) continue;
+      expect(sorted[at]![1] + Number(m[2]), `${name} + ${m[2]} reaches ${next[0]}`).toBeLessThan(next[1]);
+    }
+  });
+
+  test('nothing that stacks above the grid picks its own number', () => {
+    const literals = [...BODY.matchAll(/z-index:\s*(\d+)\s*;/g)].map((m) => Number(m[1]));
+    expect(literals.length, 'the scan found no z-index at all, so it proves nothing').toBeGreaterThan(0);
+    expect(
+      literals.filter((n) => n >= 10),
+      'a stacking value above the grid, written as a number rather than taken from a rung',
+    ).toEqual([]);
+  });
+
+  /**
+   * 🛑 **The rung a surface is on is decided by its *modifier*, not by the class it shares.** When
+   * this ladder was first written both scrims were `.modal__scrim`, so `--z-modal` lifted the
+   * full-bleed page variant along with the dialog — from 20 to 40 — and the shelf began painting its
+   * opaque background over the header at 21. The rule below it went on explaining that `.top__bar`
+   * is lifted *above* this scrim, a sentence that had quietly stopped being true. It is the whole
+   * failure this ladder exists to prevent, introduced by the ladder, and no test could see it until
+   * the rungs had names to be compared.
+   */
+  test('a page stays under the chrome and a dialog goes over it', () => {
+    const page = ruleBody('.modal__scrim--page');
+    const dialog = ruleBody('.modal__scrim');
+    expect(page, '.modal__scrim--page sets no stacking position, so it takes the dialog’s').toContain('z-index');
+    expect(page).toContain('var(--z-page)');
+    expect(dialog).toContain('var(--z-modal)');
+    expect(rungs.get('--z-page')!, 'a navigated-to page covers the way home').toBeLessThan(rungs.get('--z-chrome')!);
+    expect(rungs.get('--z-modal')!, 'a dialog does not interrupt the header').toBeGreaterThan(rungs.get('--z-chrome')!);
+  });
+
+  /**
+   * The control, and it is the state the file was actually in: delete the page variant's own rung and
+   * the two surfaces collapse onto one number again.
+   */
+  test('the control: without its own rung the page rides on the dialog’s', () => {
+    const doctored = BODY.replace(/(\.modal__scrim--page\s*\{)[^}]*?z-index:[^;]*;/, '$1');
+    expect(doctored, 'the control is anchored to text that is no longer in the file').not.toBe(BODY);
+    const at = /\.modal__scrim--page\s*\{([^}]*)\}/.exec(doctored);
+    expect(at![1]).not.toContain('z-index');
+  });
+
+  test('the control: a rule that picks its own number is caught', () => {
+    const doctored = BODY.replace('z-index: var(--z-pop);', 'z-index: 11;');
+    expect(doctored, 'the control is anchored to text that is no longer in the file').not.toBe(BODY);
+    const literals = [...doctored.matchAll(/z-index:\s*(\d+)\s*;/g)].map((m) => Number(m[1]));
+    expect(literals.filter((n) => n >= 10)).toEqual([11]);
+  });
+});
+
+/**
+ * 🛑 **A class defined twice, by two people who each thought they were naming it.**
+ *
+ * Observed while adding a lit badge for the caller's role: `.acc__role` already existed and was the
+ * styling for the invite panel's four `<select>`s — of which exactly one is a role, the other three
+ * having copied the class from it. The new rule was declared *above* the old one, so the selects
+ * silently picked up `text-transform: uppercase` and `letter-spacing` (set only by the new rule)
+ * while the badge lost its colour and font to the old one (later, so it wins). Two surfaces wrong,
+ * nothing thrown, and both still render.
+ *
+ * ❗**Nothing here could see it.** The class-exists scan asks only whether a name is *present*, and
+ * the custom-property guard is about `var()` shadowing one layer down. This is the same failure as
+ * `--head` being redeclared — a name that means two things, resolved by source order — and it had no
+ * guard at all.
+ *
+ * ❗**A pinned set, not a ban, because sixteen classes are deliberately declared twice.** A base rule
+ * plus a later refinement is a normal and readable thing to write here: `.pop` collects its entry
+ * animation with the other animations at the foot of the file, `.room__role` shares five properties
+ * with `.acc__role` and then overrides its spacing. Banning that would be wrong. What is worth
+ * catching is the *seventeenth* — and specifically the case that produced this entry, a name
+ * somebody believed they were inventing.
+ */
+describe('a class means one thing', () => {
+  /**
+   * Every class that is the **whole** of some selector, and how many rules do that.
+   *
+   * ❗Single-class selectors only. `.a.b` and `.a .b` are statements about a *relationship*, not a
+   * second definition of either, and counting them would bury the signal under every modifier in the
+   * file. That is also the exact shape the collision took.
+   */
+  function definedAlone(css: string): Map<string, number> {
+    const seen = new Map<string, number>();
+    for (const m of css.matchAll(/(?:^|\})\s*([^{}@]+?)\s*\{/g)) {
+      for (const part of m[1]!.split(',')) {
+        const solo = /^\s*\.([\w-]+)\s*$/.exec(part);
+        if (solo !== null) seen.set(solo[1]!, (seen.get(solo[1]!) ?? 0) + 1);
+      }
+    }
+    return seen;
+  }
+
+  const twice = (css: string): string[] =>
+    [...definedAlone(css)]
+      .filter(([, n]) => n > 1)
+      .map(([name]) => name)
+      .sort();
+
+  test('the scan reads the stylesheet it claims to', () => {
+    expect(definedAlone(BODY).size, 'the rule scan matched nothing, so everything below is vacuous').toBeGreaterThan(200);
+  });
+
+  /**
+   * 🛑 Adding a name here is a decision. Before you do: is the second rule a *refinement* of the
+   * first, written by somebody who knew the first existed? Or did you just take a name that was
+   * already taken? The second is `.acc__role`, and it is why this test exists.
+   */
+  test('no class picks up a second bare definition unnoticed', () => {
+    expect(twice(BODY), 'a class is defined twice and source order now decides what it looks like').toEqual([
+      'account__fine',
+      'browse__variants',
+      'btn--play',
+      'cell__count',
+      'cell__hits',
+      'lib__size',
+      'pop',
+      'pop__why',
+      'room__pending',
+      'room__pending--busy',
+      'room__role',
+      'roombar__said',
+      'row__flash',
+      'sweep',
+      'sweep__hi',
+      'sweep__lo',
+    ]);
+  });
+
+  test('the control: taking a name that is already taken is what this catches', () => {
+    const doctored = `${BODY}\n.acc__pick { color: red; }\n`;
+    expect(twice(doctored)).toContain('acc__pick');
+    expect(twice(BODY), 'the control changed nothing, so it proves nothing').not.toContain('acc__pick');
+  });
+});

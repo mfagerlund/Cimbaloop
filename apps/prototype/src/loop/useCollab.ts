@@ -29,6 +29,9 @@ export const LOCAL_ONLY: SessionState = {
   status: 'offline',
   song: null,
   actorId: null,
+  // ❗Not a role, and not `custodian`. With no server there is no matrix and nothing has decided
+  // what you are, so the honest value is the one the chip draws as nothing at all.
+  role: null,
   peers: 0,
   pending: 0,
   error: null,

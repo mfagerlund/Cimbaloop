@@ -19,7 +19,7 @@ import { resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import type { CommandEnvelope, EventEnvelope, Rejection } from '@cimbaloop/sequencer-model/authority';
 import { type AccessRole, type AccessState } from './httpStore.ts';
-import { freshNote, whatYouAre, whyNot } from './Access.tsx';
+import { freshNote, shareNote, whatYouAre, whyNot } from './Access.tsx';
 import { CollabSession } from './session.ts';
 import { type Song, starterSong } from '@cimbaloop/sequencer-model/song';
 import type { CollaborationTransport, InitialSync } from './transport.ts';
@@ -139,9 +139,15 @@ describe('the panel does not keep its own copy of the matrix', () => {
 
 const base = (): Song => ({ ...starterSong(), createdAt: AT, updatedAt: AT });
 
-/** A transport whose eviction hook a test can pull. */
-function rig(song = base()) {
+/** A transport whose eviction and role hooks a test can pull. */
+/**
+ * ❗`null` rather than `undefined` for "this relay does not say what you are". Passing `undefined`
+ * explicitly re-triggers the default parameter, so the case could not be expressed at all — the test
+ * for it read `editor` and failed, which is the good version of that mistake.
+ */
+function rig(song = base(), role: AccessRole | null = 'editor') {
   let evict: ((why: { projectId: string; error: string }) => void) | null = null;
+  let told: ((said: { projectId: string; role: AccessRole }) => void) | null = null;
   const none = (): (() => void) => (): void => {};
   const sent: CommandEnvelope[] = [];
 
@@ -155,6 +161,9 @@ function rig(song = base()) {
     join(): Promise<InitialSync> {
       return Promise.resolve({
         actorId: 'a0000000000000rig',
+        // ❗A relay from before the role rode the ack is a real case, and the parameter exists so a
+        // test can be that relay.
+        ...(role === null ? {} : { role }),
         kind: 'snapshot',
         snapshot: { song, sequence: 0, applied: [] },
       });
@@ -168,6 +177,10 @@ function rig(song = base()) {
     onPeers: none as CollaborationTransport['onPeers'],
     onEviction(fn) {
       evict = fn;
+      return () => {};
+    },
+    onRole(fn) {
+      told = fn;
       return () => {};
     },
     sample: () => Promise.reject(new Error('no clock in this rig')),
@@ -189,6 +202,10 @@ function rig(song = base()) {
       if (evict === null) throw new Error('the session never subscribed to evictions');
       evict(why);
     },
+    tell: (said: { projectId: string; role: AccessRole }): void => {
+      if (told === null) throw new Error('the session never subscribed to role changes');
+      told(said);
+    },
   };
 }
 
@@ -198,6 +215,67 @@ const paint = (song: Song, step: number) => ({
   trackId: song.tracks[0]!.id,
   step,
   on: true,
+});
+
+/**
+ * ❗**What you are on this song is now a live fact, because a permanent surface shows it.**
+ *
+ * The share panel asks `GET /access` and only while it is open — deliberately, since a permission
+ * polled in the background is a request for a panel nobody is reading, and a stale permission is
+ * worse than none when every control is drawn from it. Putting the role in the room strip therefore
+ * could not reuse that hook: it needed a channel already live. The join ack carries it and a `role`
+ * push moves it, and this is the client half.
+ */
+describe('what the server says you are', () => {
+  test('it arrives on the join ack', async () => {
+    const r = rig();
+    await r.ready;
+    expect(r.session.snapshot().role).toBe('editor');
+  });
+
+  test('a relay that does not say leaves it unknown rather than guessed', async () => {
+    // ❗`null`, not `visitor` and not `stranger`. Both of those are *roles*, and drawing one of them
+    // would be this client answering a question only the matrix can answer — on a server that
+    // explicitly did not answer it.
+    const r = rig(base(), null);
+    await r.ready;
+    expect(r.session.snapshot().role).toBeNull();
+  });
+
+  test('a push moves it without a rejoin', async () => {
+    const r = rig();
+    await r.ready;
+    r.tell({ projectId: r.song.projectId, role: 'viewer' });
+    expect(r.session.snapshot().role).toBe('viewer');
+  });
+
+  test('a push for another song is ignored', async () => {
+    // Same guard and same reason as the eviction above: one socket is in at most one room, so this
+    // is not normally reachable — and acting on it would relabel the room we are actually in.
+    const r = rig();
+    await r.ready;
+    r.tell({ projectId: 'gsomeothersong000', role: 'viewer' });
+    expect(r.session.snapshot().role).toBe('editor');
+  });
+
+  test('subscribers hear about it, or a header drawn from it never repaints', async () => {
+    const r = rig();
+    await r.ready;
+    const seen: (AccessRole | null)[] = [];
+    r.session.subscribe((s) => seen.push(s.role));
+    r.tell({ projectId: r.song.projectId, role: 'viewer' });
+    expect(seen, 'the role changed and nothing was notified').toContain('viewer');
+  });
+
+  test('the control: an unchanged role does not churn every memo downstream', async () => {
+    const r = rig();
+    await r.ready;
+    const seen: (AccessRole | null)[] = [];
+    r.session.subscribe((s) => seen.push(s.role));
+    const before = seen.length;
+    r.tell({ projectId: r.song.projectId, role: 'editor' });
+    expect(seen.length, 'a push saying the same thing produced a notification').toBe(before);
+  });
 });
 
 describe('being removed from a room', () => {
@@ -283,5 +361,143 @@ describe('what a fresh invitation link says it does', () => {
     // least, which is the same rule `shapeInvite` applies to `state`.
     expect(freshNote(0)).toBe(freshNote(1));
     expect(freshNote(-3)).toBe(freshNote(1));
+  });
+});
+
+/**
+ * ❗**The panel answers "what am I on this song", and the answer could not be found on it.**
+ *
+ * Observed 2026-08-21, by the owner, on a song the server correctly recorded him as owning:
+ * *"where should it say I'm the owner? it doesn't say I'm not."* `whatYouAre(state.role)` was
+ * rendering, correctly, as one `--t-sm` paragraph directly below another `--t-sm` paragraph one ink
+ * shade apart — and **none of its sentences contains the name of the role it is about**. An owner is
+ * told "You own this song"; a visitor is told "You are here because you have the link". Somebody
+ * scanning for `owner` finds nothing, and an answer nobody can find is not distinguishable from a
+ * missing one.
+ *
+ * The role's own word is drawn beside the sentence now. These pin the two halves checkable without a
+ * DOM: that the markup renders the role rather than only prose about it, and that the gap which made
+ * this invisible is still the reason the label has to be there.
+ */
+describe('the panel says which role you are, in a word', () => {
+  test('the role is rendered, not only the sentence about it', () => {
+    const src = stripped('Access.tsx');
+    expect(src, 'the panel no longer draws `whatYouAre`').toMatch(/whatYouAre\(state\.role\)/);
+    expect(src, 'nothing on the panel prints the role itself').toMatch(/className="acc__role">\{state\.role\}</);
+  });
+
+  /**
+   * The control, and it is why this is a test rather than a screenshot: every sentence was *correct*
+   * and the panel was still unreadable, so what has to be pinned is the gap between the two. If a
+   * sentence ever starts naming its own role, this fails — and the separate label may then be
+   * redundant, which is a decision rather than a regression.
+   */
+  test('the control: no sentence contains the name of its own role', () => {
+    const naming = ROLES.filter((r) => whatYouAre(r).toLowerCase().includes(r));
+    expect(naming, 'a sentence now names its role — re-decide whether the label earns its place').toEqual([]);
+  });
+
+  test('every role the matrix can return has a sentence to draw beside its name', () => {
+    for (const r of ROLES) expect(whatYouAre(r).length, `${r} has no sentence`).toBeGreaterThan(20);
+  });
+});
+
+/**
+ * ❗**A selected option and a refused one were the same attribute.** Both visibility buttons take
+ * `disabled` for two unrelated reasons — the current one because pressing it would send a request
+ * with nothing behind it, and *both* when the caller may not `grant`. `.toggle:disabled` drew them
+ * identically, so the lit, current option came out at 35% and read as unavailable. Reported as
+ * "there's 'anyone with the link' (disabled)" by somebody looking for the control already pressed.
+ */
+describe('the option you are on does not look refused', () => {
+  const src = stripped('Access.tsx');
+
+  test('both visibility buttons can be settled', () => {
+    expect([...src.matchAll(/toggle--settled/g)], 'only one arm of the control got the class').toHaveLength(2);
+  });
+
+  /**
+   * 🛑 The whole of the fix. `.toggle--on:disabled` is the one-line version and it is wrong: a
+   * `visitor` on a link song sees `--on` on a button they may genuinely not use, and that one has to
+   * keep looking declined. The class is for *"already so"* and nothing else.
+   */
+  test('it is applied only when the decline is “already so”, never when it is a refusal', () => {
+    const uses = [...src.matchAll(/([^\n]*)\?\s*'toggle--settled'/g)].map((m) => m[1]!);
+    expect(uses, 'the scan found no `toggle--settled` conditions, so it looked at nothing').toHaveLength(2);
+    for (const cond of uses) expect(cond, 'a settled option that may not be changed still looks settled').toMatch(/why === null/);
+  });
+
+  test('the control: dropping the permission clause is what this catches', () => {
+    const wrong = "state.visibility === 'link' ? 'toggle--settled' : ''";
+    const uses = [...wrong.matchAll(/([^\n]*)\?\s*'toggle--settled'/g)].map((m) => m[1]!);
+    expect(uses).toHaveLength(1);
+    expect(uses[0]).not.toMatch(/why === null/);
+  });
+
+  test('the stylesheet does not shortcut it through `.toggle--on`', () => {
+    const css = readFileSync(resolve(import.meta.dirname, 'loop.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css, 'the settled rule is missing').toMatch(/\.toggle--settled:disabled\s*\{/);
+    expect(css, '`.toggle--on:disabled` un-declines a button a visitor may not press').not.toMatch(
+      /\.toggle--on:disabled\s*\{/,
+    );
+  });
+});
+
+/**
+ * 🛑 **The share links described a permission the song did not have.**
+ *
+ * *"Anyone with this link can open this song and change the music. There is no password on it."* was
+ * a string constant, correct for a `link` song and the exact opposite of the truth for a `private`
+ * one — where the link is inert for everybody not named, which is what the button two rows below it
+ * had just been pressed to do. `ShareLinks` took only a `projectId`, so it had never been told what
+ * it was describing.
+ *
+ * Third instance of this shape in one sitting, after the shelf heading and the invitation note: **a
+ * literal sentence beside a control that changes what the sentence is about.** The generalisation is
+ * already written down; what this adds is that the varying thing need not be adjacent — here it is
+ * two rows down and in a different component.
+ */
+describe('a share link says what it will actually do', () => {
+  test('on a link song it promises no password, because that is true', () => {
+    expect(shareNote('together', 'link')).toMatch(/no password/i);
+  });
+
+  /**
+   * 🛑 The defect, in one assertion. A private song's link is not open to anyone with it.
+   */
+  test('on a private song it says the opposite, because that is what private means', () => {
+    const said = shareNote('together', 'private');
+    expect(said, 'a private song is still described as open to anyone holding the link').not.toMatch(/no password/i);
+    expect(said).toMatch(/only for the people named/i);
+    expect(shareNote('copy', 'private')).toMatch(/only the people named/i);
+  });
+
+  test('before the server has answered it asserts neither', () => {
+    for (const what of ['together', 'copy'] as const) {
+      const said = shareNote(what, null);
+      expect(said, 'an unanswered panel claims the song is open').not.toMatch(/no password/i);
+      expect(said, 'an unanswered panel claims the song is private').not.toMatch(/only (the people|for the people) named/i);
+    }
+  });
+
+  test('every wording differs from every other, or one of them is not doing its job', () => {
+    const said = (['link', 'private', null] as const).flatMap((v) => [shareNote('together', v), shareNote('copy', v)]);
+    expect(new Set(said).size, 'two of the six share a sentence').toBe(6);
+  });
+
+  /**
+   * The control. Every assertion above is satisfied by wording written to satisfy it, so what has to
+   * be shown is that the constant this replaced fails — otherwise the suite restates the diff.
+   */
+  test('the control: the sentence as it shipped is wrong for a private song', () => {
+    const shipped = 'Anyone with this link can open this song and change the music. There is no password on it.';
+    expect(shipped).toBe(shareNote('together', 'link'));
+    expect(shipped, 'the old constant was already visibility-aware').not.toBe(shareNote('together', 'private'));
+  });
+
+  test('the panel hands it the visibility rather than letting it guess', () => {
+    expect(stripped('Access.tsx'), 'ShareLinks is still rendered without a visibility').toMatch(
+      /<ShareLinks projectId=\{projectId\} visibility=/,
+    );
   });
 });

@@ -14,6 +14,8 @@
  * has never heard of, and an outright hostile object all have to produce **no line** rather than a
  * plausible one.
  */
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import type { CommandEnvelope, Rejection } from '@cimbaloop/sequencer-model/authority';
 import { decide } from '@cimbaloop/sequencer-model/authority';
@@ -76,6 +78,7 @@ function rig(): Rig {
     onRejection: none as (fn: (r: Rejection) => void) => () => void,
     onPeers: none as CollaborationTransport['onPeers'],
     onEviction: none as CollaborationTransport['onEviction'],
+    onRole: none as CollaborationTransport['onRole'],
     sample() {
       return Promise.reject(new Error('no clock in this rig'));
     },
@@ -243,5 +246,67 @@ describe('what the ticker is told', () => {
     const feed = r.state().feed;
     expect(feed, 'a fader sweep filled the strip').toHaveLength(1);
     expect(feed[0]!.times).toBe(12);
+  });
+});
+
+/**
+ * ❗**The role in the strip, asked for because the only place it appeared had to be opened first.**
+ * The share panel answers *what am I on this song*, and a panel you have to open is the wrong home
+ * for a fact that decides whether the next thing you try will work.
+ *
+ * These pin what a non-DOM test can: that the chip is drawn from the live socket value rather than
+ * from the panel's fetch, that its sentence is `whatYouAre`'s rather than a second account of what a
+ * `custodian` is, and that it is drawn for **every** role rather than only the surprising ones.
+ */
+describe('the strip says what you are', () => {
+  const ROOM = readFileSync(fileURLToPath(new URL('./Room.tsx', import.meta.url)), 'utf8')
+    .replace(/\{\s*\/\*[\s\S]*?\*\/\s*\}/g, '')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/^\s*\/\/.*$/gm, '');
+
+  test('it draws the role off the collab state', () => {
+    expect(ROOM, 'nothing in the strip renders the role').toMatch(/className="room__role"/);
+    expect(ROOM, 'the chip is not fed from the live session state').toMatch(/\{collab\.role\}/);
+  });
+
+  /**
+   * ❗**Not from `useAccess`.** That hook is enabled only while the share panel is open, on purpose,
+   * and a header hung off it would be either a poll or a stale permission. If this ever fails, the
+   * question to ask is not "how do I re-enable the hook" — it is whether the value is still live.
+   */
+  test('it does not reach for the panel’s own fetch', () => {
+    expect(ROOM, 'the strip is asking `GET /access` for a value the socket already carries').not.toMatch(
+      /useAccess|serverAccess/,
+    );
+  });
+
+  test('its sentence is the panel’s, not a second one', () => {
+    expect(ROOM, 'the header explains the roles in its own words').toMatch(/whatYouAre\(collab\.role\)/);
+  });
+
+  /**
+   * 🛑 **The lesson about a half-marked nav.** If the chip appeared only when you were *not* the
+   * owner, then its absence would have to mean "owner" — and an absence teaches nobody anything.
+   * The only case that draws nothing is `null`, which is not a role: it is no server, or a relay too
+   * old to say, and then nothing has decided.
+   */
+  test('every role is drawn, and only an unknown one is not', () => {
+    const at = ROOM.indexOf('className="room__role"');
+    expect(at, 'no role chip in the strip').toBeGreaterThan(-1);
+    const guard = ROOM.slice(Math.max(0, at - 400), at);
+    expect(guard, 'the chip is gated on something other than the role being known').toMatch(
+      /collab\.role !== null &&/,
+    );
+    for (const role of ['owner', 'custodian', 'editor', 'viewer', 'visitor']) {
+      expect(guard, `the chip is drawn only for particular roles — ${role} is named in its guard`).not.toContain(
+        `'${role}'`,
+      );
+    }
+  });
+
+  test('the control: a chip gated on not being the owner fails this', () => {
+    const wrong = "{collab.role !== null && collab.role !== 'owner' && (\n<span className=\"room__role\">";
+    const at = wrong.indexOf('className="room__role"');
+    expect(wrong.slice(0, at)).toContain("'owner'");
   });
 });

@@ -48,6 +48,23 @@ import {
 } from '@cimbaloop/sequencer-model/song';
 
 export interface SectionsProps {
+  /**
+   * Whether editing is refused right now — reconnecting, read-only, or evicted.
+   *
+   * 🛑 **It is `inert` on the root and not a `disabled` on each control, because the list of
+   * controls is exactly the thing that rots.** `loop.css` had `.shell--held .sections`, naming a
+   * class the markup does not have, and so the arrangement was never held at all: `+ section`,
+   * `duplicate`, `repeat this pass`, the name field and the bar count all stayed live under a rule
+   * that looked like it covered them. Enumerating them here would have the same failure mode one
+   * layer in — a new control is live until somebody remembers it.
+   *
+   * ❗**And `pointer-events: none` is not a lock.** It stops the pointer and leaves the tab order
+   * untouched, so every one of those controls was still reachable with Tab and still fired on
+   * Enter. `inert` is the primitive that means what the stylesheet was trying to say: out of hit
+   * testing, out of the tab order, out of the accessibility tree, for the whole subtree. The CSS
+   * still runs — it is what makes the refusal *visible* — but it is no longer what enforces it.
+   */
+  held?: boolean | undefined;
   song: Song;
   /** The section the grid is editing. Not necessarily the one sounding — see `playing`. */
   current: SectionId;
@@ -165,7 +182,7 @@ export function Sections(props: SectionsProps): JSX.Element {
   };
 
   return (
-    <div className="arr">
+    <div className="arr" inert={props.held === true}>
       <div className="arr__line">
         <span className="arr__label" title="Every section that exists. Click one to edit it; the grid below shows the section that is lit.">
           sections

@@ -25,6 +25,11 @@
 import { io, type Socket } from 'socket.io-client';
 import type { CommandEnvelope, EventEnvelope, Rejection, Snapshot } from '@cimbaloop/sequencer-model/authority';
 import type { TimeSample } from './sync.ts';
+import { type AccessRole, isAccessRole } from './httpStore.ts';
+
+/** The server's word, or `null` if it is not one this client knows. See `isAccessRole`. */
+const shapeRole = (said: unknown): AccessRole | null =>
+  typeof said === 'string' && isAccessRole(said) ? said : null;
 
 /**
  * What a join hands back: the batches this replica has missed, or a whole document to restart from —
@@ -34,8 +39,13 @@ import type { TimeSample } from './sync.ts';
  * it can build a single envelope and an event would race the `connect` handler that does the
  * joining. It is optional in the type only so a session pointed at a server from before R4's
  * identity work degrades to "I do not know who I am" rather than to a crash; see `session.ts`.
+ *
+ * ❗`role` rides it for the same reason and is optional for the same reason. It is what the server
+ * says this connection is on this project — never computed here, because the matrix has one copy and
+ * it is on the server. A relay that does not send it leaves the role unknown, which is a state the
+ * chip draws as nothing rather than as a guess.
  */
-export type InitialSync = { actorId?: string } & (
+export type InitialSync = { actorId?: string; role?: AccessRole } & (
   | { kind: 'tail'; sequence: number; events: readonly EventEnvelope[] }
   | { kind: 'snapshot'; snapshot: Snapshot }
 );
@@ -122,6 +132,17 @@ export interface CollaborationTransport {
    * go on offering edits, which the server refuses one at a time with no explanation of the pattern.
    */
   onEviction(fn: (why: { projectId: string; error: string }) => void): Unsubscribe;
+  /**
+   * ❗**What this caller is on the open project has changed** — somebody granted or took back a
+   * role while the socket was open, without it costing this actor the room.
+   *
+   * ❗**The quiet twin of `onEviction`.** Losing access entirely is loud and was handled; being
+   * *demoted* is not. An `editor` made a `viewer` keeps reading, keeps the room, and discovers it
+   * one refused command at a time — which is the same silent middle, one notch in. The join ack
+   * carries the role at the start and this carries every move afterwards, so nothing on screen has
+   * to poll to stay true.
+   */
+  onRole(fn: (said: { projectId: string; role: AccessRole }) => void): Unsubscribe;
   /**
    * One clock round trip — `sync.ts`.
    *
@@ -284,14 +305,18 @@ export function socketTransport(opts: TransportOptions): CollaborationTransport 
     async join(projectId, afterSequence) {
       const reply = await emit('join', { projectId, afterSequence });
       const who = typeof reply['actorId'] === 'string' ? { actorId: reply['actorId'] } : {};
+      // ❗Shaped, not cast — the same rule `onPeers` follows, and it matters more here: an unshaped
+      // role goes on screen as the word for what somebody is allowed to do.
+      const said = shapeRole(reply['role']);
+      const mine = said === null ? who : { ...who, role: said };
       return reply['kind'] === 'tail'
         ? {
-            ...who,
+            ...mine,
             kind: 'tail',
             sequence: reply['sequence'] as number,
             events: reply['events'] as EventEnvelope[],
           }
-        : { ...who, kind: 'snapshot', snapshot: reply['snapshot'] as Snapshot };
+        : { ...mine, kind: 'snapshot', snapshot: reply['snapshot'] as Snapshot };
     },
     async submit(env) {
       await emit('command', env);
@@ -313,6 +338,16 @@ export function socketTransport(opts: TransportOptions): CollaborationTransport 
           actors: Array.isArray(p?.actors) ? p.actors.flatMap(shapePresent) : [],
         }),
       );
+    },
+    onRole(fn) {
+      return on<{ projectId?: unknown; role?: unknown }>('role', (said) => {
+        const role = shapeRole(said?.role);
+        // ❗A role that will not read is dropped, never defaulted. `httpStore` can fall back to
+        // `stranger` because it is answering a question that was just asked; this arrives unbidden,
+        // and inventing a role from a malformed push would *change* what the screen says somebody
+        // is on the strength of a message the client could not parse.
+        if (role !== null) fn({ projectId: typeof said?.projectId === 'string' ? said.projectId : '', role });
+      });
     },
     onEviction(fn) {
       // ❗Shaped, not trusted, and the fallback is a sentence rather than the empty string: this is

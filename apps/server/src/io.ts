@@ -338,7 +338,22 @@ export function attachIo(http: HttpServer, opts: IoOptions): Attached {
       // room — `join` asks `whoIs` first — and if one ever were, the safe reading of "I do not know
       // who this is" on a project whose access just tightened is to remove it.
       const actorId = (socket.data as Partial<Who>).actorId ?? null;
-      if (actorId !== null && may(roleOf(actorId, access), 'read', access)) continue;
+      if (actorId !== null && may(roleOf(actorId, access), 'read', access)) {
+        /**
+         * ❗**Losing the room is not the only thing an access change does to somebody.** Eviction
+         * is the loud case and it was the only one handled: an `editor` demoted to `viewer` keeps
+         * `read`, stays subscribed, and every command it sends is refused one at a time — the same
+         * "silent middle" the eviction event exists to close, one notch further in. Anyone still
+         * here is told what they are now.
+         *
+         * ❗**Unconditional, because the previous role is not recorded anywhere.** Tracking it per
+         * socket to send only on a change would be a cache of the matrix living beside the matrix.
+         * `reappraise` runs only when access has actually been written, so this is one small emit
+         * per reader per grant change, and the client applies it idempotently.
+         */
+        socket.emit('role', { projectId, role: roleOf(actorId, access) });
+        continue;
+      }
       socket.emit('evicted', { projectId, error: 'this song is no longer shared with you' });
       part(socket);
       removed++;
@@ -413,6 +428,23 @@ export function attachIo(http: HttpServer, opts: IoOptions): Attached {
       // open for tidiness. It rides the join rather than a `connection` emit because an emit races
       // the client's own `connect` handler, and the join is the first thing that handler does.
       const actorId = whoIs(socket);
+      /**
+       * ❗**What this caller is on this project, on the same ack as who they are** — and for the
+       * same reason. A client cannot derive it: the matrix lives here, `access.ts` is its only
+       * copy, and a client that computed a role would be a second copy of the table deciding what
+       * a person is told they are.
+       *
+       * ❗**Why not the HTTP door, which already answers this.** `GET /access` does, and
+       * `useAccess` asks it — but only while the share panel is open, deliberately: a permission
+       * refreshed in the background is a poll for a panel nobody is looking at, and a *stale*
+       * permission is worse than none because every control is drawn from it. Showing the role
+       * anywhere permanent therefore needs a channel that is already live. This is that channel,
+       * and joining recurs on every reconnection (`transport.ts`), so it revalidates for free.
+       *
+       * ❗**And it moves without a join.** See `reappraise`: an access change that does not
+       * evict still changes what somebody is, so the role is pushed there too.
+       */
+      const role = roleOf(actorId, db.access(body.projectId) ?? OPEN_ACCESS);
       const tail = after === 0 ? [] : opened.room.eventsAfter(after);
       const head = opened.room.snapshot().sequence;
       /**
@@ -435,9 +467,9 @@ export function attachIo(http: HttpServer, opts: IoOptions): Attached {
         after <= head &&
         (tail.length === 0 ? after === head : tail[0]!.sequence === after + 1);
       if (contiguous && tail !== null && tail.length <= tailLimit) {
-        reply({ ok: true, actorId, kind: 'tail', sequence: head, events: tail });
+        reply({ ok: true, actorId, role, kind: 'tail', sequence: head, events: tail });
       } else {
-        reply({ ok: true, actorId, kind: 'snapshot', snapshot: opened.room.snapshot() });
+        reply({ ok: true, actorId, role, kind: 'snapshot', snapshot: opened.room.snapshot() });
       }
       announce(body.projectId);
     }));
