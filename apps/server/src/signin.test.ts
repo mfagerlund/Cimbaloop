@@ -22,7 +22,8 @@ import { join } from 'node:path';
 import { io as connect } from 'socket.io-client';
 import { afterEach, describe, expect, test } from 'vitest';
 import { newSecret } from '../../prototype/src/loop/identity.ts';
-import { deriveActor } from './actor.ts';
+import { newResumeSecret } from '../../prototype/src/loop/resume.ts';
+import { deriveActor, deriveResumed, isResumeSecret } from './actor.ts';
 import { type Cimbaloop, createCimbaloop } from './app.ts';
 import { type Song, serialiseSong, starterSong } from './core.ts';
 import { type JwkSet, deriveNamedActor } from './google.ts';
@@ -252,6 +253,35 @@ describe('two credential formats, one slot', () => {
     const { secret } = await signIn(url);
     expect(deriveActor(secret)).toBeNull();
     expect(isSessionSecret(newSecret())).toBe(false);
+  });
+
+  test('🛑 B3: three shapes now, and the third is disjoint from both', async () => {
+    // The same guard one tier wider. A resume code that `deriveActor` would accept, or an anonymous
+    // secret that `deriveResumed` would, means one credential is silently two people — which is the
+    // failure above with a classroom's ownership hanging off it.
+    const { url } = await start();
+    const { secret: session } = await signIn(url);
+    const resume = newResumeSecret();
+    expect(deriveActor(resume)).toBeNull();
+    expect(deriveResumed(newSecret())).toBeNull();
+    expect(deriveResumed(session)).toBeNull();
+    expect(isSessionSecret(resume)).toBe(false);
+    expect(isResumeSecret(session)).toBe(false);
+    expect(isResumeSecret(newSecret())).toBe(false);
+  });
+
+  test('B3: a resume code identifies its holder on both doors, with no row anywhere', async () => {
+    // ❗**The property the whole tier rests on: the relay has never seen this code.** No mint, no
+    // table, no expiry — `actor.ts` for why. A slip works against a process started after it was
+    // written, which is what makes "type it in on Monday, on whatever machine" true.
+    const { url } = await start();
+    const resume = newResumeSecret();
+    const said = (await (await get(url, '/api/me', resume)).json()) as { actorId: string };
+    expect(said.actorId).toBe(deriveResumed(resume));
+    expect(await handshake(url, resume)).toBe('connected');
+    // And it is the same person the next time, which is the whole point of it being carried.
+    const again = (await (await get(url, '/api/me', resume)).json()) as { actorId: string };
+    expect(again.actorId).toBe(said.actorId);
   });
 
   test('a session secret identifies its holder on both doors', async () => {

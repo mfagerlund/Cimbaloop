@@ -19,10 +19,19 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { ACTOR_ID, deriveActor, isActorId, isNamedActor } from './actor.ts';
+import {
+  ACTOR_ID,
+  RESUMED_ACTOR,
+  deriveActor,
+  deriveResumed,
+  isActorId,
+  isDurableActor,
+  isNamedActor,
+} from './actor.ts';
 // The client's minter, driving the server's derivation — the same pairing `access.test.ts` uses, and
 // the point of it is that the secret is produced the way a real browser produces one.
 import { newSecret } from '../../prototype/src/loop/identity.ts';
+import { newResumeSecret } from '../../prototype/src/loop/resume.ts';
 import { type Db, openDb } from './db.ts';
 import { roleOf } from './access.ts';
 
@@ -110,6 +119,42 @@ describe('the two tiers of actor id', () => {
     expect(isActorId('q0123456789abcdef')).toBe(false);
   });
 
+  test('B3: a resumed actor is durable, and an anonymous one still is not', () => {
+    // ❗**The widening, and the line it must not cross.** `isDurableActor` is what the claim site
+    // asks since B3 — `access.ts` states S0.5's rule as "a credential that can come back", and
+    // `isNamedActor` was that rule's only available spelling while Google was the only thing that
+    // could return. A resume code comes back because a person kept the paper. The tier this defect
+    // was about is refused by exactly the same call.
+    for (let i = 0; i < 50; i++) {
+      const resumed = deriveResumed(newResumeSecret());
+      expect(resumed).toMatch(RESUMED_ACTOR);
+      expect(isDurableActor(resumed)).toBe(true);
+      // ❗Durable is not named: `DELETE /api/me` still asks the narrower question, because a resumed
+      // actor has no account and reporting a deletion that never happened is the same shape of
+      // confident wrong answer this whole file records.
+      expect(isNamedActor(resumed)).toBe(false);
+      expect(isDurableActor(deriveActor(newSecret()))).toBe(false);
+    }
+  });
+
+  test('B3: still an allow-list, so a malformed id is not promoted by the widening', () => {
+    // 🛑 The tempting spelling is `isNamedActor(id) || !ACTOR_ID.test(id)`. Every one of these would
+    // then be durable, and ownership claimable by anything that fell through a check upstream.
+    for (const junk of ['', 'r', 'rZZZZ', 'a0123456789abcdef', 'r0123456789abcde', 'r0123456789abcdef0', null, 7]) {
+      expect(isDurableActor(junk)).toBe(false);
+    }
+  });
+
+  test('B3: the derivation is domain-separated, so one code is not two identities', () => {
+    // The twenty hex digits inside a resume secret cannot be offered as an anonymous secret — that
+    // shape is a bare thirty-two — but the separation makes that a fact about the *derivation*
+    // rather than about two regexes somebody may widen later.
+    const secret = newResumeSecret();
+    expect(deriveResumed(secret)!.slice(1)).not.toBe(deriveActor(secret)?.slice(1));
+    expect(deriveActor(secret)).toBeNull();
+    expect(deriveResumed(newSecret())).toBeNull();
+  });
+
   test('the matrix does not care which tier an owner came from', () => {
     // Which is why `access.test.ts` may seed ownership with an anonymous id and still be testing the
     // real thing: the tier is a question for the *claim*, not for the rules.
@@ -152,6 +197,25 @@ describe('freeing the projects an anonymous actor claimed', () => {
 
     const fresh = reopen();
     expect(fresh.access(id)).toMatchObject({ ownerId: NAMED, visibility: 'private' });
+  });
+
+  test('🛑 B3: a RESUMED owner survives the sweep, or every pupil is disowned at the next restart', () => {
+    // 🛑 **The control this whole tier needed before a line of it was written.** `db.ts` keys the
+    // sweep on the id's *shape* — `ANONYMOUS_OWNER`, duplicated there deliberately so the schema
+    // imports no identity logic — and it runs on every `openDb`. A third tier whose prefix that
+    // regex happened to match would silently free a classroom's worth of work on the next relay
+    // restart: no error, no log, the songs still there, and nobody owning any of them. Exactly the
+    // defect this file records, rebuilt by a migration written to repair it.
+    const { db, reopen } = freshDb();
+    const pupil = deriveResumed(newResumeSecret())!;
+    const id = seedProject(db, pupil, 'private');
+
+    const fresh = reopen();
+    expect(fresh.access(id)).toMatchObject({ ownerId: pupil, visibility: 'private' });
+    expect(roleOf(pupil, fresh.access(id)!)).toBe('owner');
+    // And the anonymous one beside it still goes, so this is not the sweep having stopped working.
+    const gone = seedProject(fresh, deriveActor(newSecret())!, 'private');
+    expect(reopen().access(gone)).toMatchObject({ ownerId: null, visibility: 'link' });
   });
 
   test('idempotent — reopening a freed database changes nothing further', () => {

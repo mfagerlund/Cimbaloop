@@ -13,8 +13,9 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { io } from 'socket.io-client';
 import { newSecret } from '../../prototype/src/loop/identity.ts';
+import { newResumeSecret } from '../../prototype/src/loop/resume.ts';
 import { ACTIONS, type Action, OPEN_ACCESS, type ProjectAccess, ROLES, type Role, allows, may, roleOf } from './access.ts';
-import { deriveActor } from './actor.ts';
+import { deriveActor, deriveResumed, isResumeSecret } from './actor.ts';
 import { type Cimbaloop, createCimbaloop } from './app.ts';
 import { type Song, serialiseSong, starterSong } from './core.ts';
 import { ACTOR_HEADER } from './http.ts';
@@ -157,7 +158,11 @@ function caller(url: string, secret = newSecret()): Caller {
   const headers = { 'content-type': 'application/json', [ACTOR_HEADER]: secret };
   return {
     secret,
-    actorId: deriveActor(secret)!,
+    // ❗**Derived by shape, mirroring the relay's own dispatch** (`session.ts`'s `actorFrom`). A
+    // helper that only ever called `deriveActor` would hand back `null!` for B3's resume codes —
+    // silently, since the assertion does not throw — and every assertion about *that* caller's id
+    // would then be comparing `undefined` with `undefined` and passing.
+    actorId: (isResumeSecret(secret) ? deriveResumed(secret) : deriveActor(secret))!,
     put: (path, body) =>
       fetch(`${url}${path}`, {
         method: 'PUT',
@@ -168,6 +173,17 @@ function caller(url: string, secret = newSecret()): Caller {
     del: (path) => fetch(`${url}${path}`, { method: 'DELETE', headers }),
   };
 }
+
+/**
+ * B3's caller: somebody holding a **resume code** — the first credential a test can mint that owns
+ * what it creates.
+ *
+ * ❗**This is what closes the end-to-end gap `own` below records.** Until B3 the only durable tier
+ * was Google's, so nothing in this file could earn ownership through the door and the claim line
+ * itself went untested end to end. A resume code needs no account, no network and no row, so the
+ * ordinary route is now exercisable — by a test and by a classroom, for the same reason.
+ */
+const pupil = (url: string): Caller => caller(url, newResumeSecret());
 
 /** Anonymous in the HTTP sense — past the perimeter, presenting no identity. `httpStore` does this. */
 const nobody = (url: string) => ({
@@ -199,8 +215,12 @@ const nobody = (url: string) => ({
  * the song is created exactly as a real client creates it and the owner is then recorded directly.
  *
  * ❗What this deliberately does **not** cover is the one line deciding *whether* to claim.
- * `ownership.test.ts` covers that predicate directly, and S3 owes the end-to-end version the moment
- * a named credential can exist — noted there rather than left to be noticed.
+ * `ownership.test.ts` covers that predicate directly.
+ *
+ * ✅ **The end-to-end version was owed to S3 and was paid by B3 instead** — see `pupil` above and
+ * *"a RESUMED writer owns what it creates"* below. A resume code is a durable credential that a test
+ * can mint, so the claim line is now earned through the ordinary door rather than seeded. The
+ * paragraph above stays true of *named* actors, which still need Google.
  */
 async function own(server: Cimbaloop, who: Caller, name: string): Promise<Song> {
   const song = { ...starterSong(), name, createdAt: AT, updatedAt: AT };
@@ -232,6 +252,61 @@ describe('ownership', () => {
     // `custodian`, not `owner` — and custodian is precisely what keeps it deletable.
     expect(access).toMatchObject({ role: 'custodian', visibility: 'link', owned: false });
     expect((await alice.del(`/api/projects/${song.projectId}`)).status).toBe(200);
+  });
+
+  test('🛑 B3: a RESUMED writer DOES own what it creates, and that is the widening', async () => {
+    // ❗**The test above and this one are the same line of code answering differently**, which is the
+    // whole of B3 on the server. `access.ts` states S0.5's rule as ownership belonging to *a
+    // credential that can come back*; `isNamedActor` was that rule's only spelling while Google was
+    // the only thing that could return, which made "durable" and "signed in" the same word — and a
+    // classroom has no sign-in by design (S9), so every song in a school was a commons.
+    const { url } = await start();
+    const alice = pupil(url);
+    const song = { ...starterSong(), name: 'mine', createdAt: AT, updatedAt: AT };
+    expect((await alice.put(`/api/projects/${song.projectId}`, serialiseSong(song, AT))).status).toBe(200);
+
+    const access = (await (await alice.get(`/api/projects/${song.projectId}/access`)).json()) as {
+      role: string;
+      owned: boolean;
+    };
+    expect(access).toMatchObject({ role: 'owner', owned: true });
+  });
+
+  test('B3: and the code is what owns it, so Monday on another machine is the same person', async () => {
+    // ❗**The feature, stated as the thing a pupil actually does.** A second `caller` with the same
+    // secret and nothing else in common is a different browser on a different box — no storage, no
+    // session, no row on the relay. It is the *code* that comes back, which is why the slip is the
+    // credential and the browser is not.
+    const { url } = await start();
+    const monday = pupil(url);
+    const song = { ...starterSong(), name: 'friday', createdAt: AT, updatedAt: AT };
+    await monday.put(`/api/projects/${song.projectId}`, serialiseSong(song, AT));
+
+    const elsewhere = caller(url, monday.secret);
+    const access = (await (await elsewhere.get(`/api/projects/${song.projectId}/access`)).json()) as {
+      role: string;
+    };
+    expect(access.role).toBe('owner');
+    // A *different* code is emphatically not the same person — the control, and the thing that would
+    // be catastrophic to get wrong in a room of thirty.
+    const somebodyElse = pupil(url);
+    const theirs = (await (await somebodyElse.get(`/api/projects/${song.projectId}/access`)).json()) as {
+      role: string;
+    };
+    expect(theirs.role).toBe('visitor');
+  });
+
+  test('B3: a resumed owner may make it private, which an anonymous one may not', async () => {
+    // The paired control for the test below. Ownership is not a label: it is the one thing that
+    // unlocks `grant`, and a pupil who owns their song can shut it. That it is *reversible by them*
+    // is what the anonymous case could not promise — see `SONG-MANAGEMENT.md` §10.7.3.
+    const { url } = await start();
+    const alice = pupil(url);
+    const song = { ...starterSong(), name: 'mine', createdAt: AT, updatedAt: AT };
+    await alice.put(`/api/projects/${song.projectId}`, serialiseSong(song, AT));
+    expect((await alice.put(`/api/projects/${song.projectId}/access`, { visibility: 'private' })).status).toBe(200);
+    expect((await caller(url).get(`/api/projects/${song.projectId}`)).status).toBe(404);
+    expect((await alice.put(`/api/projects/${song.projectId}/access`, { visibility: 'link' })).status).toBe(200);
   });
 
   test('🛑 an anonymous creator cannot lock a song shut on its way out', async () => {

@@ -38,6 +38,7 @@
 import { log, who } from './debug.ts';
 import { ACTOR_HEADER } from './httpStore.ts';
 import { actorSecret } from './identity.ts';
+import { RESUME_PATTERN, heldResume } from './resume.ts';
 
 /**
  * Which of the two tiers a credential belongs to, by shape — the one fact that settles "am I
@@ -50,7 +51,11 @@ import { actorSecret } from './identity.ts';
  * worth printing every time it is asked for.
  */
 const tier = (secret: string): string =>
-  SESSION_PATTERN.test(secret) ? 'SIGNED IN (cs1…)' : 'anonymous (this tab only)';
+  SESSION_PATTERN.test(secret)
+    ? 'SIGNED IN (cs1…)'
+    : RESUME_PATTERN.test(secret)
+      ? 'RESUMED (cr1…) — owns what it makes'
+      : 'anonymous (this tab only)';
 
 /** What a session secret looks like. Must agree with the server's `SESSION_SECRET`. */
 export const SESSION_PATTERN = /^cs1\.[0-9a-f]{32}$/;
@@ -94,9 +99,16 @@ function remember(origin: string, secret: string | null, storage?: Storage): voi
  * with no failure to report. Deriving "who am I" twice is the shape this repo has already been
  * caught by in `tieCells` and in the shelf-versus-room checkpoint, and this is that shape with
  * ownership underneath it. `signin.test.ts` scans for a bare `actorSecret(` outside this file.
+ *
+ * ❗**Three tiers since B3, and the order is the strength of the claim.** A sign-in beats a resume
+ * code beats the tab's own invented secret, because each is a stronger statement about being the
+ * same person tomorrow. `resume` is a *second* storage parameter rather than the same one: a session
+ * lives in `localStorage` and a resume code in `sessionStorage`, deliberately and for opposite
+ * reasons (`resume.ts`), so one injected double cannot stand for both without the test quietly
+ * proving something else.
  */
-export function credential(origin: string, storage?: Storage): string {
-  return heldSession(origin, storage) ?? actorSecret(origin);
+export function credential(origin: string, storage?: Storage, resume?: Storage): string {
+  return heldSession(origin, storage) ?? heldResume(origin, resume) ?? actorSecret(origin);
 }
 
 /**

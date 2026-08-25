@@ -33,7 +33,7 @@ import {
   may,
   roleOf,
 } from './access.ts';
-import { isActorId, isNamedActor, sameSecret } from './actor.ts';
+import { isActorId, isDurableActor, isNamedActor, sameSecret } from './actor.ts';
 import { MINT_LIMITED, mintLimit, sourceOf } from './mint.ts';
 import {
   INVITE_CODE,
@@ -476,6 +476,12 @@ export function httpApi(opts: HttpOptions) {
     // ❗`isNamedActor`, not `asker !== null` — the same distinction that was a live defect at the
     // ownership claim (line ~1121). An anonymous caller has no account, and telling them a deletion
     // succeeded would be a confident answer about a thing that never existed.
+    //
+    // 🛑 **And it stays `isNamedActor` after B3, where the claim site became `isDurableActor`.** The
+    // two are different questions and the difference is this route: *durable* is whether a
+    // credential can come back, *named* is whether there is an account behind it. A resumed actor is
+    // durable and has no account, so widening this would answer "your account is deleted" to
+    // somebody who never had one — the exact shape of the mistake the paragraph above records.
     if (!isNamedActor(asker)) {
       send(res, 401, { error: 'sign in to delete an account' });
       return true;
@@ -923,7 +929,10 @@ export function httpApi(opts: HttpOptions) {
       send(res, 404, { error: NO_SUCH_INVITE });
       return true;
     }
-    send(res, 200, { projectId: taken.projectId, role: taken.role, durable: isNamedActor(asker) });
+    // ❗`durable`, and since B3 it is asked with `isDurableActor` — the field's *name* was always the
+    // question, and answering it with `isNamedActor` would now tell a pupil holding a resume code
+    // that their new grant dies with the tab, which is the one thing it does not do.
+    send(res, 200, { projectId: taken.projectId, role: taken.role, durable: isDurableActor(asker) });
     /**
      * ❗**After the answer, and for the same reason `PUT /access` calls it there.** A redemption
      * changes who may read a project, and `reappraise` is what makes that true for sockets already
@@ -1228,7 +1237,7 @@ export function httpApi(opts: HttpOptions) {
       // write is that a later writer taking ownership would let anybody holding a link lock out
       // everybody else holding the same link. See `access.ts`.
       //
-      // 🛑 **`isNamedActor`, not `!== null`, and this was a live defect rather than a precaution.**
+      // 🛑 **A tier predicate, not `!== null`, and this was a live defect rather than a precaution.**
       // An anonymous secret derives a perfectly good asker, so every song created by an ordinary
       // browser was claimed by a `sessionStorage` identity that dies with the tab. Because
       // `ownerId !== null`, `roleOf` then stopped returning `custodian` and returned `visitor` —
@@ -1244,7 +1253,14 @@ export function httpApi(opts: HttpOptions) {
       // racing on one id both saw `null` at the top of the handler; `claim`'s statement is
       // conditional so the database stays correct either way, and the loser's `false` is dropped
       // deliberately: the 200 asserts only that the document was written, which is true for both.
-      if (nowAccess === null && isNamedActor(asker) && 'ok' in out && out.ok) db.claim(projectId, asker);
+      //
+      // ❗**`isDurableActor` since B3, and the widening is the rule finally written as itself.** The
+      // paragraph above says ownership belongs to *a credential that can come back*; `isNamedActor`
+      // was that rule's only available spelling while Google was the only thing that could return.
+      // A resume code comes back because a person kept it (`actor.ts`), so a classroom gets
+      // ownership without accounts — and the anonymous tier this defect was about is refused by
+      // exactly the same line it always was.
+      if (nowAccess === null && isDurableActor(asker) && 'ok' in out && out.ok) db.claim(projectId, asker);
       if ('live' in out) {
         // ❗Not a lock and not a conflict to retry — a statement that this project is being edited
         // through the other door. See `store.ts`: a whole-document write and a live room are

@@ -56,7 +56,7 @@
  * not one.
  */
 import { createHash, randomBytes } from 'node:crypto';
-import { deriveActor } from './actor.ts';
+import { deriveActor, deriveResumed, isResumeSecret } from './actor.ts';
 
 /**
  * ❗**Domain-separated, and it must not share `actor.ts`'s label.** Same argument as
@@ -130,5 +130,9 @@ export interface SessionLookup {
  */
 export function actorFrom(db: SessionLookup, offered: unknown, nowMs: number): string | null {
   if (isSessionSecret(offered)) return db.sessionActor(sessionKey(offered), nowMs);
+  // ❗**B3's resume code, and it is a dispatch arm rather than a lookup** — `actor.ts` for why it
+  // needs no row. The only thing this line asks the database is nothing at all, which is what makes
+  // a slip work against a relay that has never seen it.
+  if (isResumeSecret(offered)) return deriveResumed(offered);
   return deriveActor(offered);
 }

@@ -74,13 +74,64 @@ export const isNamedActor = (v: unknown): v is string =>
   typeof v === 'string' && NAMED_ACTOR.test(v);
 
 /**
- * ❗**Either tier, because this is the shape check on the wire and a named actor has to be able to
- * send a command.** Widened here rather than in S3 so the id's shape is defined in one place for
- * both tiers; it is inert until something mints a `u`, since the socket compares every envelope
- * against the id *derived in the handshake* and the handshake only derives `a`.
+ * A **resumed** actor — B3's third tier, `docs/CLAIM.md`.
+ *
+ * ❗**The whole idea in one sentence: durability moves out of the browser and into the person.** The
+ * anonymous secret dies with the tab on purpose (`identity.ts`, and `privacy.html` says so in words
+ * on a public page). A resume code is the same kind of secret written on a slip of paper the pupil
+ * keeps, typed in again on whatever machine they sit at next. Nothing in the browser outlives the
+ * tab, so that published sentence stays true; what comes back is the human.
+ *
+ * ❗**No table, and that is the same argument `deriveActor` makes above rather than a new one.** A
+ * resume code needs no mint endpoint, no row, and no expiry: the id is a pure function of the code,
+ * so a slip works on any machine, on any process, after any restart, against a relay that has never
+ * heard of it. The costs of the alternative are unchanged — a boot-time failure mode, a row per
+ * pupil, and a second door to get authorisation wrong.
+ *
+ * 🛑 **It is only ever created by a deliberate human act, and that is what stops it being S0.5
+ * again.** S0.5's live defect was that ordinary browsers claimed ownership with a credential that
+ * vanished *by itself* when the tab closed. A resume code vanishes only if somebody loses a piece of
+ * paper, which is the same failure mode as every password on every school computer. So nothing may
+ * auto-mint one of these: the pupil either types in a slip, or asks for a code and is shown it to
+ * write down.
+ */
+export const RESUMED_ACTOR = /^r[0-9a-f]{16}$/;
+
+export const isResumedActor = (v: unknown): v is string =>
+  typeof v === 'string' && RESUMED_ACTOR.test(v);
+
+/**
+ * **Whether this credential can come back — the predicate ownership actually turns on.**
+ *
+ * ❗**`access.ts` states S0.5's rule as "ownership belongs to a credential that can come back", and
+ * `isNamedActor` was that rule's only available spelling at the time**, because a Google account was
+ * the only thing that could return. Asking the narrower question at the claim site made "durable"
+ * and "signed in" the same word, and a classroom deployment has no sign-in by design (S9) — so
+ * every song in a school is unowned, which is `SONG-MANAGEMENT.md` §10.7.3's finding that there is
+ * no durable principal to hand an irreversible control to.
+ *
+ * This is the rule written as itself. `u` can come back because the account can; `r` can come back
+ * because the person kept the paper; `a` cannot come back at all and never claims anything.
+ *
+ * ❗**Still an allow-list of two, never `!ACTOR_ID.test(id)`.** The same reason `NAMED_ACTOR` is one:
+ * "durable means not anonymous" silently promotes every future id shape, including a malformed one
+ * that fell through a check upstream. A fourth tier has to opt in here, deliberately, in one place.
+ *
+ * ❗**Not every use of `isNamedActor` becomes this, and the exception is the interesting one.**
+ * `DELETE /api/me` deletes an *account*, and a resumed actor has none — asking the wider question
+ * there would report a deletion that never happened. Durable is not the same claim as named, and the
+ * two call sites want different ones.
+ */
+export const isDurableActor = (v: unknown): v is string => isNamedActor(v) || isResumedActor(v);
+
+/**
+ * ❗**Every tier, because this is the shape check on the wire and any actor has to be able to send a
+ * command.** Widened here rather than at each tier's own site so the id's shape is defined in one
+ * place; the socket compares every envelope against the id *derived in the handshake*, so a shape
+ * being accepted here grants nothing on its own.
  */
 export const isActorId = (v: unknown): v is string =>
-  typeof v === 'string' && (ACTOR_ID.test(v) || NAMED_ACTOR.test(v));
+  typeof v === 'string' && (ACTOR_ID.test(v) || NAMED_ACTOR.test(v) || RESUMED_ACTOR.test(v));
 
 /**
  * The actor a secret speaks for, or `null` if that is not a secret.
@@ -96,6 +147,55 @@ export const isActorId = (v: unknown): v is string =>
 export function deriveActor(secret: unknown): string | null {
   if (typeof secret !== 'string' || !SECRET.test(secret)) return null;
   return `a${createHash('sha256').update(`${DOMAIN}:${secret}`).digest('hex').slice(0, 16)}`;
+}
+
+/**
+ * The wire form of a resume code, and its prefix is doing the same job `cs1.` does in `session.ts`:
+ * three credential formats share one slot, so their shapes must be disjoint by construction rather
+ * than by reading. The version is in the prefix so a future format is a fourth shape, not a
+ * migration.
+ */
+export const RESUME_PREFIX = 'cr1.';
+
+/**
+ * ❗**Eighty bits, not a hundred and twenty-eight, and the number was chosen from both ends.**
+ *
+ * *The floor* is an offline attack, and it is real rather than theoretical: actor ids are printed in
+ * the history panel, so any classmate can read a target id off the screen, and `deriveResumed` is a
+ * single unsalted SHA-256 that anybody can run at billions of guesses a second. Four dictionary
+ * words (~44 bits) would fall in minutes. Eighty bits does not fall.
+ *
+ * *The ceiling* is a child typing it. The whole feature is somebody entering this from paper on a
+ * lab machine, and `identity.ts` renders these eighty bits as sixteen Crockford base32 characters in
+ * four groups — the shape of a product key, which children type routinely. A hundred and twenty-eight
+ * bits is twenty-six characters, and a code nobody finishes typing protects nothing.
+ *
+ * ❗**Hex on the wire, base32 on paper.** The relay's three credential shapes stay uniformly
+ * `[0-9a-f]`, and the human-facing codec lives on the client where the humans are. A presentation
+ * format in a shape check is how a server ends up owning a spelling decision it cannot see.
+ *
+ * ❗**Key-stretching was considered and rejected**, which is why the entropy has to carry the whole
+ * argument. `scryptSync` in the handshake would block the single-threaded relay for ~100 ms per
+ * connection — twenty-five pupils arriving at once is two and a half seconds of stalled event loop,
+ * upstream of `io.ts`'s uninterruptible `decide → persist → broadcast`. See `deriveActor` above on
+ * why this function is synchronous and stays that way.
+ */
+const RESUME_SECRET = /^cr1\.[0-9a-f]{20}$/;
+
+export const isResumeSecret = (v: unknown): v is string =>
+  typeof v === 'string' && RESUME_SECRET.test(v);
+
+/**
+ * The actor a resume code speaks for, or `null` if that is not a resume code.
+ *
+ * ❗**Its own domain string, so the same twenty hex digits offered as an anonymous secret would
+ * derive a different actor.** The two shapes cannot collide today — one is twenty hex behind a
+ * prefix and the other is a bare thirty-two — but domain separation is what keeps that a fact about
+ * the *derivation* rather than a fact about two regexes that somebody may widen.
+ */
+export function deriveResumed(secret: unknown): string | null {
+  if (!isResumeSecret(secret)) return null;
+  return `r${createHash('sha256').update(`cimbaloop/resume/1:${secret}`).digest('hex').slice(0, 16)}`;
 }
 
 /**
