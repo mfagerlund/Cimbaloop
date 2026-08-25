@@ -1776,3 +1776,65 @@ because the thing it is made of is the thing you heard.
 above transfers to it: capturing sound means the engine's output, and the honest version of that is
 a realtime capture through a `MediaStreamDestination` rather than an offline render. That is a
 separate decision and it has not been taken.
+
+## D26 — Cimbaloop is AGPL-3.0-or-later, and the offer is a route rather than an email address
+
+2026-08-25. `LICENSE`, `.gitattributes`, `apps/prototype/source.html`, `source.test.ts`,
+`scripts/deploy.sh`. **Supersedes D6 in part**, and closes `SCHOOL.md` B1.
+Full argument: `docs/LICENCE.md`.
+
+**Measured, from the installed packages rather than from memory:** `@strudel/core` 1.2.6, `/mini`
+1.2.6, `/tonal` 1.2.6, `/webaudio` 1.3.0 and `superdough` 1.3.0 are **AGPL-3.0-or-later**. Everything
+else in the tree — React, Socket.IO, acorn, fraction.js — is MIT. Five packages is the whole
+exposure, which is smaller than four documents' worth of prose implied.
+
+**Decided: the combined work is AGPL-3.0-or-later, and it always was.** `vite build` bundles those
+five into the client, and serving that bundle to a browser hands the recipient a copy — conveying,
+not "mere interaction over a network". So the licence was settled the day `runtime.ts` imported the
+engine, and the only open question was whether to comply, stop serving, or replace the engine. D6
+parked licensing on the ground that nothing was being distributed; a public address since 2026-08-12
+and a classroom goal ended that ground, and D6 no longer covers what it was written to cover.
+
+🛑 **The correction that made this cheap, and it had been wrong in this repo for months.** The
+guardrail reads *do not show the studio to the Strudel community during the PoC*, and `DEPLOY.md`
+§9.2 states its reason precisely: **outside contributions** would create copyright holders whose
+unanimous consent relicensing would need. **Complying with the AGPL requires accepting none.** The
+obligation runs to the people who received a copy, not to the public — nothing in it asks for a
+public repository, an issue tracker, a pull-request queue or an announcement. Those had been treated
+as one act, and they are two. So the repo stays private and unadvertised, and the source is offered
+at `/source` to exactly the people §13 names.
+
+**What follows, and is not optional:**
+
+- **The archive is `git archive "$at"`, from the commit, inside `build()`.** A tar of the working
+  tree would be right almost always and wrong exactly when somebody left an edit in it — the one
+  case a recipient has no way to detect. Taking the same `$at` the build takes is also what makes the
+  rollback path produce the previous commit's source with nobody remembering to. It lives *inside*
+  `build()` because `emptyOutDir` wipes `dist/`.
+- **The prefix names the commit and the About panel prints the same sha**, so the recipient's check
+  needs no trust in the page making the offer.
+- **`verify()` checks the page and the archive separately**, because they fail separately: the page
+  is a build input, the archive is a deploy artefact. Either one alone reads as fine from the other's
+  check. **No Caddyfile change was needed** — `try_files {path} {path}.html` already serves both.
+- **`corpus/` is excluded by `.gitattributes`, not by a flag in the script.** A rule spelled in the
+  tree travels with the commit; one spelled in the script is a rule the next script does not have.
+  It is not Corresponding Source under any reading — verified 2026-08-25 that nothing the app builds
+  or runs reads it — and `ROADMAP.md` §7 item 4's "must not ship" was a sentence in a plan until that
+  line existed. `source.test.ts` holds the **control** that nothing else is `export-ignore`d, because
+  a later exclusion would remove files from the offer while the deploy still went green.
+- **The `LICENSE` is verbatim and is checked against a copy we did not write** — byte-identical to
+  `node_modules/@strudel/core/LICENSE`. The document says on its own second page that changing it is
+  not allowed, so the copyright notice sits in `README.md` rather than prepended to it.
+- **Crediting an upstream licence is not declaring your own.** `About.tsx` had named *Strudel's*
+  AGPL since it was written and never named Cimbaloop's; only the second is owed to a recipient.
+- **Per-file SPDX headers are not owed** and were rejected as churn: §5(a) asks that *modified* files
+  carry notices, and the files being modified there are the Program's, which is Strudel, which we do
+  not modify. `LICENCE.md` §4.1.
+
+**What this does not settle. `Dirt-Samples` reports `license: null`, and B2 is therefore not
+independent of this decision.** Today the app *links* to `raw.githubusercontent.com` and distributes
+no audio at all. Hosting the mirror a classroom needs makes us the redistributor of unlicensed sound,
+from our own domain, to a school — a stronger act than the AGPL question, because with the AGPL we at
+least know what the terms are. Choosing a pack we may serve is owed before the mirror is built, and
+it is a product decision as much as a legal one: a different pack changes which sounds `presets.ts`
+can name.

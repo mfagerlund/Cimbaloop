@@ -24,6 +24,7 @@ countersigned lives there — this table is only what is true *now*.
 | **MIDI export** | **BUILT** 2026-08-25 | `midi.ts`, the `midi` button in the song panel. **The one exit that lets work leave this app** — `.cimbaloop.json` and the bundle are readable by nothing else, so a finished piece existed only as a URL into our relay. ❗**Rendered from the haps, not from the model**: the model has no scale table (`partChain` emits `.scale("C4:minor")` and `@strudel/tonal` resolves it at play time), so walking the song would mean a second declaration of what a degree means. Querying the same `songDoc` the transport plays means the file *cannot* disagree with what you heard. Drums on channel 10; effects do not survive and the button says so |
 | **S9** classroom switch | **BUILT** 2026-08-25 | `CIMBALOOP_ANONYMOUS_ONLY=1` **declares** that a deployment has no accounts, and collapses the client id so it enforces rather than announces. The gap it closes is the *third* state: sign-in off **and undeclared**, which had been drawn with the settled words a designed deployment gets. Not yet set on any box |
 | **D24** account deletion | **BUILT** 2026-08-19 | `DELETE /api/me`, the panel's question, and the guard tying `privacy.html` to it. The page had promised this since 2026-08-12 with **nothing behind it** |
+| **B1** the licence | **SETTLED** 2026-08-25, D26 | `LICENSE` verbatim, `/source` and `source.tar.gz`, `.gitattributes`, `source.test.ts` (16, both controls run red first), and the drill. **Not owed and not done:** per-file SPDX headers, a public repo — `LICENCE.md` §4.1. ❗The drill had been **blind for four days** (its own ratchet, no `version.json` in the fake repo); fixed, plus case 4 which drills the ratchet. 21/21 |
 
 ✅ **Deployed 2026-08-19, `de42cd9`, `v3.8`** — five builds that had been sitting on `main` since the
 deploy below: the type scale, the track-end pull, the roster, and the criterion for deleting songs
@@ -50,9 +51,12 @@ Read before touching the thing they describe: `docs/R3-FINDINGS.md`, `docs/R4-FI
 🎯 **The current goal is a classroom.** *Publish this site to an organisation that trains kids —
 possibly a regular high school — to experiment with creating music* (recorded 2026-08-24).
 **`docs/SCHOOL.md` is the brief**: what blocks it, what the five questions were answered with, and
-the order to take it in. ❗Its first blocker is the **licence** — Strudel is AGPL, D6 parked
-licensing for a closed-source PoC, and handing a hosted copy to an organisation is the one
-irreversible act. Decide that before building anything else for this goal.
+the order to take it in. ✅ **B1, the licence, is settled 2026-08-25 — `docs/LICENCE.md`, D26.**
+Cimbaloop is **AGPL-3.0-or-later** and always was; the repo stays private and the source is offered
+at `/source`. The guardrail was never in the way, because its reason is *outside contributions* and
+complying requires accepting none. ❗**B2 inherited the hard part**: `Dirt-Samples` reports
+`license: null`, so hosting the mirror a classroom needs makes us the redistributor of unlicensed
+audio. Choose a pack we may serve before building it.
 
 ### The shape that resulted
 
@@ -119,6 +123,7 @@ node tools/ingest/sound-census.mjs                        # → corpus/sound-cen
 | `docs/ROADMAP.md` | **The build order, R0–R5, signoff per phase. Start here.** §4 is the measured brief on what a "mixer" can be; §6 the end-to-end contract every command owes. Both stayed at their numbers when the history split out — ~20 source files cite them by section | |
 | `docs/ROADMAP-HISTORY.md` | Signoff records R0–R3: what each established, what it cost, who countersigned | |
 | `docs/SCHOOL.md` | 🛑 **The goal of putting this in front of children, and what stands in the way.** Recorded 2026-08-24. Seven blockers with status, the five questions answered from the code, a tick-list build order, and §4's argument that **the pilot IS the human gate**. ❗Read it before any work aimed at a classroom — B1, the licence, gates everything else | |
+| `docs/LICENCE.md` | 🛑 **The licence, settled (D26).** What is AGPL and what is not, measured from the installed packages; why the relay is clear and the bundle is not; the four options and why A was taken; what was built, and §4.1 what was deliberately *not*. ❗§1.5 is the finding that changed `SCHOOL.md`'s order: **B2's sample mirror is not independent of this** | `guards-and-tests` |
 | `docs/BACKLOG.md` | **Small things found by using it** — too small for a phase, too shallow for a lesson. Entries leave when fixed or decided against | |
 | `docs/GATES.md` | **The human gates, written as scripts.** Eight signoff boxes wait on people rather than code; §1 is R4's last box, runnable by one person with two Google accounts. §2 and §3 are not boxes but owed **first renders** — D24's deletion, and S1's owner half with S2.5's eviction | |
 | `docs/DECISIONS.md` | Settled (D1–D25), Verified (Strudel facts), Measured, Open. **Append-only** | |
@@ -184,7 +189,9 @@ never transpiler output · **D12 we do not execute untrusted JavaScript; LoopGra
 execution format and `Opaque` is a rejection** · **D20 the edit core does not link Strudel, and that
 is a licence boundary rather than a preference** · **D21 the vocabulary belongs to the HOST, and the
 boundary is a directory with a scan on it rather than a `package.json`** · **D25 an export renders the
-HAP LIST, never a second walk over the model** — the model has no scale table, so walking it would
+HAP LIST, never a second walk over the model** · **D26 Cimbaloop is AGPL-3.0-or-later, and the offer
+of source is a route (`/source`) built by the deploy from the commit it deployed — not an email
+address, not a public repo** — the model has no scale table, so walking it would
 mean a second declaration of what a degree means.
 
 ## What this is
@@ -267,7 +274,7 @@ above names which file governs which directory.
 | `docs/lessons/editor-ui.md` (80) | `apps/prototype/src/loop/*.tsx`, `loop.css`, the hooks, `src/soak/` | the scheduler shares the main thread and losing that race stops the music · `el.value = x` does not drive a React input · reordering a keyed list blurs the control that did it, **downwards only** · a custom property is a name in a namespace shared by every scope · an effect cleanup is not a teardown · **a class name is a claim about what a thing is**, and `.chip--song` made the page's subject a numeric readout · a `flex: 1` spacer makes the gap between two groups a property of the monitor · an `overflow: auto` box still widens a `fit-content` ancestor · **drawing a row to the widest row’s width** drew cells that do not exist · **a keyboard click has no coordinates**, so every panel opened in the corner · **a border is drawn on the padding edge**, so an indent by padding leaves the rule at x=0 · a distance every surface must share is a **named token**, never an expression copied per rule · a lid that becomes a page brings its own wordmark, and then there are two · **a mark is only information once its absence is** — half a nav marked read as *nowhere* · **a modifier is a habit of a hand, not a feature of a control**, and ctrl-click *is* right-click on a Mac · a confirmation that fires when nothing is at stake stops being information · **removing a thing from the screen removed the only place a gesture had to land**, and past a short row the track has *looped*, so a click there means tile — never pad · **a column is a promise of peerhood**, and the report that earned a boundary was given a container · **a dialog mitigates an accident, not being a control prevents it** · a shared release handler must cancel what it did not start, and a release arrives more than once · **a tooltip is not an affordance**, so a rename that shipped, worked and was tested could not be found · **a stacking number chosen against one neighbour is not an order**, and the popover had been under the chrome all along · **a 404 is about a pair — this address and this credential** — so signing in left the refusal on screen · **a child’s effects run before its parent’s**, so a store swapped in a parent effect is one commit late for the whole tree · **a claim held in state can be earned and never un-earned** · the rung a surface sits on is decided by its **modifier**, not the class it shares · **a rule that must hold across many surfaces is a named thing, never a property of where a control is drawn** — permission was a descendant selector, and ten writing controls never heard it · `pointer-events: none` locks the mouse and leaves the tab order · **the set of controls that change the document is not the set that look like fields**, so `import` could replace the whole song during a refusal · **faking held mode by adding the class proves only that the stylesheet works** |
 | `docs/lessons/song-model.md` (32) | `packages/sequencer-model/src/` | a command is untrusted input, and checking its targets is not checking its **result** · a pure function that mints an id is not deterministic · widening a field's type breaks every key derived from it, silently · AGPL §13 and why the edit core links no engine |
 | `docs/lessons/server-collab.md` (46) | `apps/server/`, `session.ts` and its neighbours | two tabs is not two browsers · a cross-origin fetch with a custom header is refused before it is sent, and Node's `fetch` cannot see it · a client-asserted identity looks exactly like a real one · the permission matrix's **default row** is the one nobody designs · a bound that is only stated is not a bound · **a migration is only executed by a database that predates it, so the test suite proves nothing about it** · **the wire carries the events, not the command**, so a live reader can say that something changed and not what · **a supported mode and a lost configuration look identical**, so restarting the relay turns sign-in off silently and every layer below reports it correctly · **an absence cannot say who chose it**, so the configuration nobody chose was the one that read as deliberate |
-| `docs/lessons/guards-and-tests.md` (42) | any source scan, benchmark, or periodicity fixture | a source scan goes green when the files move out from under it · a benchmark measures its own garbage unless each measurement gets a process · **run the negative control** — it is what caught five of these · `rg -r` is `--replace` and rewrites the evidence · never let a regex conversion be its own evidence · **a type signature copied into a test fake is a second declaration, and it rots** · a lazy span between two anchors is bounded by the *closing* one, so a stripper anchored on `{` ate a quarter of the file · **check for a formatter’s config before running the formatter** · **a guard keyed on a control’s shape cannot see the control that is shaped differently** · **on screen is not accepting input** — the harness pressed a key into a `disabled` select and reported the control as broken · **a clamp on an impossible value is a bug detector switched off** · a *relative* timing assertion cannot see a wrong tempo |
+| `docs/lessons/guards-and-tests.md` (43) | any source scan, benchmark, or periodicity fixture | a source scan goes green when the files move out from under it · a benchmark measures its own garbage unless each measurement gets a process · **run the negative control** — it is what caught five of these · `rg -r` is `--replace` and rewrites the evidence · never let a regex conversion be its own evidence · **a type signature copied into a test fake is a second declaration, and it rots** · a lazy span between two anchors is bounded by the *closing* one, so a stripper anchored on `{` ate a quarter of the file · **check for a formatter’s config before running the formatter** · **a guard keyed on a control’s shape cannot see the control that is shaped differently** · **on screen is not accepting input** — the harness pressed a key into a `disabled` select and reported the control as broken · **a clamp on an impossible value is a bug detector switched off** · a *relative* timing assertion cannot see a wrong tempo · **a harness that fails for the wrong reason is not a red test, it is a blind one** — the deploy drill spent four days dying at a ratchet before it reached anything it drilled |
 
 ### The few that must fire without opening a file
 
@@ -281,10 +288,14 @@ above names which file governs which directory.
   runs `checkSong` on what it produced, compares against the base so a pre-existing problem is not a
   lock-out, and shapes before it checks. Two review rounds found fourteen defects here; property
   tests found none of them, because each is a *valid* command producing an *invalid* document.
-- **🛑 STRUDEL IS AGPL-3.0-OR-LATER, and a server linking it is a different question from a browser
-  loading it.** `packages/sequencer-model` links no audio engine — D20, enforced by
-  `boundary.test.ts`, not by a `package.json` (npm hoists, so a dependency list nothing consults
-  constrains nothing). Copying from the engine is the same exposure plus an irreversible act.
+- **🛑 STRUDEL IS AGPL-3.0-OR-LATER, and so is Cimbaloop (D26).** The browser bundle contains the
+  engine, serving it conveys a copy, and the app therefore owes every visitor the Corresponding
+  Source — offered at `/source`, built by `deploy.sh` with `git archive` **from the commit it
+  deployed**. A server *linking* it is still a different question, and `packages/sequencer-model`
+  links no audio engine — D20, enforced by `boundary.test.ts`, not by a `package.json` (npm hoists,
+  so a dependency list nothing consults constrains nothing). Copying from the engine is the same
+  exposure plus an irreversible act. ❗**Complying is not publishing**: the repo stays private, and
+  `corpus/` is `export-ignore`d out of the offer with a control that nothing else ever joins it.
 - **🛑 Anything that runs per animation frame or per input event is a scheduler problem, not a
   performance nicety.** The cyclist shares the main thread with React; a late query is a **dropped**
   tick and the music goes silent (`skip query: too late` in the console). P1 is what is at stake.
@@ -337,8 +348,10 @@ distinction is the house style.** Where the plan pre-registers a threshold it me
 because the corpus count was set at 25 before counting and came in at 8–12. Do not quietly adjust
 a target to match a result.
 
-Scope guardrails: closed-source PoC, licensing deliberately out of scope (D6) — but record
-`source`/`author`/`origin-url` per pattern from the first commit. **Do not show the studio to
-the Strudel community during the PoC** — outside contributions are the one irreversible act,
-since relicensing would then need unanimous consent. Out of scope entirely: multiplayer, mobile,
-user-generated levels, MIDI/audio export, accounts, 3D.
+Scope guardrails: ~~closed-source PoC, licensing deliberately out of scope (D6)~~ **AGPL-3.0-or-later
+since D26, 2026-08-25** — the repo stays private and unadvertised, and the source is offered at
+`/source`. Record `source`/`author`/`origin-url` per pattern from the first commit. **Do not show the
+studio to the Strudel community during the PoC** — outside contributions are the one irreversible
+act, since relicensing would then need unanimous consent, and **that is still true**: the licence
+obliges an offer of source, never the acceptance of a patch. Out of scope entirely: multiplayer,
+mobile, user-generated levels, ~~MIDI~~/audio export, accounts, 3D.

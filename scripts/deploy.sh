@@ -53,7 +53,7 @@ probe_neighbours() {
 
 verify() {
   # §5, in the order that isolates which layer broke.
-  local tls health api privacy route
+  local tls health api privacy route source_page source_tar
   tls=$(code "$ORIGIN/")
   [ "$tls" = 200 ] || { echo "TLS/static: $tls"; return 1; }
 
@@ -79,6 +79,17 @@ verify() {
   privacy=$(code "$ORIGIN/privacy")
   [ "$privacy" = 200 ] || { echo "/privacy: $privacy"; return 1; }
 
+  # 🛑 **The source offer, and both halves of it.** This app is AGPL-3.0-or-later because the bundle
+  # contains Strudel, so the archive is not a nice-to-have link — it is the obligation the licence
+  # attaches to serving the page at all (`docs/LICENCE.md`). The page and the file are checked
+  # separately because they fail separately: the page is a build input and goes missing when
+  # `vite.config.ts` changes, the archive is written by `build()` and goes missing when `dist/` is
+  # rebuilt by something that is not this script. Either one alone reads as fine.
+  source_page=$(code "$ORIGIN/source")
+  [ "$source_page" = 200 ] || { echo "/source: $source_page — the licence offer is not being served"; return 1; }
+  source_tar=$(code "$ORIGIN/source.tar.gz")
+  [ "$source_tar" = 200 ] || { echo "/source.tar.gz: $source_tar — the offer points at nothing"; return 1; }
+
   # A real route through the fallback. `/s/<id>` must be the app, not a 404: it is the whole of
   # what the Caddy `@app` matcher exists for, and it is the check that fails when a build lands
   # against a front that has not learned the routes.
@@ -95,7 +106,7 @@ verify() {
 if [ "${1:-}" = verify ]; then
   say "Verify $ORIGIN"
   verify || die "checks failed against $ORIGIN"
-  echo "→ all five checks pass"
+  echo "→ every check passes"
   say "Neighbours"
   probe_neighbours
   exit 0
@@ -187,6 +198,38 @@ build() {
     VITE_CIMBALOOP_TOKEN="$TOKEN" \
     npm run build
   [ -f apps/prototype/dist/index.html ] || die "build produced no dist/index.html"
+
+  # 🛑 **The AGPL's offer of Corresponding Source, and it is part of the deploy rather than beside
+  # it.** Cimbaloop is AGPL-3.0-or-later because the client bundle contains Strudel (see
+  # `docs/LICENCE.md`), so every person served this site is owed the source of *what they were
+  # served*. `/source` is the page that says so; this is the file it hands over.
+  #
+  # ❗**`git archive "$at"`, not a copy of the working tree.** It reads the commit, so the archive
+  # cannot be a different version of the software from the one being built one line above — the two
+  # take the same `$at`, which is why the rollback path produces the previous commit's source
+  # without anybody remembering to. A `tar` of the checkout would be right almost always and wrong
+  # exactly when somebody left an edit in the tree, which is the case a recipient cannot detect.
+  #
+  # ❗**The prefix names the commit**, and the About panel prints the same short sha for the running
+  # build. That pairing is the recipient's own check that the source is the source they were served,
+  # and it costs one flag.
+  #
+  # ❗**`corpus/` is excluded by `.gitattributes` (`export-ignore`), not by a flag here.** A rule
+  # spelled in the script is a rule the next script does not have; spelled in the tree it travels
+  # with the commit, and `source.test.ts` reads it from there.
+  #
+  # ❗Written after `vite build`, because `emptyOutDir` wipes `dist/` — the ordering is the whole
+  # reason this lives inside `build()` rather than after it.
+  local short
+  short=$(sudo -u "$USER_NAME" git -C "$APP" rev-parse --short "$at")
+  sudo -u "$USER_NAME" git -C "$APP" archive \
+    --format=tar.gz \
+    --prefix="cimbaloop-$short/" \
+    -o apps/prototype/dist/source.tar.gz \
+    "$at" \
+    || die "could not build the source archive — /source would 404 and that is a licence obligation, not a broken link"
+  [ -s apps/prototype/dist/source.tar.gz ] || die "the source archive is empty"
+  echo "→ source offer: dist/source.tar.gz (cimbaloop-$short, $(du -h apps/prototype/dist/source.tar.gz | cut -f1))"
 }
 
 build "$NEXT"
@@ -199,7 +242,7 @@ systemctl is-active --quiet "$SERVICE" || die "$SERVICE did not come up — jour
 
 say "Verify"
 if verify; then
-  echo "→ all five checks pass"
+  echo "→ every check passes"
 else
   say "ROLLING BACK to $PREV"
   git_ reset --hard "$PREV"

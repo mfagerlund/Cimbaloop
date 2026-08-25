@@ -446,3 +446,27 @@ were silent — read the whole file before working in the area it covers.
   because importing the constant makes the test agree with the code by construction — which is the
   one thing it must not do. Seven controls were run in the end; **three of them found something, and
   two of those three were guards that had just gone green.**
+
+- **🛑 A HARNESS THAT FAILS FOR THE WRONG REASON IS NOT A RED TEST, IT IS A BLIND ONE.**
+  `scripts/deploy-drill.sh` reported **10 of 16 failing**, and every one of the ten printed the same
+  sentence: *"the deploy counter did not move (0 → 0)"*. `deploy.sh` had grown a ratchet — it refuses
+  to ship unless `version.json`'s `deploy` number moved between the two commits — and the drill's
+  fake repository has no `version.json`, so both reads fell back to `0` and **every run died at the
+  ratchet before reaching a single thing the drill exists to exercise**. The backup ran, and then
+  nothing: no build, no restart, no rollback, no neighbour comparison. Four days, and the drill is
+  the **only** thing that ever executes the rollback branch, because on the real box you cannot reach
+  it without breaking the site first.
+  ❗**It was found by running it, not by reading it** — and it was run only because a new step was
+  being added to the path it drills. Had that step been added without running the drill, it would
+  have inherited a harness covering nothing and looked exactly as covered as everything else.
+  The two halves of the generalisation:
+  - **A red harness is not self-diagnosing.** Ten failures with one cause read as "the thing under
+    test is badly broken", which is the reading that makes you stop looking at the harness. The tell
+    is that the failures were *identical*, and identical failures across independent cases are a
+    property of the rig, not of the code.
+  - **A guard added to a script is a guard added to every harness that drives it**, and the harness
+    is where it lands first. The ratchet was correct and the drill's fake world was simply older than
+    it. So the fix is not only the `version.json` — it is **case 4, which drills the ratchet itself**:
+    a commit whose counter did not move must be refused, must say which check refused it, and must
+    stop *before* the restart. The check that blinded the drill now has a case in the drill, which is
+    the only arrangement under which this cannot recur silently.

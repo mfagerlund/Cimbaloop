@@ -101,10 +101,16 @@ verdict was that it works. The build order since is `docs/ROADMAP.md`:
 | **R4.5** | playing together, before accounts | ▸ built, awaiting countersigns |
 | **R5** | collaboration for real | not started |
 
-Closed-source proof of concept — licensing is deliberately out of scope until it proves worth
-keeping (D6), **with one exception that is not deferrable**: Strudel is AGPL-3.0-or-later, and a
-server that links it engages §13's network clause. D20 and D21 keep the edit core clear of it, and
-`boundary.test.ts` is what enforces that rather than a `package.json`.
+**Licensed AGPL-3.0-or-later**, settled 2026-08-25 — see [`docs/LICENCE.md`](docs/LICENCE.md) for
+what was measured and why. The short version: the client bundle contains five AGPL packages
+(`@strudel/core`, `/mini`, `/tonal`, `/webaudio`, `superdough`), serving it hands the recipient a
+copy, and that decided the licence the day `runtime.ts` imported the engine. D6 parked this while
+nothing was conveyed; a public address and a classroom ended that. The relay is a separate question
+and D20/D21 already answered it — `apps/server` links no audio engine, and `boundary.test.ts`
+enforces that rather than a `package.json`.
+
+The repository stays private and unadvertised, which the licence does not forbid: the obligation runs
+to the people who received a copy, and the app serves them the Corresponding Source directly.
 
 **What is left is mostly not code.** Accounts (Google sign-in over the same `actor_id` key) is the
 one substantial build; everything else open is a human gate — two people in two browsers for
@@ -138,3 +144,27 @@ The **vertical prototype** followed, and its playtest is what ended Phase 0. Wha
 actually produced was the finding that the interesting artifact was the *editor*, not the game
 around it — so the loop editor replaced the board, grew pitched rows, a piano roll, a song model and
 a mixer, and then two people editing one song at once.
+
+## Licence
+
+Copyright (C) 2026 Mattias Fagerlund.
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU
+Affero General Public License as published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without
+even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero
+General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License along with this program. If
+not, see <https://www.gnu.org/licenses/>.
+
+`LICENSE` holds the licence text verbatim — it is the FSF's document and says on its own second page
+that changing it is not allowed, so the copyright notice lives here and in the source headers rather
+than prepended to it. A running deployment offers the Corresponding Source at `/source`.
+
+**Third-party:** Strudel (`@strudel/*`) and `superdough` are AGPL-3.0-or-later, © their contributors.
+React, Socket.IO, acorn and fraction.js are MIT. The drum and instrument samples are Dirt-Samples,
+collected for Tidal Cycles, whose individual sounds carry their own terms from their own contributors
+— they are fetched from their own host and are not redistributed by this repository.

@@ -130,6 +130,12 @@ export default defineConfig({
         // from the deployed site. It carries no script and imports nothing, which is deliberate:
         // see the comment at the top of the file.
         privacy: resolve(here, 'privacy.html'),
+        // ❗**The AGPL's offer of Corresponding Source, and it is owed rather than offered.** Same
+        // rule as the policy above and for a sharper reason: left out of this list, the one page
+        // that tells a recipient where the source is exists in the repo, renders in dev, and is
+        // absent from the site the recipient actually loaded. It carries no script for the same
+        // reason `privacy.html` does not — see the comment at the top of that file.
+        source: resolve(here, 'source.html'),
       },
     },
   },

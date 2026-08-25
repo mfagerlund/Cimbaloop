@@ -380,6 +380,22 @@ broken now depends on the build. Confirm it is the policy, not a 200:
 curl -s https://cimbaloop.com/privacy | grep -c 'main.tsx'   # 0 — no bundle on this page
 ```
 
+🛑 **`/source` and `/source.tar.gz` are the same shape and are a licence obligation, not a link.**
+Cimbaloop is AGPL-3.0-or-later (D26, `docs/LICENCE.md`) because the bundle contains Strudel, so every
+person served this site is owed the source of what they were served. **No Caddyfile change was
+needed** — the outer `handle` block already serves `source.html` at `/source` via
+`try_files {path} {path}.html`, and the tarball as itself:
+
+```bash
+curl -sI https://cimbaloop.com/source        | head -1   # 200 — the FILE, like /privacy
+curl -sI https://cimbaloop.com/source.tar.gz | head -1   # 200 — written by deploy.sh's build()
+```
+
+Both are in `deploy.sh`'s `verify()`, and they are checked **separately** because they fail
+separately: the page is a build input and dies when `vite.config.ts` changes, the archive is a deploy
+artefact and dies when something else rebuilds `dist/`. Either one alone still reads as fine from the
+other's check.
+
 ```bash
 sudo systemctl reload caddy
 journalctl -u caddy -n 30
@@ -695,7 +711,7 @@ button over a policy that does not describe it.
 | **S2b** | The sharing axis — private / link-edit / link-view / public+fork | S1 |
 | **S8** | Licence on a song, attribution on a published one | S3 |
 | **S4** | Invitations — mint, redeem, revoke | S3 |
-| **M** | 🛑 **Host the sample pack** and set `VITE_CIMBALOOP_SAMPLES` on the box. §9.4 is the argument; the variable exists and the mirror does not. **Owed before a classroom pilot**, not after one — a filtered network makes the app silent one row at a time, and nothing on screen can say why | nothing — it is ours to do |
+| **M** | 🛑 **Host the sample pack** and set `VITE_CIMBALOOP_SAMPLES` on the box. §9.4 is the argument; the variable exists and the mirror does not. **Owed before a classroom pilot**, not after one — a filtered network makes the app silent one row at a time, and nothing on screen can say why. ❗**No longer "ours to do" alone, found 2026-08-25:** `Dirt-Samples` reports `license: null`, so linking to GitHub distributes nothing while mirroring makes *us* the redistributor of unlicensed audio, from our own domain, to a school. `LICENCE.md` §1.5 — a pack we may serve has to be chosen first | a decision: which pack |
 | ~~**S9**~~ | ~~`CIMBALOOP_ANONYMOUS_ONLY` — the classroom switch~~ | ✅ **built 2026-08-25**. Set it and this deployment has no accounts *on purpose*: the client id is collapsed to `null` at the top of `httpApi`, so `/api/signin` refuses 501 even with `CIMBALOOP_GOOGLE_CLIENT_ID` also set, and `/api/me` carries `anonymous: true`. ❗**The point is the third state**, `off and undeclared` — sign-in was already switchable off by *losing* the client id, which every layer reported correctly and which therefore made a broken relay look like a finished one. Boot now warns on that case with the remedy in it, and the header says *"sign-in not configured"* rather than *"no sign-in here"*. `classroom.test.ts`, negative control first |
 
 ❗**S3 moved to the front, and S0.5 is why.** Ownership now requires a credential that can come back,
@@ -752,6 +768,11 @@ reason is specific: outside *contributions* would create a set of copyright hold
 consent relicensing would then need. A website creates no contributors and the repo stays private, so
 the guardrail is not breached by deploying.
 
+❗**That sentence turned out to be the whole of B1's answer**, 2026-08-25. Because the guardrail is
+about *contributions* rather than about visibility, complying with the AGPL — which requires
+accepting none — does not breach it either. D26 and `docs/LICENCE.md` are where that argument lives;
+this paragraph is where it was already written down and nobody had read it that way.
+
 What a public address does create is attention. The proportionate answer is the same posture the app
 already takes toward songs — **reachable by address, not advertised**:
 
@@ -765,6 +786,12 @@ already takes toward songs — **reachable by address, not advertised**:
   `/privacy.html` both — `try_files {path} {path}.html` serves the same file at each, and naming only
   the clean URL would leave the other blocked. `privacy.test.ts` pins the pair **and** the control
   that nothing else is carved out, because a blanket disallow is what a tidy-up would restore
+- ❗**`/source` is deliberately *not* a second carve-out**, added 2026-08-25 with the licence (D26).
+  It is the AGPL's offer of Corresponding Source, and §13 names *users interacting with the program*
+  — which is who reaches it, from the About panel, having already been served the code. A crawler is
+  not a recipient and is owed nothing, so the disallow stands and `privacy.test.ts`'s control that
+  `Allow: /privacy` is the only exception stays green. **Complying with the licence and advertising
+  the studio are separate acts**, and this is the line between them
 - don't link it from anywhere, don't post it
 - `board.html` and `soak.html` are currently build inputs and would be published too. Neither is
   harmful — one is the abandoned game board, one is the R0 soak harness — but they are internal, and
@@ -888,7 +915,8 @@ the neighbour baseline, and the rollback.
 | `git fetch` + `reset --hard origin/main` | Records the previous commit first; that is what the rollback is |
 | `npm ci` + `npm run build` | ❗The relay reads its source at start, the client does not. A restart without a build leaves people on yesterday's editor against today's server |
 | `systemctl restart cimbaloop.service` | `migrate()` runs here — additively, idempotently |
-| §5's checks, plus `/privacy` and `/s/<id>` | `/privacy` is outside the SPA fallback, so it answers when the bundle is broken; `/s/<id>` is the fallback itself, which is what a Caddy that has not learned the routes gets wrong |
+| `git archive` the deployed commit into `dist/source.tar.gz` | 🛑 The AGPL's offer of Corresponding Source (D26). From the **commit**, not the tree, and inside `build()` because `emptyOutDir` wipes `dist/` — the prefix names the commit, which is what a recipient pairs against the sha the About panel prints |
+| §5's checks, plus `/privacy`, `/source`, `/source.tar.gz` and `/s/<id>` | `/privacy` is outside the SPA fallback, so it answers when the bundle is broken; the two `/source` checks are separate because the page and the archive fail separately; `/s/<id>` is the fallback itself, which is what a Caddy that has not learned the routes gets wrong |
 | Compare the other five sites against their baseline | 🛑 This box is not ours alone |
 
 **It never deploys the database.** The schema is `migrate()`'s to change; nothing in the script

@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Cimbaloop — source</title>
+    <meta
+      name="description"
+      content="Cimbaloop is free software under the AGPL. This is the source of the version you were served."
+    />
+    <!--
+      ❗**No JavaScript, no imported stylesheet, no build-time substitution** — the same rule as
+      `privacy.html`, for a sharper reason. This page is the AGPL's *offer of Corresponding Source*.
+      Putting it behind the bundle would mean the one page that says "here is the source" goes down
+      whenever the source has a bug in it, which is the exact moment somebody wants it.
+
+      ❗**The archive is produced by `scripts/deploy.sh`, from the commit it deployed** — `git
+      archive` reads the commit, not the working tree, so the file cannot be a different version of
+      the software from the one being served. On a dev server it is simply absent and the link 404s;
+      `deploy.sh`'s verify step is what makes a missing archive fail a deploy rather than sit there.
+
+      ❗**The tarball's top-level directory is `cimbaloop-<sha>`**, and the About modal prints the
+      same short sha for the running build. That pairing is deliberate: it is how a recipient checks
+      that the source they were given is the source they were served, with no trust in this page.
+
+      `source.test.ts` checks each claim below against the thing that has to make it true — the
+      `LICENSE` file, `deploy.sh`'s archive step, `vite.config.ts`'s input list, and the paths
+      `.gitattributes` excludes. A promise here that the deploy stops keeping is a red suite.
+    -->
+    <style>
+      :root {
+        color-scheme: light dark;
+        --ink: #16202a;
+        --dim: #55636f;
+        --bg: #f6f8fa;
+        --panel: #ffffff;
+        --rule: #dbe3ea;
+        --link: #17607f;
+        --flag-bg: #fff6e0;
+        --flag-rule: #e0c076;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --ink: #dfe7ee;
+          --dim: #93a3b1;
+          --bg: #10161c;
+          --panel: #182028;
+          --rule: #2a3742;
+          --link: #6fb2d8;
+          --flag-bg: #2a2313;
+          --flag-rule: #6b5824;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 2.5rem 1.25rem 5rem;
+        background: var(--bg);
+        color: var(--ink);
+        font: 16px/1.65 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      }
+      main {
+        max-width: 44rem;
+        margin: 0 auto;
+      }
+      h1 {
+        font-size: 1.9rem;
+        line-height: 1.2;
+        margin: 0 0 0.25rem;
+      }
+      h2 {
+        font-size: 1.15rem;
+        margin: 2.5rem 0 0.6rem;
+        padding-top: 1.25rem;
+        border-top: 1px solid var(--rule);
+      }
+      p,
+      li {
+        margin: 0.7rem 0;
+      }
+      .lede {
+        font-size: 1.05rem;
+        color: var(--dim);
+        margin-bottom: 2rem;
+      }
+      a {
+        color: var(--link);
+      }
+      a:hover,
+      a:focus-visible {
+        text-decoration-thickness: 2px;
+      }
+      code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.9em;
+        background: var(--panel);
+        border: 1px solid var(--rule);
+        border-radius: 3px;
+        padding: 0.05em 0.35em;
+      }
+      pre {
+        background: var(--panel);
+        border: 1px solid var(--rule);
+        border-radius: 6px;
+        padding: 0.9rem 1.1rem;
+        overflow-x: auto;
+        font-size: 0.9rem;
+        line-height: 1.5;
+      }
+      pre code {
+        background: none;
+        border: 0;
+        padding: 0;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin: 1rem 0;
+        font-size: 0.95rem;
+      }
+      th,
+      td {
+        text-align: left;
+        vertical-align: top;
+        padding: 0.55rem 0.7rem;
+        border-bottom: 1px solid var(--rule);
+      }
+      th {
+        color: var(--dim);
+        font-weight: 600;
+      }
+      .wrap {
+        overflow-x: auto;
+      }
+      .get {
+        display: inline-block;
+        margin: 0.5rem 0 0.25rem;
+        padding: 0.7rem 1.1rem;
+        border: 1px solid var(--flag-rule);
+        border-radius: 6px;
+        background: var(--flag-bg);
+        color: var(--ink);
+        font-weight: 600;
+        text-decoration: none;
+      }
+      .flag {
+        background: var(--flag-bg);
+        border: 1px solid var(--flag-rule);
+        border-radius: 6px;
+        padding: 0.9rem 1.1rem;
+        margin: 1.25rem 0;
+      }
+      .flag p:first-child {
+        margin-top: 0;
+      }
+      .flag p:last-child {
+        margin-bottom: 0;
+      }
+      footer {
+        margin-top: 3rem;
+        padding-top: 1.25rem;
+        border-top: 1px solid var(--rule);
+        color: var(--dim);
+        font-size: 0.9rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Source</h1>
+      <p class="lede">
+        Cimbaloop is free software, licensed <strong>AGPL-3.0-or-later</strong>. This page is the
+        offer that licence requires: the complete source of the version your browser was served.
+      </p>
+
+      <a class="get" href="/source.tar.gz" download>Download the source (tar.gz)</a>
+      <p class="lede">
+        Also at <code>/source.tar.gz</code>. No account, no request, no email — it is a file.
+      </p>
+
+      <h2>What this is</h2>
+      <p>
+        Cimbaloop is built on <a href="https://strudel.cc" rel="noreferrer noopener">Strudel</a>, a
+        live-coding music system for the browser, and Strudel is licensed under the GNU Affero
+        General Public License. Every page of this app hands your browser a copy of Strudel along
+        with our own code, so the whole of what you were served is covered by that licence — which
+        means you are entitled to the source, and to modify it, and to run your own copy.
+      </p>
+      <p>
+        You are not being done a favour. This is the licence working as intended, and it is why
+        Strudel exists for anybody to build on in the first place.
+      </p>
+
+      <h2>What you may do with it</h2>
+      <p>
+        Run it, read it, change it, and pass it on — under the same licence, with the source
+        available to whoever you pass it to, including anyone who only ever uses it over a network.
+        That last clause is the <em>Affero</em> part, and it applies to us here exactly as it would
+        to you.
+      </p>
+      <p>
+        The full terms are in <code>LICENSE</code> inside the archive, and at
+        <a href="https://www.gnu.org/licenses/agpl-3.0.html" rel="noreferrer noopener"
+          >gnu.org/licenses/agpl-3.0</a
+        >.
+      </p>
+
+      <h2>Checking that this is what you were served</h2>
+      <p>
+        The archive unpacks into a directory named <code>cimbaloop-&lt;commit&gt;</code>, and the
+        <strong>About</strong> panel inside the app prints the same commit for the build you are
+        running. If the two agree, the source below is the source above — you do not have to take
+        this page's word for it.
+      </p>
+      <p>It is produced by the deploy itself, from the commit being deployed:</p>
+      <div class="wrap">
+        <pre><code>tar xzf source.tar.gz
+cd cimbaloop-&lt;commit&gt;
+npm install
+npm run build        # the client, into apps/prototype/dist
+npm start -w @cimbaloop/server</code></pre>
+      </div>
+
+      <h2>What is in the archive, and what is not</h2>
+      <div class="wrap">
+        <table>
+          <tr>
+            <th>Included</th>
+            <th>Why</th>
+          </tr>
+          <tr>
+            <td>The whole application — the editor, the model, the IR, the relay, the tests</td>
+            <td>All of it, in the form we edit it in. That is what &ldquo;source&rdquo; means.</td>
+          </tr>
+          <tr>
+            <td>Build configuration and the deploy scripts</td>
+            <td>The licence asks for what is needed to generate and install the thing, not just to read it.</td>
+          </tr>
+          <tr>
+            <td><code>apps/server/</code>, the relay</td>
+            <td>
+              It contains no part of Strudel, so strictly it is a separate program. It is here
+              anyway, because leaving it out would be an argument rather than an answer.
+            </td>
+          </tr>
+        </table>
+      </div>
+      <div class="wrap">
+        <table>
+          <tr>
+            <th>Left out</th>
+            <th>Why</th>
+          </tr>
+          <tr>
+            <td><code>corpus/</code> — a research archive of patterns written by other people</td>
+            <td>
+              Not part of this program: no file the app builds or runs reads it. It is other
+              authors&rsquo; work under their own terms, gathered for a study, and redistributing it
+              is not ours to do.
+            </td>
+          </tr>
+          <tr>
+            <td>The audio samples</td>
+            <td>
+              They are not in this repository and never were. Sounds are fetched from the
+              Dirt&#8209;Samples collection at play time; see <em>Built on</em> in the app&rsquo;s
+              About panel.
+            </td>
+          </tr>
+          <tr>
+            <td>Server credentials and the database</td>
+            <td>
+              Not source, and not ours to hand over — a database holds other people&rsquo;s music.
+            </td>
+          </tr>
+        </table>
+      </div>
+
+      <div class="flag">
+        <p>
+          <strong>No warranty.</strong> This program is distributed in the hope that it will be
+          useful, but <strong>without any warranty</strong> — without even the implied warranty of
+          merchantability or fitness for a particular purpose. See the licence for the details.
+        </p>
+      </div>
+
+      <h2>Copyright</h2>
+      <p>
+        Copyright &copy; 2026 Mattias Fagerlund, and the Strudel contributors for the parts that are
+        Strudel. React, Socket.IO, acorn and fraction.js are MIT-licensed and carry their own
+        notices inside the archive&rsquo;s dependency manifest.
+      </p>
+
+      <h2>Something wrong with this?</h2>
+      <p>
+        If the archive is missing, stale, or does not match the build you were served, that is a bug
+        and it is one we want to hear about:
+        <a href="mailto:privacy@cimbaloop.com">privacy@cimbaloop.com</a>.
+      </p>
+
+      <footer>
+        <p>
+          <a href="/">&larr; Back to Cimbaloop</a> &nbsp;·&nbsp;
+          <a href="/privacy">Privacy</a>
+        </p>
+      </footer>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,20 @@
+# What `git archive` leaves out of the Corresponding Source tarball served at /source.
+#
+# 🛑 **This file is load-bearing for the licence.** `scripts/deploy.sh` builds the source offer with
+# `git archive HEAD`, which reads *the commit* rather than the working tree — so what a recipient
+# gets is decided here and nowhere else. `apps/prototype/source.html` states in prose what these
+# lines do, and `source.test.ts` checks the two against each other, because a page that promises an
+# archive's contents and an archive built from a different rule is the shape this repo keeps hitting:
+# a fact stated twice by two surfaces that then disagree.
+#
+# ❗**`corpus/` is other people's work, and it is not part of this program.** 649 patterns written by
+# the Strudel community, vendored for a study. Verified 2026-08-25: nothing under `apps/*/src` or
+# `packages/*/src` imports or reads it outside a test, and Vite's root is `apps/prototype`, so it
+# cannot reach the bundle as a static asset either — it is not Corresponding Source under any
+# reading. `ROADMAP.md` §7 item 4 requires that it must not ship, and this line is where that stops
+# being a hope. See `docs/LICENCE.md` §1.4.
+corpus/ export-ignore
+
+# Everything else ships, `apps/server/` and the deploy scripts included. See `docs/LICENCE.md` §4:
+# the relay contains no part of Strudel and is arguably a separate program, but leaving it out would
+# be an argument where an answer costs nothing.

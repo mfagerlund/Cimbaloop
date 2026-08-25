@@ -151,6 +151,16 @@ git -C "$DRILL/app" remote add origin "$DRILL/origin.git"
 mkdir -p "$DRILL/app/docs"
 echo 'v1' > "$DRILL/app/VERSION"
 echo '# deploy' > "$DRILL/app/docs/DEPLOY.md"
+# 🛑 **The deploy counter, and the drill went red for four days without it.** `deploy.sh` refuses to
+# ship unless `version.json`'s `deploy` moved between the two commits — a ratchet added after this
+# file was written, so the fake repo had no such file, both reads fell back to `0`, and *every* run
+# died at the ratchet before reaching anything it was drilling. Ten of sixteen checks failed for one
+# reason that had nothing to do with the rollback.
+#
+# ❗**The generalisation, and it is the expensive one: a harness that fails for the wrong reason is
+# not a red test, it is a blind one.** The rollback branch is the only thing that exercises it, and
+# for those four days nothing did. Case 4 below is the control that would have said so.
+printf '{"build":1,"deploy":1}\n' > "$DRILL/app/version.json"
 git -C "$DRILL/app" add -A
 git -C "$DRILL/app" commit -qm 'good one'
 git -C "$DRILL/app" branch -M main
@@ -158,6 +168,7 @@ git -C "$DRILL/app" push -q origin main
 
 GOOD=$(git -C "$DRILL/app" rev-parse HEAD)
 echo 'v2' > "$DRILL/app/VERSION"
+printf '{"build":2,"deploy":2}\n' > "$DRILL/app/version.json"
 git -C "$DRILL/app" commit -qam 'the next one'
 NEXT=$(git -C "$DRILL/app" rev-parse HEAD)
 git -C "$DRILL/app" push -q origin main
@@ -191,6 +202,19 @@ grep -q 'ROLLING BACK' "$DRILL_STATE/out" && no "rolled back a good deploy" || o
 ls "$DRILL/backups"/pre-deploy-*.sqlite >/dev/null 2>&1 && ok "took a backup first" || no "no backup taken"
 [ -f "$DRILL/app/apps/prototype/dist/index.html" ] && ok "built the client" || no "no client build"
 grep -q 'restart drill.service' "$DRILL_STATE/systemctl.log" && ok "restarted the relay" || no "no restart"
+# 🛑 **The AGPL's offer of Corresponding Source.** `/source` is a page and `/source.tar.gz` is the
+# file it points at, and the file is written here — by `git archive` inside `build()`, from the
+# commit being deployed. A deploy that ships the page without the archive is a licence obligation
+# turned into a broken link, so the archive is drilled like the build is.
+[ -s "$DRILL/app/apps/prototype/dist/source.tar.gz" ] && ok "wrote the source offer" || no "no source archive"
+# ❗**Named for the commit it came from**, which is the pairing a recipient checks against the sha
+# the About panel prints. `git archive` reads the *commit*, so this also proves the archive is not a
+# tar of whatever happened to be in the working tree.
+if tar tzf "$DRILL/app/apps/prototype/dist/source.tar.gz" 2>/dev/null | head -1 | grep -q "^cimbaloop-$(git -C "$DRILL/app" rev-parse --short "$NEXT")/"; then
+  ok "the archive names the deployed commit"
+else
+  no "the archive is not prefixed with the deployed commit"
+fi
 
 # ---------------------------------------------------------------- 2 · a bad commit
 
@@ -234,6 +258,29 @@ git -C "$DRILL/app" reset -q --hard "$GOOD"
 echo 0 > "$DRILL_STATE/ncalls"
 if run_deploy; then ok "exit 0 when the neighbours held still" ; else no "exit $? with nothing wrong — $(tail -3 "$DRILL_STATE/out")"; fi
 grep -q 'must be invisible to them' "$DRILL_STATE/out" && no "blamed the neighbours anyway" || ok "did not blame the neighbours"
+
+# ---------------------------------------------------------------- 4 · the deploy counter ratchet
+
+# 🛑 **Last, because it leaves `origin/main` on a commit the earlier cases would not accept.**
+#
+# The ratchet is the check that silently broke this whole drill (see the fake repo above): it refuses
+# a deploy whose `version.json` `deploy` number did not move, and with no `version.json` at all it
+# refused *every* run. So it gets a case of its own, and cases 1 and 3b are its control — the same
+# script, the same stubs, a counter that did move, exit 0.
+echo
+echo "4 · a build nobody ticked is refused, and named as the counter"
+git -C "$DRILL/app" reset -q --hard "$GOOD"
+printf '{"build":3,"deploy":1}\n' > "$DRILL/app/version.json"
+git -C "$DRILL/app" commit -qam 'a build nobody ticked'
+git -C "$DRILL/app" push -qf origin main
+git -C "$DRILL/app" reset -q --hard "$GOOD"
+echo none > "$DRILL_STATE/broken"
+: > "$DRILL_STATE/npm.log"; : > "$DRILL_STATE/systemctl.log"
+echo 0 > "$DRILL_STATE/ncalls"
+if run_deploy; then no "deployed a build whose counter had not moved"; else ok "exit non-zero"; fi
+grep -q 'the deploy counter did not move' "$DRILL_STATE/out" && ok "said which check refused" || no "refused for a reason it did not name"
+# ❗The half that matters: it must refuse *before* touching anything, not after restarting into it.
+grep -q 'restart drill.service' "$DRILL_STATE/systemctl.log" && no "restarted anyway" || ok "stopped before the restart"
 
 echo
 printf '%d passed, %d failed\n' "$pass" "$fail"

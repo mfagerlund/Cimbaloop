@@ -252,6 +252,30 @@ export function About({ server }: { server: string | null }): JSX.Element {
         The drum and instrument samples are <strong>Dirt-Samples</strong>, collected for the Tidal
         Cycles project, whose individual sounds carry their own licences from their own contributors.
       </p>
+      {/*
+        🛑 **The AGPL's offer of Corresponding Source, and it is owed to every person reading this.**
+        The paragraph above has named Strudel's licence since this panel was written; it never named
+        Cimbaloop's own, which is the same licence for the reason `docs/LICENCE.md` sets out — the
+        bundle your browser was handed contains Strudel, so what was conveyed is covered.
+
+        ❗**A link, not an email address.** §13 asks for the source to be *offered*, and an offer
+        somebody has to write a letter to collect is the shape this repo already caught once, on the
+        privacy page: a promise with a mechanism nobody built reads exactly like a promise with one.
+        `/source` is a real page and `/source.tar.gz` is a real file, both checked by the deploy.
+
+        ❗**`/source`, the clean URL, matching the `/privacy` link above.** Caddy's
+        `try_files {path} {path}.html` serves the page at either address; the clean one is what the
+        page's own footer uses, so the two surfaces agree.
+      */}
+      <p>
+        Cimbaloop itself is licensed <strong>AGPL-3.0-or-later</strong> — the same licence, because
+        this app hands your browser a copy of Strudel along with its own code. That means you can
+        have the source of what you are running, and do what you like with it:{' '}
+        <a href="/source" target="_blank" rel="noreferrer noopener">
+          the source
+        </a>
+        .
+      </p>
 
       <h3>This build</h3>
       <p className="modal__aside">

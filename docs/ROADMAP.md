@@ -540,6 +540,9 @@ everything built here sits on it.
   a server linking them engages §13's network clause, which is a different obligation and did not
   exist when D6 was written. R3 removed the last such edge from the edit core deliberately — do not
   let one back in without deciding this. ▸ D21 put the boundary in one directory with one guard on it.
+  ✅ **Decided 2026-08-25, D26:** AGPL-3.0-or-later, source offered at `/source`, repo private. The
+  relay stayed clear, which is what made the decision cheap — §13 has nothing to attach to on a
+  server that never loads the Program. `docs/LICENCE.md` §1.2.
 - ~~one owner, private projects~~ ✅ 2026-08-08 — `project_head.owner_id` and `visibility`, plus a
   `project_grant` table (a row per grant rather than a JSON column on the head, because the head is
   rewritten in full by every checkpoint and every whole-document write, and access would then be a
@@ -941,13 +944,16 @@ a test per command", it is **a gate that fails when a command has no test**:
    two people are arranging at once.
 3. `COLLABORATIVE-SEQUENCER.md` §14's fourteen, none of which are closed here — this document
    orders work, it does not choose a provider or a licence.
-4. **D6 and the corpus.** The public-publishing direction in the product brief and the
-   closed-source PoC guardrail in `CLAUDE.md` are in tension, and the vendored `corpus/` must not
-   ship. Owed before anything is public. ❗**Sharpened by R4:** every `@strudel/*` package and
-   `superdough` are AGPL-3.0-or-later, so a *server* linking them engages §13's network clause, which
-   is a different obligation from the client-side distribution D6 parked. The relay avoids it today
-   only because R3 removed the last such edge from the edit core; a transitive import test holds it
-   there.
+4. ~~**D6 and the corpus.**~~ ✅ **ANSWERED 2026-08-25 — D26, `docs/LICENCE.md`.** Cimbaloop is
+   **AGPL-3.0-or-later**: the client bundle contains the engine and serving it conveys a copy, so the
+   licence was settled the day `runtime.ts` imported it. The tension this item named was not real —
+   the guardrail's stated reason is *outside contributions*, and complying requires accepting none,
+   so the repo stays private and the source is offered at `/source`. The relay is clear for the
+   reason this item already gave: R3 removed the last edge and a transitive import test holds it
+   there. **The corpus does not ship**, verified rather than asserted, and `.gitattributes`
+   `export-ignore`s it out of the source offer with a control that nothing else joins it.
+   ❗What is *left* of this item is the samples: `Dirt-Samples` reports `license: null`, which does
+   not bite while we only link to GitHub and bites the moment B2's mirror is hosted.
 5. The **`packages/loopgraph` disposition.** It is the only code `CLAUDE.md` calls "the only code
    with a future", written for a game the product brief supersedes. `equiv/` grades player input
    against a target; nothing in R0–R5 needs that. Decide what it is for, or decide it is dormant.
