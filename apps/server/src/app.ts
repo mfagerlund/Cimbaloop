@@ -32,6 +32,12 @@ export interface ServerOptions {
    * for why `null` is a supported configuration rather than a misconfiguration.
    */
   googleClientId?: string | null;
+  /**
+   * S9's classroom switch. `true` **declares** that this deployment has no accounts, which is what
+   * distinguishes it from a relay that has merely lost `CIMBALOOP_GOOGLE_CLIENT_ID` — `http.ts`'s
+   * `HttpOptions` has the argument. It also enforces: a client id present alongside it is ignored.
+   */
+  anonymousOnly?: boolean;
   /** Google's signing keys. Injected so a test can sign its own — see `google.ts`. */
   fetchJwks?: (force?: boolean) => Promise<JwkSet>;
   /** New projects per source per hour, and whether to believe `x-forwarded-for` — `mint.ts`. */
@@ -143,6 +149,7 @@ export function createCimbaloop(opts: ServerOptions): Cimbaloop {
     ...(opts.now === undefined ? {} : { now: opts.now }),
     ...(opts.nowMs === undefined ? {} : { nowMs: opts.nowMs }),
     ...(opts.googleClientId === undefined ? {} : { googleClientId: opts.googleClientId }),
+    ...(opts.anonymousOnly === undefined ? {} : { anonymousOnly: opts.anonymousOnly }),
     ...(opts.fetchJwks === undefined ? {} : { fetchJwks: opts.fetchJwks }),
     ...(opts.mintsPerHour === undefined ? {} : { mintsPerHour: opts.mintsPerHour }),
     ...(opts.trustProxy === undefined ? {} : { trustProxy: opts.trustProxy }),

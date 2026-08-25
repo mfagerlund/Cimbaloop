@@ -119,6 +119,20 @@ export function forgetSession(origin: string, storage?: Storage): void {
 export interface Me {
   actorId: string | null;
   signIn: string | null;
+  /**
+   * ❗**Whether `signIn: null` was somebody's decision** — S9's classroom switch, `DEPLOY.md` §8.
+   *
+   * `true` means the relay was started with `CIMBALOOP_ANONYMOUS_ONLY=1`: there are no accounts here
+   * and that is the design. `false` with `signIn: null` means sign-in is simply not configured, which
+   * is the shape a relay restarted from a bare shell has — the same words for both is the failure
+   * `docs/lessons/server-collab.md` records, so the header draws two different sentences.
+   *
+   * Optional on the wire for the reason `picture` and `owns` are: a relay older than this build does
+   * not send it, and `undefined` must read as *"not answered"* rather than as a declared mode. The
+   * cautious default is `false` — describing an unconfigured relay as deliberate is the error that
+   * loses the afternoon.
+   */
+  anonymous?: boolean;
   account: {
     actorId: string;
     name: string | null;

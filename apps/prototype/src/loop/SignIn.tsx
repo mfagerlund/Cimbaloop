@@ -13,6 +13,11 @@
  * fails is worse than no button. Same rule the `:disabled` work produced: a decline nobody drew is a
  * bug report waiting.
  *
+ * ❗**Since S9 the relay also says *whether it meant it*** (`Me.anonymous`), and there are two
+ * sentences below rather than one. `signIn: null` had been describing a deployment somebody designed
+ * and a relay that lost `CIMBALOOP_GOOGLE_CLIENT_ID` on a restart with identical words, so the state
+ * that needed fixing read as the state that was finished.
+ *
  * ## Google's button is not ours, so it does not live in the header
  *
  * 🛑 **`renderButton` draws into a cross-origin iframe, and no rule we write can reach inside it.**
@@ -164,7 +169,7 @@ export function SignIn({ account }: { account: Account }): React.JSX.Element | n
    * is the same shape one level up.
    */
   const [erasing, setErasing] = useState(false);
-  const { clientId, me, ready, unreachable, signIn, signOut, deleteAccount } = account;
+  const { clientId, anonymousOnly, me, ready, unreachable, signIn, signOut, deleteAccount } = account;
   const signedIn = me?.account ?? null;
 
   /**
@@ -331,10 +336,27 @@ export function SignIn({ account }: { account: Account }): React.JSX.Element | n
     );
   }
 
+  /**
+   * ❗**Two sentences, because `clientId === null` is two situations and only one of them is fine.**
+   *
+   * The relay now says which (`Me.anonymous`, S9). Declared → this is the classroom deployment and
+   * the absence of accounts is the design, so the words are calm and final. **Not** declared → the
+   * relay may simply have lost `CIMBALOOP_GOOGLE_CLIENT_ID`, which is what a restart from a bare
+   * shell does and what cost an afternoon on 2026-08-14; the words have to leave that possibility
+   * open rather than assuring somebody that the thing they are looking for was never here.
+   *
+   * Both keep `--none`: this is a configuration either way, not the fault `--lost` is for. The
+   * difference is what the title tells whoever reads it, and they are different people — the first
+   * is for a pupil, the second is for whoever is about to restart the relay properly.
+   */
   if (clientId === null) {
-    return (
-      <span className="account account--none" title="Sign-in is not configured on this server, so everybody here is anonymous. Songs still work; they just have no owner.">
+    return anonymousOnly ? (
+      <span className="account account--none" title="This server has no accounts, by design — everybody here is anonymous. Songs still work; they just have no owner.">
         no sign-in here
+      </span>
+    ) : (
+      <span className="account account--none" title="This server is not offering sign-in. That may be deliberate, or it may be a relay started without its sign-in configuration — songs still work, they just have no owner.">
+        sign-in not configured
       </span>
     );
   }

@@ -43,6 +43,18 @@ export interface Account {
   /** The Google client id this server accepts, or `null` for a server with no sign-in. */
   clientId: string | null;
   /**
+   * With `clientId === null`, whether that was **declared** — S9's classroom switch.
+   *
+   * ❗**A third state, not a restatement.** `clientId === null` is already two situations wearing one
+   * face: a deployment with no accounts by design, and a relay whose `CIMBALOOP_GOOGLE_CLIENT_ID`
+   * went missing on a restart. Both are honest at every layer below, which is exactly why neither is
+   * legible — see `Me.anonymous` and `docs/lessons/server-collab.md`.
+   *
+   * Defaults to `false` when the relay does not say, because calling an unconfigured server
+   * deliberate is the direction of the failure this is here to end.
+   */
+  anonymousOnly: boolean;
+  /**
    * Why `/api/me` did not answer, or `null` when it did.
    *
    * ❗**Not folded into `me === null`**, which is the defect this exists to fix: a server that
@@ -164,6 +176,7 @@ export function useAccount(server: { url: string | null; token?: string | undefi
     me,
     ready,
     clientId: me?.signIn ?? null,
+    anonymousOnly: me?.anonymous === true,
     unreachable,
     signIn,
     signOut,

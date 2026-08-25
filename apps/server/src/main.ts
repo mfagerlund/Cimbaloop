@@ -32,6 +32,16 @@ const host = process.env['HOST'] ?? '0.0.0.0';
  */
 const googleClientId = process.env['CIMBALOOP_GOOGLE_CLIENT_ID'] ?? null;
 /**
+ * S9's classroom switch — `DEPLOY.md` §8. **Set it and this deployment has no accounts, on purpose.**
+ *
+ * ❗**The absence above cannot say who chose it, which is the whole reason this exists.** `null` there
+ * already switches sign-in off and every layer reports it honestly, so the accident — a relay
+ * restarted from a bare shell, `docs/lessons/server-collab.md` — is byte-identical to the classroom
+ * deployment it imitates. Declaring the mode is what makes the *undeclared* case sayable, and the
+ * banner below is where it gets said.
+ */
+const anonymousOnly = process.env['CIMBALOOP_ANONYMOUS_ONLY'] === '1';
+/**
  * How many **new** songs one source may create per hour, and whether `x-forwarded-for` is believed —
  * `mint.ts`, `UI-PLAN.md` §10 Q6. The default is deliberately generous: a classroom of thirty
  * arriving at once through one proxy is the case this must not break, and the case it must stop is a
@@ -53,6 +63,7 @@ function boot() {
       token,
       origins,
       googleClientId,
+      anonymousOnly,
       mintsPerHour,
       trustProxy,
       // ❗**Exit, rather than carry on read-only.** Losing the lock means another process is issuing
@@ -85,8 +96,28 @@ if (token === null) {
 } else {
   console.log('  token     set');
 }
-if (googleClientId === null) {
-  console.log('  sign-in   off — CIMBALOOP_GOOGLE_CLIENT_ID is unset, everybody here is anonymous');
+/**
+ * ❗**Three states, and the middle one is the point.** The two that were here said the same sentence
+ * for a deployment somebody designed and for a relay that had lost its configuration, so the boot
+ * that needed attention was the one that read as settled.
+ *
+ *  - declared anonymous → a mode, stated as one;
+ *  - off and **not** declared → a warning, with the fix in it;
+ *  - configured → the client id, so it can be compared against the Cloud Console.
+ */
+if (anonymousOnly) {
+  console.log('  sign-in   off — CIMBALOOP_ANONYMOUS_ONLY=1, declared: nobody here has an account');
+  if (googleClientId !== null) {
+    // ❗Not a refused boot: the deploy that sets both is a classroom copy inheriting a shared
+    // environment, and refusing would take the lesson out on the pupils. But it must be said, once,
+    // where the operator is already looking — a silently ignored client id is the next hours-long
+    // afternoon, in the other direction.
+    console.warn('  ⚠ CIMBALOOP_GOOGLE_CLIENT_ID is also set and is being IGNORED — the switch wins');
+  }
+} else if (googleClientId === null) {
+  console.warn('  ⚠ sign-in off, and nobody said so — CIMBALOOP_GOOGLE_CLIENT_ID is unset.');
+  console.warn('    If that is deliberate, set CIMBALOOP_ANONYMOUS_ONLY=1 and this becomes a mode.');
+  console.warn('    If it is not, this relay has lost its configuration and the app will say so.');
 } else {
   console.log(`  sign-in   ${googleClientId}`);
 }

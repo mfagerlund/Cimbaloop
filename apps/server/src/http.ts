@@ -94,6 +94,22 @@ export interface HttpOptions {
    */
   googleClientId?: string | null;
   /**
+   * S9's classroom switch — `CIMBALOOP_ANONYMOUS_ONLY`. **`true` says the operator meant it.**
+   *
+   * ❗**This exists because `googleClientId: null` cannot say who chose it.** A relay restarted from a
+   * bare shell loses the client id and switches sign-in off, and every layer below reports that
+   * correctly — the route 501s, the header says *"no sign-in here"* — so the accident is indis-
+   * tinguishable from the classroom deployment it imitates (`docs/lessons/server-collab.md`, and it
+   * cost hours on 2026-08-14). A mode has to be *declared* to be a mode; inferring it from an
+   * absence means the one configuration nobody chose is the one that reads as deliberate.
+   *
+   * ❗**It also enforces, rather than merely announcing.** When this is set the client id is collapsed
+   * to `null` at the top of `httpApi`, so a stray `CIMBALOOP_GOOGLE_CLIENT_ID` in the environment
+   * cannot re-open sign-in on a server whose operator has said there are no accounts here. A switch
+   * that only changes a banner is a switch that a second environment variable overrules.
+   */
+  anonymousOnly?: boolean;
+  /**
    * Google's current signing keys. Injected for the reason `google.ts` gives: a module that reaches
    * for the network directly is one whose tests either hit the internet or prove nothing.
    */
@@ -240,7 +256,14 @@ export function httpApi(opts: HttpOptions) {
   const { store, db, token, origins } = opts;
   const now = opts.now ?? (() => new Date().toISOString());
   const nowMs = opts.nowMs ?? (() => Date.now());
-  const googleClientId = opts.googleClientId ?? null;
+  /**
+   * ❗**Collapsed once, here, so no route downstream has to remember the switch.** `anonymousOnly`
+   * wins over a configured client id rather than conflicting with it — see `HttpOptions`. Every
+   * `googleClientId === null` check already in this file is therefore also S9's enforcement, which
+   * is the only version of this that cannot be got past by adding a route.
+   */
+  const anonymousOnly = opts.anonymousOnly === true;
+  const googleClientId = anonymousOnly ? null : (opts.googleClientId ?? null);
   const fetchJwks = opts.fetchJwks ?? cachedJwks();
   const onAccessChanged = opts.onAccessChanged ?? ((): void => {});
   const onSessionsEnded = opts.onSessionsEnded ?? ((): void => {});
@@ -391,12 +414,19 @@ export function httpApi(opts: HttpOptions) {
    * needs one round trip that tells it both *whether sign-in exists here* and *whether this
    * credential is still live*, and a session that has expired has to read as "you are signed out"
    * rather than as an error somebody has to interpret.
+   *
+   * ❗**`anonymous` is a third answer, not a restatement of `signIn === null`.** Both mean nobody can
+   * sign in; only one of them means somebody decided that. The client draws different words for the
+   * two, because *"this server has no accounts"* and *"this server has lost its sign-in
+   * configuration"* are advice to different people — the first is for a pupil, the second is for
+   * whoever restarted the relay.
    */
   function meRoute(res: ServerResponse, asker: string | null): boolean {
     const account = asker === null ? null : db.account(asker);
     send(res, 200, {
       actorId: asker,
       signIn: googleClientId,
+      anonymous: anonymousOnly,
       account:
         account === null
           ? null

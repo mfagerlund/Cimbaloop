@@ -695,7 +695,7 @@ button over a policy that does not describe it.
 | **S2b** | The sharing axis — private / link-edit / link-view / public+fork | S1 |
 | **S8** | Licence on a song, attribution on a published one | S3 |
 | **S4** | Invitations — mint, redeem, revoke | S3 |
-| **S9** | `CIMBALOOP_ANONYMOUS_ONLY` — the classroom switch | S3 |
+| ~~**S9**~~ | ~~`CIMBALOOP_ANONYMOUS_ONLY` — the classroom switch~~ | ✅ **built 2026-08-25**. Set it and this deployment has no accounts *on purpose*: the client id is collapsed to `null` at the top of `httpApi`, so `/api/signin` refuses 501 even with `CIMBALOOP_GOOGLE_CLIENT_ID` also set, and `/api/me` carries `anonymous: true`. ❗**The point is the third state**, `off and undeclared` — sign-in was already switchable off by *losing* the client id, which every layer reported correctly and which therefore made a broken relay look like a finished one. Boot now warns on that case with the remedy in it, and the header says *"sign-in not configured"* rather than *"no sign-in here"*. `classroom.test.ts`, negative control first |
 
 ❗**S3 moved to the front, and S0.5 is why.** Ownership now requires a credential that can come back,
 and nothing mints one — so **private, grants, licence and attribution are all unreachable in

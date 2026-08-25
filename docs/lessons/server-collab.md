@@ -643,3 +643,25 @@ were silent — read the whole file before working in the area it covers.
   incidental. ❗The client keeps `null` for *unknown* and never substitutes a role: a relay too old to
   say, or a push that will not parse, draws nothing — because `visitor` and `stranger` are both
   answers, and only the matrix may give one.
+
+- **🛑 A CONFIGURATION THAT NOBODY CHOSE WAS THE ONE THAT READ AS DELIBERATE.** With
+  `CIMBALOOP_GOOGLE_CLIENT_ID` unset the relay switched sign-in off, and every layer said so
+  correctly: `/api/signin` answered 501, `/api/me` answered `signIn: null`, the header drew *"no
+  sign-in here"*. All true, all useless — because that is also exactly what the classroom deployment
+  looks like, and the classroom deployment is a *design*. So a relay restarted from a bare shell
+  (which is the ordinary way to lose an env var, and cost an afternoon on 2026-08-14) presented the
+  app's most finished-looking state, and the sentence on screen told the operator the thing was
+  working as intended. **The entry one level up in this file — a supported mode and a lost
+  configuration look identical — named the symptom; this is the fix, and it is not "log more".**
+  A mode has to be *declared*: `CIMBALOOP_ANONYMOUS_ONLY=1` (S9), carried to the client as
+  `Me.anonymous`, so the three states are `configured`, `declared anonymous`, and **`off, and nobody
+  said so`** — which is now a warning at boot with the remedy in it and a different sentence in the
+  header. The generalisation: **an absence cannot say who chose it, so a mode inferred from one is
+  indistinguishable from the accident that produces the same absence.** Wherever a missing value has
+  a legitimate meaning, the legitimate meaning needs its own affirmative spelling.
+  ❗**And the switch collapses the client id rather than sitting beside it** (`httpApi`, one `const`),
+  because the expected accident is a classroom copy inheriting a shared environment with *both* set.
+  A switch that only changes a banner is a switch a second variable overrules; `classroom.test.ts`
+  drives that contradiction through both doors, and leads with the negative control that proves the
+  same credential really does sign in when the switch is off — every other assertion in the file is
+  a refusal, and a broken keypair refuses just as convincingly.
