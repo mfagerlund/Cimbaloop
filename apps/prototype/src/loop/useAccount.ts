@@ -19,7 +19,7 @@
  * every load for the person who is already signed in — the same flash `useState(loadSong)` exists to
  * prevent for the song itself.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   type DeleteAccountResult,
   type Me,
@@ -32,6 +32,7 @@ import {
   signOut as postSignOut,
   whoAmI,
 } from './signin.ts';
+import { fromCode, heldResume, keepResume, newResumeSecret, toCode } from './resume.ts';
 
 export interface Account {
   /** What to present to this server. `null` only when no server is configured. */
@@ -54,6 +55,22 @@ export interface Account {
    * deliberate is the direction of the failure this is here to end.
    */
   anonymousOnly: boolean;
+  /**
+   * B3's resume code as this browser holds it — the **wire** form, or `null`.
+   *
+   * ❗**State, for the same reason `actor` is.** A code arriving or leaving changes who every open
+   * door is talking to, and a value read out of storage inside an effect is invisible to React: the
+   * socket would stay open as the tab's anonymous actor while the shelf asked as somebody else, with
+   * no fault anywhere because both are valid identities. It moves on `generation`, like everything
+   * else here.
+   */
+  resumeCode: string | null;
+  /** Mint one and start using it. Returns the code as it should be written down, or `null` with no CSPRNG. */
+  startResume: () => string | null;
+  /** Use a code somebody typed. `false` means it was not a code — and the caller has to say so. */
+  useResume: (typed: string) => boolean;
+  /** Stop using it on this machine. The code itself is unaffected; it is on paper. */
+  stopResume: () => void;
   /**
    * Why `/api/me` did not answer, or `null` when it did.
    *
@@ -93,6 +110,8 @@ export function useAccount(server: { url: string | null; token?: string | undefi
   const [me, setMe] = useState<Me | null>(null);
   const [unreachable, setUnreachable] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+  /** Which server `ready` is an answer about. See the effect below for why it is not a dependency. */
+  const asked = useRef<string | null>(null);
 
   const address = useMemo<ServerAddress | null>(
     () => (server.url === null ? null : { url: server.url, token: server.token }),
@@ -117,7 +136,29 @@ export function useAccount(server: { url: string | null; token?: string | undefi
     // ❗Guards the resumption, not the request — the `await` rule. A server changed under a flight
     // must not have the old server's answer land as this one's.
     let live = true;
-    setReady(false);
+    /**
+     * 🛑 **Only a *different server* makes the answer unknown again — a credential change does not.**
+     *
+     * This was `setReady(false)` unconditionally, and `generation` is a dependency, so **every**
+     * credential change blanked it: `SignIn` returns `null` while `!ready`, so the whole account
+     * corner of the header unmounted and remounted around each `/api/me`. Any panel open inside it
+     * went with it, because a popover's open state is that component's own.
+     *
+     * Found in a browser and nowhere else (`smoke.mjs` step 8, classroom path): pressing *give me a
+     * code* stored the code, bumped `generation`, and the panel that was about to show it vanished
+     * mid-gesture. It raced — the code renders in the commit before the effect runs, so on a fast
+     * answer the panel flickered and stayed, and on a slow one it closed. A feature that works on
+     * one machine and not the next, with nothing failing anywhere.
+     *
+     * `ready` is documented above as *"whether the first `/api/me` has answered"*, and its whole
+     * purpose is to stop the sign-in button flashing onto the screen for somebody who is already
+     * signed in. Re-asking after a credential change is that same flash, so not resetting is the
+     * *more* faithful reading of the field, not a relaxation of it.
+     */
+    if (asked.current !== address.url) {
+      asked.current = address.url;
+      setReady(false);
+    }
     void whoAmI(address).then((said) => {
       if (!live) return;
       setMe(said.ok ? said.me : null);
@@ -162,6 +203,48 @@ export function useAccount(server: { url: string | null; token?: string | undefi
     [address],
   );
 
+  const resumeCode = useMemo(
+    () => (server.url === null ? null : heldResume(server.url)),
+    // ❗`generation` for the reason the `actor` memo has it: this is a storage read, and it has to
+    // move when the storage does.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [server.url, generation],
+  );
+
+  const startResume = useCallback((): string | null => {
+    if (server.url === null) return null;
+    let minted: string;
+    try {
+      minted = newResumeSecret();
+    } catch {
+      // ❗A browser with no CSPRNG. `resume.ts` throws rather than falling back to the clock, because
+      // a guessable credential that owns somebody's work is worse than not having one.
+      return null;
+    }
+    keepResume(server.url, minted);
+    setGeneration((n) => n + 1);
+    return toCode(minted);
+  }, [server.url]);
+
+  const useResume = useCallback(
+    (typed: string): boolean => {
+      if (server.url === null) return false;
+      const secret = fromCode(typed);
+      if (secret === null || !keepResume(server.url, secret)) return false;
+      // ❗The bump is the whole reconnection: the `actor` memo re-reads, every consumer takes it as a
+      // dependency, and the socket and the shelf re-open as the person who owns the songs.
+      setGeneration((n) => n + 1);
+      return true;
+    },
+    [server.url],
+  );
+
+  const stopResume = useCallback((): void => {
+    if (server.url === null) return;
+    keepResume(server.url, null);
+    setGeneration((n) => n + 1);
+  }, [server.url]);
+
   const forget = useCallback((): void => {
     if (server.url === null) return;
     // ❗The bump is what makes this a recovery rather than a note to self: it re-runs the `actor`
@@ -177,6 +260,10 @@ export function useAccount(server: { url: string | null; token?: string | undefi
     ready,
     clientId: me?.signIn ?? null,
     anonymousOnly: me?.anonymous === true,
+    resumeCode,
+    startResume,
+    useResume,
+    stopResume,
     unreachable,
     signIn,
     signOut,

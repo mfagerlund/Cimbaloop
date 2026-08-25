@@ -1043,3 +1043,26 @@ were silent — read the whole file before working in the area it covers.
   `Network.emulateNetworkConditions offline` plus a block on `*socket.io*` gets there in about
   twenty seconds — the socket.io ping timeout — and that wait is the whole trick. 2 251 tests were
   green across all of it.
+
+- **🛑 "WE HAVE NOT ASKED YET" IS ABOUT A SERVER, NOT ABOUT A CREDENTIAL — AND THE DIFFERENCE
+  UNMOUNTS A PANEL MID-GESTURE.** `useAccount` held `ready`, documented as *"whether the first
+  `/api/me` has answered"*, and reset it with `setReady(false)` at the top of an effect whose
+  dependencies are `[address, generation]`. `generation` is the credential counter — it moves on
+  every sign-in, sign-out, and (since B3) every resume code taken. `SignIn` returns `null` while
+  `!ready`, so **the entire account corner of the header unmounted and remounted around each
+  request**, and a popover's open state belongs to the component that draws it, so anything open in
+  there closed.
+  The symptom was B3's *keep my work* panel: press **give me a code**, and no code appears. The code
+  was minted, stored and correct; the panel showing it was gone.
+  ❗**It raced, and that is the part worth remembering.** The credential lands in the commit *before*
+  the effect runs, so on a fast answer the panel flickered and survived and on a slow one it closed —
+  the same build passed the same check against the same relay one code path over, and failed it on
+  the next. A feature that works on one machine and not the next, with nothing failing anywhere.
+  ❗**No source scan can see this**, because the code is right in shape and wrong in *when*: the
+  guard is `keep.dom.test.ts`, which mounts the hook for real and asserts that no committed render
+  between the credential changing and the answer landing reports `ready: false`. Same reason
+  `adopt.dom.test.ts` exists.
+  The generalisation: **a "have we asked yet" flag is a property of the thing being asked**, and its
+  reset belongs on the identity of that thing — here, the server's URL — never on every dependency
+  that happens to re-trigger the request. Re-asking with a new credential is a *refresh*; a refresh
+  that blanks the screen is the flash the flag was invented to prevent, arriving from inside.

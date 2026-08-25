@@ -470,3 +470,18 @@ were silent — read the whole file before working in the area it covers.
     a commit whose counter did not move must be refused, must say which check refused it, and must
     stop *before* the restart. The check that blinded the drill now has a case in the drill, which is
     the only arrangement under which this cannot recur silently.
+
+- **🛑 A BARRIER THAT IS SATISFIED BY SOMETHING ELSE ON THE PAGE IS NOT A BARRIER.** `smoke.mjs`
+  step 6 waited for `.acc__role !== null || document.body.textContent.includes('Share this song')`
+  before measuring the access panel. The second clause is drawn from props the instant the panel
+  mounts; the first is drawn only once `useAccess` has answered. So the wait was satisfied *before*
+  the thing under test existed, the step went on, found no role and no link sentence, and reported
+  **"the panel said what a link means" as the failure**. Intermittent — it passed on a fast run and
+  failed on a slow one — and the sentence it printed sent the reader to `Access.tsx`'s copy, which
+  was fine.
+  The generalisation: **wait on the subject, never on a disjunction that includes the scenery.** An
+  `||` in a barrier is an invitation for the cheap side to win, and the cheap side is by construction
+  the side that does not require the work you are waiting for. If the subject legitimately may not
+  appear, the honest shape is to wait for the subject alone and let the timeout say so — the failure
+  message is then about the thing that did not happen rather than about the check that ran too early.
+  Same family as the drill above: a harness failing for the wrong reason sends you to the wrong file.

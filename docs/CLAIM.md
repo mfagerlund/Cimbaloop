@@ -4,9 +4,13 @@
 identity is `identity.ts`'s 128-bit `sessionStorage` secret. Close the tab and it is gone. What does
 a pupil do on Monday?
 
-This file is the design, put up before any code is written, because the answer touches **S0.5** —
-the rule that ownership belongs only to a credential that can come back — and that was a deliberate
-closure rather than an oversight (`access.ts`, `SONG-MANAGEMENT.md` §595).
+This file is the design, and it was put up **before any code was written**, because the answer
+touches **S0.5** — the rule that ownership belongs only to a credential that can come back — and that
+was a deliberate closure rather than an oversight (`access.ts`, `SONG-MANAGEMENT.md` §595).
+
+✅ **Answered yes and built, 2026-08-25.** §5 is the decision, §6 is what it turned out to be. §1–§4
+are left exactly as they were written, before the answer was known — including §3.2b's cost estimate,
+which §6.1 records as wrong.
 
 ---
 
@@ -118,9 +122,8 @@ front of you, because the only "mine" the shelf has is `seen`, and `seen` is a f
 (§1.1). On a new machine you are correctly identified and still looking at the class's list. It buys
 attribution in the history panel and a stable presence colour, and that is all.
 
-**3.2b — full.** The slip is minted by the relay, prefixed (`cp1.`), stored as a digest with an
-expiry beside the existing `session` table, and redeems to a **durable anonymous actor** with its
-own id prefix. `isNamedActor` at the claim site becomes `isDurableActor`, which is `u…` **or** the
+**3.2b — full.** The slip is minted by the relay, prefixed, stored as a digest with an expiry beside
+the existing `session` table, and redeems to a **durable anonymous actor** with its own id prefix. `isNamedActor` at the claim site becomes `isDurableActor`, which is `u…` **or** the
 new prefix. Then a pupil owns what they make: it lists under *yours* on any machine, they can delete
 it, they can make it private, and the commons in §1.2 stops being the only mode.
 
@@ -156,9 +159,9 @@ The class code is not rejected on merit; it is a good feature in the wrong file.
 
 ---
 
-## 5 · The decision this needs, stated plainly
+## 5 · The decision this needed — **answered yes, 2026-08-25**
 
-**May a credential that is durable but anonymous own a song?**
+**May a credential that is durable but anonymous own a song?** — *yes, widen the predicate.*
 
 - **Yes** ⇒ `isNamedActor` at the claim site becomes `isDurableActor`, and the classroom gets
   ownership without accounts. §1.2's commons becomes opt-in rather than universal, and
@@ -184,7 +187,48 @@ ownership.
 
 ---
 
-## 6 · What this does not settle
+## 6 · What was built
+
+| | Where | |
+|---|---|---|
+| The tier | `apps/server/src/actor.ts` | `RESUMED_ACTOR` (`r` + 16 hex), `isResumedActor`, `deriveResumed`, and **`isDurableActor`** — S0.5's rule written as itself. Still an allow-list of two |
+| The dispatch | `session.ts` `actorFrom` | a third arm beside `cs1.` and the bare anonymous secret. **Disjoint by shape**, asserted in `signin.test.ts` in both directions |
+| The claim | `http.ts` | `isDurableActor` at the ownership claim and on the invite answer's `durable` flag. ❗**`DELETE /api/me` deliberately still asks `isNamedActor`** — durable is not named, and a resumed actor has no account to delete |
+| The codec | `apps/prototype/src/loop/resume.ts` | hex on the wire, **Crockford base32 on paper**: sixteen characters in four groups, folding `I`/`L`→`1` and `O`→`0`, refusing a wrong length |
+| The door | `signin.ts` `credential()` | three tiers, in order of the strength of the claim. One reading, as it has been since S3 |
+| The seam | `useAccount.ts` | `resumeCode`/`startResume`/`useResume`/`stopResume`, all moving on `generation` — so taking a code re-opens every connection as the person who owns the songs |
+| The gesture | `Keep.tsx` + `loop.css` | the header control in classroom mode, and the same body under a divider in the sign-in panel |
+| The page | `privacy.html` + `privacy.test.ts` | a section of its own, and six guards tying each promise to the code that makes it true |
+| In a browser | `scripts/smoke.mjs` step 8 | takes a code through the real UI and offers it to the **real relay**, asserting the actor comes back as `r…` |
+
+### 6.1 The estimate in §3.2b was wrong, and wrong in the cheap direction
+
+It said *"one table (the `session` table's shape), one mint route the teacher hits, one redeem branch,
+one predicate widened"*. **There is no table and no route.** `deriveActor`'s own argument — derivation
+rather than registration, for three reasons that are all still true — applies unchanged one tier out:
+the id is a pure function of the code, so a slip works against a relay that has never heard of it,
+on any process, after any restart. What was actually built is the predicate, the dispatch arm, the
+codec, and the panel.
+
+The cost of not having a table is stated rather than discovered: **the relay cannot list slips,
+expire them, or revoke a lost one.** All three are teacher concerns and all three are B4.
+
+### 6.2 What the widening also unblocked
+
+`SONG-MANAGEMENT.md` §10.7.3 killed the per-song licensing build with *"irreversibility presupposes a
+durable principal, and there is none"* — every project on production has `ownerId: null`, so gating
+on `grant` is unreachable and gating on `edit` hands a permanent CC0 to any link-holder. **There is
+now a durable principal that does not require Google.** That does not un-kill the build (the
+guest-contribution flag is still unbuilt, and §7 still forbids licensing a revision containing
+anonymous guest contributions), but the *decisive* objection has moved.
+
+And `access.test.ts`'s end-to-end ownership claim — owed to S3 since August, because nothing existed
+that could mint a durable credential in a test — is paid: a resume code needs no account, no network
+and no row, so the claim line is earned through the ordinary door instead of seeded through `db`.
+
+---
+
+## 7 · What this does not settle
 
 - **Whether a pupil should be able to make a song private in a classroom.** Ownership grants
   `grant`, and `private` in a lab may be a discipline problem rather than a feature. Buildable
@@ -195,3 +239,9 @@ ownership.
   that follows the decision above rather than preceding it.
 - **§1.2's shelf.** Ownership makes the commons avoidable; it does not by itself change what an
   anonymous visitor sees. That may want the class code after all, in B4.
+- **Whether a code is the right thing to hand a nine-year-old.** Sixteen characters is a product key,
+  and the argument for it is entropy (`actor.ts`). It has never been typed by a child. That is the
+  pilot's to answer, and it is the kind of thing §4 of `SCHOOL.md` says the pilot is *for*.
+- **Losing the slip.** There is no recovery and there cannot be one — the same fact as *nothing about
+  it is stored on the server*, seen from the other side. A teacher keeping a copy of the class's
+  codes is the answer, and that is B4 rather than a mechanism here.

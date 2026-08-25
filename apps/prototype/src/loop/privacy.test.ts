@@ -37,6 +37,8 @@ const IDENTITY = read('./identity.ts');
 const AUDIO = read('../audio.ts');
 const VITE = read('../../vite.config.ts');
 const DB = read('../../../server/src/db.ts');
+const RESUME = read('./resume.ts');
+const ACTOR = read('../../../server/src/actor.ts');
 
 describe('the privacy page exists and is reachable', () => {
   it('is a build input, or it is absent from the deployed site', () => {
@@ -94,6 +96,56 @@ describe('what it claims about identity is what identity.ts does', () => {
   it('the id is a hash, which is what makes "cannot be turned back" true', () => {
     expect(POLICY).toMatch(/hash/i);
     expect(read('../../../server/src/actor.ts')).toMatch(/sha-?256/i);
+  });
+});
+
+describe('what it claims about the resume code is what resume.ts does', () => {
+  /**
+   * ❗**B3 added four promises to a public page, and each is a claim about code in this repo.** The
+   * page is read by somebody who by construction cannot check it — the whole reason `privacy.test.ts`
+   * exists — and a code that keeps a child's work is exactly the kind of thing whose description
+   * drifts from its implementation without anybody noticing.
+   */
+  it('sixteen characters, and the page says sixteen', () => {
+    expect(POLICY).toMatch(/sixteen letters and\s+numbers/);
+    expect(RESUME).toMatch(/CODE_CHARS = 16/);
+  });
+
+  it('minted by the browser from its own CSPRNG, as the page says', () => {
+    // "generated at random by your own browser" is false the moment a mint route exists, and it
+    // would be false *quietly* — the code would still work, and still look random.
+    expect(POLICY).toMatch(/generated at random by your own browser/);
+    expect(RESUME).toContain('getRandomValues');
+  });
+
+  it('🛑 nothing about it is stored on the server, which is a claim about the schema', () => {
+    // The page says so outright. `actor.ts` derives the id from the code with no lookup, so there is
+    // no row to hold — and if a table ever appears, this is the sentence that becomes untrue.
+    expect(POLICY).toMatch(/Nothing about it is stored on the server/);
+    expect(ACTOR).toMatch(/export function deriveResumed/);
+    const sql = DB.replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(sql).not.toMatch(/CREATE TABLE[^;]*\bresume\b/i);
+  });
+
+  it('it dies with the tab, because it is sessionStorage', () => {
+    // The same guard the anonymous secret gets, for the same reason: moving this to `localStorage`
+    // would make a sentence on a public page false, and would silently sign the next pupil at a
+    // shared lab machine in as the previous one.
+    expect(POLICY).toMatch(/Both die with the tab/);
+    expect(RESUME).toContain('globalThis.sessionStorage');
+    expect(RESUME).not.toContain('globalThis.localStorage');
+  });
+
+  it('a lost code cannot be recovered, which is the hash being one-way', () => {
+    expect(POLICY).toMatch(/we cannot give it back to you/);
+    expect(ACTOR).toMatch(/sha-?256/i);
+  });
+
+  it('and it says when a song gets its owner, because the panel does too', () => {
+    // 🛑 The one sentence whose absence would cost somebody their work: a code taken at the end of
+    // the lesson protects nothing. `Keep.tsx` says it in the panel; the page says it here.
+    expect(POLICY).toMatch(/decided at the moment it is made/);
+    expect(read('./Keep.tsx')).toMatch(/keep__warn/);
   });
 });
 

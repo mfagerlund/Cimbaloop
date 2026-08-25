@@ -128,17 +128,22 @@ async function reached(cdp, expression, ms) {
  * A warning rather than a refusal: running against a build with no server configured is legitimate,
  * and this cannot tell that apart from a relay somebody forgot to start.
  */
-async function relayIsUp() {
+function relayAddress() {
   const env = 'apps/prototype/.env.development';
   const relay = /VITE_CIMBALOOP_SERVER=(\S+)/.exec(existsSync(env) ? readFileSync(env, 'utf8') : '');
-  if (relay === null) return;
+  return relay === null ? null : relay[1];
+}
+
+async function relayIsUp() {
+  const relay = [relayAddress()];
+  if (relay[0] === null) return;
   try {
-    if ((await fetch(`${relay[1]}/api/health`)).ok) return;
+    if ((await fetch(`${relay[0]}/api/health`)).ok) return;
   } catch {
     /* falls through to the warning */
   }
   console.log(
-    `\x1b[33m! ${relay[1]} is not answering — this build talks to it, so every step past "it boots"`,
+    `\x1b[33m! ${relay[0]} is not answering — this build talks to it, so every step past "it boots"`,
   );
   console.log(`  will fail as a timeout. Start it first:  pwsh scripts/dev-relay.ps1\x1b[0m\n`);
 }
@@ -805,7 +810,17 @@ async function main() {
     // until the room is joined. Waiting on the *button's existence* would be waiting on markup again.
     const joined = await reached(cdp, `document.querySelector('.room__access')?.disabled === false`, 30_000);
     await evaluate(cdp, `document.querySelector('.room__access')?.click(); return true;`);
-    const up = await reached(cdp, `document.querySelector('.acc__role') !== null || (document.body.textContent ?? '').includes('Share this song')`, 15_000);
+    /**
+     * 🛑 **`.acc__role`, and nothing else — the `|| includes('Share this song')` half was a blind
+     * wait.** The sharing section renders from props the moment the panel mounts, so that clause was
+     * satisfied *before* `useAccess` had answered: the step went on, found no role and no link
+     * sentence, and reported *"the panel said what a link means"* as the failure. Both of the things
+     * it then measured are drawn from the access answer, so waiting on something that is not the
+     * access answer is waiting on nothing. Intermittent, and it failed for the wrong reason —
+     * `docs/lessons/guards-and-tests.md`, *a harness that fails for the wrong reason is not a red
+     * test, it is a blind one*.
+     */
+    const up = await reached(cdp, `document.querySelector('.acc__role') !== null`, 20_000);
     return {
       groups,
       joined,
@@ -833,7 +848,7 @@ async function main() {
   if (admin.joined !== true) {
     no('the room joined, so the access panel has something to ask about');
   } else if (admin.up !== true) {
-    no('the access panel opened', 'pressed access and nothing it draws appeared');
+    no('the access panel opened', 'pressed access and no role was ever drawn — the panel never got its answer');
   } else {
     ok(`the access panel opens and knows the caller (role: ${admin.panel.role ?? 'not shown'})`);
     // ❗The sentence, not the panel. It is the only thing `Access.tsx` says about a link project, and
@@ -960,6 +975,107 @@ async function main() {
       no('every chunk is an MTrk whose length lands on the end of the file', JSON.stringify(f));
     } else {
       ok(`and it is a real .mid — ${f.size} bytes, ${f.found} chunks, ${f.type}`);
+    }
+  }
+
+  /**
+   * ── 8 · *keep my work* — B3's resume code, in a real browser ──────────────
+   *
+   * ❗**The one thing no vitest file can say about this feature.** `resume.test.ts` proves the
+   * codec, `access.test.ts` proves the relay hands ownership to a resumed actor, and neither of them
+   * renders a control — which is the gap this script exists for: round 6 found two affordances that
+   * rendered, looked right and did nothing, invisible to every passing test.
+   *
+   * ❗**Two ways in, and it takes whichever this deployment has.** With no sign-in configured
+   * (S9's classroom) the control is in the header; with sign-in configured it is inside the sign-in
+   * panel under a divider. A step that only knew one would pass against a dev relay and cover
+   * nothing on the box a school is actually given.
+   *
+   * ❗**Proved against the relay, not against the markup.** Showing a code is easy; the claim is
+   * that the code *is an identity the server accepts*, so this takes the secret the app stored and
+   * asks `/api/me` with it, exactly as the app's own doors do.
+   */
+  console.log('\n8 · keeping your work — a code, and a relay that accepts it');
+
+  const keep = await (async () => {
+    const relay = relayAddress();
+    const opened = await evaluate(
+      cdp,
+      `const b = document.querySelector('.keep__open') ?? document.querySelector('.account__in');
+       if (b === null) return null;
+       b.click();
+       return b.className;`,
+    );
+    if (opened === null) return { opened: null };
+    const panel = await reached(cdp, `document.querySelector('.keep') !== null`, 15_000);
+    if (panel !== true) return { opened, panel };
+    const warned = await evaluate(
+      cdp,
+      `return (document.querySelector('.keep__warn')?.textContent ?? '').trim();`,
+    );
+    await evaluate(cdp, `document.querySelector('.keep__get').click(); return true;`);
+    const shown = await reached(cdp, `document.querySelector('.keep__code') !== null`, 10_000);
+    const code = await evaluate(
+      cdp,
+      `return (document.querySelector('.keep__code')?.textContent ?? '').trim();`,
+    );
+    const said =
+      relay === null
+        ? null
+        : await evaluate(
+            cdp,
+            `const key = Object.keys(sessionStorage).find(k => k.startsWith('cimbaloop.resume.'));
+             const secret = key === undefined ? null : sessionStorage.getItem(key);
+             if (secret === null) return { secret: null };
+             const r = await fetch(${JSON.stringify(relay)} + '/api/me', {
+               headers: { 'x-cimbaloop-actor': secret },
+             });
+             const body = await r.json();
+             return { secret, status: r.status, actorId: body.actorId ?? null };`,
+          );
+    return { opened, panel, warned, shown, code, said };
+  })();
+
+  if (keep.opened === null) {
+    no('there is a way to keep your work', 'neither .keep__open nor .account__in is in the header');
+  } else if (keep.panel !== true) {
+    no('the keep panel opens', `pressed ${keep.opened} and .keep never appeared`);
+  } else {
+    ok(
+      `the keep panel opens (via ${keep.opened.includes('keep__open') ? 'the header control' : 'the sign-in panel'})`,
+    );
+
+    // ❗**The sentence, not the panel** — the same check the access panel gets. Ownership is
+    // claimed at creation and never afterwards, so a panel that does not say so invites somebody to
+    // take a code at the end of the lesson and believe their work is now safe. It is not.
+    if (/before/i.test(keep.warned ?? '')) ok('and it says a code has to come before the song');
+    else no('the panel says when a song gets its owner', JSON.stringify(keep.warned));
+
+    if (keep.shown !== true) {
+      no('pressing "give me a code" shows a code', 'no .keep__code appeared');
+    } else if (!/^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){3}$/.test(keep.code)) {
+      // A code somebody cannot read off the screen is not a code. Crockford's alphabet is the point:
+      // no I, L, O or U, so the three confusions that happen on paper cannot be written down.
+      no('the code is sixteen readable characters in four groups', JSON.stringify(keep.code));
+    } else {
+      ok(`it shows a code — ${keep.code}`);
+      const said = keep.said;
+      if (said === null) {
+        console.log('  (no relay configured for this build, so the code was not offered to one)');
+      } else if (said.secret === null) {
+        no('the code was stored for this sitting', 'nothing under cimbaloop.resume.*');
+      } else if (
+        said.status !== 200 ||
+        typeof said.actorId !== 'string' ||
+        !/^r[0-9a-f]{16}$/.test(said.actorId)
+      ) {
+        // 🛑 The whole feature in one assertion: the relay must derive a *resumed* actor from it.
+        // An `a…` here means the credential reached the server as an anonymous secret — which owns
+        // nothing, silently, exactly as it did before B3.
+        no('the relay accepts the code as a resumed actor', JSON.stringify(said));
+      } else {
+        ok(`and the relay knows it — ${said.actorId}, a credential that can come back`);
+      }
     }
   }
 

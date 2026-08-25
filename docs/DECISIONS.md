@@ -1838,3 +1838,63 @@ from our own domain, to a school — a stronger act than the AGPL question, beca
 least know what the terms are. Choosing a pack we may serve is owed before the mirror is built, and
 it is a product decision as much as a legal one: a different pack changes which sounds `presets.ts`
 can name.
+
+---
+
+## D27 — Ownership belongs to a credential that can COME BACK, and a slip of paper is one
+
+**Settled 2026-08-25.** `docs/CLAIM.md` is the design; B3 in `docs/SCHOOL.md` is why it was needed.
+
+**S0.5 wrote the rule and could only spell it one way.** *"Ownership belongs to a credential that can
+come back"* is `access.ts`'s own sentence, and it was written the day an anonymous `sessionStorage`
+secret was found owning songs on the dev database — a tab closed hours earlier, the song undeletable
+and ungrantable by every human alive. The predicate that came out of it was `isNamedActor`, because a
+Google account was the only credential in existence that could return.
+
+That made **durable** and **signed in** the same word. And S9's classroom switch declares a
+deployment with no sign-in at all — so on the box a school is actually given, *every* song is
+unowned, `roleOf` returns `custodian` to everybody, the shelf lists the whole relay to every pupil,
+and an edited song cannot be deleted by anyone. `SONG-MANAGEMENT.md` §10.7.3 had already found the
+same wall from the other side: *"irreversibility presupposes a durable principal, and there is
+none"*.
+
+**The decision: a third actor tier, and the durability lives in the person.** A **resume code** is
+eighty bits the browser mints when somebody asks for it, shown once to be written down, and typed
+back in on whatever machine they sit at next. `isNamedActor` at the claim site becomes
+`isDurableActor` — an allow-list of two, never `!ACTOR_ID.test(id)`.
+
+**Why this is not S0.5 again.** S0.5's defect was ownership claimed by a credential that vanished
+*without anybody doing anything*. A resume code vanishes only if a person loses a piece of paper,
+which is the failure mode of every password on every school computer. Nothing auto-mints one; it
+exists because somebody asked and wrote it down. That distinction is the whole of the argument, and
+it is why `newResumeSecret` carries a 🛑 saying nothing may call it on a schedule.
+
+**Why there is no table.** `actor.ts` already argued derivation over registration on three counts — a
+new failure mode at boot, a row per tab kept for ever, and a second door to get authorisation wrong.
+All three are unchanged one tier out, and the id is a pure function of the code, so **a slip works
+against a relay that has never heard of it**, on any process, after any restart. `docs/CLAIM.md` §6.1
+records that the design estimated a table and was wrong.
+
+**Why eighty bits, and why base32 on paper.** Actor ids are printed in the history panel, so a
+classmate can read a target id off the screen and attack the single unsalted SHA-256 offline — four
+dictionary words would fall in minutes. Eighty bits does not, and is sixteen Crockford characters in
+four groups, which is a product key rather than a wall of hex. The alphabet drops `I`, `L`, `O` and
+`U`; `fromCode` folds the first three back, because refusing a code over a serif on a one is a pupil
+losing their work. Key-stretching was rejected: `scryptSync` in the handshake would block the
+single-threaded relay upstream of `decide → persist → broadcast`.
+
+**Why `privacy.html` did not have to change its promise.** It says the identity is *"gone when you
+close the tab"*, and `privacy.test.ts` pins that to `identity.ts` never naming `localStorage`. The
+resume code is in `sessionStorage` too — deliberately the opposite of what sign-in chose, because a
+session on a personal device should survive and a code typed on a shared lab machine must not sign
+the next pupil in as the previous one. Nothing in the browser outlives the tab. What comes back is
+the human, and the page now has a section saying exactly that.
+
+**What it deliberately does not do.** No listing of slips, no expiry, no revoking a lost one, and no
+recovery — the last is the same fact as *nothing about it is stored on the server*, seen from the
+other side. All four are a teacher's concerns and all four belong to **B4**, which
+`SONG-MANAGEMENT.md` §10.6 says must not be invented half at a time inside another feature.
+
+**Supersedes** S0.5's *spelling*, not its rule. **Related:** D23 (ownership is never claimed later —
+unchanged, and the panel and the new one both say so), D24 (`DELETE /api/me` still asks
+`isNamedActor`, because durable is not named and a resumed actor has no account to delete).

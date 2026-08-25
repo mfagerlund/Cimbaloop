@@ -54,6 +54,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { log, watchGoogle } from './debug.ts';
+import { Keep, KeepPanel } from './Keep.tsx';
 import { type Anchor, Popover } from './Popover.tsx';
 import type { Account } from './useAccount.ts';
 
@@ -350,13 +351,28 @@ export function SignIn({ account }: { account: Account }): React.JSX.Element | n
    * is for a pupil, the second is for whoever is about to restart the relay properly.
    */
   if (clientId === null) {
-    return anonymousOnly ? (
-      <span className="account account--none" title="This server has no accounts, by design — everybody here is anonymous. Songs still work; they just have no owner.">
-        no sign-in here
-      </span>
-    ) : (
-      <span className="account account--none" title="This server is not offering sign-in. That may be deliberate, or it may be a relay started without its sign-in configuration — songs still work, they just have no owner.">
-        sign-in not configured
+    /**
+     * ❗**B3's control lives here first, because this is the deployment that needs it.** With no
+     * sign-in there is no other way to be the same person tomorrow, so the corner that said only
+     * *"no sign-in here"* was a full stop where the one available answer belongs.
+     *
+     * ❗**Beside the sentence rather than instead of it.** S9's whole point is that these two
+     * sentences are different — a deployment designed without accounts, and a relay that lost
+     * `CIMBALOOP_GOOGLE_CLIENT_ID` on a restart — and replacing them with a button would collapse
+     * that distinction into a control, which is where it would stop being readable at all.
+     */
+    return (
+      <span className="account account--anon">
+        <Keep account={account} />
+        {anonymousOnly ? (
+          <span className="account account--none" title="This server has no accounts, by design — everybody here is anonymous. Take a code to keep your songs.">
+            no sign-in here
+          </span>
+        ) : (
+          <span className="account account--none" title="This server is not offering sign-in. That may be deliberate, or it may be a relay started without its sign-in configuration — songs still work, they just have no owner.">
+            sign-in not configured
+          </span>
+        )}
       </span>
     );
   }
@@ -578,6 +594,13 @@ export function SignIn({ account }: { account: Account }): React.JSX.Element | n
           </p>
           <span ref={holder} className="account__gsi" />
           {why !== null && <span className="account__why">{why}</span>}
+          {/* ❗**B3, under a divider, in the panel somebody already opened to answer this question.**
+              *How do I still have this tomorrow* has two answers on a server with sign-in, and an
+              account is only one of them — a pupil with no Google account is the ordinary case in a
+              school, not an edge one. Same panel, because they are alternatives rather than a
+              feature and its fallback. */}
+          <hr className="account__rule" />
+          <KeepPanel account={account} onDone={close} />
           <p className="account__fine">
             <a href="/privacy">What we keep</a> — a name, an address, and the web address of your
             Google picture.
