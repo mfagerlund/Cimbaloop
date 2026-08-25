@@ -47,6 +47,13 @@ to start**, only when the verify step fails.
 Read before touching the thing they describe: `docs/R3-FINDINGS.md`, `docs/R4-FINDINGS.md`,
 `apps/server/README.md`, `docs/SONG-MODEL.md`, `docs/LOAD.md`.
 
+🎯 **The current goal is a classroom.** *Publish this site to an organisation that trains kids —
+possibly a regular high school — to experiment with creating music* (recorded 2026-08-24).
+**`docs/SCHOOL.md` is the brief**: what blocks it, what the five questions were answered with, and
+the order to take it in. ❗Its first blocker is the **licence** — Strudel is AGPL, D6 parked
+licensing for a closed-source PoC, and handing a hosted copy to an organisation is the one
+irreversible act. Decide that before building anything else for this goal.
+
 ### The shape that resulted
 
 - **The editor edits a SONG, not a loop.** Fixed **tracks** (what the sound *is*), per-track
@@ -111,8 +118,9 @@ node tools/ingest/sound-census.mjs                        # → corpus/sound-cen
 |---|---|---|
 | `docs/ROADMAP.md` | **The build order, R0–R5, signoff per phase. Start here.** §4 is the measured brief on what a "mixer" can be; §6 the end-to-end contract every command owes. Both stayed at their numbers when the history split out — ~20 source files cite them by section | |
 | `docs/ROADMAP-HISTORY.md` | Signoff records R0–R3: what each established, what it cost, who countersigned | |
+| `docs/SCHOOL.md` | 🛑 **The goal of putting this in front of children, and what stands in the way.** Recorded 2026-08-24. Seven blockers with status, the five questions answered from the code, a tick-list build order, and §4's argument that **the pilot IS the human gate**. ❗Read it before any work aimed at a classroom — B1, the licence, gates everything else | |
 | `docs/BACKLOG.md` | **Small things found by using it** — too small for a phase, too shallow for a lesson. Entries leave when fixed or decided against | |
-| `docs/GATES.md` | **The human gates, written as scripts.** Eight signoff boxes wait on people rather than code; §1 is R4's last box, runnable by one person with two Google accounts | |
+| `docs/GATES.md` | **The human gates, written as scripts.** Eight signoff boxes wait on people rather than code; §1 is R4's last box, runnable by one person with two Google accounts. §2 and §3 are not boxes but owed **first renders** — D24's deletion, and S1's owner half with S2.5's eviction | |
 | `docs/DECISIONS.md` | Settled (D1–D25), Verified (Strudel facts), Measured, Open. **Append-only** | |
 | `docs/specs/{equiv,period,security}.md` · `docs/GLOSSARY.md` | The three pinned specs; terms used precisely | |
 | `docs/{R3,R4}-FINDINGS.md` | Each phase's write-up: what was measured, what was tried and rejected, what it did **not** settle | |

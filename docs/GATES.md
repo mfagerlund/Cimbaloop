@@ -8,6 +8,10 @@ the playtest*, and this file is where the scripts live so the write-up has somew
 
 **This file does not tick anything.** The boxes stay in `ROADMAP.md`; this says how to reach one.
 
+❗**Two entries below are not signoff boxes at all** — §2 and §3 are owed *first renders*: code that
+was built, tested, and never opened in a browser, where the browser is the only thing that can see
+it. They live here for the same reason the gates do, which is that they need a human and a script.
+
 | Gate | Needs | Scripted here |
 |---|---|---|
 | **R4** box 4 — two accounts share a private project asynchronously | two Google accounts, two browsers, one person, ~30 min | ✅ §1 |
@@ -18,6 +22,8 @@ the playtest*, and this file is where the scripts live so the write-up has somew
 | **R1** countersign — the library | 6–8 people, two sessions a week apart | `ROADMAP.md` R1 |
 | **R3** countersign — collaboration felt | **two people**, not two browsers, twenty minutes | `ROADMAP.md` R3 |
 | **R5** — the three-browser experiment | three people | `ROADMAP.md` R5 |
+| **D24** account deletion — an owed first render, not a signoff box | one throwaway Google account, ~10 min | ✅ §2 |
+| **S1** owner half · **S2.5** eviction — an owed first render, not a signoff box | two Google accounts, two browsers, ~20 min | ✅ §3 |
 
 ---
 
@@ -167,3 +173,45 @@ reaching it needs a real Google sign-in.
    and nobody else's is.
 
 Anything surprising goes in `docs/lessons/server-collab.md`, symptom first.
+---
+
+## 3. S1's owner half and S2.5's eviction — the part `smoke.mjs` cannot reach
+
+Not a signoff box either — the **rest of an owed first render**. `smoke.mjs` step 6 now opens the
+access panel and the shelf's role groups in a real browser (2026-08-25), which discharged the
+*visitor* path: the panel draws, names the caller's role, and states what a link means in words.
+❗**Everything an owner does is still unrendered**, because reaching it needs an account, and an
+account needs a real Google credential no headless run can mint.
+
+S2.5 is here rather than in its own section because it cannot be reached without S1's owner path:
+revoking somebody requires an owner to revoke them, and observing the eviction requires the
+somebody. `eviction.test.ts` proves both halves in node, with three controls; what is untested is
+whether a person *notices*.
+
+**Not on production.** Run it locally, and read `docs/lessons/server-collab.md` first — the entry on
+the quiet demotion is what this script is trying to see.
+
+**You need:** two Google accounts, **two genuinely separate browsers** (Firefox and Chrome — 🛑 two
+tabs of one profile share `localStorage`, which is the thing under test; this repo's oldest recorded
+failure), and about twenty minutes.
+
+1. `pwsh scripts/dev-relay.ps1`, then `npm run prototype` (port **5190**, non-negotiable — Google
+   checks the origin and an origin includes the port).
+2. **A** signs in in Firefox and makes a song. **B** signs in in Chrome with the other account.
+3. **A** opens **access**. Expected: the panel names A as owner, and the `link`/`private` toggle is
+   *enabled* — S0.5 means ownership is claimed at creation, so this is the one case where it can be.
+4. **A** sets it **private**. **B** opens the song's URL. Expected: refused, and the refusal says
+   which pair failed — *this address and this credential*, not a bare 404.
+5. **A** grants **B** `editor`. **B** reloads. Expected: in, and able to change cells. Both should be
+   playing; the music must not stop for either.
+6. 🛑 **The quiet case, and the one this gate exists for.** **A** demotes **B** to `viewer` *while B
+   is in the room and playing*. Expected: **B**'s editing controls go held **without a reload** —
+   `reappraise` pushes `role` to everyone still in the room, unconditionally. Watch B's face rather
+   than B's console: the failure mode is finding out one refused command at a time.
+7. **A** revokes **B** entirely. Expected: **B** is *evicted* — the loud case — and told so.
+8. **A** presses **copy link** while private. Expected: the panel does not offer a link as though it
+   worked, because a private project reachable by link is the thing `private` means it is not.
+
+Write it up in `docs/R4-FINDINGS.md` under a dated heading, and put anything surprising in
+`docs/lessons/server-collab.md`, symptom first. **Decide before you start where the write-up goes** —
+the 2026-08-04 precedent is at the top of this file.
