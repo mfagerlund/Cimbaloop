@@ -395,3 +395,32 @@ were silent — read the whole file before working in the area it covers.
   what found it was forcing a real refusal with a client id that lists no origins, *before* handing
   the thing over. A diagnostic added to save a console can destroy it, and it will do so on exactly
   the occasion it was written for.
+
+- **🛑 THE HARNESS PRESSED A KEY INTO A `disabled` CONTROL, AND REPORTED THE CONTROL AS BROKEN.**
+  `smoke.mjs` step 5 failed with *"the preset picker changed the address — ArrowDown loaded
+  nothing"*. The picker was fine. It was `disabled`: `canEdit` is `status === 'live'` (`session.ts`,
+  deliberately — the editor is read-only until the room is joined), a socket takes a second or two,
+  and inside that window the select renders, looks right, and `.focus()` on it is a **silent no-op**.
+  The step had waited for `.pick--preset !== null` — which proves a thing is *on screen*, and on
+  screen is not accepting input. Three costs, in order of how long each wasted:
+  - **It read as a product bug.** The message named the app's affordance, so the first hour went into
+    `menus.tsx` and `onPreset`, which were correct the whole time. A probe outside the harness passed
+    on the first try, which is what finally pointed at the harness.
+  - **Waiting for the engine was the decoy.** The step waits for `engineCensus().live === 1` before
+    touching the picker, and that felt like a barrier. It is a barrier on the *wrong thing*: with the
+    samples warm, audio boots **faster** than the join, so every check before this one passed while
+    the document was still read-only. **The precondition was the permission, not the audio.**
+  - **It was a latent race that had been passing.** Nothing changed in the picker; the join got
+    slower relative to the boot (a fatter dev database, a warmer sample cache) and the race started
+    losing. A green run had never meant the barrier existed.
+  Fixes, and the second is the transferable one. **Wait on `disabled === false`, not on existence** —
+  and make that wait *a reported check* (`the editor became editable once the room was joined`), so a
+  timeout says the join never completed instead of blaming the next control. That needed `reached`
+  beside `until`: `until` throws, which is right for a precondition and wrong when the wait **is** the
+  claim, because a throw takes the remaining checks with it. Second, **a failure message must carry
+  what the check looked at.** *"ArrowDown loaded nothing"* is produced identically by a disabled
+  select, a select already on its last option, a focus that went elsewhere, and a genuinely dead
+  handler — four different bugs, one sentence. It now prints `disabled`, `selectedIndex`, whether the
+  select actually held focus, and whether the shell was `--held`; with that line the diagnosis was
+  immediate. The generalisation: **a UI harness must assert a control is usable before it asserts
+  what the control does, and `disabled` is the whole difference between rendered and reachable.**

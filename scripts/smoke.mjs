@@ -90,8 +90,26 @@ async function evaluate(cdp, expression) {
 async function until(cdp, expression, what, ms = 15_000) {
   const deadline = Date.now() + ms;
   for (;;) {
-    if (await evaluate(cdp, `return ${expression};`)) return;
+    if (await evaluate(cdp, `return ${expression};`)) return true;
     if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    await sleep(150);
+  }
+}
+
+/**
+ * The same poll, as a **verdict** rather than an exception.
+ *
+ * ❗**Because "it never happened" is sometimes the finding, not the crash.** `until` throwing is right
+ * when the thing waited for is a precondition the harness cannot proceed without — a mount, a route.
+ * It is wrong when the wait *is* the claim: a step that needs to say *"the room never went live"* and
+ * then decline to blame the control it was about to press needs the answer in a variable, not in a
+ * stack trace that takes the remaining checks with it.
+ */
+async function reached(cdp, expression, ms) {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    if (await evaluate(cdp, `return ${expression};`)) return true;
+    if (Date.now() > deadline) return false;
     await sleep(150);
   }
 }
@@ -607,10 +625,55 @@ async function main() {
     );
     await until(cdp, `document.querySelector('.pick--preset') !== null`, 'the preset picker');
 
+    /**
+     * 🛑 **ON SCREEN IS NOT THE SAME AS ACCEPTING INPUT, AND THIS STEP SPENT A WHOLE AFTERNOON ON THE
+     * DIFFERENCE.** The wait above proves the picker *rendered*. It renders `disabled` while the room
+     * is being joined — `canEdit` is `status === 'live'`, by design (`session.ts`), and a socket takes
+     * a second or two — so for that window the select exists, looks right, and `.focus()` on it is a
+     * silent no-op. The ArrowDown then went nowhere and this step reported *"ArrowDown loaded
+     * nothing"*, which is indistinguishable from the preset picker being broken. It was not; the
+     * harness was pressing a key into a disabled control, and the app was correct throughout.
+     *
+     * ❗**Waiting on the engine was not enough, and that is the trap**: booting audio (samples from
+     * cache) finishes *before* the join does, so every earlier check in this step passed while the
+     * document was still read-only. **The precondition is the permission, not the audio.**
+     *
+     * ❗**A check, not a `sleep`.** "The editor becomes editable once the room is joined" is a claim
+     * this harness should be making anyway — it is R4's whole premise — so the wait is reported, and a
+     * timeout here says *the join never completed* rather than blaming the control it was about to
+     * press. That distinction is the entire value of the line.
+     */
+    const editable = await reached(
+      cdp,
+      `document.querySelector('.pick--preset')?.disabled === false`,
+      30_000,
+    );
+
     // ❗A real ArrowDown on the focused select, not `el.value = …`. The panel's own hint promises
     // ↓/↑ walk the list, so this drives the affordance the UI advertises rather than the state
     // behind it — which is this harness's whole reason for existing.
     await evaluate(cdp, `document.querySelector('.pick--preset').focus(); return true;`);
+    /**
+     * ❗**Read before the key, so a failure can say what was pressed *on*.** The first version of this
+     * step reported `ArrowDown loaded nothing` and nothing else, which is a sentence with no next
+     * action in it: a disabled select, a select already on its last option, a focus that went
+     * somewhere else and a genuinely dead `onChange` all produce it, and they are four different
+     * bugs. `guards-and-tests.md`'s rule — **a check must assert what it looked at** — applies to a
+     * check's *failure message* too, because the message is the only part anybody reads.
+     */
+    const armed = await evaluate(
+      cdp,
+      `const s = document.querySelector('.pick--preset');
+       return {
+         disabled: s.disabled,
+         value: s.value,
+         index: s.selectedIndex,
+         options: s.options.length,
+         focused: document.activeElement === s,
+         active: document.activeElement?.className ?? null,
+         held: document.querySelector('.shell')?.classList.contains('shell--held') ?? null,
+       };`,
+    );
     await key(cdp, { key: 'ArrowDown', code: 'ArrowDown' });
     let moved = false;
     for (const deadline = Date.now() + 20_000; Date.now() < deadline; ) {
@@ -639,6 +702,16 @@ async function main() {
          return s === null ? null : { id: s.value, name: s.selectedOptions[0]?.textContent ?? null };`,
       ),
       pickerUp: await evaluate(cdp, `return document.querySelector('.pick--preset') !== null;`),
+      editable,
+      armed,
+      // What the key actually did to the control, as against what it did to the address. A selection
+      // that moved with an address that did not is `onChange` not firing or not navigating; a
+      // selection that did not move is the key never reaching the select.
+      landed: await evaluate(
+        cdp,
+        `const s = document.querySelector('.pick--preset');
+         return s === null ? null : { value: s.value, index: s.selectedIndex };`,
+      ),
       stillPlaying: await evaluate(
         cdp,
         `return document.querySelector('.btn--play')?.getAttribute('aria-label') === 'stop';`,
@@ -648,9 +721,17 @@ async function main() {
 
   if (swap.opened !== true) {
     no('found a song to open');
+  } else if (swap.editable !== true) {
+    // The room never went live, so nothing below is answerable — and blaming the picker would be a
+    // wrong answer rather than a missing one. See `editable` above.
+    no('the room joined, so the document is editable', JSON.stringify(swap.armed));
   } else if (swap.moved !== true) {
-    no('the preset picker changed the address', 'ArrowDown loaded nothing');
+    no(
+      'the preset picker changed the address',
+      `ArrowDown loaded nothing — ${JSON.stringify({ armed: swap.armed, landed: swap.landed })}`,
+    );
   } else {
+    ok('the editor became editable once the room was joined');
     ok('a preset moved the address to its own song');
     // 🛑 The remount delivered the new document — without the key this is still the old song's name.
     if (swap.picked?.name != null && swap.chip !== null && swap.chip.trim() === swap.picked.name.trim()) {
