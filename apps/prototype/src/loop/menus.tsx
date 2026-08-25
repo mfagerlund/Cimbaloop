@@ -11,6 +11,7 @@
 import { type JSX, useState } from 'react';
 import { ChordHelp, FilterHelp, SpreadHelp } from './Help.tsx';
 import { Info } from './Info.tsx';
+import { MIDI_CAVEAT } from './midi.ts';
 import { type Anchor, Field, OfTrack, PanelAction, Popover } from './Popover.tsx';
 import { SoundOptions } from './SoundOptions.tsx';
 import { euclidOnsets, spreadName } from '@cimbaloop/sequencer-model/euclid';
@@ -1324,6 +1325,8 @@ export function LoopMenu({
   canEdit,
   saved,
   onExport,
+  onExportMidi,
+  midiSaid,
   onImport,
 }: {
   loop: Loop;
@@ -1355,6 +1358,17 @@ export function LoopMenu({
   /** When the autosave last ran, already formatted, or a reason it did not. */
   saved: string;
   onExport: () => void;
+  /**
+   * Write the song as a `.mid`.
+   *
+   * ❗**A second export rather than a format picker**, because they are not two spellings of one
+   * thing: `.cimbaloop.json` is a copy of this song *for this app* and `.mid` is the notes, for
+   * somebody else's. A dropdown would make the difference a setting nobody reads, and the wrong
+   * choice is only discovered in the DAW.
+   */
+  onExportMidi: () => void;
+  /** What the last MIDI export did, or why it did not. `null` until one is pressed. */
+  midiSaid: string | null;
   onImport: (file: File) => void;
 }): JSX.Element {
   return (
@@ -1515,6 +1529,21 @@ export function LoopMenu({
         >
           export
         </button>
+        {/* ❗**Live while held, exactly as `export` is** — reading your own song out is not an edit,
+            and a person who may not change a note has all the more reason to be able to take a copy
+            away. The title carries what the format cannot hold, because that is discovered in the
+            DAW otherwise and reads as a broken file rather than as MIDI being MIDI. */}
+        <button
+          type="button"
+          className="toggle"
+          onClick={onExportMidi}
+          title={`Write the notes to a .mid file every DAW opens — GarageBand, BandLab, Reaper. ${MIDI_CAVEAT}`}
+        >
+          midi
+        </button>
+        {/* ❗**Only after a press.** A permanent slot saying nothing is a control reporting a state
+            that does not exist yet, and the readout beside it already carries the autosave. */}
+        {midiSaid !== null && <span className="readout">{midiSaid}</span>}
         {/* 🛑 **The one control that could rewrite the whole song while you may not change one cell.**
             Found by driving the real held state in a browser — every `disabled={!canEdit}` above was
             put there by reading the file, and reading the file is exactly how this was missed twice:

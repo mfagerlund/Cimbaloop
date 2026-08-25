@@ -424,3 +424,25 @@ were silent — read the whole file before working in the area it covers.
   select actually held focus, and whether the shell was `--held`; with that line the diagnosis was
   immediate. The generalisation: **a UI harness must assert a control is usable before it asserts
   what the control does, and `disabled` is the whole difference between rendered and reachable.**
+
+- **🛑 A CLAMP ON AN IMPOSSIBLE VALUE IS A BUG DETECTOR SWITCHED OFF, AND IT HID THE BUG IT WAS
+  WRITTEN NEXT TO.** `midi.ts`'s variable-length-quantity encoder began `Math.max(0, Math.round(n))`
+  — defensive-looking, three characters, and actively harmful. The negative control wrote every note
+  *off* after every note *on*, so the deltas between events ran backwards; each negative delta was
+  clamped to `0`, the file still parsed perfectly, and it described a piece in which all thirteen
+  notes happen at tick zero. **The test walked the whole event stream and passed**, because it only
+  asserted that the stream *parsed*. Two separate failures, and both are the same mistake:
+  - **The encoder corrected a value that cannot legitimately occur.** With the events sorted, a
+    negative delta is impossible; if one appears the code is wrong and *no file* is the right answer.
+    It throws now. **A clamp is a silent correction, and silently correcting the impossible converts
+    a loud bug into a quiet wrong answer** — the exact trade this repo spends its lessons on.
+  - **Parsing is not the claim; the times are.** The test now reconstructs absolute ticks from the
+    deltas and compares them against the note list, so the appended-offs control fails immediately.
+  ❗**And a third, found by the same sweep: every timing assertion was *relative*.** Decoded ticks
+  were compared against `songNotes`, and both sides went through the same `BEATS_PER_CYCLE` — so a
+  control setting it to 3 produced a wholly self-consistent file at three-quarter speed and all
+  eleven tests passed. A wrong-tempo export that nothing could see. The fix is an **absolute anchor**
+  with the contract written out longhand rather than imported (a cycle is four beats; PPQ is 480),
+  because importing the constant makes the test agree with the code by construction — which is the
+  one thing it must not do. Seven controls were run in the end; **three of them found something, and
+  two of those three were guards that had just gone green.**

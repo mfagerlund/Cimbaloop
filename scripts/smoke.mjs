@@ -842,6 +842,127 @@ async function main() {
     else no('the panel said what a link means', JSON.stringify(admin.panel));
   }
 
+  /**
+   * 7 · The MIDI export, pressed — the one artefact this app makes for somebody else.
+   *
+   * 🛑 **A download cannot be observed from here, and pretending otherwise is the trap.** The button
+   * ends in `a.click()` on an object URL; headless Chrome does not write it anywhere this harness can
+   * read, and asserting "the button exists and was clicked" would be a check that passes on a build
+   * where `renderMidi` returns a refusal every time. So this does two things a click alone cannot:
+   * it presses the real control and reads the readout the press produces, **and** it renders the file
+   * in the page and inspects the actual bytes.
+   *
+   * ❗**The readout is the half that proves the button is wired.** `exportMidi` writes either a
+   * summary or the reason it refused into the same span, so a build where the handler never ran shows
+   * nothing at all — which is exactly what a control that renders, looks right and does nothing looks
+   * like, and is why this harness exists.
+   *
+   * ❗**The bytes are the half that proves what came out.** `MThd`, format 1, and a track count that
+   * matches the header are cheap to check and impossible to fake by accident; a suite of unit tests
+   * proves the encoder in node, and this proves the same code path produces a file in a browser —
+   * where `Blob`, `TextEncoder` and `Uint8Array` are somebody else's implementations.
+   */
+  console.log('\n7 · the MIDI export produces a file, in a browser');
+  const midi = await (async () => {
+    await cdp.send('Page.navigate', { url });
+    await until(cdp, `document.querySelector('.lib__row a[href^="/s/"]') !== null`, 'the collection');
+    await evaluate(cdp, `document.querySelector('.lib__row a[href^="/s/"]').click(); return true;`);
+    await until(cdp, `document.querySelector('.transport') !== null`, 'the editor');
+    // The song panel is behind the same chip family step 5 uses; the loop panel and the song panel
+    // are one popover, and `preset` is the chip a person reaching for either would press.
+    await evaluate(
+      cdp,
+      `const c = [...document.querySelectorAll('.transport__stats .chip')].find(x => x.querySelector('.chip__k')?.textContent === 'preset');
+       c?.click();
+       return true;`,
+    );
+    const button = await reached(
+      cdp,
+      `[...document.querySelectorAll('button.toggle')].some(b => (b.textContent ?? '').trim() === 'midi')`,
+      15_000,
+    );
+    if (!button) return { button: false };
+
+    /**
+     * ❗**The download is intercepted at `URL.createObjectURL`, which is the real path rather than a
+     * hook added for the test.** A `<a download>` click writes nothing this harness can read, and a
+     * debug export on `window` would be production code existing only so a test can pass — the shape
+     * this repo has refused elsewhere. Wrapping the browser's own function observes exactly what the
+     * user's browser is handed, including the `Blob` type, and `download.ts` revokes the URL on a
+     * timer so nothing here changes its lifetime.
+     */
+    await evaluate(
+      cdp,
+      `const real = URL.createObjectURL.bind(URL);
+       globalThis.__grabbed = null;
+       URL.createObjectURL = (blob) => { globalThis.__grabbed = blob; return real(blob); };
+       return true;`,
+    );
+    await evaluate(
+      cdp,
+      `[...document.querySelectorAll('button.toggle')].find(b => (b.textContent ?? '').trim() === 'midi').click();
+       return true;`,
+    );
+    const said = await reached(cdp, `[...document.querySelectorAll('.readout')].some(r => /notes over/.test(r.textContent ?? ''))`, 10_000);
+    return {
+      button: true,
+      said,
+      readout: await evaluate(
+        cdp,
+        `return [...document.querySelectorAll('.readout')].map(r => (r.textContent ?? '').trim()).join(' | ');`,
+      ),
+      file: await evaluate(
+        cdp,
+        `const blob = globalThis.__grabbed;
+         if (blob === null || blob === undefined) return null;
+         const buf = new Uint8Array(await blob.arrayBuffer());
+         const chunks = [];
+         let at = 14;
+         while (at + 8 <= buf.length) {
+           const id = String.fromCharCode(buf[at], buf[at+1], buf[at+2], buf[at+3]);
+           const len = (buf[at+4] << 24) | (buf[at+5] << 16) | (buf[at+6] << 8) | buf[at+7];
+           chunks.push(id);
+           at += 8 + len;
+         }
+         return {
+           type: blob.type,
+           size: buf.length,
+           magic: String.fromCharCode(buf[0], buf[1], buf[2], buf[3]),
+           format: (buf[8] << 8) | buf[9],
+           declared: (buf[10] << 8) | buf[11],
+           found: chunks.length,
+           allMTrk: chunks.every((c) => c === 'MTrk'),
+           landed: at === buf.length,
+         };`,
+      ),
+    };
+  })();
+
+  if (midi.button !== true) {
+    no('the song panel offers a midi export', 'no button labelled midi');
+  } else if (midi.said !== true) {
+    // ❗Prints the readout, because "the export refused" and "the handler never ran" are different
+    // bugs and the readout is the only thing that tells them apart. See step 5 on failure messages.
+    no('pressing midi exported something', `the readout says: ${midi.readout}`);
+  } else {
+    ok(`the midi button exports — ${midi.readout}`);
+
+    // 🛑 What actually came out. Unit tests prove the encoder in node; this proves the same path
+    // produces a file in a browser, where Blob, TextEncoder and Uint8Array are other implementations.
+    const f = midi.file;
+    if (f === null) {
+      no('the export handed the browser a file', 'no Blob reached URL.createObjectURL');
+    } else if (f.magic !== 'MThd' || f.format !== 1) {
+      no('the file is a format-1 Standard MIDI File', JSON.stringify(f));
+    } else if (f.declared !== f.found || f.allMTrk !== true || f.landed !== true) {
+      // A track count that lies, or a chunk length that does not land exactly on the end, is a file
+      // a DAW either truncates or refuses — and neither shows up until somebody opens it.
+      no('every chunk is an MTrk whose length lands on the end of the file', JSON.stringify(f));
+    } else {
+      ok(`and it is a real .mid — ${f.size} bytes, ${f.found} chunks, ${f.type}`);
+    }
+  }
+
   console.log(`\n${passed} passed, ${failed} failed`);
   cdp.close();
   cleanup();

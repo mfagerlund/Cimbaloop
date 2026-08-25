@@ -79,7 +79,8 @@ import { History, useChronicle } from './History.tsx';
 import { AccessPanel, useAccess, useInvites, whatYouCanDo } from './Access.tsx';
 import { namesOf } from './chronicle.ts';
 import { underAModal } from './modality.ts';
-import { download } from './download.ts';
+import { download, downloadBytes, midiNameFor } from './download.ts';
+import { renderMidi } from './midi.ts';
 
 /**
  * The play button's three states.
@@ -1172,6 +1173,14 @@ function SongSession({
    * banner that gets dismissed without being read.
    */
   const [saved, setSaved] = useState('not yet saved');
+  /**
+   * What the last MIDI export did, or why it did not — `null` until somebody presses it.
+   *
+   * ❗**Separate from `saved`, which is about the autosave.** Folding both into one readout would
+   * make an export overwrite the answer to *"is my work safe in this browser"*, and those two
+   * questions are asked by the same person for opposite reasons.
+   */
+  const [midiSaid, setMidiSaid] = useState<string | null>(null);
   const saveFailed = useRef(false);
   useEffect(() => {
     const at = setTimeout(() => {
@@ -1372,6 +1381,23 @@ function SongSession({
   const presetName = PRESETS.find((p) => p.id === preset)?.name ?? null;
 
   const exportSong = () => download(serialiseSong(song, new Date().toISOString()), fileNameFor(song));
+
+  /**
+   * ❗**A refusal is said out loud, because a download that does not happen looks like a broken
+   * button.** `renderMidi` returns a reason rather than throwing — an empty arrangement, a song with
+   * nothing that sounds, a pattern the engine itself refuses — and every one of those is a sentence
+   * somebody can act on. Writing an empty `.mid` instead would be the worse outcome by far: it opens
+   * fine, in silence, in front of whoever it was sent to.
+   */
+  const exportMidi = () => {
+    const got = renderMidi(song);
+    if (got.ok) {
+      downloadBytes(got.bytes, midiNameFor(song.name));
+      setMidiSaid(`${got.notes} notes over ${got.bars} bars, ${got.tracks} tracks`);
+    } else {
+      setMidiSaid(got.why);
+    }
+  };
 
   /**
    * ❗**`switchTo`, `adoptSong` and the offline route effect are gone, and nothing replaced them
@@ -1897,7 +1923,9 @@ function SongSession({
           onName={(name) => command({ kind: 'song.update', patch: { name } })}
           canEdit={canEdit}
           saved={saved}
+          midiSaid={midiSaid}
           onExport={exportSong}
+          onExportMidi={exportMidi}
           onImport={onImport}
         />
       )}
