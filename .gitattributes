@@ -18,3 +18,12 @@ corpus/ export-ignore
 # Everything else ships, `apps/server/` and the deploy scripts included. See `docs/LICENCE.md` §4:
 # the relay contains no part of Strudel and is arguably a separate program, but leaving it out would
 # be an argument where an answer costs nothing.
+
+# 🛑 **`-text`: never convert this file's line endings.** `core.autocrlf` is on for this checkout, so
+# without this line a fresh clone on Windows writes `LICENSE` with CRLF while the copy inside
+# `node_modules/@strudel/core` — extracted from a tarball, untouched by git — keeps LF. The
+# byte-identical check in `source.test.ts` would then fail on a clean clone and pass on the machine
+# that wrote it, which is the worst way for a guard to be wrong. The test *also* compares on
+# newline-normalised text, because a CRLF copy is still the same licence and a guard that goes red
+# over line endings is a guard somebody deletes.
+LICENSE -text

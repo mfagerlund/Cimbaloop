@@ -91,9 +91,18 @@ describe('the LICENSE file is the licence, verbatim', () => {
     // ❗Reads `node_modules` from vitest, which is fine here and is a thing this repo has had to
     // learn twice — the *Bash tool* cannot see `node_modules` and returns an empty result with no
     // error, but Node can, and `samples.test.ts` already depends on that.
+    //
+    // ❗**Compared on newline-normalised text, and `.gitattributes` pins `LICENSE -text` as well.**
+    // `core.autocrlf` is on for this checkout: without the attribute a fresh clone on Windows writes
+    // this file with CRLF while the tarball-extracted upstream keeps LF, so a raw byte compare would
+    // pass on the machine that wrote it and fail on a clean clone — the worst way for a guard to be
+    // wrong. The attribute is the fix; the normalising is so that a guard about *the licence* never
+    // goes red over line endings, which is how guards get deleted.
+    const nl = (s: string): string => s.replace(/\r\n/g, '\n');
     const upstream = read('../../../../node_modules/@strudel/core/LICENSE');
     expect(upstream.length).toBeGreaterThan(30_000);
-    expect(LICENSE).toEqual(upstream);
+    expect(nl(LICENSE)).toEqual(nl(upstream));
+    expect(ATTRS).toMatch(/^LICENSE\s+-text\s*$/m);
   });
 
   it('the copyright notice lives in README, since it may not be prepended to the licence text', () => {
