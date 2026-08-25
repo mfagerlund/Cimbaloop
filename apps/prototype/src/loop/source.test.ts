@@ -60,7 +60,11 @@ describe('the offer is served, or it is not an offer', () => {
   });
 
   it('is linked from the About panel, which is the only surface in the app that could', () => {
-    expect(ABOUT_TEXT).toContain('href="/source"');
+    // ❗**`/source.html`, matching the privacy link beside it.** Caddy serves the page at both
+    // addresses; Vite's dev server serves only the file, so the clean URL 404s for everybody running
+    // `npm run prototype`. The clean one is what `deploy.sh` verifies in production — the link a
+    // human clicks has to be the one that works in both.
+    expect(ABOUT_TEXT).toContain('href="/source.html"');
   });
 
   it('the About panel names Cimbaloop’s own licence, not only Strudel’s', () => {

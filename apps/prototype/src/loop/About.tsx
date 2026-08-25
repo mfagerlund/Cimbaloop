@@ -31,11 +31,18 @@
  * The order now is what it is for, how you do it with somebody, where the work lives, then who you
  * are. Identity is answered where it belongs — third, briefly, pointing at the policy.
  *
- * ❗**Not a marketing page**, and that is the scope guardrail rather than taste: the PoC is
- * closed-source and must not be shown to the Strudel community, because outside contributions are
- * the one irreversible act. Crediting Strudel is required and correct — it is AGPL and this app runs
- * on it. Advertising to its community is the thing being avoided, so there is nothing here that
- * invites anybody to share, follow or tell a friend.
+ * ❗**Not a marketing page**, and that is the scope guardrail rather than taste: the studio must not
+ * be shown to the Strudel community during the PoC, because outside contributions are the one
+ * irreversible act. Crediting Strudel is required and correct — it is AGPL and this app runs on it.
+ * Advertising to its community is the thing being avoided, so there is nothing here that invites
+ * anybody to share, follow or tell a friend.
+ *
+ * ❗**~~The PoC is closed-source~~ — it is AGPL-3.0-or-later as of D26, 2026-08-25**, and this panel
+ * is where that is said. The guardrail above is unchanged by it: its reason is *contributions*, not
+ * visibility, and the licence obliges an offer of source rather than the acceptance of a patch. So
+ * the *Built on* section names Cimbaloop's own licence and links `/source.html` — crediting an
+ * upstream licence is not the same act as declaring your own, and only the second is owed to
+ * somebody who was handed a copy.
  */
 import type { JSX } from 'react';
 
@@ -263,15 +270,17 @@ export function About({ server }: { server: string | null }): JSX.Element {
         privacy page: a promise with a mechanism nobody built reads exactly like a promise with one.
         `/source` is a real page and `/source.tar.gz` is a real file, both checked by the deploy.
 
-        ❗**`/source`, the clean URL, matching the `/privacy` link above.** Caddy's
-        `try_files {path} {path}.html` serves the page at either address; the clean one is what the
-        page's own footer uses, so the two surfaces agree.
+        ❗**`/source.html`, not `/source`, and that is the same choice the privacy link above makes.**
+        Caddy serves the page at both (`try_files {path} {path}.html`), but **Vite's dev server serves
+        only the file** — so the clean URL is a 404 for anybody running `npm run prototype`, which is
+        everybody who would notice. `deploy.sh` verifies the clean address in production; the link a
+        human clicks is the one that works in both.
       */}
       <p>
         Cimbaloop itself is licensed <strong>AGPL-3.0-or-later</strong> — the same licence, because
         this app hands your browser a copy of Strudel along with its own code. That means you can
         have the source of what you are running, and do what you like with it:{' '}
-        <a href="/source" target="_blank" rel="noreferrer noopener">
+        <a href="/source.html" target="_blank" rel="noreferrer noopener">
           the source
         </a>
         .
