@@ -101,6 +101,36 @@ export const SAMPLE_REPO = 'tidalcycles/dirt-samples';
 export const SAMPLE_BRANCH = 'main';
 export const SAMPLE_PACK = `github:${SAMPLE_REPO}/${SAMPLE_BRANCH}`;
 
+/**
+ * Where this build actually loads the pack from — the default above, or `VITE_CIMBALOOP_SAMPLES`.
+ *
+ * ❗**Every sound in this app is a file on `raw.githubusercontent.com`, fetched at play time.** Not at
+ * boot: `samples()` registers URLs and the *first trigger* fetches the audio (see the lead comment
+ * further down). So a network that blocks or throttles GitHub does not fail here, loudly, where the
+ * canary would catch it — it fails one row at a time, later, as *"took too long"* and silence. That
+ * is this subsystem's signature failure arriving through the network instead of through a name, and
+ * the classroom is precisely the deployment where it is likely: a filtered school network, or
+ * twenty-five machines with cold caches arriving inside the same minute.
+ *
+ * ❗**A function, not a constant.** The value is read per call rather than at module load because
+ * these tests import this module in plain Node, and a module-level `import.meta.env` would be
+ * evaluated once, before any test could vary it. Same guard `config.ts` uses and for the same
+ * reason: Vite substitutes the whole member expression at build time and Node leaves it undefined.
+ *
+ * ❗**Not validated into a URL.** superdough accepts `github:owner/repo/branch`, a bare path and a
+ * full `strudel.json` address, so anything narrower here would reject a form that works. A wrong
+ * value is caught one line later by the canary, which is where a wrong pack was always going to be
+ * caught — and that message names the pack, so it says *which* wrong value.
+ */
+export function samplePack(): string {
+  try {
+    const set = import.meta.env?.VITE_CIMBALOOP_SAMPLES;
+    return set === undefined || set.trim() === '' ? SAMPLE_PACK : set.trim();
+  } catch {
+    return SAMPLE_PACK;
+  }
+}
+
 let ready: Promise<WebAudio> | null = null;
 
 /**
@@ -122,10 +152,13 @@ export function ensureAudio(): Promise<WebAudio> {
     const webaudio = (await import('@strudel/webaudio')) as unknown as WebAudio;
     await webaudio.initAudio();
     await webaudio.registerSynthSounds();
-    await webaudio.samples(SAMPLE_PACK);
+    const pack = samplePack();
+    await webaudio.samples(pack);
     // See CANARY: `samples()` resolves happily on a manifest that is valid JSON and not a pack.
+    // ❗The message names `pack` rather than `SAMPLE_PACK`: a deployment that overrode the address
+    // needs to be told which address failed, and the default is the one thing it did not use.
     if (webaudio.getSound(CANARY) === undefined || webaudio.getSound(CANARY) === null) {
-      throw new Error(`sample pack did not load: "${CANARY}" is not registered after ${SAMPLE_PACK}`);
+      throw new Error(`sample pack did not load: "${CANARY}" is not registered after ${pack}`);
     }
     return webaudio;
   })();

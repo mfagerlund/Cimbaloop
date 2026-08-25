@@ -32,7 +32,14 @@ vi.mock('@strudel/webaudio', () => ({
     return initImpl();
   },
   registerSynthSounds: () => undefined,
-  samples: () => Promise.resolve(),
+  // ❗The address is recorded, because it is now a deployment choice rather than a constant —
+  // `VITE_CIMBALOOP_SAMPLES`, so a classroom can self-host the pack instead of fetching 2 038 files
+  // from raw.githubusercontent per play. A mock that ignored its argument could not tell an override
+  // that works from one that is silently dropped, and being dropped is the whole failure mode.
+  samples: (url: string) => {
+    packs.push(url);
+    return Promise.resolve();
+  },
   getSound: (s: string) =>
     knownSounds.has(s) ? { data: { type: 'sample', samples: [`${s}/0.wav`, `${s}/1.wav`] } } : undefined,
   getSampleBuffer: (hapValue: { s: string; n: number }, bank: unknown) => {
@@ -54,6 +61,8 @@ vi.mock('@strudel/webaudio', () => ({
   },
 }));
 
+/** Every address `samples()` was asked for, in order. See the mock. */
+let packs: string[] = [];
 let warmCalls: { key: string; bank: unknown }[] = [];
 let warmImpl: (s: string) => Promise<unknown> = () => Promise.resolve({});
 
@@ -62,6 +71,7 @@ const load = () => import('./audio.ts');
 beforeEach(() => {
   vi.resetModules();
   calls = [];
+  packs = [];
   warmCalls = [];
   warmImpl = () => Promise.resolve({});
   boots = 0;
@@ -238,6 +248,60 @@ describe('❗ensureAudio does not cache a rejection', () => {
     knownSounds = new Set();
     const { ensureAudio } = await load();
     await expect(ensureAudio()).rejects.toThrow(/sample pack did not load/);
+  });
+});
+
+/**
+ * ❗**Where the pack comes from is a deployment choice**, and it had been a constant.
+ *
+ * Every sound in this app is a file on `raw.githubusercontent.com`, fetched by the *first trigger*
+ * rather than at boot — so a network that blocks or throttles GitHub does not fail at the canary,
+ * where it would be caught, but one row at a time, later, as silence. The classroom is exactly that
+ * deployment: a filtered school network, or twenty-five cold machines inside one minute.
+ * `VITE_CIMBALOOP_SAMPLES` lets a build point at a self-hosted `strudel.json`.
+ */
+describe('the sample pack address', () => {
+  /**
+   * 🛑 **The negative control, and it is the one that matters.** Every other test here asserts that
+   * an override is honoured; a `samplePack()` that returned its argument unconditionally, or a mock
+   * that recorded nothing, would satisfy them all. This pins that an unset variable still reaches
+   * the vendored pack — which is the shipping configuration, and the one nobody would notice losing.
+   */
+  test('defaults to the vendored dirt-samples pack when nothing is set', async () => {
+    vi.stubEnv('VITE_CIMBALOOP_SAMPLES', undefined as unknown as string);
+    const { ensureAudio, SAMPLE_PACK } = await load();
+    await ensureAudio();
+    expect(SAMPLE_PACK).toBe('github:tidalcycles/dirt-samples/main');
+    expect(packs).toEqual([SAMPLE_PACK]);
+  });
+
+  test('an override is what is actually loaded', async () => {
+    vi.stubEnv('VITE_CIMBALOOP_SAMPLES', 'https://school.example/samples/strudel.json');
+    const { ensureAudio } = await load();
+    await ensureAudio();
+    expect(packs).toEqual(['https://school.example/samples/strudel.json']);
+  });
+
+  /**
+   * ❗**An empty string is not an address.** `.env` files produce `VITE_X=` far more readily than they
+   * produce an unset variable — a commented-out line, a deploy template with a blank slot — and
+   * passing `''` to superdough is a request for the current page, which resolves and registers
+   * nothing. That is the *silent* version of this failure, so empty falls back rather than through.
+   */
+  test('an empty or blank value falls back rather than loading nothing', async () => {
+    vi.stubEnv('VITE_CIMBALOOP_SAMPLES', '   ');
+    const { ensureAudio, SAMPLE_PACK } = await load();
+    await ensureAudio();
+    expect(packs).toEqual([SAMPLE_PACK]);
+  });
+
+  test('a wrong address is caught by the canary, and the message names it', async () => {
+    vi.stubEnv('VITE_CIMBALOOP_SAMPLES', 'https://portal.example/login.json');
+    knownSounds = new Set();
+    const { ensureAudio } = await load();
+    // ❗Naming the address is the whole value of the message to a deployment that overrode it: the
+    // default is the one pack it did not use, so reporting the default would be reporting fiction.
+    await expect(ensureAudio()).rejects.toThrow('https://portal.example/login.json');
   });
 });
 

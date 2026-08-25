@@ -13,6 +13,18 @@ interface ImportMetaEnv {
   readonly VITE_CIMBALOOP_SERVER?: string;
   readonly VITE_CIMBALOOP_TOKEN?: string;
   /**
+   * Where the sample pack lives — `audio.ts`'s `samplePack`. Unset means
+   * `github:tidalcycles/dirt-samples/main`, which is 2 038 files fetched from
+   * `raw.githubusercontent.com` **at play time, per sample**.
+   *
+   * ❗**A deployment choice rather than a constant, because for one deployment the default cannot
+   * work.** A school network that filters GitHub, or twenty-five cold machines arriving at once,
+   * turns the one thing this app does into silence — and the failure is per-sample and late, so it
+   * looks like a broken row rather than a blocked host. Set this to a self-hosted `strudel.json` and
+   * nothing leaves the building.
+   */
+  readonly VITE_CIMBALOOP_SAMPLES?: string;
+  /**
    * The build stamp — `About.tsx`. ❗**Not set by hand and not in any `.env` file**: `vite.config.ts`
    * assigns both onto `process.env` from git before the config is returned, which is how a
    * `VITE_`-prefixed value reaches `import.meta.env` in dev *and* in a build. A `define` was tried

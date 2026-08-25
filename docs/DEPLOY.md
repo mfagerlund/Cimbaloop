@@ -837,6 +837,37 @@ Not the name, either: `first beat` is what the real button makes too.
 
 ---
 
+### 9.4 🛑 Every sound in this app is a file on `raw.githubusercontent.com`
+
+`audio.ts` registers `github:tidalcycles/dirt-samples/main` — 218 names, 2 038 files, measured
+2026-08-04. **`samples()` registers URLs; it does not fetch audio.** The buffer is fetched by the
+*first trigger* of each sample, which means a network problem does not surface at boot where the
+canary would catch it. It surfaces one row at a time, minutes later, as `took too long` in the
+console and silence in the room — this subsystem's signature failure, arriving through the network
+instead of through a name.
+
+Two deployments where the default cannot be relied on, and they are the same deployment:
+
+- **A school network that filters or throttles GitHub.** Nothing in the app says *"GitHub is
+  blocked"*, because nothing in the app knows; a pupil sees an editor that works and makes no sound.
+- **Twenty-five machines with cold caches inside the same minute.** Every one of them fetches every
+  sample it plays, from a host with no relationship to us and no commitment to us.
+
+`VITE_CIMBALOOP_SAMPLES` is the answer: set it to a self-hosted `strudel.json` and nothing leaves the
+building. Unset it is the vendored default, which is the shipping configuration and is tested as such
+(`audio.test.ts`, the control first). A blank value falls back rather than through — `VITE_X=` is far
+easier to produce from a deploy template than an unset variable, and passing `''` to superdough
+requests the current page, which resolves and registers nothing.
+
+❗**A wrong address is caught by the canary and the message names it**, because a deployment that
+overrode the pack needs to be told which pack failed — the default is the one address it did not use.
+
+❗**This is not the same problem as pinning.** The default is a moving branch, and `extract-samples.mjs
+--check` is what notices upstream drift; §9.4 is about reachability. A mirror fixes both, which is
+the argument for taking it before a classroom pilot rather than after one.
+
+---
+
 ## 10 · `scripts/deploy.sh` — the second and every later deploy
 
 The first deploy was §1–§7 by hand, and that was right: a checklist you have executed once is the
