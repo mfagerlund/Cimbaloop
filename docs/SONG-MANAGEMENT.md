@@ -365,6 +365,14 @@ the exported bundle where it would be re-imported as somebody else's filing.
 
 ### B2. The shelf groups by role — which costs one field the route does not currently send
 
+✅ **Rendered in a browser 2026-08-25**, for the first time since it was built — `smoke.mjs` step 6,
+against a live relay. The heading and the count are real (*Everyone's 58* over 58 rows for an
+anonymous caller) and nothing threw. ❗**The step had to switch to *everything here* first**: the
+groups only exist in the server view, because `groupShelf` returns `null` without the relay's
+per-row detail and the device view has none, on purpose. A check that read the default view read a
+flat list and called the feature missing — the harness blaming the app for its own starting
+position, which is the same defect as step 5's disabled select one surface along.
+
 ❗**Corrected: `GET /api/projects` does *not* return the role.** It uses `roleOf` only to **filter**,
 then sends bare `SongSummary` rows — `projectId`, `name`, `createdAt`, `updatedAt`, `bytes` — and
 `httpStore.list` reconstructs exactly those five and drops anything else. So "no new data" was

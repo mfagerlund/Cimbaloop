@@ -18,7 +18,7 @@ countersigned lives there — this table is only what is true *now*.
 | **R4** identity | **BUILT** 2026-08-08, both halves | 3 of 4 signoff boxes ticked; the 4th needs two *accounts* sharing a private project |
 | **R4.5** history/flash/sync | **BUILT** 2026-08-08 | 1 of 5 boxes; four are human — a remote edit *noticed*, the peer-fed soak **run**, two real *machines* synced, the call |
 | **S3** Google sign-in | signed off 2026-08-15 | — exercised against **real Google**, locally and on production |
-| **S1 · S2.5 · B2** song administration | **BUILT** 2026-08-08 | ❗**never opened in a browser** — tests, a live HTTP probe and `npm run build` only |
+| **S1 · S2.5 · B2** song administration | **BUILT** 2026-08-08 | ~~never opened in a browser~~ **opened 2026-08-25**: `smoke.mjs` step 6 renders the access panel and the shelf's role groups against a live relay — no exception, no `console.error`, the panel names the caller's role and states what a link means in words. ❗**The visitor path only.** The owner half — private/link, the grant list, revoking somebody — needs an account, so it needs a real Google credential and is therefore a human gate (`GATES.md`). S2.5's eviction needs two clients *and* an owner |
 | **U0–U7** the UI plan | **COMPLETE** 2026-08-10, `docs/UI-PLAN.md` §9 has what each did | **DEPLOYED 2026-08-12**. `Make this mine` is deliberately absent: §10 **Q2 was answered no** |
 | **S4** invitations | **BUILT** 2026-08-10 as U7 | gate met in four real browsers; deployed with the rest |
 | **S9** classroom switch | **BUILT** 2026-08-25 | `CIMBALOOP_ANONYMOUS_ONLY=1` **declares** that a deployment has no accounts, and collapses the client id so it enforces rather than announces. The gap it closes is the *third* state: sign-in off **and undeclared**, which had been drawn with the settled words a designed deployment gets. Not yet set on any box |
@@ -148,7 +148,7 @@ would boot a second `AudioContext` and a second scheduler, so the one thing the 
 would be measured against a rig unlike the product.
 
 ❗**The editor has now been rendered, and the thing that renders it is not vitest.**
-`scripts/smoke.mjs` drives headless Chrome over CDP with real key events — **26 checks, green
+`scripts/smoke.mjs` drives headless Chrome over CDP with real key events — **29 checks, green
 2026-08-25 against a live relay** — `node scripts/smoke.mjs`,
 or `node scripts/smoke.mjs http://localhost:5188/` against a dev server already up. It boots the
 editor, asserts no uncaught exception, no `console.error` and no dropped scheduler tick, and then

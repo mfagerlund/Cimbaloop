@@ -753,6 +753,95 @@ async function main() {
     else no('the picker or the transport did not survive the swap', JSON.stringify(swap));
   }
 
+  /**
+   * 6 · S1 and B2 — the two surfaces `CLAUDE.md` had flagged as **never opened in a browser**.
+   *
+   * 🛑 **They were built 2026-08-08 and verified by tests, a live HTTP probe and `npm run build`, and
+   * that is exactly the combination round 6 showed cannot see an affordance that renders, looks right
+   * and does nothing.** A panel is a permission surface; its failure mode is a control that draws and
+   * refuses, or a heading that claims a filing the rows do not have.
+   *
+   * ❗**What is checkable here is the *visitor* path, and that is stated rather than implied.** The
+   * owner half of S1 — the private/link toggle, the grant list, revoking somebody — needs an account,
+   * and an account needs a real Google credential, which no headless run can mint. That half is a
+   * human gate (`GATES.md`), and this step must not be read as covering it. What it does cover is the
+   * half a pupil sees, which is also the half that ships in the classroom.
+   *
+   * ❗**The link sentence is asserted, not just the panel.** `Access.tsx` deliberately carries no
+   * second copy of the permission matrix, so the one sentence it *does* make about a link project is
+   * load-bearing prose — and prose that has never been rendered is prose nobody has read.
+   */
+  console.log('\n6 · the access panel and the shelf’s groups render (visitor path)');
+  const admin = await (async () => {
+    await cdp.send('Page.navigate', { url });
+    await until(cdp, `document.querySelector('.lib__row a[href^="/s/"]') !== null`, 'the collection');
+    /**
+     * ❗**The groups only exist in the *everything here* view, and the default is *on this device*.**
+     * `groupShelf` returns `null` without the server's per-row detail, and the device view has none —
+     * deliberately, because inventing headings from absent data is how a browser-only shelf ends up
+     * promising an account. So a check that read the groups off the default view read a flat list and
+     * called the feature missing, which is the harness blaming the app for its own starting position
+     * (the same shape as step 5's `disabled` select, one surface along).
+     */
+    await evaluate(
+      cdp,
+      `const b = [...document.querySelectorAll('.seg__b')].find(x => (x.textContent ?? '').trim() === 'everything here');
+       b?.click();
+       return true;`,
+    );
+    await until(
+      cdp,
+      `document.querySelector('.panel__h') !== null || document.querySelector('.lib__empty') !== null`,
+      'the server view to answer',
+    );
+    const groups = await evaluate(
+      cdp,
+      `return { heads: [...document.querySelectorAll('.panel__h')].map(h => (h.textContent ?? '').trim()),
+                rows: document.querySelectorAll('.lib__row').length };`,
+    );
+    await evaluate(cdp, `document.querySelector('.lib__row a[href^="/s/"]').click(); return true;`);
+    await until(cdp, `document.querySelector('.transport') !== null`, 'the editor');
+    // The same barrier step 5 had to learn: the panel asks the server, so it has nothing to draw
+    // until the room is joined. Waiting on the *button's existence* would be waiting on markup again.
+    const joined = await reached(cdp, `document.querySelector('.room__access')?.disabled === false`, 30_000);
+    await evaluate(cdp, `document.querySelector('.room__access')?.click(); return true;`);
+    const up = await reached(cdp, `document.querySelector('.acc__role') !== null || (document.body.textContent ?? '').includes('Share this song')`, 15_000);
+    return {
+      groups,
+      joined,
+      up,
+      panel: await evaluate(
+        cdp,
+        `return {
+           heads: [...document.querySelectorAll('.panel__h')].map(h => (h.textContent ?? '').trim()),
+           role: document.querySelector('.acc__role')?.textContent ?? null,
+           says: (document.body.textContent ?? '').includes('Anyone with this link can open this song and change the music'),
+           dead: [...document.querySelectorAll('.acc__pick, .acc__who, .lib__b')].filter((c) => c.disabled === true).length,
+         };`,
+      ),
+    };
+  })();
+
+  // B2 · the grouping is a product decision, and every role has to land somewhere or a song silently
+  // leaves the shelf. One group is the right answer for an anonymous caller; zero is not.
+  if (admin.groups.rows > 0 && admin.groups.heads.some((h) => /Yours|Shared with you|Everyone/.test(h))) {
+    ok(`the shelf groups by role (${admin.groups.heads.join(' · ')} over ${admin.groups.rows} rows)`);
+  } else {
+    no('the shelf drew a role group', JSON.stringify(admin.groups));
+  }
+
+  if (admin.joined !== true) {
+    no('the room joined, so the access panel has something to ask about');
+  } else if (admin.up !== true) {
+    no('the access panel opened', 'pressed access and nothing it draws appeared');
+  } else {
+    ok(`the access panel opens and knows the caller (role: ${admin.panel.role ?? 'not shown'})`);
+    // ❗The sentence, not the panel. It is the only thing `Access.tsx` says about a link project, and
+    // saying nothing where a person expects a rule is how the old heading grew a second matrix.
+    if (admin.panel.says === true) ok('and it states what a link means, in words');
+    else no('the panel said what a link means', JSON.stringify(admin.panel));
+  }
+
   console.log(`\n${passed} passed, ${failed} failed`);
   cdp.close();
   cleanup();
