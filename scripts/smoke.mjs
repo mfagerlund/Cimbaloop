@@ -20,7 +20,7 @@
  * by hand rather than Playwright plus a browser download.
  *
  *   node scripts/smoke.mjs                      # starts its own vite, picks its own port
- *   node scripts/smoke.mjs http://localhost:5188  # against a server you already have up
+ *   node scripts/smoke.mjs http://localhost:5190/ # against the dev server, which needs the relay up
  */
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs';

@@ -1728,3 +1728,51 @@ the twist that the reader relying on it is by construction the one person who co
 - **`privacy.test.ts` holds the page and the mechanism together, in both directions.** The page may
   not carry the promise without the route, and the route may not be removed while the page promises
   it.
+
+## D25 — An export is a rendering of the HAP LIST, never a second walk over the model
+
+Settled 2026-08-25, building the MIDI export (`apps/prototype/src/loop/midi.ts`).
+
+**The question.** A `.mid` needs pitches. The obvious implementation walks `Song` — occurrences,
+sections, rows, cells — and converts each degree to a note.
+
+**Why that is wrong here, and it is not a matter of taste.** The model does not know what a degree
+*is*. `partChain` emits `.scale("C4:minor")` and the actual notes are worked out inside
+`@strudel/tonal` at play time, so an exporter walking the model would need its own interval table.
+That table is a **second declaration of what a degree means**, and it would disagree with the first
+one the moment either changed — silently, because a MIDI file that plays the wrong notes still opens
+perfectly. Same family as `song-model.md`'s *a type signature copied into a test fake is a second
+declaration, and it rots*, landing in the one artefact whose entire purpose is to be trusted by
+software we do not control.
+
+**The decision.** An exporter evaluates the same `songDoc` the transport plays, queries it, and
+renders the resulting haps. **P2 already says the hap list is the meaning of a pattern** — scoring,
+roundtrip verification, level validation and partial credit are all hap diffs — so an exporter is
+one more consumer of the relation this project already has, rather than a new interpretation of the
+document. The consequence worth stating plainly: *the file cannot disagree with what you heard*,
+because the thing it is made of is the thing you heard.
+
+**What follows, and is not optional:**
+
+- **It lives in the HOST, and that is D21 rather than an accident.** The vocabulary belongs to
+  `apps/prototype`, which already links Strudel in a browser; `packages/sequencer-model` still links
+  no audio engine and `boundary.test.ts` still says so. An exporter in the model package would have
+  had to carry the scale table, which is how the wrong answer would have arrived — as a dependency
+  problem rather than as a musical one.
+- **`queryArc` swallows exceptions and returns `[]`**, so *"nothing sounds"* and *"the pattern threw"*
+  arrive identically. Both are refused with a reason rather than written out. A valid empty file is
+  the worse outcome by a distance: it opens, in silence, in front of whoever it was sent to.
+- **Only onsets are written.** `whole` is absent for continuous signals, and a hap whose
+  `whole.begin` is not its `part.begin` is the tail of a note that began earlier — superdough drops
+  both, and an exporter that did not would write notes nobody can hear.
+- **What the format cannot carry is said on the control**, not discovered downstream. A `.mid` holds
+  notes and timing; voices, filters and reverb stay here. Found out in the DAW, that reads as a
+  broken export rather than as MIDI being MIDI.
+- **One track per orbit**, because orbit is the one stable per-`Track` key (P9, assigned at creation,
+  never derived from array position) — so a reordered song re-exports as a diff rather than a
+  reshuffle. **Drums on channel 10**, or a beat opens as a chromatic melody of unrelated pitches.
+
+**What this does not settle.** Audio export. A `.wav` is not a hap list, so none of the argument
+above transfers to it: capturing sound means the engine's output, and the honest version of that is
+a realtime capture through a `MediaStreamDestination` rather than an offline render. That is a
+separate decision and it has not been taken.

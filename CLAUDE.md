@@ -113,7 +113,7 @@ node tools/ingest/sound-census.mjs                        # → corpus/sound-cen
 | `docs/ROADMAP-HISTORY.md` | Signoff records R0–R3: what each established, what it cost, who countersigned | |
 | `docs/BACKLOG.md` | **Small things found by using it** — too small for a phase, too shallow for a lesson. Entries leave when fixed or decided against | |
 | `docs/GATES.md` | **The human gates, written as scripts.** Eight signoff boxes wait on people rather than code; §1 is R4's last box, runnable by one person with two Google accounts | |
-| `docs/DECISIONS.md` | Settled (D1–D21), Verified (Strudel facts), Measured, Open. **Append-only** | |
+| `docs/DECISIONS.md` | Settled (D1–D25), Verified (Strudel facts), Measured, Open. **Append-only** | |
 | `docs/specs/{equiv,period,security}.md` · `docs/GLOSSARY.md` | The three pinned specs; terms used precisely | |
 | `docs/{R3,R4}-FINDINGS.md` | Each phase's write-up: what was measured, what was tried and rejected, what it did **not** settle | |
 | `docs/LOAD.md` | What the relay costs, measured. `npm run bench` | `guards-and-tests` |
@@ -152,16 +152,19 @@ would be measured against a rig unlike the product.
 ❗**The editor has now been rendered, and the thing that renders it is not vitest.**
 `scripts/smoke.mjs` drives headless Chrome over CDP with real key events — **31 checks, green
 2026-08-25 against a live relay** — `node scripts/smoke.mjs`,
-or `node scripts/smoke.mjs http://localhost:5188/` against a dev server already up. It boots the
-editor, asserts no uncaught exception, no `console.error` and no dropped scheduler tick, and then
-presses keys. It exists because round 6 found two affordances that render, look right and do
+or `node scripts/smoke.mjs http://localhost:5190/` against a dev server already up. ❗**Either form
+needs the relay** — both are dev builds, so both read `.env.development` and point at `localhost:8787`
+(see the deploy note above), and steps 5–7 wait for the room to *join* before pressing anything.
+It boots the editor, asserts no uncaught exception, no `console.error` and no dropped scheduler tick,
+presses keys, and since 2026-08-25 also renders the access panel and exports a real `.mid`. It exists because round 6 found two affordances that render, look right and do
 nothing, invisible to 1 953 passing tests and to five rounds of reading the source.
 
 ❗**`jsdom` exists as of 2026-08-09, and is opted into per file** (`// @vitest-environment jsdom`, see
 `route.dom.test.ts`) — every other test still runs with no DOM. It is for the History API and nothing
-else: mounting `App` would fail on Strudel and `AudioContext`, so **the editor has still never been
-rendered anywhere**. Injectable dependencies remain the rule; this only covers what a fake `Nav`
-cannot, which is `popstate` and the back button.
+else, plus the one hook that has to mount for real (`adopt.dom.test.ts`): mounting **`App`** would
+still fail on Strudel and `AudioContext`, so **no vitest file renders the editor** — `smoke.mjs` is
+the only thing that does, which is the paragraph above. Injectable dependencies remain the rule; this
+only covers what a fake `Nav` cannot, which is `popstate` and the back button.
 
 **Decisions a new session should not relitigate:** D7 toolchain · D8 **Cimbaloop is the settled
 internal and external project name**; the rename was performed 2026-08-03 (npm scope is
@@ -172,7 +175,9 @@ samples · D11 parse raw source with acorn,
 never transpiler output · **D12 we do not execute untrusted JavaScript; LoopGraph is the
 execution format and `Opaque` is a rejection** · **D20 the edit core does not link Strudel, and that
 is a licence boundary rather than a preference** · **D21 the vocabulary belongs to the HOST, and the
-boundary is a directory with a scan on it rather than a `package.json`.**
+boundary is a directory with a scan on it rather than a `package.json`** · **D25 an export renders the
+HAP LIST, never a second walk over the model** — the model has no scale table, so walking it would
+mean a second declaration of what a degree means.
 
 ## What this is
 
