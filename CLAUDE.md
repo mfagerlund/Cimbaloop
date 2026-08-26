@@ -57,10 +57,13 @@ Cimbaloop is **AGPL-3.0-or-later** and always was; the repo stays private and th
 at `/source`. The guardrail was never in the way, because its reason is *outside contributions* and
 complying requires accepting none. ❗**B2 inherited the hard part**: `Dirt-Samples` reports
 `license: null`, so hosting the mirror a classroom needs makes us the redistributor of unlicensed
-audio. Choose a pack we may serve before building it. ✅ **B3 is built 2026-08-25 — `docs/CLAIM.md`, D27**:
+audio. ✅ **Briefed 2026-08-26 — `docs/SAMPLES.md`**: mirroring Dirt-Samples is **off the table**
+(its own maintainer says the provenance is unknown), the CC0 TR-808 pack is in, and the cost is
+measured — **no preset names an `808*` sound**. Waiting on a choice between §3's options A–D. ✅ **B3 is built 2026-08-25 — `docs/CLAIM.md`, D27**:
 a pupil takes a code and their work is theirs on any machine. What is left of the classroom list is
-B2's mirror, B5's token, and **B4, the teacher**, which is where slip listing, expiry and revocation
-belong.
+B2's mirror and **B4, the teacher**, which is where slip listing, expiry and revocation belong —
+**B5 was answered 2026-08-26, `docs/PERIMETER.md`**: the bundled token is acceptable, and the thing
+that actually bites is that one relay means one shelf.
 
 ### The shape that resulted
 
@@ -129,6 +132,8 @@ node tools/ingest/sound-census.mjs                        # → corpus/sound-cen
 | `docs/SCHOOL.md` | 🛑 **The goal of putting this in front of children, and what stands in the way.** Recorded 2026-08-24. Seven blockers with status, the five questions answered from the code, a tick-list build order, and §4's argument that **the pilot IS the human gate**. ❗Read it before any work aimed at a classroom — B1, the licence, gates everything else | |
 | `docs/CLAIM.md` | **B3's design — a durable anonymous claim, and it is waiting on one answer.** §1 is what actually happens today, measured: U6's device view already survives Monday *on that machine*, and the real breakage is a different machine plus a shelf that lists the whole relay to everybody. §3 weighs a class code against a resume slip, §4 recommends the slip, **§5 is the decision** — may a durable but anonymous credential own a song. ❗No code written yet, deliberately | `server-collab` |
 | `docs/LICENCE.md` | 🛑 **The licence, settled (D26).** What is AGPL and what is not, measured from the installed packages; why the relay is clear and the bundle is not; the four options and why A was taken; what was built, and §4.1 what was deliberately *not*. ❗§1.5 is the finding that changed `SCHOOL.md`'s order: **B2's sample mirror is not independent of this** | `guards-and-tests` |
+| `docs/SAMPLES.md` | **B2's brief — the sample mirror, and which pack we may actually serve.** Written 2026-08-26. §1 measures what a mirror would carry (**501 files, not 2 038** — the app offers 42 of the pack's 218 names); §2 re-checks every candidate's licence and quotes Tidal's maintainer answering the redistribution question *no*; §2.2 is the find that the app's whole `808*` family **is** the CC0 `sounds-tr808-fischer` pack; §2.3 is what it costs — **no preset names an `808*` sound**. §3 recommends A now, C when a pilot is booked. ❗No code written yet, deliberately | `strudel-engine` |
+| `docs/PERIMETER.md` | **B5's answer — the bundled token is acceptable, and B5 was pointing at the wrong thing.** Written 2026-08-26. Extracting `VITE_CIMBALOOP_TOKEN` grants nothing that loading the page does not; every control with weight is downstream of it, and §9.1's caveat is discharged by S3 and B3. 🛑 §3 is the finding that matters: **`/api/shelf` is a property of the relay and takes no scoping parameter**, so a class sharing a relay with the public site shares a shelf with it — the mitigation is a second relay, not code | `server-collab` |
 | `docs/BACKLOG.md` | **Small things found by using it** — too small for a phase, too shallow for a lesson. Entries leave when fixed or decided against | |
 | `docs/GATES.md` | **The human gates, written as scripts.** Eight signoff boxes wait on people rather than code; §1 is R4's last box, runnable by one person with two Google accounts. §2 and §3 are not boxes but owed **first renders** — D24's deletion, and S1's owner half with S2.5's eviction | |
 | `docs/DECISIONS.md` | Settled (D1–D25), Verified (Strudel facts), Measured, Open. **Append-only** | |
@@ -197,7 +202,7 @@ execution format and `Opaque` is a rejection** · **D20 the edit core does not l
 is a licence boundary rather than a preference** · **D21 the vocabulary belongs to the HOST, and the
 boundary is a directory with a scan on it rather than a `package.json`** · **D25 an export renders the
 HAP LIST, never a second walk over the model** · **D27 ownership belongs to a credential that can
-COME BACK, and a slip of paper is one — so `isDurableActor`, an allow-list of two, and no table** · **D26 Cimbaloop is AGPL-3.0-or-later, and the offer
+COME BACK, and a slip of paper is one — so `isDurableActor`, an allow-list of two, and no table** · **D28 a classroom gets its OWN RELAY, because `/api/shelf` is a property of the relay and takes no scoping parameter — one relay is one shelf** · **D26 Cimbaloop is AGPL-3.0-or-later, and the offer
 of source is a route (`/source`) built by the deploy from the commit it deployed — not an email
 address, not a public repo** — the model has no scale table, so walking it would
 mean a second declaration of what a degree means.

@@ -1898,3 +1898,44 @@ other side. All four are a teacher's concerns and all four belong to **B4**, whi
 **Supersedes** S0.5's *spelling*, not its rule. **Related:** D23 (ownership is never claimed later —
 unchanged, and the panel and the new one both say so), D24 (`DELETE /api/me` still asks
 `isNamedActor`, because durable is not named and a resumed actor has no account to delete).
+
+
+## D28 — A classroom gets its OWN RELAY, because one relay is one shelf
+
+**Settled 2026-08-26.** `docs/PERIMETER.md` is the argument; B5 in `docs/SCHOOL.md` is the question
+it was asked.
+
+**B5 asked whether the bundled perimeter token matters at school scale, and the answer is no.**
+`DEPLOY.md` §9.1 measured that `VITE_CIMBALOOP_TOKEN` lands in the bundle as a string literal in
+clear; what §9.1 could not yet say is that its one caveat — *"private does not mean much until S3
+lands"* — is now discharged, because S3 landed 2026-08-15 and D27 landed 2026-08-25. Every control
+with weight is downstream of the token and keys on the actor, never on it: the 64-bit project id,
+`MATRIX`, server-derived identity, the custodian narrowing on `edited`, and ownership by a credential
+that can come back. **Extracting the token grants nothing that loading the page grants**, and every
+pupil in the room holds it legitimately, so against the population that will actually be at the
+machines it was never a control at all.
+
+**The finding that earned a decision is a different one: `/api/shelf` is a property of the RELAY and
+takes no scoping parameter.** There is no class, no room, no group — `roleOf` makes an unowned
+link-visible project a `custodian` for everybody and an owned one a `visitor`, and both rows have
+`list`. Inside one class that is right, and is half of the *"listen to what everyone made"* that
+`SCHOOL.md` §2 lists as missing. Across two populations it is wrong in both directions: pupils get a
+shelf of whatever strangers have left on the public site, and strangers get the class's work with
+`visitor.edit` and `visitor.write` true. Ownership by resume code stops deletion, not editing.
+
+**The decision: a school runs its own relay** — own process, own SQLite file, own `CIMBALOOP_TOKEN`,
+`CIMBALOOP_ANONYMOUS_ONLY=1`. This costs a second unit and a second address and no code, because *one
+process, one SQLite file* is already the bound `server_lock` enforces. Its token is generated for it
+and is **not** `cimbaloop.com`'s, so that a leak from either is not a leak of both.
+
+❗**Stated rather than discovered:** on such a relay, with no resume codes handed out, every song is
+unowned and every pupil is therefore a `custodian` of every song — free to edit anything and to
+delete anything nobody has edited yet. That is the commons `MATRIX`'s custodian row documents and in
+a classroom it is probably what is wanted; it is written down because a teacher should be told it
+rather than discover it.
+
+**What this is not.** Not scoping, not a class object, not a permission. Anybody wanting the class's
+work private *from the class* needs `private` visibility plus grants — which exists — plus somebody
+to administer it, which is **B4**. **Related:** D26 (the deploy already builds per-box from
+`/etc/cimbaloop.env`, which is where the second token lives), D27 (a resume code is what makes a
+pupil's song undeletable by their neighbours).

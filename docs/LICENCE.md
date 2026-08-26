@@ -101,6 +101,14 @@ This is a genuine finding of this pass and it changes the order in `SCHOOL.md` �
 independent of B1.** Either the mirror carries a pack we have the right to redistribute, or B2 is
 blocked on the same conversation.
 
+✅ **Followed up 2026-08-26 in `docs/SAMPLES.md`, and it is worse and better than this paragraph
+says.** Worse: Tidal's own maintainer has answered the redistribution question in public —
+*"the provenance of the contents of Dirt-Samples is largely unknown"* — so this is not a licence we
+have failed to find, it is one that does not exist, and mirroring is off the table rather than
+merely risky. Better: the app's entire `808*` family is bit-for-bit `tidalcycles/sounds-tr808-fischer`,
+which is **CC0-1.0** with a named copyright holder and per-pack `clean-0.1` metadata. So part of what
+we serve already has a documented source. `SAMPLES.md` §2 is the measurement and §3 the options.
+
 ---
 
 ## 2 · The argument, in one paragraph

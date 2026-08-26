@@ -711,7 +711,8 @@ button over a policy that does not describe it.
 | **S2b** | The sharing axis — private / link-edit / link-view / public+fork | S1 |
 | **S8** | Licence on a song, attribution on a published one | S3 |
 | **S4** | Invitations — mint, redeem, revoke | S3 |
-| **M** | 🛑 **Host the sample pack** and set `VITE_CIMBALOOP_SAMPLES` on the box. §9.4 is the argument; the variable exists and the mirror does not. **Owed before a classroom pilot**, not after one — a filtered network makes the app silent one row at a time, and nothing on screen can say why. ❗**No longer "ours to do" alone, found 2026-08-25:** `Dirt-Samples` reports `license: null`, so linking to GitHub distributes nothing while mirroring makes *us* the redistributor of unlicensed audio, from our own domain, to a school. `LICENCE.md` §1.5 — a pack we may serve has to be chosen first | a decision: which pack |
+| **M** | 🛑 **Host the sample pack** and set `VITE_CIMBALOOP_SAMPLES` on the box. §9.4 is the argument; the variable exists and the mirror does not. **Owed before a classroom pilot**, not after one — a filtered network makes the app silent one row at a time, and nothing on screen can say why. ❗**No longer "ours to do" alone, found 2026-08-25:** `Dirt-Samples` reports `license: null`, so linking to GitHub distributes nothing while mirroring makes *us* the redistributor of unlicensed audio, from our own domain, to a school. `LICENCE.md` §1.5 — a pack we may serve has to be chosen first | ✅ **Briefed 2026-08-26 — `docs/SAMPLES.md`.** Mirroring Dirt-Samples is **off the table**: Tidal's maintainer has answered the redistribution question in public, *"the provenance of the contents of Dirt-Samples is largely unknown"*. A mirror is **501 files, not 2 038**; the app's whole `808*` family **is** the CC0 `tidalcycles/sounds-tr808-fischer`; and **no preset names an `808*` sound**, so a CC0-only mirror silences all eighteen. §3 recommends A now, C when a pilot is booked | a decision: `SAMPLES.md` §3, options A–D |
+| **X** | 🛑 **A classroom gets its OWN relay** — own process, own SQLite file, own `CIMBALOOP_TOKEN`, `CIMBALOOP_ANONYMOUS_ONLY=1`. **D28, 2026-08-26, `docs/PERIMETER.md`.** Not a scaling decision: `/api/shelf` is a property of the relay and takes **no scoping parameter**, so a class sharing a relay with the public site shares a shelf with it — pupils get whatever strangers left on `cimbaloop.com`, strangers get the class's work with `visitor.edit` and `visitor.write` true. Costs a second unit and a second address and no code | a second box, when a pilot is booked |
 | ~~**S9**~~ | ~~`CIMBALOOP_ANONYMOUS_ONLY` — the classroom switch~~ | ✅ **built 2026-08-25**. Set it and this deployment has no accounts *on purpose*: the client id is collapsed to `null` at the top of `httpApi`, so `/api/signin` refuses 501 even with `CIMBALOOP_GOOGLE_CLIENT_ID` also set, and `/api/me` carries `anonymous: true`. ❗**The point is the third state**, `off and undeclared` — sign-in was already switchable off by *losing* the client id, which every layer reported correctly and which therefore made a broken relay look like a finished one. Boot now warns on that case with the remedy in it, and the header says *"sign-in not configured"* rather than *"no sign-in here"*. `classroom.test.ts`, negative control first |
 
 ❗**S3 moved to the front, and S0.5 is why.** Ownership now requires a credential that can come back,
@@ -760,6 +761,14 @@ is only private from someone who does not hold the id, and today an owner is a t
 This is not a reason to delay; it is the argument for the order in §8. **Private does not mean much
 until S3 lands**, and after S3 it means what it says. Do not put anything on this server before then
 that would be a problem to lose or a problem to leak.
+
+✅ **Followed up 2026-08-26, `docs/PERIMETER.md` — D28.** S3 landed 2026-08-15 and D27 on 2026-08-25,
+so the caveat in the paragraph above is discharged and the answer to *does the bundled token matter
+at school scale* is **no**: extracting it grants nothing that loading the page grants, and every
+pupil holds it legitimately. ❗What that pass found instead is that **`/api/shelf` is a property of
+the relay** — no class, no room, no scoping parameter — so the mitigation a school needs is a
+**second relay**, not a better token. The classroom deployment's token should still be its own, so
+that a leak from either is not a leak of both.
 
 ### 9.2 A public site is not a public repo, but it is still public
 
