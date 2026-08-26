@@ -485,3 +485,20 @@ were silent — read the whole file before working in the area it covers.
   appear, the honest shape is to wait for the subject alone and let the timeout say so — the failure
   message is then about the thing that did not happen rather than about the check that ran too early.
   Same family as the drill above: a harness failing for the wrong reason sends you to the wrong file.
+
+- **🛑 A BARRIER THAT IS NOT ON SCREEN YET FAILS AS ITS OWN CAUSE.** The dual of the entry above, and
+  found the same week. `smoke.mjs` step 9 waits for `.pick--preset` to be enabled, which is the right
+  subject — a document that has not joined the room refuses the command, and blaming the button for
+  that would be a *wrong* answer rather than a missing one. But `.pick--preset` lives **inside the
+  song panel**, and step 9 arrived on a page where no panel was open. The selector matched nothing,
+  the wait ran its full 30 s, and the step printed
+  `NO the room joined, so the document is editable` — an assertion about the relay, about a room that
+  had in fact joined, for a control that was simply not mounted. Fixed by clicking the `preset` chip
+  first, so the barrier's subject exists before it is waited on.
+  The generalisation: **a barrier asserts two things at once — that the state is reached, and that
+  the thing carrying it is rendered** — and its failure message can only name the first. So a
+  barrier is only honest when its subject is unconditionally present by the time the step runs;
+  otherwise the step must *make* it present, and the making is part of the step, not setup that
+  happened to work in the step before. The tell here is a wait that burns its whole timeout: a state
+  that is genuinely slow arrives late, while a node that does not exist takes exactly the maximum,
+  every run.

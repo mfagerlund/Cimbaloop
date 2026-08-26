@@ -56,6 +56,7 @@ import {
   clearCell,
   clearCellControl,
   clearRow,
+  diceRow,
   dragNote,
   holdOver,
   paint,
@@ -136,6 +137,16 @@ export type PartEdit =
   | { kind: 'row.length'; length: number }
   | { kind: 'row.repeat'; times: number }
   | { kind: 'row.spread'; hits: number | null }
+  /**
+   * *Surprise me* — roll this row's steps. **The seed is the request.**
+   *
+   * 🛑 The one command whose result would otherwise depend on where it is applied. `decide` runs on
+   * the authority and again on every replica (`replica.ts`'s `project`), so a verb reaching for
+   * `Math.random` builds a different document on each machine from a single command — invariant 11's
+   * divergence, arriving through a toy. The client mints the seed once, exactly as it mints `seed`
+   * in `CommandMeta` for new ids, and every machine then rolls the same dice. See `diceRow`.
+   */
+  | { kind: 'row.dice'; seed: number }
   | { kind: 'row.clear' };
 
 /** A `PartEdit` addressed at a section and a track. */
@@ -293,6 +304,10 @@ const WHOLE: Readonly<Record<string, readonly string[]>> = {
   'row.length': [],
   'row.repeat': ['times'],
   'row.spread': [],
+  // ❗The seed is checked here rather than clamped anywhere, and that is the point: an integer is
+  // the whole contract. `diceRow` masks it to 32 bits itself, so any integer is a valid roll and a
+  // non-integer is a command that would roll differently on a machine whose float rounds otherwise.
+  'row.dice': ['seed'],
   'row.clear': [],
 };
 
@@ -411,6 +426,8 @@ export function applyCommand(song: Song, cmd: SongCommand, ids: Ids = newId): So
       return at((l, r) => repeatRow(l, r, cmd.times));
     case 'row.spread':
       return at((l, r) => applySpread(l, r, cmd.hits));
+    case 'row.dice':
+      return at((l, r) => diceRow(l, r, cmd.seed));
     case 'row.clear':
       return at((l, r) => clearRow(l, r));
   }

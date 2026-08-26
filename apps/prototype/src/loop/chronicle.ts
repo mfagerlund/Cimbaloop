@@ -276,6 +276,10 @@ const SAY: { [K in SongCommand['kind']]: Say } = {
       ? `cleared ${track(r, n)}’s spread`
       : `spread ${hits} hits across ${track(r, n)}`;
   },
+  // ❗**Not "rolled the dice on X".** The chronicle is read to answer *what changed*, and the seed
+  // is not information to a person — two rolls with different seeds are the same act. What is worth
+  // recording is that the steps are new and nobody typed them.
+  'row.dice': (r, n) => `rolled new steps for ${track(r, n)}`,
   'row.clear': (r, n) => `cleared ${track(r, n)}`,
 
   // ── tracks ──────────────────────────────────────────────────────────────────────────────────

@@ -39,7 +39,8 @@ const WIRE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const KINDS = [
   'cell.paint', 'cell.sub', 'cell.degrees', 'cell.toggleDegree', 'cell.dragNote', 'cell.transpose',
   'cell.hold', 'cell.chord', 'cell.set', 'cell.clearControl', 'cell.reset',
-  'row.transpose', 'row.chord', 'row.update', 'row.length', 'row.repeat', 'row.spread', 'row.clear',
+  'row.transpose', 'row.chord', 'row.update', 'row.length', 'row.repeat', 'row.spread', 'row.dice',
+  'row.clear',
   'track.add', 'track.remove', 'track.solo', 'track.move', 'track.setVoice', 'track.update',
   'section.add', 'section.duplicate', 'section.remove', 'section.update', 'section.setPart',
   'section.silence',
@@ -54,8 +55,10 @@ const KINDS = [
  * compile. `MIX_FIELDS` in `song.ts` had exactly this hole and only its negative control found it.
  *
  * Both directions are covered: `satisfies` fails on a kind that is not in the union, this fails on a
- * union member that is not in the list. A 37th command is a compile error here on the day it is
- * written.
+ * union member that is not in the list. The next command is a compile error here on the day it is
+ * written. ❗**No count in this sentence, deliberately** — `access.ts`'s matrix carried "all
+ * thirty-six" for as long as it was wrong, because a number in prose beside a table that grows has
+ * no guard on it.
  */
 type MissingKind = Exclude<SongCommand['kind'], (typeof KINDS)[number]>;
 const _kindsAreComplete: MissingKind extends never ? true : MissingKind = true;

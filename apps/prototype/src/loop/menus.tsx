@@ -940,6 +940,34 @@ const ClearIcon = (): JSX.Element => (
   </svg>
 );
 
+/**
+ * A die showing five, because a die showing one is a dot and a die showing six is a texture at
+ * 16 px. Five is the face that still reads as *a die* when it is the size of a word.
+ *
+ * ❗Two `path`s and five `circle`s in `currentColor`, for the reason `ClearIcon` gives: a glyph a
+ * font lacks still renders, wrongly, and `🎲` is a colour emoji that would ignore every hover and
+ * disabled colour in this panel.
+ */
+const DiceIcon = (): JSX.Element => (
+  <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+    <rect
+      x="2.4"
+      y="2.4"
+      width="11.2"
+      height="11.2"
+      rx="2.2"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.3"
+    />
+    <circle cx="5.5" cy="5.5" r="1" fill="currentColor" />
+    <circle cx="10.5" cy="5.5" r="1" fill="currentColor" />
+    <circle cx="8" cy="8" r="1" fill="currentColor" />
+    <circle cx="5.5" cy="10.5" r="1" fill="currentColor" />
+    <circle cx="10.5" cy="10.5" r="1" fill="currentColor" />
+  </svg>
+);
+
 const DeleteIcon = (): JSX.Element => (
   <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
     <path
@@ -962,6 +990,7 @@ export function RowMenu({
   onRow,
   onTranspose,
   onChord,
+  onDice,
   onClear,
   onRemove,
 }: {
@@ -975,6 +1004,8 @@ export function RowMenu({
   onTranspose: (by: number) => void;
   /** Apply one chord edit to every lit step of the row. */
   onChord: (edit: ChordEdit) => void;
+  /** Roll new steps — the caller mints the seed. */
+  onDice: () => void;
   /** Empty the steps, keeping the voice and everything else. */
   onClear: () => void;
   /** Delete the track. */
@@ -1037,6 +1068,23 @@ export function RowMenu({
        */
       actions={
         <>
+          {/* ❗**Beside `clear steps`, because it is the same gesture with the opposite sign** — both
+              replace every step of the track in one press, and a player who has found one has found
+              the other. It is also why it is *here* rather than a sixth chip on the row: the tools
+              column's width is the cell width (see `Grid.tsx`'s lead comment), so a chip is charged
+              to every cell in the row, and a panel header is always on screen once the panel is.
+
+              ❗**No confirm, and the panel stays open.** Rolling is undoable in one ctrl+Z like
+              everything else here, and the whole point is to press it again — closing the panel
+              after a roll would make *surprise me* a four-click gesture. `clear` and `delete` close
+              because you are done with the track when you press them; this is the one action in the
+              header you are expected to repeat. */}
+          <PanelAction
+            icon={<DiceIcon />}
+            name="roll the steps"
+            title="Replace every step with a new pattern — a rhythm, and notes to go with it on a pitched track. Press again for another. Ctrl+Z puts the old one back."
+            onClick={onDice}
+          />
           <PanelAction
             icon={<ClearIcon />}
             name="clear steps"

@@ -727,7 +727,7 @@ describe('randomised convergence', () => {
     const sectionId = section.id;
     const trackId = track.id;
 
-    switch (Math.floor(r() * 12)) {
+    switch (Math.floor(r() * 13)) {
       case 0:
         return { kind: 'cell.paint', sectionId, trackId, step, on: r() < 0.7 };
       case 1:
@@ -754,6 +754,11 @@ describe('randomised convergence', () => {
         return r() < 0.3 ? { kind: 'section.add' } : { kind: 'song.update', patch: { cps: 0.4 + r() / 2 } };
       case 10:
         return { kind: 'track.solo', trackId };
+      // ❗**The one command that would diverge if its result were not carried.** `diceRow` reads the
+      // seed and nothing else, so two replicas applying this envelope must reach the same steps —
+      // and the seed comes from `r()`, this generator's own PRNG, exactly as a client would mint it.
+      case 11:
+        return { kind: 'row.dice', sectionId, trackId, seed: Math.floor(r() * 0x7fffffff) };
       default:
         return { kind: 'cell.transpose', sectionId, trackId, step, by: r() < 0.5 ? 1 : -1 };
     }

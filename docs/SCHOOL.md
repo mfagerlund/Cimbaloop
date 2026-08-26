@@ -67,9 +67,13 @@ track needs.
 Structurally yes — P1 means there is no submit button anywhere, sections carry colours, peers get
 assigned nicknames, sounds audition on pick. Three specific absences:
 
-- **No dice.** No *surprise me* on a row. ❗P8 bars stochastic operators from the **game's taught
-  vocabulary**; that constraint does not apply to a studio button that writes concrete cells, which
-  leaves the document perfectly deterministic. Highest fun-per-line item on the list.
+- ~~**No dice.**~~ ✅ **Built 2026-08-26** — *roll the steps*, in the track panel. P8 bars stochastic
+  operators from the **game's taught vocabulary**; it never applied to a studio button that writes
+  **concrete cells**, and this one does, so the document stays perfectly deterministic. ❗The seed
+  rides in the command (D19's rule, `row.dice`) rather than being drawn where the verb runs — a
+  replica and the authority both apply the same envelope to their own copy, so ambient entropy in a
+  verb is Invariant 11 divergence, not a nicety. Half rhythms are Euclidean and half are weighted
+  free; a pitched row gets a random walk through `clampDegree`, which is P3 in the model.
 - **No way to show the class.** S2b's sharing axis and the gallery are designed and unbuilt, so
   *"listen to what everyone made"* means gathering round a laptop.
 - **No voice.** In an hour with teenagers, recording something into the track is the first request,
@@ -119,7 +123,11 @@ Blockers first, because they gate a pilot rather than improve it.
 - [ ] **§4's human gates**, which the pilot itself can discharge
 - [ ] **WAV capture** — the other half of "it can leave"
 - [ ] **Per-section mix overrides**, then per-section tempo/key — the ceiling a motivated pupil hits
-- [ ] **A dice**, and **record your own sound** — the two that buy the most delight per line
+- [x] **A dice** — ✅ **2026-08-26**, *roll the steps* in the track panel. `diceRow` in `model.ts`,
+      `row.dice` carrying its own seed, and `smoke.mjs` step 9 pressing the real button in a real
+      browser — because the class of bug it belongs to (renders, looks right, does nothing) is
+      invisible to every test that does not click
+- [ ] **Record your own sound** — the other half of "the most delight per line"
 - [ ] **B4 · the teacher**, designed as its own feature per `SONG-MANAGEMENT.md` §10.6
 
 ---

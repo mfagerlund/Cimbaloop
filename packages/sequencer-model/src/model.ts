@@ -2035,6 +2035,143 @@ export function clearRow(loop: Loop, id: string): Loop {
 }
 
 /**
+ * A deterministic 32-bit PRNG — mulberry32, seeded by one integer.
+ *
+ * 🛑 **`Math.random` is unusable here and that is the whole design of `diceRow`.** Two replicas
+ * apply the same command against their own copy of the song (`replica.ts`'s `project`), so a verb
+ * that reaches for ambient entropy produces two different documents from one command — invariant
+ * 11's divergence, arriving through a feature that looks like a toy. It is the same reason `Ids` is
+ * a seeded function rather than a call to `newId`: **the seed is part of the request**, minted once
+ * by the client that pressed the button and carried on the wire, so every machine rolls the same
+ * dice.
+ *
+ * ❗**Nothing stochastic reaches the document either**, which is P8 read carefully. P8 bars
+ * stochastic *operators* — `?`, `rand`, `degradeBy` — from the taught vocabulary, because their
+ * output depends on a seed the grader cannot see. This writes concrete cells: after the roll the
+ * document says `bd ~ ~ bd`, exactly as if somebody had clicked it, and nothing about it is
+ * un-gradable, un-diffable or un-exportable.
+ */
+function rng(seed: number): () => number {
+  let a = (seed | 0) + 0x6d2b79f5;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** An integer in `[lo, hi]`, both ends included. */
+const pick = (r: () => number, lo: number, hi: number): number => lo + Math.floor(r() * (hi - lo + 1));
+
+/**
+ * Where a rolled melody walks — a tenth, from a fourth below the tonic to the ninth above it.
+ *
+ * ❗**Deliberately narrower than `MIN_DEGREE`…`MAX_DEGREE`**, which is −7…14 and is the range a
+ * *player* may reach. Both bounds are real and they answer different questions: the model's is what
+ * the document may hold, and this is what one voice sounds like. See `withNotes`.
+ */
+const WALK_LOW = -3;
+const WALK_HIGH = 9;
+
+/**
+ * Roll this row's steps — *surprise me*, `docs/SCHOOL.md` §2.
+ *
+ * ## What it rolls, and why it is not one generator
+ *
+ * ❗**Half the rolls are a Euclidean and half are free, because either one alone is a worse toy.**
+ * A Euclidean is always musical and there are only `steps - 1` of them, so a dice that only ever
+ * spread evenly would repeat itself inside a minute and would teach the player that the button has
+ * a small vocabulary. A free pattern has the space and no taste — an unweighted coin per step gives
+ * a wash at density ½ and silence at the tails, which is the thing that makes random-note buttons
+ * feel broken. So: a Euclidean when the coin says so, and otherwise a **downbeat-weighted** paint
+ * whose density is drawn from a band rather than fixed.
+ *
+ * The Euclidean half records the `euclid` spelling exactly as `applySpread` does, so the readout
+ * still says `bd(3,8)` and `matchedSpread` still lights the chip — a roll that happened to land on
+ * a spread *is* a spread, and pretending otherwise would be a second answer to what the row is.
+ *
+ * ❗**A pitched row gets notes as well as a rhythm, and they are a walk rather than draws.**
+ * Independent uniform degrees per step is not a melody, it is a scatter; a walk of ±1 or ±2 with
+ * the occasional repeat is the cheapest thing that sounds like somebody meant it. Degrees are
+ * clamped through `clampDegree`, so the roll cannot reach a degree the row could not have been
+ * clicked into — P3 holds here for the same reason it holds everywhere: the *model* refuses, so no
+ * gesture can produce it.
+ *
+ * ❗**Every other property of the row survives.** Sound, variant, length, gain, filters, octave and
+ * the mix are what the player chose; the dice is about the steps. It clears `sub`, `hold` and
+ * `nudge` along with the cells, because a roll that left a tie or a swing behind from the previous
+ * pattern would be a rhythm nobody rolled and nobody clicked.
+ */
+export function diceRow(loop: Loop, id: string, seed: number): Loop {
+  return mapRow(loop, id, (r) => {
+    const steps = r.cells.length;
+    if (steps === 0) return r;
+    const rand = rng(seed);
+
+    // The Euclidean half. `pick` is inclusive, and 1 hit in n is a legitimate — sparse — answer.
+    if (rand() < 0.5) {
+      const hits = pick(rand, 1, Math.max(1, steps - 1));
+      const on = euclidOnsets(hits, steps);
+      if (on.length === steps) {
+        return {
+          ...r,
+          // Same rule `applySpread` states: a pitched row is painted but never given the spelling,
+          // because `n("0(3,8)")` collapses every note to one degree.
+          euclid: r.pitched ? null : { hits, steps },
+          cells: withNotes(r, on, rand),
+        };
+      }
+      // `euclidOnsets` disagreeing with the length is the engine's answer, not ours — fall through
+      // to the free half rather than returning the row unrolled, which would be a dice that
+      // sometimes silently does nothing.
+    }
+
+    // The free half. The band is 3/16…10/16 of the steps: below it a row reads as empty and above
+    // it every step is lit, and neither is a pattern anybody wanted from a button.
+    const density = 0.1875 + rand() * 0.4375;
+    const on = Array.from({ length: steps }, (_, i) => {
+      // ❗The downbeat weighting is the whole difference between this and a coin. A hit on step 0
+      // is what makes a bar sound like a bar; a hit on every fourth step is what makes it a beat.
+      const weight = i === 0 ? 2.2 : i % 4 === 0 ? 1.5 : i % 2 === 0 ? 1 : 0.7;
+      return rand() < density * weight;
+    });
+    // A roll that lit nothing is a roll that did nothing visible, and the player pressed a button.
+    if (!on.some(Boolean)) on[0] = true;
+    return { ...r, euclid: null, cells: withNotes(r, on, rand) };
+  });
+}
+
+/**
+ * The cells for a rolled rhythm: the paint, plus a walked melody on a pitched row.
+ *
+ * ❗Fresh cells rather than a patch over the old ones — see `diceRow`'s last paragraph. `cell()` is
+ * the same factory `clearRow` uses, so a rolled row and a cleared-then-clicked row are the same
+ * shape and no field survives that nobody rolled.
+ */
+function withNotes(row: Row, on: readonly boolean[], rand: () => number): Cell[] {
+  if (!row.pitched) return on.map((lit) => cell(lit, 1));
+  let deg = 0;
+  return on.map((lit) => {
+    if (!lit) return cell(false, 1);
+    // Repeat, step, or leap — in that order of likelihood. A walk that always moves is as tiring as
+    // one that never does.
+    const roll = rand();
+    const by = roll < 0.25 ? 0 : roll < 0.8 ? (rand() < 0.5 ? -1 : 1) : rand() < 0.5 ? -2 : 2;
+    // ❗**Reflected at the ends, and the band is narrower than the model's.** `clampDegree` allows
+    // MIN_DEGREE…MAX_DEGREE (−7…14, two octaves and a bit), which is the range a *player* may reach
+    // by dragging; a walk let loose in it climbs away from where it started and the row stops
+    // sounding like one voice. `WALK` is where a rolled melody lives. Reflected rather than clamped
+    // because a walk that clamps *sticks* to the boundary, and a run of the same top note reads as
+    // a bug. The `clampDegree` is still there: the model's bound is the one that must hold, and a
+    // second range must never be the only thing enforcing it.
+    const next = deg + by;
+    deg = clampDegree(next < WALK_LOW || next > WALK_HIGH ? deg - by : next);
+    return { ...cell(true, 1), degs: [deg] };
+  });
+}
+
+/**
  * What a numeric control may be — **the one table the command path and the store both read.**
  *
  * 🛑 **TWO RANGES FOR ONE FIELD MEANS THE STORE'S WINS, SILENTLY, ON THE NEXT RELOAD.** `checkSong`

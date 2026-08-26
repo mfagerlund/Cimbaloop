@@ -1828,6 +1828,15 @@ function SongSession({
         // Track order is a reading order and nothing else now — the orbit is a field on the track,
         // so this cannot change routing the way `moveRow`'s renumbering did.
         onMove={(id, by) => command({ kind: 'track.move', trackId: id, by })}
+        /**
+         * ❗**The seed is minted here, at the press, and it is the only place it may be minted.**
+         * `diceRow` is a pure function of it, so the command carries the whole roll — the authority
+         * and every replica build the same steps from one envelope. A `Math.random()` inside the
+         * verb instead would give each machine its own pattern from a single gesture, which is
+         * invariant 11's divergence wearing a party hat. Same argument as `newSeed` for ids, and
+         * the same reason `dragKey` forbids coalescing anything that mints.
+         */
+        onDice={(id) => part(id, { kind: 'row.dice', seed: Math.floor(Math.random() * 0x100000000) })}
         onClear={(id) => part(id, { kind: 'row.clear' })}
         onRemove={(id) => command({ kind: 'track.remove', trackId: id })}
         menu={menu}

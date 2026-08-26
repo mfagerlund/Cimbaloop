@@ -61,6 +61,7 @@ import {
   clearCell,
   clearCellControl,
   clearRow,
+  diceRow,
   NUDGE_DENOM,
   cellDegrees,
   cellRoot,
@@ -2804,5 +2805,129 @@ describe('the sends into the orbit', () => {
     const text = rowText(wet({ room: 0.5, rev: true, slow: 2 }), 4, KEY);
     expect(text).toContain('.room(0.5)');
     expect(text.indexOf('.room(')).toBeLessThan(text.indexOf('.rev()'));
+  });
+});
+
+
+/**
+ * **The dice — `docs/SCHOOL.md` §2's *surprise me*.**
+ *
+ * 🛑 **The property that earns most of this block is that the seed is the whole roll.** `decide`
+ * runs on the authority and again on every replica, so a verb that reached for ambient entropy
+ * would build a different document on each machine from one command — and it would do it
+ * *plausibly*, because both documents would look like perfectly good patterns. Nothing downstream
+ * could tell. So determinism is tested first, and it is tested with a control: a test that only
+ * asserts *same seed, same result* passes just as happily on a verb that ignores the seed entirely
+ * and always returns the same thing.
+ */
+describe('diceRow', () => {
+  const seeds = [1, 2, 7, 42, 1337, 20260826, 0x7ffffffe];
+  const lit = (loop: Loop): boolean[] => loop.rows[0]!.cells.map((c) => c.on);
+
+  test('the same seed rolls the same steps', () => {
+    for (const seed of seeds) {
+      const a = diceRow(soloRow({}, 16), 'r1', seed);
+      const b = diceRow(soloRow({}, 16), 'r1', seed);
+      expect(a.rows[0]!.cells).toEqual(b.rows[0]!.cells);
+      expect(a.rows[0]!.euclid).toEqual(b.rows[0]!.euclid);
+    }
+  });
+
+  test('CONTROL · different seeds roll different steps', () => {
+    // Without this the test above passes on a verb that ignores its seed. Sixteen steps is 2^16
+    // patterns, so seven distinct seeds colliding is not something to allow for — but the assertion
+    // is on the *count* of distinct results rather than on any pair, so a single unlucky collision
+    // in a future generator does not make this flake into a lie either way.
+    const seen = new Set(seeds.map((seed) => JSON.stringify(lit(diceRow(soloRow({}, 16), 'r1', seed)))));
+    expect(seen.size).toBeGreaterThan(4);
+  });
+
+  test('a roll is never silent', () => {
+    // A button that sometimes visibly does nothing is a button people stop trusting. 200 seeds
+    // across three lengths, because the free half draws its density from a band and the tail of
+    // that band is exactly where an empty row would come from.
+    for (const steps of [4, 8, 16]) {
+      for (let seed = 0; seed < 200; seed++) {
+        expect(lit(diceRow(soloRow({}, steps), 'r1', seed)).some(Boolean)).toBe(true);
+      }
+    }
+  });
+
+  test('❗where it records a spread, the spelling agrees with the paint', () => {
+    // The same invariant `applySpread` is held to above: `litCells` reads `cells` and nothing else,
+    // which is only safe because a set `euclid` always describes them. A dice that wrote a spelling
+    // it had not painted would put the chip and the grid into disagreement, silently.
+    let spellings = 0;
+    for (let seed = 0; seed < 200; seed++) {
+      const row = diceRow(soloRow({}, 16), 'r1', seed).rows[0]!;
+      if (row.euclid === null) continue;
+      spellings++;
+      expect(row.euclid.steps).toBe(16);
+      expect(row.cells.filter((c) => c.on)).toHaveLength(row.euclid.hits);
+      expect(matchedSpread(row)).toBe(row.euclid.hits);
+    }
+    // CONTROL: the loop above is vacuous if no roll ever records one, which is the state a broken
+    // Euclidean half would leave.
+    expect(spellings).toBeGreaterThan(20);
+  });
+
+  test('a pitched roll gets notes, inside the range a click could reach, on lit steps only', () => {
+    let notes = 0;
+    for (let seed = 0; seed < 100; seed++) {
+      const row = diceRow(soloPitched({}, 16), 'r1', seed).rows[0]!;
+      // ❗Never the spelling on a pitched row — `n("0(3,8)")` collapses every note to one degree,
+      // which is `applySpread`'s rule and has to be this verb's too.
+      expect(row.euclid).toBeNull();
+      for (const c of row.cells) {
+        if (!c.on) {
+          expect(c.degs).toBeUndefined();
+          continue;
+        }
+        notes++;
+        expect(c.degs).toHaveLength(1);
+        const d = c.degs![0]!;
+        expect(d).toBeGreaterThanOrEqual(MIN_DEGREE);
+        expect(d).toBeLessThanOrEqual(MAX_DEGREE);
+      }
+    }
+    expect(notes).toBeGreaterThan(100);
+  });
+
+  test('a drum roll writes no degrees at all', () => {
+    for (let seed = 0; seed < 100; seed++) {
+      for (const c of diceRow(soloRow({}, 16), 'r1', seed).rows[0]!.cells) expect(c.degs).toBeUndefined();
+    }
+  });
+
+  test('❗it rolls the steps and nothing else', () => {
+    // Everything here is a choice the player made, and a dice that quietly reset the gain or the
+    // filter would be a *surprise me* that surprises you about the wrong thing.
+    const before = soloRow({ gain: 0.42, speed: 1.5, room: 0.3, variant: 3, muted: true }, 16).rows[0]!;
+    const after = diceRow({ cps: 0.5, base: 16, key: KEY, rows: [before] }, 'r1', 99).rows[0]!;
+    for (const k of ['id', 'sound', 'variant', 'gain', 'speed', 'room', 'muted', 'pitched'] as const) {
+      expect(after[k]).toEqual(before[k]);
+    }
+    expect(after.cells).toHaveLength(before.cells.length);
+  });
+
+  test('❗it leaves no tie, swing or subdivision behind from the pattern it replaced', () => {
+    // A roll is a new rhythm. A `hold` or a `nudge` surviving it is a rhythm nobody rolled and
+    // nobody clicked — the same argument `clearRow` makes by building fresh cells.
+    const messy = soloRow({}, 8).rows[0]!;
+    messy.cells = messy.cells.map(() => ({ on: true, sub: 3, hold: 2, nudge: 8, gain: 0.9 }));
+    const rolled = diceRow({ cps: 0.5, base: 8, key: KEY, rows: [messy] }, 'r1', 5).rows[0]!;
+    for (const c of rolled.cells) {
+      expect(c.sub).toBe(1);
+      expect(c.hold).toBeUndefined();
+      expect(c.nudge).toBeUndefined();
+      expect(c.gain).toBeUndefined();
+    }
+  });
+
+  test('an unknown row and a zero-length row are declined by identity', () => {
+    const loop = soloRow({}, 8);
+    expect(diceRow(loop, 'nope', 1)).toBe(loop);
+    const empty = { ...loop, rows: [{ ...loop.rows[0]!, cells: [] }] };
+    expect(diceRow(empty, 'r1', 1).rows[0]!.cells).toEqual([]);
   });
 });

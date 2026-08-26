@@ -198,6 +198,8 @@ export interface GridProps {
   /** `times` copies of the row end to end — the picker cannot express this, it pads with rests. */
   onRepeat: (id: string, times: number) => void;
   onSpread: (id: string, hits: number) => void;
+  /** Roll the row's steps. The **seed is the caller's** — see `Editor.tsx`'s `onDice`. */
+  onDice: (id: string) => void;
   /** Up or down the stack — `-1` is towards the top. Declined at either end by the model. */
   onMove: (id: string, by: number) => void;
   onClear: (id: string) => void;
@@ -727,6 +729,7 @@ export function Grid(props: GridProps): JSX.Element {
           onRow={(patch) => props.onRow(menu.id, patch)}
           onTranspose={(by) => props.onRowTranspose(menu.id, by)}
           onChord={(edit) => props.onChordRow(menu.id, edit)}
+          onDice={() => props.onDice(menu.id)}
           onClear={() => props.onClear(menu.id)}
           onRemove={() => props.onRemove(menu.id)}
         />

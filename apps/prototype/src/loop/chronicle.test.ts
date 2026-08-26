@@ -62,6 +62,7 @@ const EVERY: SongCommand[] = [
   { kind: 'row.length', length: 16, sectionId: 's1', trackId: 't1' },
   { kind: 'row.repeat', times: 2, sectionId: 's1', trackId: 't1' },
   { kind: 'row.spread', hits: 5, sectionId: 's1', trackId: 't1' },
+  { kind: 'row.dice', seed: 20260826, sectionId: 's1', trackId: 't1' },
   { kind: 'row.clear', sectionId: 's1', trackId: 't1' },
   { kind: 'track.add', sound: 'bd', variant: 0, pitched: false, sectionId: 's1' as never },
   { kind: 'track.remove', trackId: 't1' as never },

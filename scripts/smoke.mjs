@@ -1079,6 +1079,105 @@ async function main() {
     }
   }
 
+  /**
+   * 9 · The dice, pressed — `SCHOOL.md` §2's *surprise me*.
+   *
+   * 🛑 **This is precisely the affordance class round 6 found twice: renders, looks right, does
+   * nothing.** It is a button in a panel header wired through four files — `menus.tsx` →
+   * `Grid.tsx` → `Editor.tsx` → a command — and every one of those hops is a place a prop can be
+   * dropped with the compiler satisfied. 2 354 tests prove `diceRow` and prove the command; none of
+   * them presses the button.
+   *
+   * ❗**The measure is the cells, not the click.** A press that opened nothing, a handler that ran
+   * and was refused by the authority, and a roll that landed on the pattern that was already there
+   * all look identical from the button's side. So this reads the row's lit steps before and after
+   * and requires them to differ — and it presses **up to four times**, because a row can
+   * legitimately roll the same rhythm twice and a single-press assertion would flake at exactly the
+   * rate the generator repeats itself.
+   *
+   * ❗**The panel must stay open**, and that is a claim about the feature rather than about the
+   * harness: `clear` and `delete` close because you are done with the track, and this one is meant
+   * to be pressed again. If it closed, the second press below would find nothing — so the retry
+   * *is* the check.
+   */
+  console.log('\n9 · the dice rolls new steps, in a browser');
+  const dice = await (async () => {
+    await cdp.send('Page.navigate', { url });
+    await until(cdp, `document.querySelector('.lib__row a[href^="/s/"]') !== null`, 'the collection');
+    await evaluate(cdp, `document.querySelector('.lib__row a[href^="/s/"]').click(); return true;`);
+    await until(cdp, `document.querySelector('.transport') !== null`, 'the editor');
+    /**
+     * The same barrier steps 5–7 need, and for the same reason: a document that is still read-only
+     * refuses the command, and blaming the button for that would be a wrong answer rather than a
+     * missing one.
+     *
+     * ❗**The barrier lives in a panel, so the panel has to be open to read it.** `.pick--preset` is
+     * inside the song panel, not on the page — the first version of this step waited for it without
+     * opening anything and timed out after thirty seconds reporting *the room never joined*, which
+     * was false. A barrier you cannot see is not a barrier; it is `docs/lessons/guards-and-tests.md`'s
+     * *satisfied by something else on the page*, arriving from the other end.
+     */
+    await evaluate(
+      cdp,
+      `const c = [...document.querySelectorAll('.transport__stats .chip')].find(x => x.querySelector('.chip__k')?.textContent === 'preset');
+       c?.click();
+       return true;`,
+    );
+    const editable = await reached(cdp, `document.querySelector('.pick--preset')?.disabled === false`, 30_000);
+    if (!editable) return { editable: false };
+
+    // The track panel is behind the row's `gain` chip — the same popover the `⋯` opens. One `menu`
+    // holds whichever panel is up, so this replaces the song panel rather than stacking on it.
+    await evaluate(
+      cdp,
+      `const c = [...document.querySelectorAll('.row .chip')].find(x => x.querySelector('.chip__k')?.textContent === 'gain');
+       c?.click();
+       return true;`,
+    );
+    const opened = await reached(
+      cdp,
+      `document.querySelector('.pop__act[aria-label="roll the steps"]') !== null`,
+      10_000,
+    );
+    if (!opened) return { editable, opened: false };
+
+    const read = `return [...document.querySelectorAll('.row')[0].querySelectorAll('.cell')].map(c => c.classList.contains('cell--on') ? 1 : 0).join('');`;
+    const before = await evaluate(cdp, read);
+    let after = before;
+    let presses = 0;
+    let stillOpen = true;
+    for (let i = 0; i < 4 && after === before; i++) {
+      stillOpen = await evaluate(
+        cdp,
+        `const b = document.querySelector('.pop__act[aria-label="roll the steps"]');
+         if (b === null) return false;
+         b.click();
+         return true;`,
+      );
+      if (!stillOpen) break;
+      presses++;
+      after = await evaluate(cdp, read);
+    }
+    return { editable, opened: true, before, after, presses, stillOpen };
+  })();
+
+  if (dice.editable !== true) {
+    no('the room joined, so the document is editable');
+  } else if (dice.opened !== true) {
+    no('the track panel offers a dice', 'no .pop__act[aria-label="roll the steps"] after opening the panel');
+  } else if (dice.stillOpen !== true) {
+    // Not a nicety: the point of the button is pressing it again.
+    no('the panel survives a roll', `it was gone after ${dice.presses} press(es)`);
+  } else if (dice.before === dice.after) {
+    no(
+      'pressing the dice changes the steps',
+      `${dice.presses} presses and the row is still ${dice.before} — a control that renders and does nothing`,
+    );
+  } else {
+    ok(`the dice rolls the steps — ${dice.before} → ${dice.after} in ${dice.presses} press(es)`);
+    ok('and the panel is still open, so it can be pressed again');
+  }
+
   console.log(`\n${passed} passed, ${failed} failed`);
   cdp.close();
   cleanup();

@@ -116,6 +116,10 @@ const CASES: Record<SongCommand['kind'], (c: Ctx) => SongCommand> = {
   'row.length': (c) => ({ kind: 'row.length', sectionId: c.sectionA, trackId: c.drum, length: 16 }),
   'row.repeat': (c) => ({ kind: 'row.repeat', sectionId: c.sectionA, trackId: c.drum, times: 2 }),
   'row.spread': (c) => ({ kind: 'row.spread', sectionId: c.sectionA, trackId: c.drum, hits: 3 }),
+  // ❗A fixed seed, not a fresh one. This suite asserts that a command encodes to the same events
+  // wherever it is applied, which is exactly the property a seedless dice would break — so the case
+  // has to carry a seed the way a real one does.
+  'row.dice': (c) => ({ kind: 'row.dice', sectionId: c.sectionA, trackId: c.drum, seed: 20260826 }),
   'row.clear': (c) => ({ kind: 'row.clear', sectionId: c.sectionA, trackId: c.drum }),
 
   // ── undo ──
@@ -159,7 +163,7 @@ describe('§6.2 — every command, end to end', () => {
     // The `Record` type already enforces this at compile time; the run-time count is here so that a
     // reader can see the number, and so the suite fails loudly rather than shrinking silently if the
     // union is ever widened to `string`.
-    expect(KINDS).toHaveLength(36);
+    expect(KINDS).toHaveLength(37);
     expect(new Set(KINDS).size).toBe(KINDS.length);
   });
 
