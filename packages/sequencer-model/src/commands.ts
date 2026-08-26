@@ -233,6 +233,11 @@ export function dragKey(c: SongCommand): string | null {
   if (c.kind === 'row.update') return handle(c.patch, `row.update:${c.sectionId}/${c.trackId}`);
   if (c.kind === 'cell.set') return handle(c.patch, `cell.set:${c.sectionId}/${c.trackId}/${c.step}`);
   if (c.kind === 'track.update') return handle(c.patch, `track.update:${c.trackId}`);
+  // ❗**D31's overridden sliders send through here instead**, and leaving it out would have been the
+  // `row.update` mistake in reverse: the same handle, the same ~180 pointer events over two seconds,
+  // coalesced to ~20 when it writes the track and not coalesced at all the moment somebody overrode
+  // it here. `section.mixOff` is deliberately absent — it is a click, not a drag.
+  if (c.kind === 'section.mix') return handle(c.patch, `section.mix:${c.sectionId}/${c.trackId}`);
   return null;
 }
 

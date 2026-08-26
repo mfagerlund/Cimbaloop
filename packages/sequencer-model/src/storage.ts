@@ -36,6 +36,7 @@ import {
   RESONANCE_MAX,
   SWEEP_SHAPES,
   type SweepShape,
+  clampControl,
 } from './model.ts';
 import { MODES, TONICS } from './instruments.ts';
 import {
@@ -49,9 +50,11 @@ import {
   MIN_CPS,
   SCHEMA_VERSION,
   SECTION_HUES,
+  SECTION_MIX_FIELDS,
   type Occurrence,
   type Part,
   type Section,
+  type SectionMix,
   type Song,
   type Track,
   checkSong,
@@ -288,6 +291,35 @@ function shapeSection(v: unknown, index: number): Section | null {
       if (trackId !== null && partId !== null) shelf[trackId] = partId;
     }
   }
+  /**
+   * The per-section overrides (D31).
+   *
+   * ❗**Dropped when malformed, never refused — but each *field* is shaped, not merely copied.** The
+   * shelf's rule for the container, `shapeTrack`'s rule for the values: an override is the number
+   * `rowChain` emits, so an unclamped one is the same "accepted, then silently changed by the next
+   * save" round trip that `track.update` needed `CONTROL_RANGE` for. The one difference from a
+   * track is that **absent must stay absent** — a default written in here would turn "follow the
+   * track" into a value, and every track in every section would arrive overridden.
+   */
+  const mix: Record<string, SectionMix> = {};
+  if (isRecord(v['mix'])) {
+    for (const [k, m] of Object.entries(v['mix'])) {
+      const trackId = id(k);
+      if (trackId === null || !isRecord(m)) continue;
+      const over: Record<string, unknown> = {};
+      for (const key of SECTION_MIX_FIELDS) {
+        if (!Object.hasOwn(m, key)) continue;
+        // ❗A value that is not a number at all is **dropped**, not replaced by a default. Every
+        // other `shape*` here substitutes one, and here that would be a wrong answer with no way
+        // back: `gain: 'loud'` would become 0.8 — an override the owner never set, silently
+        // overriding a track gain of 1.4. Dropping it says *follow the track*, which is the only
+        // reading of a broken override that cannot invent music.
+        const held = key === 'lpf' || key === 'hpf' ? shapeFilter(m[key]) : clampControl(key, m[key]);
+        if (held !== undefined) over[key] = held;
+      }
+      if (Object.keys(over).length > 0) mix[trackId] = over as SectionMix;
+    }
+  }
   const section: Section = {
     id: sectionId,
     // ❗`MAX_SECTION_NAME`, not a literal — this clamp and `section.update`'s disagreed (24 here,
@@ -308,7 +340,8 @@ function shapeSection(v: unknown, index: number): Section | null {
   };
   // Omitted when empty, or a load is not the identity of the save that preceded it — see
   // `withShelf`. The key is optional and `{}` would appear from nowhere on every round trip.
-  return Object.keys(shelf).length > 0 ? { ...section, shelf } : section;
+  const kept = Object.keys(shelf).length > 0 ? { ...section, shelf } : section;
+  return Object.keys(mix).length > 0 ? { ...kept, mix } : kept;
 }
 
 /**

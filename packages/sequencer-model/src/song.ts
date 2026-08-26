@@ -180,6 +180,66 @@ type MissingMixField = Exclude<keyof TrackMix, (typeof MIX_FIELDS)[number]>;
 const _mixFieldsAreComplete: MissingMixField extends never ? true : MissingMixField = true;
 void _mixFieldsAreComplete;
 
+/**
+ * The three mix fields a **section** may not override, and each exclusion is load-bearing —
+ * `docs/MIX.md` §2.
+ *
+ * - **`muted`** 🛑 collides. §2.3 records that marking a silent slot `muted` "collapses *silent
+ *   here* into `Track.muted`, which then means two different things and round-trips wrong".
+ *   `parts[trackId] = null` is already the per-section mute and it has a recovery shelf; a second
+ *   spelling would be the same bug arriving through a different door.
+ * - **`soloed`** is document-level by construction: `evalDoc` drops every non-soloed layer from the
+ *   whole stack, so a solo that applied in one section only would silence the others.
+ * - **`name`** is not a mix. A track called one thing in the verse and another in the chorus is a
+ *   second track wearing a disguise.
+ */
+export const NOT_SECTION_MIX: readonly string[] = ['muted', 'soloed', 'name'];
+
+/** Every mix field a section *may* set, as a whole value. `SectionMix` is the patch. */
+type SectionMixable = Omit<TrackMix, 'muted' | 'soloed' | 'name'>;
+
+/**
+ * What one track sounds like **here** — `Section.mix[trackId]`.
+ *
+ * ❗**Every field optional, and an absent field is not a value.** Absent means *follow the track*,
+ * which is what makes an override always a thing somebody chose (D31's shape C) and the panel's
+ * marker always information. `Object.hasOwn` is therefore the only correct test — `over.gain ===
+ * undefined` says the same thing for "not overridden" and for a forged `{gain: undefined}`, and the
+ * `MIX_FIELDS` docblock above records what confusing those two already cost once.
+ */
+export type SectionMix = Partial<SectionMixable>;
+
+/**
+ * What a `section.mix` patch may write, at run time — `MIX_FIELDS` minus `NOT_SECTION_MIX`.
+ *
+ * ❗**Spelled out rather than computed, for the reason the `as const satisfies` comment above
+ * gives**: `MIX_FIELDS.filter(…)` is a `readonly string[]`, which widens
+ * `(typeof SECTION_MIX_FIELDS)[number]` back to `keyof SectionMixable` and makes the completeness
+ * check below `never` whatever the list contains — inert, exactly as `MIX_FIELDS` was until its
+ * negative control ran. So the derivation is **asserted** instead of performed:
+ * `commands-cover.test.ts` compares this list against `MIX_FIELDS` minus `NOT_SECTION_MIX`, which
+ * catches a field added to one and not the other.
+ */
+export const SECTION_MIX_FIELDS = [
+  'gain',
+  'speed',
+  'lpf',
+  'resonance',
+  'lpenv',
+  'lpattack',
+  'hpf',
+  'room',
+  'delay',
+  'octave',
+] as const satisfies readonly (keyof SectionMixable)[];
+
+/** The compile-time half, for the same reason as `MissingMixField`. */
+type MissingSectionMixField = Exclude<keyof SectionMixable, (typeof SECTION_MIX_FIELDS)[number]>;
+const _sectionMixFieldsAreComplete: MissingSectionMixField extends never
+  ? true
+  : MissingSectionMixField = true;
+void _sectionMixFieldsAreComplete;
+
 /** A pattern, belonging to exactly one track. */
 export interface Part {
   id: PartId;
@@ -226,6 +286,22 @@ export interface Section {
    * ten minutes and forty edits apart, and in every sequencer ever built the clip is still there.
    */
   shelf?: Record<TrackId, PartId>;
+  /**
+   * What a track sounds like **here** — the bass 3 dB down in the verse, the pad pushed back into
+   * the reverb for the chorus. `docs/MIX.md`, D31.
+   *
+   * ❗**Unlike `shelf`, this one *is* read by the documents**, and by exactly one function:
+   * `trackHere(track, section)`. Three reading paths call it — `resolve` for the screen,
+   * `sectionDoc` for what you hear while editing, `entryChain` for what you hear when the song
+   * plays — plus `songText` and `clippedIn`, and a *fourth* path added later would compile
+   * clean while disagreeing with the other three, which is why `mixhere.test.ts` is a source scan
+   * and not a type.
+   *
+   * ❗**A missing key is not a value.** Absent means the track's own field, so a song written before
+   * this existed reads back byte-identical and sounds identical — the same D16 argument `room` and
+   * `delay` were added under.
+   */
+  mix?: Record<TrackId, SectionMix>;
 }
 
 /** One pass of one section. `intro ×2` is two occurrences, not a count (§4.3). */
@@ -455,6 +531,34 @@ export function rowOf(track: Track, part: Part): Row {
   };
 }
 
+/**
+ * The track as this section has it — `Section.mix` merged over `Track`. **The only merge**, and the
+ * reason the whole of D31 is one function applied at five call sites (`docs/MIX.md` §2).
+ *
+ * ❗**Declines by identity.** A section with no override for this track returns the *same object*,
+ * so `resolve` allocates nothing for the ordinary song, `partChain`'s `WeakMap` behaves exactly as
+ * it did, and `sameTrack` comparisons upstream are unaffected.
+ *
+ * ❗**It is a read, never a write.** `editPart` deliberately splits back onto the *declared* track:
+ * a `row.update` carrying one field patches the declared row, so the fields it does not name are
+ * the track's own and the override cannot leak onto the track through an unrelated slider. What
+ * routes an *overridden* field's writes to `section.mix` instead is the panel — `Editor.tsx`'s
+ * `onRow` — because a control that reports a value it cannot change is the failure `MIX.md` §3
+ * names.
+ */
+export function trackHere(track: Track, section: Section | undefined): Track {
+  const over = section?.mix?.[track.id];
+  if (over === undefined) return track;
+  let next: Track | undefined;
+  for (const key of SECTION_MIX_FIELDS) {
+    // ❗`Object.hasOwn`, not `!== undefined` — see `SectionMix`. This object came off a wire.
+    if (!Object.hasOwn(over, key)) continue;
+    next ??= { ...track };
+    (next as unknown as Record<string, unknown>)[key] = (over as Record<string, unknown>)[key];
+  }
+  return next ?? track;
+}
+
 /** The inverse, given the identities the Row does not carry. */
 export function splitRow(row: Row, track: Track, part: Part): { track: Track; part: Part } {
   const nextTrack: Track = {
@@ -514,11 +618,18 @@ export function resolve(song: Song, sectionId: SectionId): Resolved {
     const partId = section?.parts[track.id] ?? null;
     const part = partId === null ? undefined : song.parts[partId];
     partOf.set(track.id, part === undefined ? null : part.id);
+    // ❗The section's track, not the song's — this row is what the grid, the roll and every panel
+    // draw, so an override that is not merged here is a value you can hear and cannot see.
+    //
+    // ❗**Written out at both call sites rather than bound to a local**, because `mixhere.test.ts`
+    // reads the *text* of the first argument. A scan that also resolved local variables would be a
+    // small interpreter, and a guard nobody can predict the verdict of is a guard that gets
+    // weakened the first time it is inconvenient. Only one of the two branches ever runs.
     if (part === undefined) {
       silent.add(track.id);
-      rows.push(rowOf(track, blankPart(track.id, song.base)));
+      rows.push(rowOf(trackHere(track, section), blankPart(track.id, song.base)));
     } else {
-      rows.push(rowOf(track, part));
+      rows.push(rowOf(trackHere(track, section), part));
     }
   }
   return { loop: { cps: song.cps, base: song.base, key: song.key, rows }, silent, partOf };
@@ -556,7 +667,10 @@ export function sectionDoc(song: Song, sectionId: SectionId, hushed = false): Do
     song.tracks.map((t) => {
       const partId = s === undefined ? null : (s.parts[t.id] ?? null);
       const part = partId === null ? undefined : song.parts[partId];
-      const body = part === undefined ? SILENCE : partChain(t, part, song.base, song.key, null);
+      // ❗The layer's own metadata stays on the declared track: `orbit` is routing (P9), and `muted`
+      // / `soloed` / `name` are the three fields `NOT_SECTION_MIX` keeps a section away from.
+      const body =
+        part === undefined ? SILENCE : partChain(trackHere(t, s), part, song.base, song.key, null);
       return layer(body, {
         id: t.id,
         name: t.name ?? t.sound,
@@ -650,6 +764,14 @@ export function songDoc(song: Song, hushed = false, origin = 0): Doc {
  *
  * The `WeakMap` is keyed on the `Part` object, which is what structural sharing makes stable: an
  * edit to one part leaves every other part the same object, so the miss set is exactly what changed.
+ *
+ * ❗**D31 costs a cache slot, not a correctness bug.** Callers now pass `trackHere(track, section)`,
+ * so one *part* shared by two sections with different overrides is compiled twice under one slot and
+ * thrashes. It cannot return the wrong chain — every overridable field is in `chainKey`, which is
+ * compared on the way out — and `duplicateSection` copies parts rather than sharing them, so the
+ * state is reachable but rare. Two slots keyed by part are already the shape here (`plainCache` /
+ * `ribbonCache`); a third axis would be a map keyed by the section, and it is not worth it until
+ * something measures it.
  */
 interface Cached {
   key: string;
@@ -711,7 +833,7 @@ function entryChain(song: Song, track: Track, s: Section | undefined, bars: numb
   const partId = s === undefined ? null : (s.parts[track.id] ?? null);
   const part = partId === null ? undefined : song.parts[partId];
   if (part === undefined) return SILENCE;
-  return partChain(track, part, song.base, song.key, bars);
+  return partChain(trackHere(track, s), part, song.base, song.key, bars);
 }
 
 /**
@@ -780,7 +902,12 @@ export function clippedIn(song: Song, sectionId: SectionId): Clipped[] {
     const part = song.parts[partId];
     if (part === undefined) continue;
 
-    const row = rowOf(track, part);
+    // ❗Nothing this measures is overridable — `slow` is a part field and the cells are the part's —
+    // so `trackHere` changes no answer here today. It is called anyway because this function is
+    // *section-scoped*, and the rule the scan enforces is about the path, not about which fields
+    // today's reader happens to touch: the next person to reach for `row.speed` in here would
+    // otherwise get the wrong one, silently.
+    const row = rowOf(trackHere(track, section), part);
     const last = slotsOf(row).reduce((n, s) => (row.cells[s.at]?.on === true ? Math.max(n, s.at + s.steps) : n), 0);
     if (last === 0) continue;
 
@@ -878,10 +1005,16 @@ export function songText(song: Song, origin = 0): string {
     const entries = placed.map((p) => {
       const partId = p.section === undefined ? null : (p.section.parts[t.id] ?? null);
       const part = partId === null ? undefined : song.parts[partId];
+      // 🛑 **The call site `MIX.md` §4 miscounted.** It said an override is "a difference *inside*
+      // one entry, which `partChain` already writes" — but `songText` does not go through
+      // `partChain`; it builds its own `rowText(rowOf(…))`. Left raw, the *shown source* would have
+      // been the song without any override in it, next to music that had them: the one readout in
+      // this editor whose whole job is to say what is playing, saying something else. Found by the
+      // scan the brief asked for, before it had a caller.
       const body =
         part === undefined
           ? 'silence'
-          : `${rowText(rowOf(t, part), song.base, song.key)}.ribbon(0, ${p.bars})`;
+          : `${rowText(rowOf(trackHere(t, p.section), part), song.base, song.key)}.ribbon(0, ${p.bars})`;
       return `  [${p.bars}, ${body}]`;
     });
     return `${t.muted ? '// ' : ''}$: arrange(\n${entries.join(',\n')}\n)${tail}`;
@@ -1125,6 +1258,21 @@ export type SongEdit =
   | { kind: 'section.setPart'; sectionId: SectionId; trackId: TrackId; partId: PartId | null }
   /** The `here` toggle — silence a track for this section only, and give it back on the way out. */
   | { kind: 'section.silence'; sectionId: SectionId; trackId: TrackId; silent: boolean }
+  /**
+   * Make this track sound different **here** — D31, `docs/MIX.md`.
+   *
+   * ❗**Two commands rather than one, and `section.silence` is the precedent for why.** That one is a
+   * single command carrying a boolean *because its two directions are not independent*: silencing
+   * shelves the part so un-silencing can give it back. Setting and clearing an override are
+   * independent — there is nothing to recover — so they are two verbs.
+   *
+   * ❗And "clear" cannot ride inside the patch, which is what settled it. `undefined` does not
+   * survive JSON, so an absent key would have to *mean* clear — and the `MIX_FIELDS` docblock
+   * records what confusing absence with illegality already cost. `null` cannot mean it either:
+   * `null` is a **legal** `Filter`, and it is the one that means *no filter at all*.
+   */
+  | { kind: 'section.mix'; sectionId: SectionId; trackId: TrackId; patch: SectionMix }
+  | { kind: 'section.mixOff'; sectionId: SectionId; trackId: TrackId; fields: readonly string[] }
   | { kind: 'song.insert'; sectionId: SectionId; at: number }
   | { kind: 'song.remove'; occurrenceId: OccurrenceId }
   | { kind: 'song.reorder'; occurrenceId: OccurrenceId; by: number }
@@ -1220,6 +1368,63 @@ export function applyEdit(song: Song, edit: SongEdit, ids: Ids = newId): Song {
       if (edit.silent === true) return setPart(song, edit.sectionId, edit.trackId, null);
       if (edit.silent === false) return unsilenceTrack(song, edit.sectionId, edit.trackId, ids);
       return song;
+    case 'section.mix': {
+      // ❗The fourth erased patch, filtered for the same reason as `MIX_FIELDS`, `ROW_FIELDS` and
+      // `section.update`'s `Pick`: `SectionMix` is a compile-time promise and this arrives from a
+      // wire. Unfiltered it would write `muted` — the collision `NOT_SECTION_MIX` exists to prevent,
+      // where "silent here" acquires a second spelling that round-trips wrong — and `pitched`,
+      // whose merge would reinterpret every cell of the part in this section only.
+      const from = edit.patch as unknown as Record<string, unknown>;
+      const patch: Record<string, unknown> = {};
+      for (const key of SECTION_MIX_FIELDS) {
+        if (!Object.hasOwn(from, key)) continue;
+        // Clamped to what the store can hold, exactly as `track.update` is: an accepted
+        // `{octave: 99}` that becomes 8 on the next checkpoint is the music changing off no edit
+        // and no event. `clampControl` returns `undefined` for a `Filter`, which passes through to
+        // `checkSong`'s `filter` check.
+        const held = clampControl(key, from[key]);
+        patch[key] = held ?? from[key];
+      }
+      if (Object.keys(patch).length === 0) return song;
+      // ❗A track that is gone, refused at the door as well as in the result: an override filed
+      // under a name no track has is a value nothing will ever read and `checkSong` would have to
+      // object to it, turning an honest stale click into `invalid_result` for the whole room.
+      if (!song.tracks.some((t) => t.id === edit.trackId)) return song;
+      return mapSection(song, edit.sectionId, (s) => {
+        const over = s.mix?.[edit.trackId];
+        const next = { ...over, ...patch } as SectionMix;
+        // Declines by identity like every other verb here — dragging a slider back to where it
+        // already was must not cost a render, an `evalDoc` and an undo step.
+        return sameMix(over, next) ? s : withMix(s, { ...s.mix, [edit.trackId]: next });
+      });
+    }
+    case 'section.mixOff': {
+      // ❗**An array, checked as one.** `fields` arrives off a wire, and `for (const f of 5)` throws
+      // where `Object.entries(5)` merely returns `[]` — the shelf's lesson one type along. A field
+      // this vocabulary does not name is skipped rather than refusing the command, because the
+      // gesture is *stop overriding these*, and a name that overrides nothing already does that.
+      if (!Array.isArray(edit.fields)) return song;
+      const over = song.sections.find((s) => s.id === edit.sectionId)?.mix?.[edit.trackId];
+      if (over === undefined) return song;
+      const next: Record<string, unknown> = { ...over };
+      let dropped = false;
+      for (const f of edit.fields) {
+        if (typeof f !== 'string') continue;
+        if (!(SECTION_MIX_FIELDS as readonly string[]).includes(f)) continue;
+        if (!Object.hasOwn(next, f)) continue;
+        delete next[f];
+        dropped = true;
+      }
+      if (!dropped) return song;
+      return mapSection(song, edit.sectionId, (s) => {
+        const mix = { ...s.mix };
+        // An empty override object is omitted, or a load stops being the identity of the save
+        // before it — the `withShelf` rule, one level in as well as one level out.
+        if (Object.keys(next).length === 0) delete mix[edit.trackId];
+        else mix[edit.trackId] = next as SectionMix;
+        return withMix(s, mix);
+      });
+    }
     case 'song.insert': {
       if (song.song.length >= MAX_OCCURRENCES) return song;
       if (!song.sections.some((s) => s.id === edit.sectionId)) return song;
@@ -1346,7 +1551,13 @@ export function removeTrack(song: Song, trackId: TrackId): Song {
       delete next[trackId];
       const shelf = { ...s.shelf };
       delete shelf[trackId];
-      return withShelf({ ...s, parts: next }, shelf);
+      // ❗And its overrides, for the same "no orphans" reason: `checkSong` refuses a mix filed
+      // under a track that is gone, so leaving one behind would make deleting a track a command
+      // whose *result* is invalid — refused by the authority, and only for the tracks somebody had
+      // bothered to mix.
+      const mix = { ...s.mix };
+      delete mix[trackId];
+      return withMix(withShelf({ ...s, parts: next }, shelf), mix);
     }),
   };
 }
@@ -1518,9 +1729,17 @@ export function duplicateSection(
     /* ❗A copy takes a **new** hue, not its source's. The one thing a duplicate must not look like
        is the section it diverges from — "edits will not affect the original" is the whole promise,
        and two identically-coloured blocks in the strip say the opposite. */
-    withShelf(
-      { id, name: nextSectionName(song), hue: freeHue(song.sections), bars: src.bars, parts: slots },
-      shelf,
+    withMix(
+      withShelf(
+        { id, name: nextSectionName(song), hue: freeHue(song.sections), bars: src.bars, parts: slots },
+        shelf,
+      ),
+      // ❗**Copied, because a duplicate is a duplicate.** "Edits will not affect the original" is a
+      // promise about *divergence*, not about starting from silence — a chorus copied to make a
+      // second chorus that then sounded three decibels louder would be a copy that is not one.
+      // Values, not references: the entries are flat scalars plus two `Filter`s, and a `Sweep` is
+      // treated immutably everywhere, so one level of spread is the same depth `copyOf` uses.
+      Object.fromEntries(Object.entries(src.mix ?? {}).map(([t, m]) => [t, { ...m }])),
     ),
   );
   return {
@@ -1627,6 +1846,50 @@ function withShelf(section: Section, shelf: Record<TrackId, PartId>): Section {
   const out = { ...section };
   delete out.shelf;
   return out;
+}
+
+/** The same rule for `mix` — an empty map is *absent*, never `{}`. See `withShelf`. */
+function withMix(section: Section, mix: Record<TrackId, SectionMix>): Section {
+  if (Object.keys(mix).length > 0) return { ...section, mix };
+  const out = { ...section };
+  delete out.mix;
+  return out;
+}
+
+/**
+ * Replace one section, declining by identity when `f` hands back what it was given.
+ *
+ * ❗**One `.map` per edit is the whole point.** Every verb here that touches a section wrote its own
+ * `sections.map(…)`, and each of those is a place to forget the "same object means no change" rule
+ * that `editPart` documents at length — a rewritten section object is a `section.set` on the wire
+ * carrying every part slot in it, for a command that changed one number.
+ */
+function mapSection(song: Song, sectionId: SectionId, f: (s: Section) => Section): Song {
+  const at = song.sections.find((s) => s.id === sectionId);
+  if (at === undefined) return song;
+  const next = f(at);
+  if (next === at) return song;
+  return { ...song, sections: song.sections.map((s) => (s.id === sectionId ? next : s)) };
+}
+
+/** Whether two override sets say the same thing. `undefined` and `{}` both mean "nothing". */
+function sameMix(a: SectionMix | undefined, b: SectionMix | undefined): boolean {
+  const keys = new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})]);
+  for (const k of keys) {
+    const x = (a ?? {}) as Record<string, unknown>;
+    const y = (b ?? {}) as Record<string, unknown>;
+    if (Object.hasOwn(x, k) !== Object.hasOwn(y, k)) return false;
+    // ❗`filterKey` for the two `Filter` fields, because a `Sweep` is an object and `===` on two
+    // structurally identical sweeps is false — so every pointer event of a sweep drag would look
+    // like a change and the decline-by-identity above would never fire on the one control that
+    // emits the most commands.
+    const same =
+      k === 'lpf' || k === 'hpf'
+        ? filterKey(x[k] as Filter) === filterKey(y[k] as Filter)
+        : x[k] === y[k];
+    if (!same) return false;
+  }
+  return true;
 }
 
 /**
@@ -1784,6 +2047,35 @@ export function checkSong(song: Song): string[] {
       if (p === undefined) bad.push(`section ${s.name} shelves missing part ${partId}`);
       else if (p.trackId !== trackId) bad.push(`section ${s.name} shelves ${partId} under the wrong track`);
     }
+    /**
+     * 🛑 **The overrides, and unlike the shelf these are read by the documents.** A shelf entry is
+     * inert until somebody presses a button; a mix entry is merged by `trackHere` on the next
+     * render and the next `evalDoc`, so a forged one is a *live* value in three places at once —
+     * and the values are the same ones `unplayable` already refuses on a track, for the same
+     * reason: `gain: NaN` is `InvalidDocError` for every peer in the room simultaneously.
+     */
+    // The container before its entries, the `shelf: 5` lesson — `Object.entries(5)` is `[]`, so a
+    // check written to police overrides reports "nothing wrong" for a value that is not a record.
+    if (s.mix !== undefined && (typeof s.mix !== 'object' || s.mix === null || Array.isArray(s.mix))) {
+      bad.push(`section ${s.name} has a mix that is not a record`);
+    }
+    for (const [trackId, over] of Object.entries(s.mix ?? {})) {
+      if (!trackIds.has(trackId)) bad.push(`section ${s.name} mixes a track that is gone`);
+      if (typeof over !== 'object' || over === null || Array.isArray(over)) {
+        bad.push(`section ${s.name} has an override for ${trackId} that is not a record`);
+        continue;
+      }
+      for (const key of Object.keys(over)) {
+        // ❗**A key outside the set is refused, not ignored**, and `muted` is why. Ignoring it makes
+        // a forged `{muted: true}` a value that lives in the document, survives `readSong`, and
+        // means nothing — until the day somebody widens `SECTION_MIX_FIELDS` and it silently starts
+        // meaning something nobody chose. `NOT_SECTION_MIX` names three fields for three separate
+        // reasons; none of them is "harmless".
+        if (!(SECTION_MIX_FIELDS as readonly string[]).includes(key)) {
+          bad.push(`section ${s.name} overrides ${key} on ${trackId}, which is not a mix field here`);
+        }
+      }
+    }
   }
   const occIds = new Set<OccurrenceId>();
   for (const o of song.song) {
@@ -1928,6 +2220,36 @@ function unplayable(song: Song): string[] {
     flag(t.muted, `track ${t.id} muted`);
     flag(t.soloed, `track ${t.id} soloed`);
     flag(t.pitched, `track ${t.id} pitched`);
+  }
+  /**
+   * 🛑 **The same values again, because `trackHere` merges them into the same places.** An override
+   * is not a note in the margin — it *is* the number `rowChain` emits for that track in that
+   * section, so every payload the table above lists kills the document exactly as it does on a
+   * track: `gain: NaN` is `InvalidDocError`, a sweep with an invented `shape` is `VocabularyError`,
+   * and both arrive for every peer at once.
+   *
+   * ❗**Walked from `SECTION_MIX_FIELDS`, not from a second hand-written list**, and `Object.hasOwn`
+   * decides what is present — an absent field means *follow the track*, and checking `undefined`
+   * against a range would report every field nobody overrode.
+   */
+  for (const s of song.sections) {
+    for (const [trackId, over] of Object.entries(s.mix ?? {})) {
+      if (typeof over !== 'object' || over === null) continue;
+      const at = `${trackId} in section ${String(s.id)}`;
+      const has = (k: string): boolean => Object.hasOwn(over, k);
+      const v = over as unknown as Record<string, unknown>;
+      // ❗One walk over the definition, with three arms — not a list of scalars beside a line for
+      // `octave` and two for the filters. A second enumeration of these ten names is a list that
+      // rots as fast as the list it checks, which is the argument `MIX_FIELDS` is built on.
+      for (const key of SECTION_MIX_FIELDS) {
+        if (!has(key)) continue;
+        if (key === 'lpf' || key === 'hpf') filter(v[key] as Filter, `${at} ${key}`);
+        // Integral only, and the range left alone — the argument `track.octave` carries verbatim.
+        else if (key === 'octave') {
+          if (!Number.isInteger(v[key])) bad.push(`${at} octave is ${String(v[key])}`);
+        } else finite(v[key] as number, `${at} ${key}`);
+      }
+    }
   }
   for (const p of Object.values(song.parts)) {
     // The track this part plays on — its sound is what a cell's variant is bounded against, and a

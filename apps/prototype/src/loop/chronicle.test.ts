@@ -76,6 +76,8 @@ const EVERY: SongCommand[] = [
   { kind: 'section.update', sectionId: 's1' as never, patch: { bars: 2 } },
   { kind: 'section.setPart', sectionId: 's1' as never, trackId: 't1' as never, partId: null },
   { kind: 'section.silence', sectionId: 's1' as never, trackId: 't1' as never, silent: true },
+  { kind: 'section.mix', sectionId: 's1' as never, trackId: 't1' as never, patch: { room: 0.4 } },
+  { kind: 'section.mixOff', sectionId: 's1' as never, trackId: 't1' as never, fields: ['room'] },
   { kind: 'song.insert', sectionId: 's1' as never, at: 0 },
   { kind: 'song.remove', occurrenceId: 'o1' as never },
   { kind: 'song.reorder', occurrenceId: 'o1' as never, by: 1 },

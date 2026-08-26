@@ -73,6 +73,7 @@ import {
   songVoices,
   splitRow,
   starterSong,
+  trackHere,
   unsharePart,
 } from '@cimbaloop/sequencer-model/song';
 
@@ -1516,5 +1517,214 @@ describe('defaults', () => {
       rows: [{ ...rowFrom('r1', 'bd', 'x'), slow: 8, cells: Array.from({ length: 64 }, () => cell()) }],
     });
     expect(song.sections[0]!.bars).toBe(MAX_BARS);
+  });
+});
+
+/**
+ * **D31 — the same track sounding different in two sections.** `docs/MIX.md`.
+ *
+ * The reading paths are covered by `mixhere.test.ts`, which asserts that every one of them goes
+ * through `trackHere`. This is the other half: that the merge means what it says, that the two
+ * commands are the only way to write it, and that a section with no override is byte-identical to a
+ * song from before the feature existed.
+ */
+describe('per-section mix overrides', () => {
+  /** Two sections, one drum track, a `gain` a test can hear. */
+  const rig = (): { song: Song; a: string; b: string; track: string } => {
+    const base = starterSong();
+    const song = addSection(base, 'chorus', newId).song;
+    const track = song.tracks.find((t) => !t.pitched)!.id;
+    return { song, a: song.sections[0]!.id, b: song.sections[1]!.id, track };
+  };
+
+  const mix = (song: Song, sectionId: string, trackId: string, patch: Partial<TrackMix>): Song =>
+    applyEdit(song, { kind: 'section.mix', sectionId, trackId, patch }, newId);
+
+  test('a section with no override is the track, by identity', () => {
+    const { song, a, track } = rig();
+    const t = song.tracks.find((x) => x.id === track)!;
+    // ❗Identity, not equality: `resolve` runs this per track per render, and a fresh object each
+    // time would cost the whole editor its memoisation for a feature nobody had used.
+    expect(trackHere(t, song.sections[0])).toBe(t);
+    expect(resolve(song, a).loop.rows[0]!.gain).toBe(t.gain);
+  });
+
+  test('the grid, the section document and the song document all show the override', () => {
+    const { song, a, b, track } = rig();
+    const next = mix(song, a, track, { gain: 0.25 });
+    const row = (s: string): number =>
+      resolve(next, s).loop.rows.find((r) => r.id === track)!.gain;
+    expect(row(a)).toBe(0.25);
+    // And nowhere else — the point of the feature is that it is *here*.
+    expect(row(b)).toBe(song.tracks.find((t) => t.id === track)!.gain);
+    // The two documents agree with the screen. `sectionDoc` is what you hear while editing A.
+    expect(JSON.stringify(sectionDoc(next, a))).toContain('0.25');
+    expect(JSON.stringify(sectionDoc(next, b))).not.toContain('0.25');
+    expect(JSON.stringify(songDoc(next))).toContain('0.25');
+  });
+
+  test('and so does the source the panel shows', () => {
+    // 🛑 The call site `MIX.md` §4 said needed nothing. `songText` builds its own row rather than
+    // going through `partChain`, so this is the readout that would have disagreed with the music.
+    const { song, a, track } = rig();
+    expect(songText(mix(song, a, track, { gain: 0.25 }))).toContain('0.25');
+  });
+
+  test('the three excluded fields are refused, not merged', () => {
+    const { song, a, track } = rig();
+    // `muted` collides with the `null` slot, `soloed` is document-level, `name` is not a mix.
+    for (const patch of [{ muted: true }, { soloed: true }, { name: 'sneaky' }] as Partial<TrackMix>[]) {
+      expect(applyEdit(song, { kind: 'section.mix', sectionId: a, trackId: track, patch }, newId)).toBe(song);
+    }
+    // And the same through the door a forged command would use.
+    const forged: Song = {
+      ...song,
+      sections: song.sections.map((s) => (s.id === a ? { ...s, mix: { [track]: { muted: true } as never } } : s)),
+    };
+    expect(checkSong(forged).join(' ')).toContain('not a mix field here');
+  });
+
+  test('values are clamped on the way in, so a reload cannot change the music', () => {
+    const { song, a, track } = rig();
+    // The `track.update` argument verbatim: an accepted `octave: 99` that the next checkpoint
+    // rewrites to 8 is the music changing off no edit and no event.
+    const next = mix(song, a, track, { octave: 99, gain: -3 });
+    expect(next.sections[0]!.mix![track]).toEqual({ octave: 8, gain: 0 });
+  });
+
+  test('setting the value it already has declines by identity', () => {
+    const { song, a, track } = rig();
+    const next = mix(song, a, track, { gain: 0.25 });
+    expect(mix(next, a, track, { gain: 0.25 })).toBe(next);
+  });
+
+  test('mixOff removes one field and leaves the rest', () => {
+    const { song, a, track } = rig();
+    const next = mix(mix(song, a, track, { gain: 0.25 }), a, track, { room: 0.4 });
+    const off = applyEdit(next, { kind: 'section.mixOff', sectionId: a, trackId: track, fields: ['gain'] }, newId);
+    expect(off.sections[0]!.mix![track]).toEqual({ room: 0.4 });
+    // Clearing the last one takes the whole entry with it — `{}` is not a value, absence is.
+    const bare = applyEdit(off, { kind: 'section.mixOff', sectionId: a, trackId: track, fields: ['room'] }, newId);
+    expect(bare.sections[0]!.mix).toBeUndefined();
+    // Nothing to clear declines by identity rather than rewriting the section.
+    expect(applyEdit(bare, { kind: 'section.mixOff', sectionId: a, trackId: track, fields: ['room'] }, newId)).toBe(bare);
+  });
+
+  test('mixOff survives the shapes a wire can send instead of an array', () => {
+    const { song, a, track } = rig();
+    const next = mix(song, a, track, { gain: 0.25 });
+    for (const fields of [5, null, 'gain', { 0: 'gain' }] as unknown as readonly string[][]) {
+      expect(applyEdit(next, { kind: 'section.mixOff', sectionId: a, trackId: track, fields }, newId)).toBe(next);
+    }
+  });
+
+  test('deleting the track takes its overrides with it', () => {
+    // Otherwise `checkSong` refuses the result and `track.remove` becomes a command the authority
+    // rejects — but only for the tracks somebody had bothered to mix.
+    const { song, a, track } = rig();
+    const next = removeTrack(mix(song, a, track, { gain: 0.25 }), track);
+    expect(next.sections[0]!.mix).toBeUndefined();
+    expect(checkSong(next)).toEqual([]);
+  });
+
+  test('a duplicated section keeps them, because a duplicate is a duplicate', () => {
+    const { song, a, track } = rig();
+    const next = duplicateSection(mix(song, a, track, { gain: 0.25 }), a, newId).song;
+    const copy = next.sections[1]!;
+    expect(copy.mix![track]).toEqual({ gain: 0.25 });
+    // By value, not by reference: editing the copy must not reach the original.
+    expect(copy.mix![track]).not.toBe(next.sections[0]!.mix![track]);
+  });
+
+  test('an override round-trips through the store', () => {
+    const { song, a, track } = rig();
+    const next = mix(song, a, track, { gain: 0.25, lpf: 800 });
+    const back = readSong(serialiseSong(next, next.updatedAt));
+    expect(back.ok).toBe(true);
+    if (back.ok) expect(back.song.sections[0]!.mix![track]).toEqual({ gain: 0.25, lpf: 800 });
+  });
+
+  test('a song written before the feature reads back with no mix at all', () => {
+    // The D16 argument, which is what makes "no schema bump" true rather than hoped for.
+    const { song } = rig();
+    const back = readSong(serialiseSong(song, song.updatedAt));
+    expect(back.ok).toBe(true);
+    if (back.ok) expect(back.song.sections.every((s) => s.mix === undefined)).toBe(true);
+  });
+
+  test('a stored override that is not a number is dropped, never defaulted', () => {
+    // Substituting 0.8 would be an override the owner never set, silently beating a track gain of
+    // 1.4. Dropping it says "follow the track", which is the only reading that invents no music.
+    const { song, a, track } = rig();
+    const bent = JSON.parse(serialiseSong(song, song.updatedAt)) as Record<string, never>;
+    (bent['song'] as unknown as Song).sections[0]!.mix = { [track]: { gain: 'loud' } as never };
+    const back = readSong(JSON.stringify(bent));
+    expect(back.ok).toBe(true);
+    if (back.ok) expect(back.song.sections.find((s) => s.id === a)!.mix).toBeUndefined();
+  });
+
+  test('an unplayable override is refused for the same reason an unplayable track is', () => {
+    const { song, a, track } = rig();
+    const forge = (over: Record<string, unknown>): Song => ({
+      ...song,
+      sections: song.sections.map((s) => (s.id === a ? { ...s, mix: { [track]: over as never } } : s)),
+    });
+    // Each of these is `InvalidDocError` or `VocabularyError` for every peer in the room at once.
+    expect(checkSong(forge({ gain: Number.NaN })).join(' ')).toContain('gain');
+    expect(checkSong(forge({ room: Number.POSITIVE_INFINITY })).join(' ')).toContain('room');
+    expect(checkSong(forge({ lpf: { shape: 'evil', from: 1, to: 2, slow: 1 } })).join(' ')).toContain('lpf');
+    expect(checkSong(forge({ octave: 3.5 })).join(' ')).toContain('octave');
+    // And one that is fine, so the check is not merely refusing everything.
+    expect(checkSong(forge({ gain: 0.25 }))).toEqual([]);
+  });
+
+  test('an override on a track that is gone is refused', () => {
+    const { song, a } = rig();
+    const forged: Song = {
+      ...song,
+      sections: song.sections.map((s) => (s.id === a ? { ...s, mix: { ghost: { gain: 0.5 } } } : s)),
+    };
+    expect(checkSong(forged).join(' ')).toContain('mixes a track that is gone');
+  });
+
+  test('a mix that is not a record is reported, not iterated past', () => {
+    // `Object.entries(5)` is `[]`, so a check written to police overrides would say "nothing wrong".
+    const { song, a } = rig();
+    const forged: Song = {
+      ...song,
+      sections: song.sections.map((s) => (s.id === a ? { ...s, mix: 5 as never } : s)),
+    };
+    expect(checkSong(forged).join(' ')).toContain('a mix that is not a record');
+  });
+
+  test('an edit through the panel does not push the override onto the track', () => {
+    // 🛑 The one `editPart` must get right. `splitRow` copies *every* mix field from the row onto
+    // the track, and the row the panel shows carries the override — so if `editPart` built its row
+    // from the effective track, moving an unrelated slider would silently promote this section's
+    // gain to the whole song.
+    const { song, a, track } = rig();
+    const next = mix(song, a, track, { gain: 0.25 });
+    const before = next.tracks.find((t) => t.id === track)!;
+    const after = applyCommand(next, { kind: 'row.update', sectionId: a, trackId: track, patch: { room: 0.3 } }, newId);
+    const t = after.tracks.find((x) => x.id === track)!;
+    expect(t.room).toBe(0.3);
+    expect(t.gain).toBe(before.gain);
+    expect(after.sections[0]!.mix![track]).toEqual({ gain: 0.25 });
+  });
+
+  test('and the music really is different in the two sections', () => {
+    // The end of the chain: two occurrences, one section overridden, read off the hap list rather
+    // than off the document — the same relation D25 makes every export use.
+    const { song, a, track } = rig();
+    const next = mix(song, a, track, { gain: 0.25 });
+    const doc = songDoc(next);
+    const gains = (cycle: number): unknown[] =>
+      haps(doc, cycle, cycle + 1)
+        .filter((h) => String(h.value['orbit']) === String(next.tracks.find((t) => t.id === track)!.orbit))
+        .map((h) => h.value['gain']);
+    expect(gains(0).length).toBeGreaterThan(0);
+    expect(new Set(gains(0))).toEqual(new Set([0.25]));
+    // The second occurrence is the section that was not overridden.
+    expect(new Set(gains(songLength(next) - 1))).not.toEqual(new Set([0.25]));
   });
 });

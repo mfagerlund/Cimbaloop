@@ -87,6 +87,11 @@ const CASES: Record<SongCommand['kind'], (c: Ctx) => SongCommand> = {
   'section.update': (c) => ({ kind: 'section.update', sectionId: c.sectionA, patch: { name: 'intro' } }),
   'section.setPart': (c) => ({ kind: 'section.setPart', sectionId: c.sectionB, trackId: c.melody, partId: c.partA }),
   'section.silence': (c) => ({ kind: 'section.silence', sectionId: c.sectionA, trackId: c.melody, silent: true }),
+  'section.mix': (c) => ({ kind: 'section.mix', sectionId: c.sectionA, trackId: c.drum, patch: { gain: 0.4 } }),
+  // ❗Needs an override to remove, so it has a `SETUP` row — the `cell.clearControl` case one
+  // vocabulary along, and for the same reason: without one it declines and property (a) fails it
+  // for a reason that is not about this command.
+  'section.mixOff': (c) => ({ kind: 'section.mixOff', sectionId: c.sectionA, trackId: c.drum, fields: ['gain'] }),
   'song.insert': (c) => ({ kind: 'song.insert', sectionId: c.sectionB, at: 1 }),
   'song.remove': (c) => ({ kind: 'song.remove', occurrenceId: c.occurrence }),
   'song.reorder': (c) => ({ kind: 'song.reorder', occurrenceId: c.occurrence, by: 1 }),
@@ -140,6 +145,7 @@ const CASES: Record<SongCommand['kind'], (c: Ctx) => SongCommand> = {
 const SETUP: Partial<Record<SongCommand['kind'], (c: Ctx) => SongCommand>> = {
   'cell.clearControl': (c) => ({ kind: 'cell.set', sectionId: c.sectionA, trackId: c.drum, step: 0, patch: { gain: 0.5 } }),
   'cell.reset': (c) => ({ kind: 'cell.set', sectionId: c.sectionA, trackId: c.drum, step: 0, patch: { gain: 0.5 } }),
+  'section.mixOff': (c) => ({ kind: 'section.mix', sectionId: c.sectionA, trackId: c.drum, patch: { gain: 0.4 } }),
   // A resolver, deliberately: a spread repaints the row *and* records a euclid spelling, so undoing
   // it has to restore state the forward command never mentioned.
   undo: (c) => ({ kind: 'row.spread', sectionId: c.sectionA, trackId: c.drum, hits: 3 }),
@@ -163,7 +169,7 @@ describe('§6.2 — every command, end to end', () => {
     // The `Record` type already enforces this at compile time; the run-time count is here so that a
     // reader can see the number, and so the suite fails loudly rather than shrinking silently if the
     // union is ever widened to `string`.
-    expect(KINDS).toHaveLength(37);
+    expect(KINDS).toHaveLength(39);
     expect(new Set(KINDS).size).toBe(KINDS.length);
   });
 

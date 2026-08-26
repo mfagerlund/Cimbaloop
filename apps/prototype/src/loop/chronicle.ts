@@ -113,6 +113,8 @@ interface Read {
   obj: (key: string) => Record<string, unknown> | null;
   /** How long an array field is. `degs` is the only one, and only its length is ever said. */
   len: (key: string) => number;
+  /** The strings in an array field — `section.mixOff`'s `fields`, said as control names. */
+  strs: (key: string) => string[];
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -137,6 +139,13 @@ function reader(c: Record<string, unknown>): Read {
     len: (key) => {
       const v = at(key);
       return Array.isArray(v) ? v.length : 0;
+    },
+    // ❗Filtered to strings rather than mapped with `String(…)`: this reads a command off a wire, and
+    // `named` below indexes a record with whatever comes out — the `constructor` read that made a
+    // history line print a native function is one careless `String(v)` away from coming back.
+    strs: (key) => {
+      const v = at(key);
+      return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
     },
   };
 }
@@ -185,8 +194,11 @@ function list(items: readonly string[]): string {
  * Object]`. `SAY` in this same file already uses `hasOwn` at the identical boundary — this nested
  * lookup is the copy that did not. A record indexed by an untrusted string is never a safe read.
  */
+const labels = (keys: readonly string[]): string[] =>
+  keys.map((k) => (Object.hasOwn(CONTROLS, k) ? CONTROLS[k]! : k));
+
 const named = (patch: Record<string, unknown> | null): string[] =>
-  patch === null ? [] : Object.keys(patch).map((k) => (Object.hasOwn(CONTROLS, k) ? CONTROLS[k]! : k));
+  patch === null ? [] : labels(Object.keys(patch));
 
 /**
  * A patch that flips one switch, said as the switch rather than as a write.
@@ -321,6 +333,13 @@ const SAY: { [K in SongCommand['kind']]: Say } = {
     r.bool('silent')
       ? `silenced ${track(r, n)} in ${section(r, n)}`
       : `brought ${track(r, n)} back in ${section(r, n)}`,
+  // ❗**"in the chorus" is the whole point of the sentence**, and it is what makes these two lines
+  // different from `track.update`'s. The same words without the section would report a change to the
+  // whole song — a log that is wrong about scope for the one command whose subject *is* scope.
+  'section.mix': (r, n) =>
+    `changed ${track(r, n)}’s ${list(named(r.obj('patch')))} in ${section(r, n)}`,
+  'section.mixOff': (r, n) =>
+    `made ${track(r, n)}’s ${list(labels(r.strs('fields')))} follow the track again in ${section(r, n)}`,
 
   // ── the arrangement and the song ────────────────────────────────────────────────────────────
   'song.insert': (r, n) => `added ${section(r, n)} to the arrangement`,

@@ -43,7 +43,7 @@ const KINDS = [
   'row.clear',
   'track.add', 'track.remove', 'track.solo', 'track.move', 'track.setVoice', 'track.update',
   'section.add', 'section.duplicate', 'section.remove', 'section.update', 'section.setPart',
-  'section.silence',
+  'section.silence', 'section.mix', 'section.mixOff',
   'song.insert', 'song.remove', 'song.reorder', 'song.setBase', 'song.update',
   'undo',
 ] as const satisfies readonly SongCommand['kind'][];
