@@ -206,3 +206,56 @@ on all of them are unaffected and need no filtering.
 Case 3 (`delay`) — confirmation of a mechanism already read from source. Useful, not blocking:
 the shared `delayNode` is the same singleton pattern as the reverb, so a fix aimed only at reverb
 would be incomplete, and P9 covers both by construction.
+
+---
+
+# Spike E — the offline WAV renderer and the live engine
+
+Run **2026-08-26**, headless Chrome over CDP (`node spikes/e-render/probe.mjs`), twice,
+identical both times. `docs/AUDIO-EXPORT.md` §3 is the question; this is the answer.
+
+Unlike B and D, **this one is not a listening test**. Each phase taps an `AnalyserNode` onto
+superdough's master node (`getSuperdoughAudioController().output.destinationGain`) and reports the
+loudest sample it sees over 1.2 s of wall clock, so the result is a number and a build machine can
+read it. Phase 1 is the negative control and the run aborts on it.
+
+| Phase | Peak on master | Context | Scheduler |
+|---|---|---|---|
+| 1 · playing, before any render | **0.3410** | `running` | advancing |
+| 2 · straight after `renderPatternAudio` | **0** | `running` (a *new* object) | advancing |
+| 3 · after `initAudio` + `registerSynthSounds` + `setPattern` | **0.2407** | `running` (same object as 2) | advancing |
+
+**The file is real and exactly right.** 8 s at 48 kHz came back as `spike-e-render.wav`,
+1 536 044 bytes, `RIFF`/`WAVE` — which is `8 × 48000 × 2 channels × 2 bytes + 44`, so it is 16-bit
+stereo PCM of exactly the requested length, not a header over silence.
+
+**It renders ~100× faster than realtime.** 8 000 ms of audio in **87 ms** and **63 ms** on the two
+runs. Every realtime-capture scheme costs the length of the song; this costs a blink.
+
+**It does kill the music, and it is recoverable in-page.** Phase 2 is the finding: the render's
+`await audioContext.close()` and its `finally`'s `resetGlobalEffects()` leave the app silent. Phase
+3 is the answer to §3 — three calls bring it back, with no reload and therefore no lost undo stack.
+Note that the context in phase 3 is *the same object* as in phase 2: the new context was already
+there and already `running`, so recovery is about re-registering the sounds and re-handing the
+pattern, not about the context at all.
+
+### 🛑 What the control caught, on the first run
+
+The first run reported `peak: 0` in phase 1 — a **failed control**, and the page refused to
+conclude anything, which is the only reason a wrong answer was not published here. The cause was on
+the channel `strudel-engine.md` describes and the console does not carry:
+`[getTrigger] error: not a note: "c3 e3 g3 b3"`. Mini-notation is the transpiler's doing, not the
+control's, so a bare `@strudel/core` import reads that whole string as one note name. Everything
+else reported perfect health — context `running`, cyclist `[cyclist] start`, scheduler advancing,
+an orbit built. Had the control not existed, the phase-2 zero would have looked exactly like the
+phase-1 zero and the write-up would have been *"the renderer cannot be used"*.
+
+### Not measured
+
+- **Contamination.** The live cyclist keeps ticking during the render, and while it does,
+  `getAudioContext()` is the *offline* context — so a hap scheduled in that window lands in the
+  file. The window is ~70 ms here and the tune was the same either way, so this run could not see
+  it. Whatever is built should hush the transport first; that is cheap and it removes the question.
+- **Sample-backed sounds.** The probe uses a synth voice deliberately, so it needs no network.
+  Whether buffers decoded against the closed context survive into the offline one is the next
+  thing to check, and it is a question for the build rather than for the decision.

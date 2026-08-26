@@ -27,7 +27,13 @@ export default defineConfig({
   server: { open: false },
   build: {
     rollupOptions: {
-      input: ['index.html', 'b-hotswap/index.html', 'd-orbits/index.html', 's1-kill/index.html'].map((p) =>
+      input: [
+        'index.html',
+        'b-hotswap/index.html',
+        'd-orbits/index.html',
+        's1-kill/index.html',
+        'e-render/index.html',
+      ].map((p) =>
         fileURLToPath(new URL(p, import.meta.url)),
       ),
     },

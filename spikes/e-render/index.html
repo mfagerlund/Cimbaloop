@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Spike E — the offline renderer and the live engine</title>
+    <style>
+      body { font: 15px/1.6 system-ui, sans-serif; max-width: 54rem; margin: 2rem auto; padding: 0 1rem; }
+      button { font: inherit; padding: 0.4em 0.9em; }
+      .note { color: #666; }
+      #log { font: 12px/1.5 ui-monospace, monospace; white-space: pre-wrap; margin-top: 1rem;
+             background: #fafafa; border: 1px solid #ddd; padding: 0.75rem; min-height: 10rem; }
+    </style>
+  </head>
+  <body>
+    <h1>Spike E — does exporting a WAV cost the music?</h1>
+    <p class="note">
+      <code>@strudel/webaudio</code> ships <code>renderPatternAudio</code>, an offline WAV renderer,
+      and its second line closes the live <code>AudioContext</code>.
+      <code>docs/AUDIO-EXPORT.md</code> §3 is the question; this page is the measurement.
+      It plays four notes, measures the level on superdough's master bus, renders eight seconds to a
+      <code>.wav</code>, and then measures the level twice more — once straight after, once after the
+      cheapest recovery the app could attempt.
+    </p>
+    <p class="note">
+      A <b>peak</b> of zero in phase 1 aborts the run: without sound before the render, silence after
+      it means nothing.
+    </p>
+    <button id="go">Run it</button>
+    <div id="log">not started</div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

@@ -91,10 +91,14 @@ half fixed.
 - ✅ **MIDI export, 2026-08-25.** `midi.ts`, the `midi` button in the song panel. Notes and timing
   into GarageBand, BandLab, Reaper, MuseScore. **D25** is why it renders the hap list rather than
   walking the model, and why effects do not survive.
-- ⬜ **Audio export.** Nothing produces a `.wav`. D25 says plainly that none of its argument
-  transfers: a `.wav` is not a hap list, so capturing sound means the engine's output, and the honest
-  version is a realtime capture through a `MediaStreamDestination` rather than an offline render.
-  **Undecided.**
+- ⬜ **Audio export.** Nothing produces a `.wav` yet, but it is **decided as of 2026-08-26** —
+  `docs/AUDIO-EXPORT.md`. D25's boundary holds (a `.wav` is not a hap list, so this is the engine's
+  output, not a walk over the model) — ❗but the sentence that followed it here was **wrong**, and
+  Spike E falsified it: *"the honest version is a realtime capture through a `MediaStreamDestination`
+  rather than an offline render"*. `@strudel/webaudio` already **ships** an offline WAV renderer,
+  `renderPatternAudio`, and it turned 8 s of audio into a correct 16-bit stereo file in **63 ms**.
+  What it costs is that it closes the live `AudioContext` — measured, and recoverable in three calls
+  with no reload.
 
 ---
 
@@ -121,7 +125,10 @@ Blockers first, because they gate a pilot rather than improve it.
       and that relay's token is not `cimbaloop.com`'s. ❗The finding that earned the doc is not about
       the token at all — **one relay means one shelf**, and `/api/shelf` has no scoping parameter
 - [ ] **§4's human gates**, which the pilot itself can discharge
-- [ ] **WAV capture** — the other half of "it can leave"
+- [ ] **WAV capture** — the other half of "it can leave". ✅ **Decided 2026-08-26,
+      `docs/AUDIO-EXPORT.md` §5: option A**, the engine's own offline renderer, measured by Spike E
+      (`spikes/e-render/`). Three obligations came with it — hush before, recover after, re-warm the
+      samples — and the build is what is left
 - [ ] **Per-section mix overrides**, then per-section tempo/key — the ceiling a motivated pupil hits
 - [x] **A dice** — ✅ **2026-08-26**, *roll the steps* in the track panel. `diceRow` in `model.ts`,
       `row.dice` carrying its own seed, and `smoke.mjs` step 9 pressing the real button in a real

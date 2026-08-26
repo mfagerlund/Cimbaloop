@@ -216,3 +216,24 @@ were silent — read the whole file before working in the area it covers.
   `delaysync` is 3/16 of a **cycle**, so the repeat is tempo-relative, and both it and
   `delayfeedback` are gates as well as defaults (`delay > 0 && delaytime > 0 && delayfeedback > 0`),
   which is why a bare amount is the whole control.
+
+- **🛑 A RUNNING CONTEXT, AN ADVANCING SCHEDULER AND A LIVE MASTER NODE ARE ALL SATISFIED BY AN
+  ENGINE THAT MAKES NO SOUND.** Measured as Spike E, 2026-08-26, twice. `renderPatternAudio` —
+  `@strudel/webaudio`'s offline WAV renderer — begins `await audioContext.close()` on the **live**
+  context and ends, in a `finally`, with `setAudioContext(null)` and `resetGlobalEffects()`. Straight
+  afterwards the app reported: `getAudioContext().state === 'running'` (a fresh context, built on
+  demand by `engine.ts`'s `getTime: () => getAudioContext().currentTime`, which is a live call rather
+  than a captured reference), `scheduler.now()` advancing, `getSuperdoughAudioController().output
+  .destinationGain` present and connectable. **Peak sample on that node: 0.** Every flag said
+  healthy; the only reading that dissented was the level. Recovery is three calls — `initAudio()`,
+  `registerSynthSounds()`, `setPattern()` — and it needs no reload, but *nothing asks for it*,
+  because nothing in the state can tell that it is needed.
+  The generalisation, and it is the same one `server-collab.md` reaches from the other end: **a
+  health flag is a claim about a component, and silence is a property of the path.** When what you
+  care about is end-to-end, measure end-to-end — an `AnalyserNode` on the last node before
+  `destination` costs twenty lines and is the only reading in that list that could have been wrong
+  in the direction that matters. The corollary for harnesses: **a probe whose control is also a flag
+  has no control.** Spike E's first run failed its own control at `peak: 0` with everything else
+  green, and the cause — `[getTrigger] error: not a note: "c3 e3 g3 b3"`, mini-notation being the
+  transpiler's doing rather than the control's — was legible only on the `strudel.log` channel two
+  entries above.
