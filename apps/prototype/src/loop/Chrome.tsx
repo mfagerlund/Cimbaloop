@@ -251,6 +251,28 @@ export function Page({
         <SignIn account={account} />
       </header>
 
+      {/**
+        * 🛑 **The relay is read-only, and the app has to SAY so — B4, `docs/TEACHER.md` §5.3.**
+        *
+        * A frozen relay refuses every writing action at both doors. Without this line the app looks
+        * exactly as it always did and nothing lands: the *"renders, looks right, does nothing"*
+        * shape that `smoke.mjs` exists because of, arriving from the server side for once.
+        *
+        * ❗**In the shell rather than on any one page**, because the freeze is true of the shelf, the
+        * editor and everything else at the same time — a notice per surface is a notice that will be
+        * missing from the surface added next. `account.frozen` is answered by the boot round trip
+        * the app already makes, so it is on screen before the first gesture rather than after it.
+        *
+        * ❗**Not dismissible**, unlike the fault above it. See `.frozen` in `loop.css`: an error is
+        * news and a state is a condition.
+      */}
+      {account.frozen && (
+        <p className="frozen">
+          <span className="frozen__what">This server is read-only.</span> You can open, play and
+          export everything here; nothing can be changed until whoever runs it says so.
+        </p>
+      )}
+
       {error !== null && <Fault error={error} onDismiss={onDismiss} />}
 
       {children}

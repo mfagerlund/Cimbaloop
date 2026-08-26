@@ -27,7 +27,9 @@ import {
   ACTIONS,
   type Grant,
   OPEN_ACCESS,
+  OPEN_RELAY,
   type ProjectAccess,
+  type Relay,
   type Role,
   hidden,
   may,
@@ -132,6 +134,16 @@ export interface HttpOptions {
    * a reverse proxy, where every request otherwise shares the proxy's address. See `mint.ts`.
    */
   trustProxy?: boolean;
+  /**
+   * **What is true of this whole relay — B4, `access.ts`'s `Relay`.** Who this deployment honours as
+   * a teacher, and whether the lesson is over.
+   *
+   * ❗**Optional here and required at every decision**, which is the same split S9's `anonymousOnly`
+   * makes: a server that says nothing about it gets `OPEN_RELAY`, and `OPEN_RELAY` is what every
+   * relay in existence today is. The decision sites cannot default, because a default there is a
+   * permission answered without being asked.
+   */
+  relay?: Relay;
   /**
    * 🛑 **What to do about the people already in the room when access changes — `SONG-MANAGEMENT.md`
    * §A2.** Access is written here and subscriptions live in `io.ts`, and until S2.5 nothing joined
@@ -278,6 +290,9 @@ export function httpApi(opts: HttpOptions) {
   });
   const trustProxy = opts.trustProxy ?? false;
   const peersHere = opts.peersHere ?? ((): number => 0);
+  // ❗**Resolved once**, for the same reason `anonymousOnly` is: a route that reaches for
+  // `opts.relay ?? OPEN_RELAY` is a route that can forget the second half.
+  const relay = opts.relay ?? OPEN_RELAY;
 
   const authorised = (req: IncomingMessage): boolean => {
     if (token === null) return true;
@@ -420,6 +435,15 @@ export function httpApi(opts: HttpOptions) {
    * two, because *"this server has no accounts"* and *"this server has lost its sign-in
    * configuration"* are advice to different people — the first is for a pupil, the second is for
    * whoever restarted the relay.
+   *
+   * ❗**`frozen` and `teacher` are here for the same reason `anonymous` is — B4, `TEACHER.md`.** A
+   * frozen relay refuses every writing action at both doors, and a client that is not told simply
+   * watches its edits not happen: the exact "renders, looks right, does nothing" shape `smoke.mjs`
+   * exists because of. This is the one round trip the client already makes at boot, so the answer
+   * arrives before the first gesture rather than after it.
+   *
+   * ❗**`teacher` is a boolean about *you*, not the list.** Who else this relay honours is nobody's
+   * business but the operator's, and the client only ever needs to know whether to say so.
    */
   function meRoute(res: ServerResponse, asker: string | null): boolean {
     const account = asker === null ? null : db.account(asker);
@@ -427,6 +451,8 @@ export function httpApi(opts: HttpOptions) {
       actorId: asker,
       signIn: googleClientId,
       anonymous: anonymousOnly,
+      frozen: relay.frozen,
+      teacher: asker !== null && relay.teachers.has(asker),
       account:
         account === null
           ? null
@@ -567,7 +593,7 @@ export function httpApi(opts: HttpOptions) {
          * action and reading the status. What it buys is that the refusal is drawn before the press
          * rather than after.
          */
-        can: Object.fromEntries(ACTIONS.map((a) => [a, may(role, a, access)])) as Record<Action, boolean>,
+        can: Object.fromEntries(ACTIONS.map((a) => [a, may(role, a, access, relay)])) as Record<Action, boolean>,
         /**
          * 🛑 **How many people have *this* song open, from the server rather than from the room this
          * browser happens to be in** — §6.6.
@@ -582,7 +608,7 @@ export function httpApi(opts: HttpOptions) {
          * it by joining the room — which reading this panel does not require them to do.
          */
         here: peersHere(projectId),
-        ...(may(role, 'grant', access) ? { grants: access.grants } : {}),
+        ...(may(role, 'grant', access, relay) ? { grants: access.grants } : {}),
       });
       return true;
     }
@@ -626,7 +652,7 @@ export function httpApi(opts: HttpOptions) {
       send(res, 404, { error: 'no such project' });
       return true;
     }
-    if (!may(roleOf(nowAsker, stillThere), 'grant', stillThere)) {
+    if (!may(roleOf(nowAsker, stillThere, relay), 'grant', stillThere, relay)) {
       send(res, 403, { error: 'this song is not yours to share' });
       return true;
     }
@@ -822,7 +848,7 @@ export function httpApi(opts: HttpOptions) {
       send(res, 404, { error: 'no such project' });
       return true;
     }
-    if (!may(roleOf(nowAsker, stillThere), 'grant', stillThere)) {
+    if (!may(roleOf(nowAsker, stillThere, relay), 'grant', stillThere, relay)) {
       send(res, 403, { error: 'this song is not yours to share' });
       return true;
     }
@@ -991,7 +1017,7 @@ export function httpApi(opts: HttpOptions) {
       const access = db.allAccess();
       const songs = out.value.filter((s) => {
         const a = access.get(s.projectId);
-        return a !== undefined && may(roleOf(asker, a), 'list', a);
+        return a !== undefined && may(roleOf(asker, a, relay), 'list', a, relay);
       });
       send(res, 200, { songs });
       return true;
@@ -1021,8 +1047,8 @@ export function httpApi(opts: HttpOptions) {
       const songs = out.value.flatMap((s) => {
         const a = access.get(s.projectId);
         if (a === undefined) return [];
-        const role = roleOf(asker, a);
-        if (!may(role, 'list', a)) return [];
+        const role = roleOf(asker, a, relay);
+        if (!may(role, 'list', a, relay)) return [];
         return [{ ...s, role, visibility: a.visibility, owned: a.ownerId !== null }];
       });
       send(res, 200, { songs });
@@ -1052,7 +1078,7 @@ export function httpApi(opts: HttpOptions) {
       const access = db.allAccess();
       const mine = listed.value.filter((s) => {
         const a = access.get(s.projectId);
-        return a !== undefined && may(roleOf(asker, a), 'read', a);
+        return a !== undefined && may(roleOf(asker, a, relay), 'read', a, relay);
       });
       const songs = [];
       for (const summary of mine.slice(0, MAX_BUNDLE)) {
@@ -1104,7 +1130,7 @@ export function httpApi(opts: HttpOptions) {
      * because `PUT` is how a project is created.
      */
     const access: ProjectAccess | null = db.access(projectId);
-    const role = roleOf(asker, access ?? OPEN_ACCESS);
+    const role = roleOf(asker, access ?? OPEN_ACCESS, relay);
 
     /**
      * ❗**A refusal on a private project is `404`, with the same body a missing project gets.** A
@@ -1122,8 +1148,8 @@ export function httpApi(opts: HttpOptions) {
       // ❗The same `access ?? OPEN_ACCESS` the `role` above was derived from, spelled the same way:
       // deciding the role from one value and the narrowing from another is how the two drift.
       const on = access ?? OPEN_ACCESS;
-      if (may(role, action, on)) return false;
-      if (hidden(role, on)) send(res, 404, { error: 'no such project' });
+      if (may(role, action, on, relay)) return false;
+      if (hidden(role, on, relay)) send(res, 404, { error: 'no such project' });
       else send(res, 403, { error: `a ${role} may not ${action} this song` });
       return true;
     };
@@ -1207,7 +1233,7 @@ export function httpApi(opts: HttpOptions) {
       // ❗Bound once and used for both the role and the narrowing, so the two cannot be answered from
       // different reads of the same row — `db.access` is a fresh query each time it is called.
       const writeAccess = nowAccess ?? OPEN_ACCESS;
-      if (!may(roleOf(nowAsker, writeAccess), 'write', writeAccess)) {
+      if (!may(roleOf(nowAsker, writeAccess, relay), 'write', writeAccess, relay)) {
         send(res, 403, { error: 'this song is not yours to change' });
         return true;
       }

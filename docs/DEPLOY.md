@@ -314,7 +314,9 @@ cimbaloop.com {
 	# ❗`/i/*` is U7's invitation link and **is** a prefix, because the code is the path segment. It is
 	#   the one address here that a stranger opens *before* they can reach anything else, so a missing
 	#   entry is an invitation that 404s for exactly the person it was sent to.
-	@app path /s/* /songs /about /how /new /i/*
+	# ❗`/roster` is B4's printable sheet of resume codes (`docs/TEACHER.md` §6). Exactly, not
+	#   `/roster*`, for `/new`'s reason one line up.
+	@app path /s/* /songs /about /how /new /i/* /roster
 	handle @app {
 		root * /srv/cimbaloop/app/apps/prototype/dist
 		try_files {path} /index.html
@@ -333,7 +335,7 @@ Verify each one answers 200 after a reload, `/new` included — a route the SPA 
 serve is a mailed link that 404s for everybody but the person who clicked it from inside the app:
 
 ```bash
-for p in /songs /about /how /new /s/gtest0/copy /i/0123456789abcdef0123456789abcdef; do
+for p in /songs /about /how /new /roster /s/gtest0/copy /i/0123456789abcdef0123456789abcdef; do
   printf '%s %s
 ' "$p" "$(curl -s -o /dev/null -w '%{http_code}' https://cimbaloop.com$p)"
 done

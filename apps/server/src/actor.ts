@@ -134,6 +134,37 @@ export const isActorId = (v: unknown): v is string =>
   typeof v === 'string' && (ACTOR_ID.test(v) || NAMED_ACTOR.test(v) || RESUMED_ACTOR.test(v));
 
 /**
+ * **`CIMBALOOP_TEACHER`, parsed — B4, `docs/TEACHER.md`.** A comma-separated list of actor ids this
+ * relay honours as teachers, split into the ones it will honour and the ones it will not.
+ *
+ * ❗**A pure function rather than four lines in `main.ts`, and the reason is that `main.ts` is not
+ * testable.** It starts a server on import, so anything decided there is decided where no test can
+ * look — and what is decided here is *which strings become a permission*. Six guards in this repo
+ * have passed while covering nothing; a rule that lives only in an entry point is one no guard can
+ * cover at all.
+ *
+ * ❗**Rejected entries are returned rather than dropped**, because a teacher whose id was thrown away
+ * has no power and no way to find out. That is this repo's "configured, displayed and inert", and
+ * the caller's job is to say so where the operator is already looking. Refusing the *boot* would be
+ * the other mistake: S9 already argues that a classroom copy inheriting a bad environment should not
+ * have the lesson taken out on its pupils.
+ *
+ * ❗**A resume CODE is not an actor id and is rejected here**, which is the typo this is most likely
+ * to meet: a code is `XXXX-XXXX-XXXX-XXXX` on paper, and what belongs in the environment is the
+ * `r…` the app derives from it. The two are not interchangeable and the shape check says so.
+ */
+export function teacherList(env: string): { teachers: string[]; rejected: string[] } {
+  const wanted = env
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s !== '');
+  return {
+    teachers: wanted.filter((id) => isActorId(id)),
+    rejected: wanted.filter((id) => !isActorId(id)),
+  };
+}
+
+/**
  * The actor a secret speaks for, or `null` if that is not a secret.
  *
  * Synchronous, and that is worth keeping: it runs in the handshake, and the handshake is the one

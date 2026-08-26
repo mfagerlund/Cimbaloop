@@ -14,7 +14,19 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { io } from 'socket.io-client';
 import { newSecret } from '../../prototype/src/loop/identity.ts';
 import { newResumeSecret } from '../../prototype/src/loop/resume.ts';
-import { ACTIONS, type Action, OPEN_ACCESS, type ProjectAccess, ROLES, type Role, allows, may, roleOf } from './access.ts';
+import {
+  ACTIONS,
+  type Action,
+  OPEN_ACCESS,
+  OPEN_RELAY,
+  type ProjectAccess,
+  type Relay,
+  ROLES,
+  type Role,
+  allows,
+  may,
+  roleOf,
+} from './access.ts';
 import { deriveActor, deriveResumed, isResumeSecret } from './actor.ts';
 import { type Cimbaloop, createCimbaloop } from './app.ts';
 import { type Song, serialiseSong, starterSong } from './core.ts';
@@ -40,6 +52,9 @@ describe('the matrix', () => {
    * change should have.
    */
   const EXPECTED: Record<Role, Action[]> = {
+    // ❗B4's row, and it is every cell — `docs/TEACHER.md` §5.2. `grant` is the one that earns it:
+    // without it, a pupil who makes their song private has locked the teacher out permanently.
+    teacher: ['read', 'edit', 'write', 'delete', 'grant', 'list'],
     owner: ['read', 'edit', 'write', 'delete', 'grant', 'list'],
     custodian: ['read', 'edit', 'write', 'delete', 'list'],
     editor: ['read', 'edit', 'write', 'list'],
@@ -61,21 +76,27 @@ describe('the matrix', () => {
   for (const role of ROLES) {
     test(`a ${role} may ${EXPECTED[role].join(', ') || 'nothing'}`, () => {
       for (const action of ACTIONS) {
-        expect(may(role, action, UNEDITED), `${role} / ${action}`).toBe(EXPECTED[role].includes(action));
+        expect(may(role, action, UNEDITED, OPEN_RELAY), `${role} / ${action}`).toBe(EXPECTED[role].includes(action));
       }
     });
   }
 
-  test('nobody but an owner may grant', () => {
+  test('nobody but an owner and the relay’s teacher may grant', () => {
     // Stated separately because it is the property that keeps the rest of the table meaningful: any
     // role that could grant could promote itself, and the matrix would describe a starting position
     // rather than a rule.
-    expect(ROLES.filter((r) => may(r, 'grant', UNEDITED))).toEqual(['owner']);
+    //
+    // ❗**B4 widened this to two, and the widening is the decision rather than a side effect.** A
+    // teacher may promote themselves on any project on their own relay — which is what being
+    // declared in that relay's environment file *means*. What keeps the property true is that the
+    // second name cannot be reached from inside the app: `roleOf` reads `Relay.teachers`, and
+    // nothing any caller can send puts an id in it.
+    expect(ROLES.filter((r) => may(r, 'grant', UNEDITED, OPEN_RELAY))).toEqual(['teacher', 'owner']);
   });
 
   test('nothing a stranger or an unauthenticated caller may do', () => {
     for (const role of ['stranger', 'unauthenticated'] as const) {
-      expect(ACTIONS.filter((a) => may(role, a, UNEDITED)), role).toEqual([]);
+      expect(ACTIONS.filter((a) => may(role, a, UNEDITED, OPEN_RELAY)), role).toEqual([]);
     }
   });
 });
@@ -102,39 +123,39 @@ describe('which role an actor holds', () => {
   });
 
   test('the owner is the owner, on a link project and on a private one', () => {
-    expect(roleOf(owner, owned())).toBe('owner');
-    expect(roleOf(owner, owned({ visibility: 'private' }))).toBe('owner');
+    expect(roleOf(owner, owned(), OPEN_RELAY)).toBe('owner');
+    expect(roleOf(owner, owned({ visibility: 'private' }), OPEN_RELAY)).toBe('owner');
   });
 
   test('an unowned link project belongs to everyone, identified or not', () => {
     // The status quo written down: every song on the deployment predates ownership, and the id has
     // been the whole capability since R4. Anything else would leave them undeletable.
-    expect(roleOf(null, OPEN_ACCESS)).toBe('custodian');
-    expect(roleOf(other, OPEN_ACCESS)).toBe('custodian');
+    expect(roleOf(null, OPEN_ACCESS, OPEN_RELAY)).toBe('custodian');
+    expect(roleOf(other, OPEN_ACCESS, OPEN_RELAY)).toBe('custodian');
   });
 
   test('a link project somebody owns makes everybody else a visitor', () => {
-    expect(roleOf(other, owned())).toBe('visitor');
-    expect(roleOf(null, owned())).toBe('visitor');
+    expect(roleOf(other, owned(), OPEN_RELAY)).toBe('visitor');
+    expect(roleOf(null, owned(), OPEN_RELAY)).toBe('visitor');
   });
 
   test('a private project makes everybody else a stranger', () => {
-    expect(roleOf(other, owned({ visibility: 'private' }))).toBe('stranger');
-    expect(roleOf(null, owned({ visibility: 'private' }))).toBe('stranger');
+    expect(roleOf(other, owned({ visibility: 'private' }), OPEN_RELAY)).toBe('stranger');
+    expect(roleOf(null, owned({ visibility: 'private' }), OPEN_RELAY)).toBe('stranger');
   });
 
   test('🛑 a grant is read before visibility, so a viewer on a link project is still a viewer', () => {
     // ❗The other order — link, therefore visitor, therefore may edit — makes every grant on a link
     // project a no-op that reads as if it worked. A permission that is configured, displayed and
     // inert is worse than one that was never offered.
-    expect(roleOf(other, owned({ grants: { [other]: 'viewer' } }))).toBe('viewer');
-    expect(may(roleOf(other, owned({ grants: { [other]: 'viewer' } })), 'edit', UNEDITED)).toBe(false);
+    expect(roleOf(other, owned({ grants: { [other]: 'viewer' } }), OPEN_RELAY)).toBe('viewer');
+    expect(may(roleOf(other, owned({ grants: { [other]: 'viewer' } }), OPEN_RELAY), 'edit', UNEDITED, OPEN_RELAY)).toBe(false);
   });
 
   test('an unowned private project is nobody’s, not everybody’s', () => {
     // Unreachable through the API — `http.ts` refuses to create it — and this is what it would mean
     // if a row were hand-edited. The safe reading of "private with no owner" is a locked door.
-    expect(roleOf(other, { ownerId: null, visibility: 'private', grants: {}, edited: false })).toBe('stranger');
+    expect(roleOf(other, { ownerId: null, visibility: 'private', grants: {}, edited: false }, OPEN_RELAY)).toBe('stranger');
   });
 });
 
@@ -642,19 +663,19 @@ describe('deleting an unowned song', () => {
   test('the role is `custodian` either way — it is the action that narrows, not the role', () => {
     // Stated first because it is what keeps the rest of the matrix true: nothing here changes who
     // you are, so `read`, `edit`, `write` and `list` are unaffected by whether a song was worked on.
-    expect(roleOf(null, litter)).toBe('custodian');
-    expect(roleOf(null, worked)).toBe('custodian');
+    expect(roleOf(null, litter, OPEN_RELAY)).toBe('custodian');
+    expect(roleOf(null, worked, OPEN_RELAY)).toBe('custodian');
     for (const action of ['read', 'edit', 'write', 'list'] as const) {
-      expect(may('custodian', action, worked), action).toBe(true);
+      expect(may('custodian', action, worked, OPEN_RELAY), action).toBe(true);
     }
   });
 
   test('🛑 a never-edited unowned song may be deleted — this is the litter of task #11', () => {
-    expect(may('custodian', 'delete', litter)).toBe(true);
+    expect(may('custodian', 'delete', litter, OPEN_RELAY)).toBe(true);
   });
 
   test('🛑 an unowned song somebody has edited may not', () => {
-    expect(may('custodian', 'delete', worked)).toBe(false);
+    expect(may('custodian', 'delete', worked, OPEN_RELAY)).toBe(false);
   });
 
   test('the cost, asserted so it is a decision and not a discovery', () => {
@@ -663,25 +684,25 @@ describe('deleting an unowned song', () => {
     // destroying work. Signing in before creating is how you get a song you can delete.
     //
     // ❗Asserted over **actors**, not over `ROLES`. The first draft filtered the role list and failed
-    // on `owner` — because `may('owner', 'delete', …)` is true for any access you hand it, and an
+    // on `owner` — because `may('owner', 'delete', …, OPEN_RELAY)` is true for any access you hand it, and an
     // unowned project simply never yields that role. The property is about which roles this project
     // can actually produce, so it has to go through `roleOf`, which is what the doors do.
     const anybody = [null, 'a1111111111111111', 'a2222222222222222'];
-    expect(anybody.filter((who) => allows(who, worked, 'delete'))).toEqual([]);
+    expect(anybody.filter((who) => allows(who, worked, 'delete', OPEN_RELAY))).toEqual([]);
     // …and the same actors on the same project may still read and edit it. Undeletable, not locked.
-    expect(anybody.every((who) => allows(who, worked, 'edit'))).toBe(true);
+    expect(anybody.every((who) => allows(who, worked, 'edit', OPEN_RELAY))).toBe(true);
   });
 
   test('an owner is untouched by the narrowing, edited or not', () => {
     const mine: ProjectAccess = { ownerId: 'a1111111111111111', visibility: 'link', grants: {}, edited: true };
-    expect(may(roleOf('a1111111111111111', mine), 'delete', mine)).toBe(true);
+    expect(may(roleOf('a1111111111111111', mine, OPEN_RELAY), 'delete', mine, OPEN_RELAY)).toBe(true);
   });
 
   test('`allows` carries the narrowing, because that is the call the doors make', () => {
     // ❗The one that matters. `may` is the table; `allows` is what `io.ts` and `http.ts` reach for,
     // and a narrowing that lived only in `may` would be a rule the traffic never meets.
-    expect(allows(null, litter, 'delete')).toBe(true);
-    expect(allows(null, worked, 'delete')).toBe(false);
+    expect(allows(null, litter, 'delete', OPEN_RELAY)).toBe(true);
+    expect(allows(null, worked, 'delete', OPEN_RELAY)).toBe(false);
   });
 });
 

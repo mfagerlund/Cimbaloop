@@ -181,6 +181,11 @@ export function useAccess(
  */
 export function whatYouAre(role: AccessRole): string {
   switch (role) {
+    case 'teacher':
+      // ❗**Said plainly, because it is a large thing to hold and nothing else on screen says it.**
+      // B4's role is declared in the relay's environment file, so it is not something the person can
+      // have arrived at by accident and not something they can hand to anybody.
+      return 'You are this server’s teacher. You can open, change, share and delete every song here, including songs somebody made private.';
     case 'owner':
       return 'You own this song. You decide who else can reach it.';
     case 'custodian':

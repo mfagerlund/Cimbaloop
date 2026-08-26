@@ -1481,6 +1481,62 @@ async function main() {
     ok('a one-section song offers no here chip, because there is no elsewhere');
   }
 
+  /**
+   * 12 · The slip roster — B4, `docs/TEACHER.md` §6.
+   *
+   * 🛑 **Every other check on this feature is a pure function.** `resume.test.ts` proves `toCode`
+   * round-trips and `teacher.test.ts` proves the relay's half; neither can see whether `/roster`
+   * *renders*, and no vitest file in this repo mounts `App`. The class of bug this step exists for
+   * is the one round 6 found twice: an affordance that renders, looks right and does nothing.
+   *
+   * ❗**It reads the CODES, not the count of `<li>`s.** Thirty empty slips is exactly what a broken
+   * `toCode` produces — `Roster` filters `null` out, so a codec that failed would render a shorter
+   * sheet of blanks rather than throw. So the shape is matched, and the codes are checked to be
+   * **distinct**: a `useMemo` returning one value thirty times is a plausible way to get this wrong
+   * and would hand a whole class the same credential.
+   *
+   * ❗**Changing the size mints a fresh sheet**, which is asserted because the alternative — keeping
+   * the first N — would quietly give two classes the same twenty codes. The control is that the new
+   * sheet shares no code with the old one.
+   */
+  console.log('\n12 · the slip roster prints real, distinct codes');
+  const roster = await (async () => {
+    await cdp.send('Page.navigate', { url: new URL('/roster', url).href });
+    const there = await reached(cdp, `document.querySelector('.slip__code') !== null`, 15_000);
+    if (!there) return { there: false };
+    const read = `[...document.querySelectorAll('.slip__code')].map(e => (e.textContent ?? '').trim())`;
+    const first = await evaluate(cdp, `return ${read};`);
+    // A different size is a different sheet — the select is a real control, so it gets a real change.
+    await evaluate(
+      cdp,
+      `const s = document.querySelector('.roster__pick');
+       s.value = '10';
+       s.dispatchEvent(new Event('change', { bubbles: true }));
+       return true;`,
+    );
+    await until(cdp, `document.querySelectorAll('.slip__code').length === 10`, 'the smaller sheet');
+    const second = await evaluate(cdp, `return ${read};`);
+    return { there: true, first, second };
+  })();
+
+  if (roster.there !== true) {
+    no('/roster renders a sheet of slips', 'no .slip__code ever appeared');
+  } else {
+    const shape = /^[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$/;
+    const bad = roster.first.filter((c) => !shape.test(c));
+    if (roster.first.length !== 30) no('the default sheet holds thirty slips', `${roster.first.length} drawn`);
+    else if (bad.length > 0)
+      no('every slip carries a code', `${bad.length} did not read as one, e.g. ${JSON.stringify(bad[0])}`);
+    else if (new Set(roster.first).size !== roster.first.length) {
+      no('the codes are distinct', 'a repeat would hand two people the same credential');
+    } else {
+      ok(`thirty distinct codes, e.g. ${roster.first[0]}`);
+      const shared = roster.second.filter((c) => roster.first.includes(c));
+      if (roster.second.length !== 10) no('changing the size redraws the sheet', `${roster.second.length} slips`);
+      else if (shared.length > 0) no('a resized sheet is a NEW sheet', `${shared.length} codes carried over`);
+      else ok('and asking for ten mints ten new ones rather than keeping the first ten');
+    }
+  }
   console.log(`\n${passed} passed, ${failed} failed`);
   cdp.close();
   cleanup();

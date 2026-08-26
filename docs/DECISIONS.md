@@ -2100,3 +2100,67 @@ A mix has no such coupling: it is a leaf value on the way to the engine.
 D21 (the edit core owns what an edit *means*), D25 (an export renders the hap list — so `.mid` and
 `.wav` inherit the override for free, through `songDoc`), D28 (the other decision that turned on a
 property being scoped to the wrong thing).
+
+## D32 — A TEACHER is declared by the relay, because no gesture inside the app can produce one
+
+**2026-08-26.** `docs/TEACHER.md`, briefed, decided and built the same day. Closes B4, the last
+blocker on `SCHOOL.md`'s list that was a build rather than a booking.
+
+**The decision.** `CIMBALOOP_TEACHER` names one or more actor ids in the relay's environment;
+`roleOf` returns a seventh role, `teacher`, for any of them, on every project on that relay. The row
+is every cell. `CIMBALOOP_FROZEN=1` makes the relay read-only for everybody, the teacher included.
+
+**Why the relay and not the app.** Three measured facts leave no other route. A classroom has no
+accounts by design (S9 collapses the client id, so `isNamedActor` is false for everybody, for ever).
+B3's resume code is the only durable credential left, and `deriveResumed` has no table behind it —
+so the relay cannot tell a teacher's `r…` from a pupil's `r…`, which is D27 working rather than a
+gap in it. And every role is **per project**: `owner` is set at creation and never claimed
+afterwards, `editor` and `viewer` exist only where an owner made a grant, and a teacher must act on
+songs they neither created nor were granted. Teacher-ness is therefore a property of the *relay*,
+which is the third time that shape has been right — S9 declares a deployment has no accounts, D28
+gives a classroom its own relay, `PERIMETER.md` gives that relay its own token.
+
+**Why not a `t`-prefixed teacher code.** A credential the relay never issued cannot confer power the
+relay has to decide: anybody who learned the prefix would mint themselves a teacher on any relay.
+`deriveResumed`'s whole safety is that the id it derives is worth exactly what the code is worth,
+which is one pupil's songs. The question *which teacher ids are honoured* is the decision, and an
+environment variable is that question answered directly.
+
+**Why `grant` is in the row, which is the cell worth arguing about.** The only control a pupil has
+for keeping classmates out of their song is `private` — and a private project answers `stranger` to
+everybody who is not its owner, *including the person marking it*, as a `404` rather than a `403`.
+Without `grant` a teacher locked out that way is locked out permanently, by a gesture the product
+actively offers. `edit` and `write` then follow rather than being chosen: anyone who may grant may
+grant themselves, so withholding either would be a rule that reads as a restriction and enforces
+nothing.
+
+**Why the freeze binds the teacher.** A freeze whose holder can still write is a preference, not a
+state. The way back is the way in — an environment variable and a restart, which an operator does
+and nobody can lean on. The cost is stated rather than discovered: **a teacher cannot end a lesson
+from inside the app**, and a pilot whose operator is not in the room will feel that.
+
+**What made it safe.** `roleOf` and `may` both grew a **required** `Relay` parameter. An optional one
+would have left every existing call site compiling and answering the old question — this repo's
+"guard that is not on the path traffic takes". Required, the compiler enumerated **fourteen** sites
+across both doors. Both mechanisms were falsified on purpose before being believed: breaking the
+teacher lookup reddens five tests, breaking the freeze reddens three.
+
+🛑 **What this did NOT decide, and it is the finding the brief turned up on the way.** `visitor.write`
+is `true`, so on a relay whose shelf lists the whole class — which is every classroom, since
+`/api/shelf` takes no scoping parameter (D28) — **any pupil may replace any other pupil's song
+wholesale.** That is `visitor.edit`'s argument working as written, and the teacher role is a remedy
+for it rather than a prevention. Preventing it means either §10.6's guest participation mode or
+narrowing a cell the whole collaboration story depends on. Left open, deliberately, and written down
+so it is a decision rather than a surprise.
+
+**And the slips are paper.** `SCHOOL.md` filed *"no listing slips, no expiry, no revoking a lost
+one"* under B4. Listing turns out not to need the relay at all — `newResumeSecret` and `toCode` are
+pure functions in the tab, so `/roster` prints thirty codes and sends none of them anywhere, and
+**the sheet is the list**. Expiry and revocation are the table D27 declined: a reversal of that
+decision rather than an addition to it, and they stay unbuilt.
+
+**Related:** D27 (ownership belongs to a credential that can come back — the teacher holds one of
+those and nothing new), D28 (one relay is one shelf, which is what makes the shelf a class list and
+also what makes §2's finding bite), D26 (the licence, the other decision settled by reading what the
+deployment already was), S9 (a mode has to be declared to be a mode — `CIMBALOOP_TEACHER` and
+`CIMBALOOP_FROZEN` are two more declarations in the same file).

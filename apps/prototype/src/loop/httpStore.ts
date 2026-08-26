@@ -168,7 +168,15 @@ export async function serverHistory(
  * runs one suite over four adapters and three of them have no notion of an actor, let alone a
  * permission. R1's boundary is *documents*; this is the relay's own surface.
  */
-export type AccessRole = 'owner' | 'custodian' | 'editor' | 'viewer' | 'visitor' | 'stranger' | 'unauthenticated';
+export type AccessRole =
+  | 'teacher'
+  | 'owner'
+  | 'custodian'
+  | 'editor'
+  | 'viewer'
+  | 'visitor'
+  | 'stranger'
+  | 'unauthenticated';
 export type AccessAction = 'read' | 'edit' | 'write' | 'delete' | 'grant' | 'list';
 export type AccessGrant = 'editor' | 'viewer';
 
@@ -201,7 +209,7 @@ export interface AccessState {
 }
 
 const ROLES = new Set<string>([
-  'owner', 'custodian', 'editor', 'viewer', 'visitor', 'stranger', 'unauthenticated',
+  'teacher', 'owner', 'custodian', 'editor', 'viewer', 'visitor', 'stranger', 'unauthenticated',
 ]);
 
 /**

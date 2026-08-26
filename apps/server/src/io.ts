@@ -40,7 +40,7 @@
  */
 import type { Server as HttpServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
-import { type Action, OPEN_ACCESS, may, roleOf } from './access.ts';
+import { type Action, OPEN_ACCESS, OPEN_RELAY, type Relay, may, roleOf } from './access.ts';
 import { isNamedActor, sameActor, sameSecret } from './actor.ts';
 import { actorFrom, isSessionSecret } from './session.ts';
 import type { ProjectId } from './core.ts';
@@ -93,6 +93,14 @@ export interface IoOptions {
    * expired a session and watched the socket let it in.
    */
   nowMs?: () => number;
+  /**
+   * **This relay's teachers and whether it is frozen — B4, `access.ts`'s `Relay`.**
+   *
+   * ❗**Both doors, and the same object.** `http.ts` takes this too, and `app.ts` builds one value
+   * and hands it to each — because two doors constructing their own from the same environment is
+   * exactly the "one fact derived twice" shape that put `nowMs` above into this list.
+   */
+  relay?: Relay;
 }
 
 interface Joined {
@@ -151,6 +159,7 @@ export function attachIo(http: HttpServer, opts: IoOptions): Attached {
   const retainMs = opts.retainMs ?? REMEMBER_MS;
   const tailLimit = opts.tailLimit ?? TAIL_LIMIT;
   const nowMs = opts.nowMs ?? (() => Date.now());
+  const relay = opts.relay ?? OPEN_RELAY;
 
   const io = new Server(http, {
     cors: { origin: origins === '*' ? true : [...origins], credentials: true },
@@ -226,7 +235,7 @@ export function attachIo(http: HttpServer, opts: IoOptions): Attached {
    * indexed read on the same synchronous database `decide` is about to write to.
    */
   const allowed = (socket: Socket, projectId: string, action: Action): boolean =>
-    ((a) => may(roleOf(whoIs(socket), a), action, a))(db.access(projectId) ?? OPEN_ACCESS);
+    ((a) => may(roleOf(whoIs(socket), a, relay), action, a, relay))(db.access(projectId) ?? OPEN_ACCESS);
 
   const where = new WeakMap<Socket, Joined>();
 
@@ -338,7 +347,7 @@ export function attachIo(http: HttpServer, opts: IoOptions): Attached {
       // room — `join` asks `whoIs` first — and if one ever were, the safe reading of "I do not know
       // who this is" on a project whose access just tightened is to remove it.
       const actorId = (socket.data as Partial<Who>).actorId ?? null;
-      if (actorId !== null && may(roleOf(actorId, access), 'read', access)) {
+      if (actorId !== null && may(roleOf(actorId, access, relay), 'read', access, relay)) {
         /**
          * ❗**Losing the room is not the only thing an access change does to somebody.** Eviction
          * is the loud case and it was the only one handled: an `editor` demoted to `viewer` keeps
@@ -351,7 +360,7 @@ export function attachIo(http: HttpServer, opts: IoOptions): Attached {
          * `reappraise` runs only when access has actually been written, so this is one small emit
          * per reader per grant change, and the client applies it idempotently.
          */
-        socket.emit('role', { projectId, role: roleOf(actorId, access) });
+        socket.emit('role', { projectId, role: roleOf(actorId, access, relay) });
         continue;
       }
       socket.emit('evicted', { projectId, error: 'this song is no longer shared with you' });
@@ -444,7 +453,7 @@ export function attachIo(http: HttpServer, opts: IoOptions): Attached {
        * ❗**And it moves without a join.** See `reappraise`: an access change that does not
        * evict still changes what somebody is, so the role is pushed there too.
        */
-      const role = roleOf(actorId, db.access(body.projectId) ?? OPEN_ACCESS);
+      const role = roleOf(actorId, db.access(body.projectId) ?? OPEN_ACCESS, relay);
       const tail = after === 0 ? [] : opened.room.eventsAfter(after);
       const head = opened.room.snapshot().sequence;
       /**

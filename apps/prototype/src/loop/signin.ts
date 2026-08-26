@@ -145,6 +145,24 @@ export interface Me {
    * loses the afternoon.
    */
   anonymous?: boolean;
+  /**
+   * ❗**This relay is read-only — B4's freeze, `docs/TEACHER.md` §5.3.** The lesson is over:
+   * everything that changes a song is refused at both doors, and reading, listing and exporting
+   * still work.
+   *
+   * ❗**Optional on the wire for the reason `anonymous` is**, and with the same cautious default. A
+   * relay older than this build does not send it, and `undefined` has to read as *"not frozen"* —
+   * drawing a read-only banner over a relay that is perfectly writable is the error in the other
+   * direction, and the one that stops people working.
+   */
+  frozen?: boolean;
+  /**
+   * **Whether *you* are this relay's teacher** (`CIMBALOOP_TEACHER`).
+   *
+   * ❗**A boolean about the caller, never the list.** Who else a relay honours is the operator's
+   * business, and a client that held the roster would be holding a thing it has no use for.
+   */
+  teacher?: boolean;
   account: {
     actorId: string;
     name: string | null;

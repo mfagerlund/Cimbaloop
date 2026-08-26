@@ -833,6 +833,38 @@ kbd {
 }
 
 /**
+ * **This relay is read-only — B4's freeze, `docs/TEACHER.md`.**
+ *
+ * ❗**Its own class rather than `.error`, because it is a state and not a fault.** Nothing has gone
+ * wrong: the operator ended the lesson, every read still works, and drawing it in `--bad` beside a
+ * dismiss button would say "something broke, carry on" about the one thing that is deliberate. It is
+ * also **not dismissible** for the same reason — an error is news and a state is a condition, and a
+ * condition you can wave away is one that will surprise you at the next gesture.
+ *
+ * On the `--z-error` rung: it is drawn above the page for the same reason a fault is, and the two
+ * are never on screen together for long enough for their order to be a question.
+ */
+.frozen {
+  position: relative;
+  z-index: var(--z-error);
+  display: flex;
+  gap: 0.7rem;
+  align-items: baseline;
+  padding: 0.5rem 0.8rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  color: var(--ink-dim);
+  font: var(--t-sm) var(--mono);
+  background: var(--ground);
+}
+
+/* The first three words carry it: at `--t-sm` in `--ink-dim` the whole line reads as chrome, and
+   the part that changes what you can do has to be the part the eye lands on. */
+.frozen__what {
+  color: var(--ink);
+}
+
+/**
  * A two-state switch drawn as one control — `loop` | `song`.
  *
  * Not two `.toggle`s: they are mutually exclusive, and two independent-looking buttons of which one
@@ -6050,4 +6082,169 @@ button.chip:not(.chip--sect):focus-visible {
   margin: 0.9rem 0 0.2rem;
   border: 0;
   border-top: 1px solid var(--line-strong);
+}
+
+/* ── the slip roster — B4, `docs/TEACHER.md` §6 ────────────────────────────────────────────────── */
+
+/**
+ * **A sheet of resume codes to print and cut up.**
+ *
+ * ❗**Two layouts in one stylesheet, and the printed one is the deliverable.** On screen this is a
+ * page in the app; on paper it is thirty tickets. The `@media print` block at the end of this
+ * section is not a nicety — without it the sheet prints the header, the nav and the account button
+ * around every slip, which is the whole reason `/roster` is a route rather than a popover.
+ */
+.roster {
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: 1.2rem;
+}
+
+.roster__head {
+  margin-bottom: 1.2rem;
+}
+
+.roster__title {
+  margin: 0 0 0.4rem;
+  color: var(--ink);
+  font: 600 var(--t-lg)/1.2 var(--sans);
+}
+
+.roster__lede {
+  margin: 0 0 0.4rem;
+  max-width: 46rem;
+  color: var(--ink);
+  font: var(--t-sm)/1.5 var(--sans);
+}
+
+/* The sentence that has to survive being skimmed: there is no second copy of these anywhere. */
+.roster__note {
+  margin: 0 0 0.8rem;
+  max-width: 46rem;
+  color: var(--ink-dim);
+  font: var(--t-sm)/1.5 var(--sans);
+}
+
+.roster__acts {
+  display: flex;
+  gap: 0.8rem;
+  align-items: center;
+}
+
+.roster__size {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  color: var(--ink-dim);
+  font: var(--t-sm) var(--mono);
+}
+
+.roster__pick {
+  padding: 0.25rem 0.4rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  color: var(--ink);
+  font: var(--t-sm) var(--mono);
+  background: var(--ground);
+}
+
+.roster__print {
+  padding: 0.35rem 0.9rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  color: var(--ink);
+  font: var(--t-sm) var(--mono);
+  background: var(--ground);
+  cursor: pointer;
+}
+
+.roster__print:hover {
+  border-color: var(--ink-dim);
+}
+
+.roster__slips {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/**
+ * One slip.
+ *
+ * ❗**`break-inside: avoid`, or a code is cut in half by a page break** — and half a code is not a
+ * shorter code, it is a slip that looks complete and is not. The failure would be discovered by a
+ * child typing it in on Monday.
+ */
+.slip {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.6rem 0.7rem;
+  border: 1px dashed var(--line-strong);
+  border-radius: 4px;
+  break-inside: avoid;
+}
+
+/* A blank, on purpose. See `Roster.tsx`: a name written in pencil is not a name in a browser. */
+.slip__name {
+  color: var(--ink-faint);
+  font: var(--t-xs) var(--mono);
+}
+
+.slip__name::after {
+  content: " ______________________";
+}
+
+.slip__code {
+  color: var(--ink);
+  font: 600 var(--t-md)/1.2 var(--mono);
+  letter-spacing: 0.04em;
+}
+
+.slip__how {
+  color: var(--ink-dim);
+  font: var(--t-xs)/1.4 var(--sans);
+}
+
+/**
+ * 🛑 **What paper gets.** The app's chrome is removed and the colours are inverted to ink on white —
+ * a dark theme printed as drawn is a page of toner and a code nobody can read under a classroom
+ * light.
+ *
+ * ❗**Scoped by `:has(.roster)`** rather than hiding the header globally: this stylesheet is the
+ * whole app's, and a bare `.top__bar { display: none }` inside `@media print` would silently break
+ * printing any other page. If `:has` is unsupported the sheet still prints — with the header on it,
+ * which is ugly and not wrong.
+ */
+@media print {
+  body:has(.roster) {
+    background: #fff;
+  }
+
+  body:has(.roster) .top__bar,
+  body:has(.roster) .frozen,
+  body:has(.roster) .error,
+  body:has(.roster) .roster__acts {
+    display: none;
+  }
+
+  body:has(.roster) .roster,
+  body:has(.roster) .roster__title,
+  body:has(.roster) .roster__lede,
+  body:has(.roster) .slip__code {
+    color: #000;
+  }
+
+  body:has(.roster) .roster__note,
+  body:has(.roster) .slip__how,
+  body:has(.roster) .slip__name {
+    color: #444;
+  }
+
+  body:has(.roster) .slip {
+    border-color: #999;
+  }
 }

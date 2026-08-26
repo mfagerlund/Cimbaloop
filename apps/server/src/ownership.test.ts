@@ -33,7 +33,7 @@ import {
 import { newSecret } from '../../prototype/src/loop/identity.ts';
 import { newResumeSecret } from '../../prototype/src/loop/resume.ts';
 import { type Db, openDb } from './db.ts';
-import { roleOf } from './access.ts';
+import { OPEN_RELAY, roleOf } from './access.ts';
 
 const dirs: string[] = [];
 const handles: Db[] = [];
@@ -158,7 +158,7 @@ describe('the two tiers of actor id', () => {
   test('the matrix does not care which tier an owner came from', () => {
     // Which is why `access.test.ts` may seed ownership with an anonymous id and still be testing the
     // real thing: the tier is a question for the *claim*, not for the rules.
-    expect(roleOf(NAMED, { ownerId: NAMED, visibility: 'private', grants: {}, edited: false })).toBe('owner');
+    expect(roleOf(NAMED, { ownerId: NAMED, visibility: 'private', grants: {}, edited: false }, OPEN_RELAY)).toBe('owner');
   });
 });
 
@@ -167,11 +167,11 @@ describe('freeing the projects an anonymous actor claimed', () => {
     const { db, reopen } = freshDb();
     const ghost = deriveActor(newSecret())!;
     const id = seedProject(db, ghost, 'link');
-    expect(roleOf(null, db.access(id)!)).toBe('visitor'); // the defect: nobody may delete
+    expect(roleOf(null, db.access(id)!, OPEN_RELAY)).toBe('visitor'); // the defect: nobody may delete
 
     const fresh = reopen();
     expect(fresh.access(id)!.ownerId).toBeNull();
-    expect(roleOf(null, fresh.access(id)!)).toBe('custodian'); // deletable again
+    expect(roleOf(null, fresh.access(id)!, OPEN_RELAY)).toBe('custodian'); // deletable again
   });
 
   test('🛑 a private project also goes back to link, or the fix is worse than the bug', () => {
@@ -185,7 +185,7 @@ describe('freeing the projects an anonymous actor claimed', () => {
     const fresh = reopen();
     const access = fresh.access(id)!;
     expect(access).toMatchObject({ ownerId: null, visibility: 'link' });
-    expect(roleOf(null, access)).toBe('custodian');
+    expect(roleOf(null, access, OPEN_RELAY)).toBe('custodian');
   });
 
   test('a NAMED owner survives, which is what stops this being data loss after S3', () => {
@@ -212,7 +212,7 @@ describe('freeing the projects an anonymous actor claimed', () => {
 
     const fresh = reopen();
     expect(fresh.access(id)).toMatchObject({ ownerId: pupil, visibility: 'private' });
-    expect(roleOf(pupil, fresh.access(id)!)).toBe('owner');
+    expect(roleOf(pupil, fresh.access(id)!, OPEN_RELAY)).toBe('owner');
     // And the anonymous one beside it still goes, so this is not the sweep having stopped working.
     const gone = seedProject(fresh, deriveActor(newSecret())!, 'private');
     expect(reopen().access(gone)).toMatchObject({ ownerId: null, visibility: 'link' });
@@ -266,7 +266,7 @@ describe('disown and the S0.5 sweep leave a project in the same state', () => {
 
     fresh.disown(deleted);
     expect(fresh.access(deleted)).toEqual(fresh.access(swept));
-    expect(roleOf(null, fresh.access(deleted)!)).toBe('custodian');
+    expect(roleOf(null, fresh.access(deleted)!, OPEN_RELAY)).toBe('custodian');
   });
 
   test('the control: disown leaves a link project’s visibility alone', () => {

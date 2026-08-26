@@ -56,6 +56,18 @@ export interface Account {
    */
   anonymousOnly: boolean;
   /**
+   * **This relay is read-only — B4's freeze.** `Me.frozen`, and the same cautious default: a relay
+   * that does not say is not frozen.
+   *
+   * ❗**It is here so the app can SAY so.** The server refuses every writing action at both doors,
+   * and a client that was not told simply watches its edits fail to arrive — the "renders, looks
+   * right, does nothing" shape `smoke.mjs` exists because of. This is read at boot, in the round
+   * trip the app already makes, so the answer is on screen before the first gesture.
+   */
+  frozen: boolean;
+  /** Whether this relay honours **you** as its teacher — `Me.teacher`. */
+  teacher: boolean;
+  /**
    * B3's resume code as this browser holds it — the **wire** form, or `null`.
    *
    * ❗**State, for the same reason `actor` is.** A code arriving or leaving changes who every open
@@ -260,6 +272,8 @@ export function useAccount(server: { url: string | null; token?: string | undefi
     ready,
     clientId: me?.signIn ?? null,
     anonymousOnly: me?.anonymous === true,
+    frozen: me?.frozen === true,
+    teacher: me?.teacher === true,
     resumeCode,
     startResume,
     useResume,

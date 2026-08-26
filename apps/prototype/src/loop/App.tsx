@@ -54,6 +54,7 @@ import { Editor } from './Editor.tsx';
 import { Collection } from './Collection.tsx';
 import { CopySong, NewSong } from './Arrive.tsx';
 import { Invite } from './Invite.tsx';
+import { Roster } from './Roster.tsx';
 import { forgetSeen, markSeen } from './seen.ts';
 
 export interface AppProps {
@@ -471,6 +472,24 @@ export function App({ runtime }: AppProps = {}): JSX.Element {
             <EditorHelp />
           </Modal>
         )}
+      </Page>
+    );
+  }
+
+  /**
+   * `/roster` — B4's printable sheet of resume codes, `docs/TEACHER.md` §6.
+   *
+   * ❗**Inside `Page`, so the header and the frozen banner come with it**, and *not* inside a
+   * `Modal`: the sheet is the thing being printed, and a modal would put the app's chrome around
+   * every slip. `loop.css`'s `@media print` block is what removes the rest.
+   *
+   * ❗It takes nothing — no `library`, no `server`, no `account`. The codes are minted in this tab
+   * and sent nowhere, which is the property the whole design turns on.
+   */
+  if (route.kind === 'roster') {
+    return (
+      <Page {...frame}>
+        <Roster />
       </Page>
     );
   }

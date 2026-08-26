@@ -12,6 +12,7 @@ import { createServer, type Server as HttpServer } from 'node:http';
 import { hostname } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import type { Server as IoServer } from 'socket.io';
+import type { Relay } from './access.ts';
 import { type Db, LOCK_BEAT_MS, LOCK_STALE_MS, openDb } from './db.ts';
 import type { JwkSet } from './google.ts';
 import { httpApi } from './http.ts';
@@ -54,6 +55,17 @@ export interface ServerOptions {
    * safety property while opting out of the exit.
    */
   onFenced?: (reason: string) => void;
+  /**
+   * B4's classroom shape — `docs/TEACHER.md`. Actor ids this relay honours as teachers
+   * (`CIMBALOOP_TEACHER`), and whether the lesson is over (`CIMBALOOP_FROZEN`).
+   *
+   * ❗**Taken as raw values and folded into one `Relay` below, rather than as a `Relay`**, so that
+   * `main.ts` reads the environment and this file owns the shape both doors are given. The two doors
+   * must be handed the *same object*: two constructions from the same environment is the "one fact
+   * derived twice" shape `IoOptions.nowMs` already records.
+   */
+  teachers?: readonly string[];
+  frozen?: boolean;
 }
 
 /**
@@ -117,6 +129,9 @@ export function createCimbaloop(opts: ServerOptions): Cimbaloop {
   const rooms = new Rooms(db);
   const store = sqliteStore(db, rooms);
 
+  /** One value, both doors — see `ServerOptions.teachers`. */
+  const relay: Relay = { teachers: new Set(opts.teachers ?? []), frozen: opts.frozen ?? false };
+
   /**
    * 🛑 **The one back-reference in this file, and the indirection is the construction order rather
    * than a preference.** `attachIo` needs the HTTP server, the HTTP server needs the API, and the API
@@ -153,6 +168,7 @@ export function createCimbaloop(opts: ServerOptions): Cimbaloop {
     ...(opts.fetchJwks === undefined ? {} : { fetchJwks: opts.fetchJwks }),
     ...(opts.mintsPerHour === undefined ? {} : { mintsPerHour: opts.mintsPerHour }),
     ...(opts.trustProxy === undefined ? {} : { trustProxy: opts.trustProxy }),
+    relay,
   });
 
   const http = createServer((req, res) => {
@@ -196,6 +212,7 @@ export function createCimbaloop(opts: ServerOptions): Cimbaloop {
     ...(opts.idleMs === undefined ? {} : { idleMs: opts.idleMs }),
     ...(opts.tailLimit === undefined ? {} : { tailLimit: opts.tailLimit }),
     ...(opts.nowMs === undefined ? {} : { nowMs: opts.nowMs }),
+    relay,
   });
   const io = attached.io;
   reappraise = attached.reappraise;

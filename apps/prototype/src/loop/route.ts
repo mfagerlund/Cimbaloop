@@ -55,6 +55,21 @@ export type Route =
    */
   | { kind: 'new' }
   /**
+   * `/roster` — **B4's slip roster, `docs/TEACHER.md` §6.** A printable sheet of resume codes, so a
+   * teacher can hand a class their credentials before a lesson starts.
+   *
+   * ❗**Not a `Page`.** A `Page` is prose behind a `Modal`; this is a sheet that gets *printed*, and
+   * printing a modal prints the app around it. It is also a gesture — arriving mints codes — which
+   * is the same reason `/new` is its own kind.
+   *
+   * ❗**Unlisted, and it needs no permission.** It is not in the nav because it is a once-a-term
+   * teacher's tool, and it is not gated on `account.teacher` because it grants nothing: the codes
+   * are `getRandomValues` in this tab, worth exactly nothing until somebody types one in. Gating it
+   * would also make it unreachable at the one moment it is needed — before the relay has been told
+   * who its teacher is, when the teacher's own slip is the thing being made.
+   */
+  | { kind: 'roster' }
+  /**
    * `/s/:id/copy` — **"here, have this song", §7.2.** A landing card with one button, never an
    * automatic fork: the one thing this flow can get wrong is that you wanted to *join* and not
    * *fork*, and a click plus a link back is cheaper than undoing a copy nobody meant to make.
@@ -144,6 +159,8 @@ export function parseRoute(pathname: string): Route {
   // ❗Before `PAGES`, and not in it: a `Page` is prose behind a `Modal`, and this is a gesture. Adding
   // it to the map would have `App`'s page outlet render a document that mints a song as a side effect.
   if (parts.length === 1 && parts[0] === 'new') return { kind: 'new' };
+  // ❗Beside `/new` and above `PAGES`, and for the same reason: arriving here makes something.
+  if (parts.length === 1 && parts[0] === 'roster') return { kind: 'roster' };
   if (parts.length === 1) {
     const page = PAGES.get(parts[0]!);
     if (page !== undefined) return { kind: 'page', page };
@@ -178,6 +195,7 @@ export function pathFor(route: Route): string {
   if (route.kind === 'page') return `/${route.page}`;
   if (route.kind === 'shelf') return '/songs';
   if (route.kind === 'new') return '/new';
+  if (route.kind === 'roster') return '/roster';
   if (route.kind === 'copy') return `/s/${route.projectId}/copy`;
   if (route.kind === 'invite') return `/i/${route.code}`;
   // ❗`unknown` still answers `/` — it has to answer something, and there is no canonical form for an

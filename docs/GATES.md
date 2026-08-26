@@ -24,6 +24,7 @@ it. They live here for the same reason the gates do, which is that they need a h
 | **R5** — the three-browser experiment | three people | `ROADMAP.md` R5 |
 | **D24** account deletion — an owed first render, not a signoff box | one throwaway Google account, ~10 min | ✅ §2 |
 | **S1** owner half · **S2.5** eviction — an owed first render, not a signoff box | two Google accounts, two browsers, ~20 min | ✅ §3 |
+| **B4** the teacher on a real relay — an owed first run, not a signoff box | one person, one relay, two browsers, ~20 min | ✅ §4 |
 
 ---
 
@@ -215,3 +216,45 @@ failure), and about twenty minutes.
 Write it up in `docs/R4-FINDINGS.md` under a dated heading, and put anything surprising in
 `docs/lessons/server-collab.md`, symptom first. **Decide before you start where the write-up goes** —
 the 2026-08-04 precedent is at the top of this file.
+
+---
+
+## 4. B4's teacher on a real relay, once — `docs/TEACHER.md`
+
+**Not a signoff box.** It is an owed **first run**, exactly as §2 and §3 are: every rule is tested at
+both real doors (`teacher.test.ts`, 22 tests, both mechanisms falsified before being believed), and
+nobody has ever set `CIMBALOOP_TEACHER` on a box and watched a classroom behave.
+
+❗**What a test cannot reach here is the environment file.** The parse is a pure function and is
+covered; what is not is the loop of *take a slip → read the derived id off the app → put it in a file
+→ restart → be the teacher*. That loop crosses a human, a browser and a service manager, and its
+failure mode is the one this repo keeps meeting: a teacher whose id was mistyped is a teacher with no
+power, and the only thing that says so is a line on a boot banner nobody was watching.
+
+### The run — one person, one relay, twenty minutes
+
+1. Start a relay with `CIMBALOOP_ANONYMOUS_ONLY=1` and **no** `CIMBALOOP_TEACHER`. Open the app,
+   take a resume code (*keep my work*), and note the `r…` the history panel shows.
+2. Make a song. Make it **private**. In a second browser with no code, confirm it is a `404` and not
+   a `403` — the app must not confirm the song exists.
+3. Stop the relay. Set `CIMBALOOP_TEACHER=<that r…>` and start it again. **Read the banner**: it
+   should print the id back. Mistype one on purpose first and check the warning names it and the
+   relay still starts.
+4. In the second browser, enter the teacher's code. Expected: the private song is now reachable, the
+   access panel says **teacher**, and the sentence under it is the one `whatYouAre` gives.
+5. Set it back to `link` from the teacher's side — that is the `grant` cell, and the reason the row
+   has it.
+6. Delete a song somebody else made and edited. Expected: it goes. (`custodian.delete` refuses this
+   to everybody else, which is the point.)
+7. Stop the relay, set `CIMBALOOP_FROZEN=1`, start it. Expected: **the read-only banner is on screen
+   before the first gesture**, the pupil's edits are refused, `/api/export` still answers, and the
+   *teacher* is refused too.
+8. Open `/roster`, print it to PDF, and check a slip actually works: type one into a fresh browser
+   and confirm the actor comes back as `r…`.
+
+**What counts as a failure.** Any of: the banner not naming the accepted id; a mistyped id refusing
+the boot instead of warning; the read-only notice absent or arriving after the first refused edit; a
+printed slip that will not redeem.
+
+Write it up in `docs/TEACHER.md` under a dated heading. **Decide before you start where the write-up
+goes** — the 2026-08-04 precedent is at the top of this file.

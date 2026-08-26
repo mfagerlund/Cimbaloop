@@ -13,6 +13,7 @@
  * account system; it is why the token exists at the perimeter.
  */
 import { DatabaseBusy, createCimbaloop } from './app.ts';
+import { teacherList } from './actor.ts';
 
 const port = Number(process.env['PORT'] ?? 8787);
 const database = process.env['CIMBALOOP_DB'] ?? 'cimbaloop.sqlite';
@@ -51,6 +52,33 @@ const mintsPerHour = Number(process.env['CIMBALOOP_MINTS_PER_HOUR'] ?? 120);
 const trustProxy = process.env['CIMBALOOP_TRUST_PROXY'] === '1';
 
 /**
+ * **B4's teacher — `docs/TEACHER.md`.** Comma-separated actor ids this relay honours as teachers.
+ *
+ * ❗**Ids, not codes, and the relay stores neither.** The teacher writes their own B3 resume slip
+ * like everybody else and reads the derived `r…` off the app; the operator puts that here. D27's
+ * "no table and no mint route" is untouched — declaring an id is not remembering a credential.
+ *
+ * ❗**A malformed entry is dropped and said out loud**, rather than refusing the boot. That follows
+ * S9's precedent above: the deployment that gets this wrong is a classroom copy, and refusing to
+ * start takes the lesson out on the pupils. What it must not do is fail *silently* — a teacher whose
+ * id was rejected has no power and no way to find out, which is this repo's "configured, displayed
+ * and inert". So the accepted ids are printed at boot, where the operator can compare them against
+ * the slip. They are not secrets: an actor id is already on screen in the history panel.
+ */
+const { teachers, rejected: teachersRejected } = teacherList(process.env['CIMBALOOP_TEACHER'] ?? '');
+
+/**
+ * **The lesson is over — `TEACHER.md` §5.3.** Read-only for everybody on this relay, the teacher
+ * included; reading, listing and exporting are untouched.
+ *
+ * ❗**An environment variable and a restart, deliberately, rather than a control somebody presses.**
+ * The alternative costs a stored flag, a column, an eviction path and a control that has to render
+ * correctly for the pupil whose song went read-only mid-gesture. This costs a line and has no state
+ * to disagree with itself.
+ */
+const frozen = process.env['CIMBALOOP_FROZEN'] === '1';
+
+/**
  * ❗**A refused boot is one sentence and exit 3, not a stack trace.** The cause is almost always an
  * operator's — a second `npm start`, a deploy that overlapped, a `CIMBALOOP_DB` pointing at the live
  * file — so the message has to be readable by the person who can fix it. A distinct exit code
@@ -66,6 +94,8 @@ function boot() {
       anonymousOnly,
       mintsPerHour,
       trustProxy,
+      teachers,
+      frozen,
       // ❗**Exit, rather than carry on read-only.** Losing the lock means another process is issuing
       // sequences for these projects; this one is holding rooms that have stopped being true and
       // sockets whose clients believe they are talking to the authority. Stopping lets them
@@ -120,6 +150,21 @@ if (anonymousOnly) {
   console.warn('    If it is not, this relay has lost its configuration and the app will say so.');
 } else {
   console.log(`  sign-in   ${googleClientId}`);
+}
+
+/**
+ * B4's two lines, and they follow S9's three-state discipline above: a declared thing is stated, an
+ * absence is nothing, and a *partly* declared thing is a warning with the fix in it.
+ */
+if (teachers.length > 0) {
+  console.log(`  teacher   ${teachers.join(', ')}`);
+}
+for (const bad of teachersRejected) {
+  console.warn(`  ⚠ CIMBALOOP_TEACHER lists ${JSON.stringify(bad)}, which is not an actor id — IGNORED.`);
+  console.warn('    An actor id is a letter and sixteen hex digits; a resume CODE is not one.');
+}
+if (frozen) {
+  console.log('  frozen    CIMBALOOP_FROZEN=1 — read-only: nothing on this relay may be changed');
 }
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {

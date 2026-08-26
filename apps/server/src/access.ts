@@ -57,7 +57,71 @@
  * asking about a project that does not exist is told** — otherwise the API confirms which of 2⁶⁴ ids
  * are real to anybody willing to ask. Naming them apart is what keeps that decision visible.
  */
-export type Role = 'owner' | 'custodian' | 'editor' | 'viewer' | 'visitor' | 'stranger' | 'unauthenticated';
+export type Role =
+  | 'teacher'
+  | 'owner'
+  | 'custodian'
+  | 'editor'
+  | 'viewer'
+  | 'visitor'
+  | 'stranger'
+  | 'unauthenticated';
+
+/**
+ * **What is true of this whole relay rather than of one project — B4, `docs/TEACHER.md`.**
+ *
+ * ❗**Both fields are here because they are the same *kind* of fact, and neither could be anywhere
+ * else.** Every other input to a permission decision is a property of one project: who owns it,
+ * whether it is private, who has been granted what. A teacher is not granted anything by anybody —
+ * `TEACHER.md` §3 measures why no sequence of existing gestures can produce one — and a frozen
+ * relay is not a property of the song that will not accept the edit. So the decision grows a second
+ * parameter describing *where it is being made*, and the two doors both have to say what that is.
+ *
+ * ❗**Required at every call site rather than optional, and that is the whole safety of the change.**
+ * An optional parameter lets every existing site keep compiling and keep returning the un-narrowed
+ * answer, which is this repo's "guard that is not on the path traffic takes". Required, the compiler
+ * enumerates the sites — the same argument `may`'s `access` parameter makes below, and it found
+ * fourteen.
+ */
+export interface Relay {
+  /**
+   * The actor ids this relay honours as teachers — `CIMBALOOP_TEACHER`, and empty on every relay
+   * that does not set it, which is every relay in existence today.
+   *
+   * ❗**Ids, not credentials.** The relay never learns a resume code and does not need to: B3's id
+   * is a pure function of the code (D27), so declaring the *derived* id honours the same slip on
+   * any process, after any restart, and adds no table. `TEACHER.md` §4C is why the credential
+   * cannot carry the authority itself — anybody could mint one.
+   */
+  readonly teachers: ReadonlySet<string>;
+  /**
+   * **The lesson is over.** `CIMBALOOP_FROZEN=1` makes this relay read-only: reading and listing are
+   * untouched, and every action that changes something is refused.
+   *
+   * ❗**It applies to the teacher too**, and that is deliberate rather than an oversight. A freeze
+   * whose holder can still write is a preference, not a state — and the way back is the way in, an
+   * environment variable and a restart, which is a thing an operator does rather than a control
+   * somebody can lean on. `TEACHER.md` §5.3 chose this shape over a stored per-project flag for
+   * exactly that reason: no new column, no new state, and nothing to render half-correctly.
+   */
+  readonly frozen: boolean;
+}
+
+/** A relay with no teacher and no freeze — what every deployment but a classroom is. */
+export const OPEN_RELAY: Relay = { teachers: new Set(), frozen: false };
+
+/**
+ * The actions a frozen relay refuses. `read` and `list` are not here, so an ended lesson can still
+ * be looked at, exported and marked — which is most of what happens after a lesson.
+ *
+ * ❗**Derived from nothing and written by hand, which is normally this repo's mistake.** The
+ * alternative is "everything except `read` and `list`", and it is worse *here* for one reason: a new
+ * action added next year would be silently frozen without anybody deciding it should be, and the
+ * failure mode of that is a control that stops working on one deployment only. `teacher.test.ts`
+ * asserts a hand-written copy of this set against `ACTIONS`, so a seventh action cannot be silently
+ * frozen and cannot be silently free — one of the two has to be chosen.
+ */
+const FROZEN_REFUSES: ReadonlySet<Action> = new Set<Action>(['edit', 'write', 'delete', 'grant']);
 
 /**
  * Every distinct thing anybody may want to do to one project.
@@ -130,6 +194,26 @@ export const OPEN_ACCESS: ProjectAccess = { ownerId: null, visibility: 'link', g
  *    and reversible through the log; removing the project is neither, so it stays with the owner.
  */
 const MATRIX: Readonly<Record<Role, Readonly<Record<Action, boolean>>>> = {
+  /**
+   * **B4's row — `docs/TEACHER.md` §5.2, and it is every cell.**
+   *
+   * ❗**`grant` is the cell that earns the row**, and the argument for it is a trap rather than a
+   * convenience. `TEACHER.md` §2: the only control a pupil has for keeping classmates out of their
+   * song is `private`, and a private project answers `stranger` to everybody who is not the owner —
+   * *including the person marking it*. Without `grant` a teacher locked out that way is locked out
+   * permanently, by a gesture the product actively encourages. With it, the way back exists.
+   *
+   * ❗**`delete` is the reason the role was asked for**, which is not the same as the reason it is
+   * safe. It is safe because a teacher is declared in an environment file by whoever runs the relay,
+   * so the blast radius is one classroom's own relay (D28) and the person holding the role is the
+   * person responsible for it. `custodian.delete`'s narrowing does not apply and must not: clearing
+   * last term's *edited* songs is the whole job.
+   *
+   * ❗**`edit` and `write` are true by consequence, stated rather than discovered.** Anyone who may
+   * `grant` may grant themselves, so withholding either would be a rule that reads as a restriction
+   * and enforces nothing — the "configured, displayed and inert" shape `roleOf` warns about below.
+   */
+  teacher: { read: true, edit: true, write: true, delete: true, grant: true, list: true },
   owner: { read: true, edit: true, write: true, delete: true, grant: true, list: true },
   /**
    * ❗**Nobody owns this project, so everybody does — and this row is what stops the matrix breaking
@@ -169,8 +253,16 @@ export const ACTIONS = Object.keys(MATRIX.owner) as readonly Action[];
  * project a no-op that reads as if it worked, which is the worst kind of permission bug: one that is
  * configured, displayed and inert.
  */
-export function roleOf(actorId: string | null, access: ProjectAccess): Role {
+export function roleOf(actorId: string | null, access: ProjectAccess, relay: Relay): Role {
   if (actorId !== null) {
+    /**
+     * ❗**First, above `owner`, and the order is a decision rather than a tidy place to put it.**
+     * A teacher who also owns a song would be an `owner` under any later position, which is the same
+     * row for every cell — so the ordering is unobservable *today* and would quietly become the bug
+     * the day the two rows differ. Put where the sentence is true: on this relay, this person is the
+     * teacher, whatever else they are.
+     */
+    if (relay.teachers.has(actorId)) return 'teacher';
     if (access.ownerId !== null && actorId === access.ownerId) return 'owner';
     const granted = access.grants[actorId];
     if (granted !== undefined) return granted;
@@ -194,7 +286,14 @@ export function roleOf(actorId: string | null, access: ProjectAccess): Role {
  * builds the `can` map the client's `Access.tsx` enables its controls from. If that map disagreed
  * with the door, the panel would offer a delete that fails, which is worse than not offering it.
  */
-export const may = (role: Role, action: Action, access: ProjectAccess): boolean => {
+export const may = (role: Role, action: Action, access: ProjectAccess, relay: Relay): boolean => {
+  /**
+   * ❗**The freeze is checked before the matrix, so it cannot be argued with by a role.** Putting it
+   * after would make it one more cell to lose to a row somebody adds; putting it here makes it a
+   * property of the relay that every role is subject to, which is what `Relay.frozen` says it is.
+   * The teacher is subject to it too — see `Relay.frozen` for why that is the point.
+   */
+  if (relay.frozen && FROZEN_REFUSES.has(action)) return false;
   if (!MATRIX[role][action]) return false;
   /**
    * ❗**A custodian may delete the litter and nothing else.**
@@ -237,9 +336,10 @@ export function allows(
   actorId: string | null,
   access: ProjectAccess,
   action: Action,
+  relay: Relay,
   authenticated = true,
 ): boolean {
-  return may(authenticated ? roleOf(actorId, access) : 'unauthenticated', action, access);
+  return may(authenticated ? roleOf(actorId, access, relay) : 'unauthenticated', action, access, relay);
 }
 
 /**
@@ -254,4 +354,5 @@ export function allows(
  * ever fires for `stranger` and `unauthenticated` — one of which should be told to authenticate
  * instead. `http.ts` orders the two accordingly.
  */
-export const hidden = (role: Role, access: ProjectAccess): boolean => !may(role, 'read', access);
+export const hidden = (role: Role, access: ProjectAccess, relay: Relay): boolean =>
+  !may(role, 'read', access, relay);
