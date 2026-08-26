@@ -131,7 +131,11 @@ Blockers first, because they gate a pilot rather than improve it.
       (`spikes/e-render/`). Its three obligations — hush before, recover after, re-warm the samples —
       are `exportWav`'s `finally`, and `wav.test.ts`'s fourteen tests are about that order because
       it is the only part of this a machine without an `AudioContext` can check
-- [ ] **Per-section mix overrides**, then per-section tempo/key — the ceiling a motivated pupil hits
+- [ ] **Per-section mix overrides**, then per-section tempo/key — the ceiling a motivated pupil hits.
+      📋 **Briefed 2026-08-26, `docs/MIX.md`.** The model change is small — one `trackHere(track,
+      section)` at three call sites, because `rowOf` is the only merge — and §3 is the finding:
+      **the hard part is the gesture**, since every mix control then has to answer *this track, or
+      this track here?*. §5 recommends C and names the one thing that must be chosen before building
 - [x] **A dice** — ✅ **2026-08-26**, *roll the steps* in the track panel. `diceRow` in `model.ts`,
       `row.dice` carrying its own seed, and `smoke.mjs` step 9 pressing the real button in a real
       browser — because the class of bug it belongs to (renders, looks right, does nothing) is
