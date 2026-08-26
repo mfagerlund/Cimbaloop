@@ -164,6 +164,13 @@ function virtualKey(k) {
   if (k === 'Escape') return 27;
   if (k === 'Backspace') return 8;
   if (k === 'Tab') return 9;
+  // The four arrows, because a `<input type=range>` is driven by them and by nothing else a
+  // harness is allowed to use — and Chrome decides what an arrow *does* from this code, not from
+  // `key`. Without them the event arrives, React sees no change, and the control reads as broken.
+  if (k === 'ArrowLeft') return 37;
+  if (k === 'ArrowUp') return 38;
+  if (k === 'ArrowRight') return 39;
+  if (k === 'ArrowDown') return 40;
   if (k.length === 1) return k.toUpperCase().charCodeAt(0);
   return 0;
 }
@@ -1291,6 +1298,187 @@ async function main() {
     // second is well under any real arrangement and well over anything accidental.
     if (seconds >= 1) ok('and it is seconds of audio rather than a container');
     else no('the wav holds real audio', `only ${seconds.toFixed(3)}s of payload — that is a stub`);
+  }
+
+  /**
+   * 11 · The per-section mix override — D31, `docs/MIX.md`.
+   *
+   * 🛑 **The claim this step exists for is that one value now lives in two places, and the control
+   * knows which.** The panel draws the *effective* row, so once a field is overridden here a slider
+   * that still wrote the track would move on screen and change nothing you can hear — `MIX.md` §3's
+   * whole argument, and the reason shape C was chosen. No vitest file can see it: `Editor.tsx`'s
+   * routing is a closure over the section on screen, and mounting `App` needs Strudel.
+   *
+   * ❗**The measure is the readout in the other section, not the chip.** A lit chip proves a command
+   * was accepted; it does not prove the merge reaches the screen, and those are different bugs one
+   * file apart. So this reads `gain` in section A, overrides it, drives the slider with **real arrow
+   * keys** — `el.value = x` does not drive a React input, which is this file's founding rule — and
+   * then reads `gain` in section B and requires it to be what it was.
+   *
+   * ❗**A second section is created rather than assumed**, because the chip is deliberately absent
+   * in a one-section song: with one section, *here* and *everywhere* are the same place. Its absence
+   * there is the feature, so this asserts that too.
+   */
+  console.log('\n11 · a track sounds different in one section, in a browser');
+  const over = await (async () => {
+    await cdp.send('Page.navigate', { url });
+    await until(cdp, `document.querySelector('.lib__row a[href^="/s/"]') !== null`, 'the collection');
+    await evaluate(cdp, `document.querySelector('.lib__row a[href^="/s/"]').click(); return true;`);
+    await until(cdp, `document.querySelector('.transport') !== null`, 'the editor');
+    // The same join barrier steps 5–9 need, read where it lives — inside the song panel.
+    await evaluate(
+      cdp,
+      `const c = [...document.querySelectorAll('.transport__stats .chip')].find(x => x.querySelector('.chip__k')?.textContent === 'preset');
+       c?.click();
+       return true;`,
+    );
+    if (!(await reached(cdp, `document.querySelector('.pick--preset')?.disabled === false`, 30_000))) {
+      return { editable: false };
+    }
+    await key(cdp, { key: 'Escape' });
+
+    /** Open the track panel on the first row, via its `gain` chip. */
+    const openTrack = async () => {
+      await evaluate(
+        cdp,
+        `const c = [...document.querySelectorAll('.row .chip')].find(x => x.querySelector('.chip__k')?.textContent === 'gain');
+         c?.click();
+         return true;`,
+      );
+      return reached(cdp, `document.querySelector('.pop__field') !== null`, 10_000);
+    };
+    /** The `gain` field's readout, as the panel prints it. */
+    const readGain = `return [...document.querySelectorAll('.pop__field')]
+        .find(f => f.querySelector('.pop__word')?.textContent === 'gain')
+        ?.querySelector('.readout')?.textContent ?? null;`;
+
+    // With one section there is no "here" to mean anything, and the chip must not be offered.
+    const sections = await evaluate(cdp, `return document.querySelectorAll('.sec').length;`);
+    let aloneHasChip = null;
+    if (sections === 1) {
+      if (!(await openTrack())) return { editable: true, opened: false };
+      aloneHasChip = await evaluate(cdp, `return document.querySelector('.pop__here') !== null;`);
+      await key(cdp, { key: 'Escape' });
+    }
+    // A second section, so there is an elsewhere for the override not to reach.
+    if (sections < 2) {
+      await evaluate(cdp, `document.querySelector('.arr__add')?.click(); return true;`);
+      if (!(await reached(cdp, `document.querySelectorAll('.sec').length > 1`, 10_000))) {
+        return { editable: true, grew: false };
+      }
+    }
+    /**
+     * Select one section of the strip.
+     *
+     * 🛑 **`.click()` does not select a section**, and this step's first run reported the feature
+     * broken because of it: `SectionChip` selects on `onPointerDown`, which a scripted click never
+     * fires, so both halves of the comparison below read the *same* section and the override
+     * looked like it had leaked. Focusing the name input is a path a real keyboard takes — the
+     * chip carries `onFocus={onSelect}` for exactly that — and the result is checked rather than
+     * assumed, because a selection that silently does not happen is what produced the wrong answer.
+     */
+    const select = async (i) => {
+      await evaluate(cdp, `document.querySelectorAll('.sec')[${i}]?.querySelector('.sec__name')?.focus(); return true;`);
+      return reached(cdp, `document.querySelectorAll('.sec')[${i}]?.classList.contains('sec--sel') === true`, 5_000);
+    };
+
+    // Back to the first section, which is the one this overrides.
+    if (!(await select(0))) return { editable: true, selected: false };
+    if (!(await openTrack())) return { editable: true, opened: false };
+
+    const chip = `[...document.querySelectorAll('.pop__field')]
+        .find(f => f.querySelector('.pop__word')?.textContent === 'gain')
+        ?.querySelector('.pop__here')`;
+    const offered = await evaluate(cdp, `return ${chip} !== null;`);
+    if (offered !== true) return { editable: true, opened: true, aloneHasChip, offered: false };
+
+    /**
+     * ❗**The layout, measured rather than looked at.** Widening the label track is the kind of
+     * change this panel has already been broken by twice: `.pop` sets `overflow-y: auto`, so CSS
+     * computes `overflow-x: auto` too and anything that will not shrink arrives as a **horizontal
+     * scrollbar on the whole panel** — invisible in one column, and the way the two-column layout
+     * reported itself the first time. And a chip that overflows the label cell is clipped rather
+     * than wrapped, which looks like nothing at all.
+     */
+    const layout = await evaluate(
+      cdp,
+      `const pop = document.querySelector('.pop');
+       const chips = [...document.querySelectorAll('.pop__here')];
+       return {
+         sideways: pop.scrollWidth - pop.clientWidth,
+         chips: chips.length,
+         clipped: chips.filter((c) => {
+           const box = c.getBoundingClientRect();
+           const cell = c.parentElement.getBoundingClientRect();
+           return box.right > cell.right + 0.5 || box.left < cell.left - 0.5;
+         }).length,
+       };`,
+    );
+
+    const before = await evaluate(cdp, readGain);
+    await evaluate(cdp, `${chip}.click(); return true;`);
+    const lit = await reached(cdp, `${chip}?.classList.contains('pop__here--on') === true`, 5_000);
+
+    // ❗Real key events into the focused slider. A range input is one of the few controls a keyboard
+    // drives natively, which is what lets this move a value without poking `el.value`.
+    await evaluate(
+      cdp,
+      `[...document.querySelectorAll('.pop__field')]
+         .find(f => f.querySelector('.pop__word')?.textContent === 'gain')
+         ?.querySelector('.slider')?.focus();
+       return true;`,
+    );
+    for (let i = 0; i < 6; i++) await key(cdp, { key: 'ArrowLeft' });
+    const moved = await evaluate(cdp, readGain);
+    await key(cdp, { key: 'Escape' });
+
+    // The other section, opened the same way.
+    if (!(await select(1))) return { editable: true, selected: false };
+    if (!(await openTrack())) return { editable: true, opened: false };
+    const elsewhere = await evaluate(cdp, readGain);
+    const elseLit = await evaluate(cdp, `return ${chip}?.classList.contains('pop__here--on') === true;`);
+    return { editable: true, opened: true, aloneHasChip, offered: true, lit, before, moved, elsewhere, elseLit, layout };
+  })();
+
+  if (over.editable !== true) {
+    no('the room joined, so the document is editable');
+  } else if (over.grew === false) {
+    no('a second section can be added', '+ section did not produce one');
+  } else if (over.selected === false) {
+    no('a section can be selected from the strip', 'the chip never took .sec--sel');
+  } else if (over.opened !== true) {
+    no('the track panel opens', 'no .pop__field after clicking the gain chip');
+  } else if (over.offered !== true) {
+    no('a mix field offers the here chip', 'no .pop__here in the gain field of a two-section song');
+  } else if (over.lit !== true) {
+    no('pressing here claims the value', 'the chip never took .pop__here--on — the command was refused or never sent');
+  } else if (over.moved === over.before) {
+    no('the slider moves the overridden value', `six ArrowLefts and gain is still ${over.before}`);
+  } else if (over.elsewhere !== over.before) {
+    // The failure this whole step is for: the override leaked out of the section that owns it.
+    no(
+      'the other section keeps the track’s value',
+      `it was ${over.before}, the override set ${over.moved}, and the other section now reads ${over.elsewhere}`,
+    );
+  } else if (over.elseLit !== false) {
+    no('the chip is unlit in the section that did not claim it', 'the mark is not per-section');
+  } else {
+    ok(`gain is ${over.moved} in one section and ${over.before} in the other`);
+    ok('and the here chip is lit only in the section that claimed it');
+  }
+  if (over.layout !== undefined) {
+    if (over.layout.sideways > 1) {
+      no('the track panel does not scroll sideways', `${over.layout.sideways}px of overflow with the wider label column`);
+    } else {
+      ok(`the wider label column costs no sideways scroll (${over.layout.chips} chips drawn)`);
+    }
+    if (over.layout.clipped > 0) no('every here chip fits its label cell', `${over.layout.clipped} clipped`);
+    else ok('and every chip fits inside its label cell');
+  }
+  if (over.aloneHasChip === true) {
+    no('a one-section song offers no here chip', 'the chip was drawn where here and everywhere are the same place');
+  } else if (over.aloneHasChip === false) {
+    ok('a one-section song offers no here chip, because there is no elsewhere');
   }
 
   console.log(`\n${passed} passed, ${failed} failed`);

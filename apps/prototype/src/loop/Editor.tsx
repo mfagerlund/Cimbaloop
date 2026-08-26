@@ -1314,6 +1314,66 @@ function SongSession({
   );
 
   /**
+   * 🛑 **D31's routing, and it is the whole of what `MIX.md` §3 calls the hard part.**
+   *
+   * The panel draws the *effective* row — `resolve` merges `Section.mix` through `trackHere` — so
+   * once a field is overridden here, a slider that still sent `row.update` would write the track,
+   * leave the override winning, and move on screen while nothing changed in the music. That is the
+   * failure this editor already has twice under its own name: a control reporting a state that is
+   * true in one place and false in four.
+   *
+   * ❗**Per key, not per patch.** A patch may legitimately carry a field that is overridden beside
+   * one that is not — nothing stops it — and picking one destination for both would silently write
+   * the other to the wrong place. Two commands is the honest answer, and `menus.tsx` sends one field
+   * per event anyway, so in practice it is one.
+   *
+   * ❗**`Object.hasOwn` on the override, not `!== undefined`**, for the reason `SectionMix` gives:
+   * absent means *follow the track*, and the two readings differ for any field whose value can be
+   * `null` — which is both filters.
+   */
+  const rowEdit = useCallback(
+    (trackId: string, patch: Partial<Row>) => {
+      const over = current.mix?.[trackId];
+      if (over === undefined) return part(trackId, { kind: 'row.update', patch });
+      const here: Record<string, unknown> = {};
+      const track: Record<string, unknown> = {};
+      for (const [key, value] of Object.entries(patch)) {
+        (Object.hasOwn(over, key) ? here : track)[key] = value;
+      }
+      if (Object.keys(here).length > 0) {
+        command({ kind: 'section.mix', sectionId: live, trackId, patch: here });
+      }
+      if (Object.keys(track).length > 0) {
+        part(trackId, { kind: 'row.update', patch: track });
+      }
+    },
+    [command, current, live, part],
+  );
+
+  /**
+   * The two gestures the `here` chip is.
+   *
+   * ❗**Branching starts from the value on screen**, so pressing the chip changes *where the value
+   * lives* and not what it is — the music is identical the instant after, and the next drag is the
+   * first thing that makes a difference. Starting from a default would make the affordance an edit
+   * wearing a marker's clothes, which is the objection that ruled out shape B.
+   */
+  const mixHere = useMemo(
+    () => ({
+      of: (current.mix ?? {}) as Readonly<Record<string, Readonly<Record<string, unknown>>>>,
+      onOverride: (trackId: string, field: string): void => {
+        const row = loop.rows.find((r) => r.id === trackId);
+        if (row === undefined) return;
+        const value = (row as unknown as Record<string, unknown>)[field];
+        command({ kind: 'section.mix', sectionId: live, trackId, patch: { [field]: value } });
+      },
+      onFollow: (trackId: string, field: string): void =>
+        command({ kind: 'section.mixOff', sectionId: live, trackId, fields: [field] }),
+    }),
+    [command, current, live, loop],
+  );
+
+  /**
    * The four gestures that can make the document **bigger**, guarded — §5.1's compiled-node budget,
    * which is the last of the plan's open decisions with a cost attached.
    *
@@ -1869,6 +1929,9 @@ function SongSession({
         remote={collab.remote}
         silent={silent}
         section={{ name: current.name, hue: current.hue }}
+        // ❗`null` in a one-section song: with one section *here* and *everywhere* are the same
+        // place, so a chip offering the distinction would be a control that is never information.
+        mix={song.sections.length > 1 ? mixHere : null}
         soloed={soloed}
         bindMeter={bindMeter}
         onSolo={(id) => command({ kind: 'track.solo', trackId: id })}
@@ -1896,7 +1959,9 @@ function SongSession({
         onCell={(id, i, patch) => part(id, { kind: 'cell.set', step: i, patch })}
         onCellClear={(id, i, key) => part(id, { kind: 'cell.clearControl', step: i, control: key })}
         onCellReset={(id, i) => part(id, { kind: 'cell.reset', step: i })}
-        onRow={(id, patch) => part(id, { kind: 'row.update', patch })}
+        // ❗**Not `row.update` any more** — see `rowEdit`. Which command a mix slider becomes
+        // depends on whether this section has claimed that field, and the panel cannot know.
+        onRow={rowEdit}
         // ❗A semantic command, not a patch: changing the sample has to fan out over **every** part
         // the track owns, dropping per-cell variants that named a sample the new sound does not
         // have. Only one of those parts is on screen, and superdough modulo-wraps a stale index into

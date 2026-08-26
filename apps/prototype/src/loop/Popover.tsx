@@ -91,6 +91,7 @@ export function Popover({
   onClose,
   children,
   width,
+  labels,
 }: {
   anchor: Anchor;
   title: ReactNode;
@@ -122,6 +123,15 @@ export function Popover({
    * correct failure and the same rule the row head learned: fail by growing, never by overlapping.
    */
   width?: 'wide' | 'wide3';
+  /**
+   * Widen the label column, for a panel whose labels carry a mark beside the word (D31).
+   *
+   * ❗**A property on the panel, not on the field**, because the label column is a *shared* grid
+   * track: widening only the marked rows would leave two label widths in one column and put the
+   * controls of `gain` and `span` at different x. The panel is the smallest scope where "every field
+   * lines up" is still true.
+   */
+  labels?: 'wide' | undefined;
 }): JSX.Element {
   const panel = useRef<HTMLDivElement>(null);
   // Rendered at the anchor first, then nudged back inside the viewport once its size is known.
@@ -182,7 +192,7 @@ export function Popover({
       <div className="pop__scrim" onPointerDown={onClose} onContextMenu={(e) => e.preventDefault()} />
       <div
         ref={panel}
-        className={`pop ${width === undefined ? '' : `pop--${width}`}`}
+        className={`pop ${width === undefined ? '' : `pop--${width}`} ${labels === undefined ? '' : 'pop--labels'}`}
         role="dialog"
         aria-label={label ?? (typeof title === 'string' ? title : 'options')}
         style={{ left: pos.x, top: pos.y }}
@@ -265,19 +275,34 @@ export function PanelAction({
   );
 }
 
-/** One labelled control line inside a popover. */
+/**
+ * One labelled control line inside a popover.
+ *
+ * ❗**`here` sits in the *label* cell, not in the control cell**, and that is a layout decision with
+ * a reason. `.pop__control` already wraps rather than scrolls — five of its six two-part fields once
+ * dropped their readout onto a second line — so anything added beside a slider is width taken from
+ * the one widget whose usability *is* its width. The label column is a fixed track shared by every
+ * field in the panel, so a mark placed there costs the control nothing and lands at the same x on
+ * every row, which is what makes a column of them readable as a column.
+ */
 export function Field({
   label,
   hint,
+  here,
   children,
 }: {
   label: string;
   hint?: string;
+  /** D31's per-section override mark, on the fields that can carry one. See `HereMark`. */
+  here?: ReactNode;
   children: ReactNode;
 }): JSX.Element {
   return (
     <div className="pop__field" title={hint}>
-      <span className="pop__label">{label}</span>
+      <span className="pop__label">
+        <span className="pop__word">{label}</span>
+        {here}
+      </span>
       <span className="pop__control">{children}</span>
     </div>
   );

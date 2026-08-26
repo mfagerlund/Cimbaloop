@@ -502,3 +502,42 @@ were silent — read the whole file before working in the area it covers.
   happened to work in the step before. The tell here is a wait that burns its whole timeout: a state
   that is genuinely slow arrives late, while a node that does not exist takes exactly the maximum,
   every run.
+
+- **🛑 A COMMENT-STRIPPER THAT TREATS A TEMPLATE LITERAL LIKE A QUOTED STRING BLANKS CODE, AND THE
+  SCAN THEN REPORTS THE FILE CLEAN.** `mixhere.test.ts` scans `song.ts` for every call of `rowOf` and
+  `partChain` and requires the first argument to be a `trackHere(…)` result. It strips comments and
+  string literals first, so a call named in a docblock is not a call — and its first version handled
+  `` ` `` exactly as it handled `"`: blank to the closing delimiter. `songText` builds its line as a
+  template whose hole is `${rowText(rowOf(t, part), …)}`, so **the one call site the brief had
+  already got wrong was erased before the regex ran.** The scan found nothing there and said so; the
+  test that caught it was the one asserting *which* enclosing functions were found, which named
+  `songText` as missing.
+  The mechanism: an interpolation is not part of the literal. It is arbitrary code — including
+  nested strings, comments and further templates — and it resumes at brace depth, so a stripper has
+  to track a stack of open templates and the brace depth each resumes at rather than scan for a
+  closing backtick.
+  The generalisation is the file's oldest one arriving through new syntax: **a scan must assert what
+  it looked at, not only what it failed to find.** "No violations" and "no code" are the same output.
+  Here the enumeration assertion was cheap — a list of five function names that must appear — and it
+  is the only thing standing between this guard and a permanent, silent, confident pass. Two negative
+  controls now pin it: one appends a raw call in a template hole and requires it to be reported, one
+  appends the same call written correctly and requires it not to be.
+
+- **🛑 `el.click()` DOES NOT FIRE `pointerdown`, SO A CONTROL THAT SELECTS ON POINTER-DOWN IS NOT
+  SELECTED — AND THE FEATURE UNDER TEST TAKES THE BLAME.** `smoke.mjs` step 11 overrides a track's
+  gain in one section and reads it back in another, which needs the strip's section chips clicked
+  twice. `SectionChip` selects on `onPointerDown`; a scripted `.click()` dispatches `pointerdown`
+  never and `click` only, so **neither selection happened** and both halves of the comparison read
+  the same section. The step reported *"the other section keeps the track's value — it was 0.80, the
+  override set 0.50, and the other section now reads 0.50"*, which is a precise description of the
+  bug the step exists to catch, and it was false: the routing was correct and the harness had not
+  moved.
+  The generalisation: **a scripted `.click()` is a strictly smaller event than a click**, and which
+  handler a component chose is invisible from the outside — `onPointerDown` is common for anything
+  that must win a race with a drag, which is most things in a grid editor. Drive a real pointer, or
+  use a path the component genuinely offers (this one focuses `.sec__name`, which carries
+  `onFocus={onSelect}` for the keyboard), and then **assert the state you were trying to reach**.
+  The fix here is one line — `reached(… .classList.contains('sec--sel'))` — and it converts a wrong
+  answer about the application into a right answer about the harness. Same family as the two barrier
+  entries above: a harness that fails for the wrong reason sends you to the wrong file, and this one
+  sends you there with corroborating numbers.

@@ -55,7 +55,7 @@ For experimenting, yes. For *finishing*, three ceilings, all of them in `Song`:
 | Limit | Where | Cost |
 |---|---|---|
 | One tempo, one key, whole song | `Song.cps`, `Song.key` | no modulation, no half-time section. `ROADMAP.md` open decisions 5 & 6 |
-| Mix is per track and song-global | `TrackMix` on `Track` | no automation — no filter sweep across a build. `Sweep` is per-row and cyclic, not arrangement-shaped |
+| ~~Mix is per track and song-global~~ **per section since D31** | `TrackMix` on `Track`, `SectionMix` on `Section` | still no *automation* — a filter cannot sweep **across** a build, only step at a section boundary. `Sweep` is per-row and cyclic, not arrangement-shaped |
 | No sound of your own | — | verified absent: no `MediaRecorder`, no `getUserMedia`, no sample upload anywhere in the tree |
 
 Arrangement itself is not a ceiling: a section may set a track's part to `null`, so drops and builds
@@ -131,11 +131,15 @@ Blockers first, because they gate a pilot rather than improve it.
       (`spikes/e-render/`). Its three obligations — hush before, recover after, re-warm the samples —
       are `exportWav`'s `finally`, and `wav.test.ts`'s fourteen tests are about that order because
       it is the only part of this a machine without an `AudioContext` can check
-- [ ] **Per-section mix overrides**, then per-section tempo/key — the ceiling a motivated pupil hits.
-      📋 **Briefed 2026-08-26, `docs/MIX.md`.** The model change is small — one `trackHere(track,
-      section)` at three call sites, because `rowOf` is the only merge — and §3 is the finding:
-      **the hard part is the gesture**, since every mix control then has to answer *this track, or
-      this track here?*. §5 recommends C and names the one thing that must be chosen before building
+- [x] **Per-section mix overrides** — ✅ **2026-08-26**, shape C, `docs/MIX.md` and D31. A `here`
+      chip on every mix control in the track panel: press it and *this* section owns that value.
+      `trackHere(track, section)` is the one merge, at **five** call sites — the brief counted three,
+      and the source scan that keeps it that way found the other two before either had a caller.
+      §3's finding held: the hard part was the gesture, and `Editor.tsx` routes **per key** so an
+      overridden slider writes the section rather than moving on screen for nothing. `smoke.mjs`
+      step 11 sets a gain in one section and reads it back in the other.
+      ❗**Per-section tempo/key is NOT this**, and is still open — `SONG-MODEL.md` §2.2 has why they
+      are harder rather than merely later
 - [x] **A dice** — ✅ **2026-08-26**, *roll the steps* in the track panel. `diceRow` in `model.ts`,
       `row.dice` carrying its own seed, and `smoke.mjs` step 9 pressing the real button in a real
       browser — because the class of bug it belongs to (renders, looks right, does nothing) is

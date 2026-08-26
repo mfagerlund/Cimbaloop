@@ -132,6 +132,20 @@ export interface GridProps {
   /** The section the grid is showing — the `here` chip names it, and takes its colour. */
   section: { name: string; hue: number };
   /**
+   * D31 — which mix fields each track overrides in the section on screen, and the two gestures.
+   *
+   * ❗**`null` means "there is nowhere for *here* to mean anything"**, which is a one-section song,
+   * not "nothing is overridden". The empty case is `{}`: every chip drawn, none lit. Collapsing the
+   * two would hide the affordance in exactly the song where somebody is about to add a section.
+   */
+  mix: {
+    of: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+    /** Give this section its own value for one field, starting from the one on screen. */
+    onOverride: (trackId: string, field: string) => void;
+    /** Stop overriding it — the track's value comes back. */
+    onFollow: (trackId: string, field: string) => void;
+  } | null;
+  /**
    * Tracks that are soloed. Empty means everything plays.
    *
    * ❗A third silencing fact, and all three are drawn differently because they undo differently:
@@ -725,6 +739,16 @@ export function Grid(props: GridProps): JSX.Element {
           base={props.loop.base}
           loopKey={props.loop.key}
           anchor={menu.anchor}
+          mix={
+            props.mix === null
+              ? null
+              : {
+                  fields: Object.keys(props.mix.of[menu.id] ?? {}),
+                  section: props.section,
+                  onSet: (field) => props.mix?.onOverride(menu.id, field),
+                  onClear: (field) => props.mix?.onFollow(menu.id, field),
+                }
+          }
           onClose={close}
           onRow={(patch) => props.onRow(menu.id, patch)}
           onTranspose={(by) => props.onRowTranspose(menu.id, by)}

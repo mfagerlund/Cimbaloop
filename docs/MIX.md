@@ -5,8 +5,9 @@
 > | Mix is per track and song-global | `TrackMix` on `Track` | no automation — no filter sweep across
 > a build. `Sweep` is per-row and cyclic, not arrangement-shaped |
 
-Written 2026-08-26, measured against the code. 🛑 **No code written yet, deliberately.** §5 is the
-question this cannot answer on its own.
+Written 2026-08-26, measured against the code. ✅ **Answered and BUILT the same day — shape C, D31.**
+§5 holds the decision, §6 is what was built, and §4 carries a correction the build produced. The
+paragraph this replaced said *no code written yet, deliberately*, and that was true of the brief.
 
 ---
 
@@ -124,7 +125,7 @@ A control writes the track until you deliberately branch it, exactly as it works
 | **Storage** | A new optional field on `Section`. `storage.ts` is the one door; `shelf?` is the precedent for an optional map that older documents simply lack |
 | **Collab** | ✅ **The cheapest part.** An override is keyed by *section and track*, so two people working on different sections cannot conflict at all, and `decide`'s apply-then-diff already carries whole entities |
 | **The chronicle** | "made the bass quieter in the chorus" is a better sentence than most of the existing ones, and it needs the section's name — which the narration table already has access to |
-| **`songText`** | The emitted source has one `arrange` per track with one entry per occurrence; an override is a difference *inside* one entry, which `partChain` already writes. Nothing new in the format |
+| **`songText`** | ~~Nothing — an override is a difference *inside* one entry, which `partChain` already writes~~ 🛑 **Wrong, and the scan in §6 found it.** `songText` does **not** go through `partChain`; it builds its own `rowText(rowOf(t, part), …)`, so left alone the *shown source* would have been the song with no override in it, beside music that had them. The emitted **format** is unchanged, which is the half of the claim that survived. Same for `clippedIn`, which is section-scoped and was not counted either |
 
 **Not in scope, and both are §11 open decisions rather than omissions:** per-section **tempo** and
 per-section **key**. `SONG-MODEL.md` §2.2 shows why they are harder rather than merely later —
@@ -142,3 +143,38 @@ becomes correct the moment the mode is visible *outside* the panel — which is 
 a checkbox, because the place it would have to be visible is the grid.
 
 **What is needed before building: which of A, B or C.** Everything else here is settled.
+
+### ✅ Answered 2026-08-26 — **C**, and it is **BUILT**. `DECISIONS.md` D31.
+
+The argument that decided it is the one recommended above and nothing was added to it: C is the only
+shape where the marker is always information, and this repo has paid twice for markers that were not.
+
+---
+
+## 6 · What was built
+
+**`Section.mix?: Record<TrackId, SectionMix>`**, and `trackHere(track, section)` — the one merge,
+which **declines by identity** when a section overrides nothing, so the ordinary song allocates
+nothing and `partChain`'s memo behaves exactly as it did.
+
+| | |
+|---|---|
+| the merge | `trackHere` in `song.ts`, called at **five** call sites — `resolve`, `sectionDoc`, `entryChain`, `clippedIn`, `songText`. §2 counted three; see §4 |
+| the field set | `SECTION_MIX_FIELDS`, ten names, `MIX_FIELDS` minus `NOT_SECTION_MIX`. Compile-time completeness both ways, plus a runtime assertion that it really *is* that subtraction — spelled out rather than computed, because `filter` widens the tuple and makes the check inert, which is the hole `MIX_FIELDS` already had |
+| the commands | **`section.mix`** and **`section.mixOff`**. Two, not one: `section.silence` is one command with a boolean *because its two directions are not independent*, and these are — there is nothing to recover. And "clear" cannot ride inside the patch, because `undefined` does not survive JSON and `null` is a **legal `Filter`** |
+| the guard | **`mixhere.test.ts`** — a source scan, with an allow-list of three deliberate raw calls and a reason each, a negative control that adds a fourth reader and watches it go red, a second control that adds the *same* call correctly and watches it pass, and an assertion of **which** functions it found |
+| the result check | `checkSong` refuses an override on a missing track, a key outside the set (`muted` is refused, not ignored), and every value `unplayable` already refuses on a track — walked from `SECTION_MIX_FIELDS` rather than from a second list |
+| the store | `shapeSection` shapes each field with `clampControl`/`shapeFilter`. ❗A value that is **not a number is dropped, never defaulted** — substituting 0.8 would be an override nobody set, silently beating a track gain of 1.4 |
+| housekeeping | `removeTrack` drops the track's overrides; `duplicateSection` copies them by value, because a duplicate is a duplicate |
+| the gesture | one `here` chip per mix field in the track panel, in the **label** cell. Drawn lit or unlit on every mix field, absent on the part's fields (`span`, `nudge`, `rev`) — three states, and *no chip* is the third. `null` in a one-section song, where *here* and *everywhere* are the same place |
+| the routing | `Editor.tsx`'s `rowEdit`, **per key**: an overridden field's writes go to `section.mix`, everything else to `row.update`. Without it the panel — which draws the *effective* row — would move a slider that changed nothing you can hear, which is §3's whole subject |
+| the drag | `dragKey` covers `section.mix`, or an overridden slider would send ~180 commands where the track's sends ~20 |
+| the browser | `scripts/smoke.mjs` **step 11**: overrides `gain` in one section, drives the slider with real arrow keys, and reads the *other* section's readout — plus the layout, measured, because widening the label track is the change this panel has been broken by before |
+
+**Cost, measured:** ~2 405 tests green, 44/44 smoke checks. No schema bump — an absent `mix` is a song
+from before this existed, and it reads back byte-identical.
+
+❗**Two things the build found that the brief had wrong**, both recorded above: `songText` and
+`clippedIn` are section-scoped readers §2 did not count, and the scan's own comment-stripper hid
+`songText` entirely until it learned that a template literal's interpolation is code — so the guard
+would have passed by not looking. Both halves are pinned by tests.

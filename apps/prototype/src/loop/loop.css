@@ -3117,9 +3117,26 @@ a.chip:focus-visible {
  */
 .pop__field {
   display: grid;
-  grid-template-columns: 4.4rem minmax(0, 1fr);
+  /* The label track is a variable so one panel can widen it without every panel widening — see
+     `.pop--labels`. A distance more than one rule depends on is a name, never a number copied. */
+  grid-template-columns: var(--pop-label, 4.4rem) minmax(0, 1fr);
   align-items: center;
   gap: 0.5rem;
+}
+
+/**
+ * A panel whose labels carry a mark beside the word — D31's `here` chip in the track panel.
+ *
+ * ❗**Set on the panel, so every field's label track is the same width**, marked or not. Widening
+ * only the marked rows would put `gain`'s slider and `span`'s select at different x in one column,
+ * which reads as a layout bug rather than as a distinction.
+ *
+ * ❗**A custom property is a name in a namespace shared by every scope**, so it is `--pop-label`
+ * rather than `--label`, and it is declared here rather than on `:root`: a panel without the
+ * modifier must fall back to the literal in `.pop__field`, not inherit a value some ancestor set.
+ */
+.pop--labels {
+  --pop-label: 6.1rem;
 }
 
 /* Two columns for the panel that has too many fields to be a list — see `RowMenu`.
@@ -3169,10 +3186,68 @@ a.chip:focus-visible {
 }
 
 .pop__label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.3rem;
   font: var(--t-xs) var(--mono);
   letter-spacing: 0.09em;
   text-transform: uppercase;
   color: var(--ink-faint);
+}
+
+/* The word itself, so the mark beside it can be pushed to the far edge of the label track and the
+   long labels (`transpose`, `resonance`) shorten rather than shoving it out of the cell. */
+.pop__word {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/**
+ * ── D31: this value is this section's ─────────────────────────────────────────────────────────
+ *
+ * ❗**Drawn on every mix field, lit or not**, which is the whole argument for shape C: a marker is
+ * only information once its absence is, and a chip that appeared only when set would make the
+ * feature undiscoverable and its absence unreadable. `off` is an outlined chip with the word in it;
+ * *no chip at all* is the third state, and means the control is not a track mix — `span`, `nudge`
+ * and `rev` belong to the part.
+ *
+ * ❗It takes the section's hue when lit, like the row head's `here` chip, so the two say the same
+ * thing in the same colour and the tie to the coloured block in the strip is made by looking.
+ */
+.pop__here {
+  flex: 0 0 auto;
+  height: 1rem;
+  padding: 0 0.28rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink-faint);
+  font: var(--t-xs) var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: lowercase;
+  cursor: pointer;
+  opacity: 0.55;
+}
+
+.pop__here:hover {
+  border-color: var(--sel-line);
+  color: var(--ink-dim);
+  opacity: 1;
+}
+
+.pop__here:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.pop__here--on {
+  --hue: 205;
+  border-color: hsl(var(--hue) 58% 55%);
+  background: linear-gradient(180deg, hsl(var(--hue) 58% 60% / 0.3), hsl(var(--hue) 58% 48% / 0.16));
+  color: hsl(var(--hue) 60% 78%);
+  opacity: 1;
 }
 
 /* ❗**A control row must fail by wrapping, never by scrolling sideways.**

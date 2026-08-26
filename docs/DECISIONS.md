@@ -2029,3 +2029,74 @@ that was missing.
 pattern, and `songPattern` is the one declaration both go through), D26 (the licence under which
 copying from the engine is free and still avoided), D29 (the other decision this month that was
 settled by reading the installed package rather than the upstream repository).
+
+## D31 — A section may OVERRIDE a track's mix, and an override is always something somebody chose
+
+**2026-08-26.** `docs/MIX.md`, decided and built the same day. Closes the second of `SCHOOL.md`
+§2's three ceilings.
+
+**The decision.** `Section.mix[trackId]` holds a partial `TrackMix`, and `trackHere(track, section)`
+merges it. An override is created only by a deliberate per-control gesture — shape **C** of §3, not
+a mode and not the new default — so the marker beside a control is *always* information.
+
+**Why C rather than A.** A is the friendlier product: one `here` / `everywhere` toggle at the top of
+the panel, in vocabulary the silence chip already uses. It was refused on one argument. A mode is a
+thing you can be in without noticing, and this one would be invisible from the grid — ten minutes
+spent editing the chorus's filter with the toggle on `everywhere` is a real session, and the way out
+of it is a design job (make the mode visible *outside* the panel) rather than a checkbox. C changes
+nothing for anyone who does not want the feature, and it is the only one of the three where an
+absent mark means *this value is the track's* rather than *this value is the track's, probably*.
+`editor-ui.md` carries the same failure twice already — *"a mark is only information once its
+absence is"* and *"a claim held in state can be earned and never un-earned"*.
+
+**Why B was refused.** B inverts what the app does today: turning a knob while a section is open
+would always write that section. The first thing anybody does is set up a sound, so every track
+would arrive carrying an override of whichever section they happened to be in — and a marker that is
+on everywhere is not a marker.
+
+**Three fields a section may not override, for three different reasons.** `muted` collides —
+`parts[trackId] = null` is already the per-section mute and it has a recovery shelf, so a second
+spelling is `SONG-MODEL.md` §2.3's round-trip bug arriving through a different door. `soloed` is
+document-level by construction: `evalDoc` drops every non-soloed layer from the whole stack, so a
+solo scoped to one section would silence the others. `name` is not a mix — a track called one thing
+in the verse and another in the chorus is a second track wearing a disguise.
+
+**🛑 The guard is a source scan, and the type system could not have been it.** `partChain(track, …)`
+and `partChain(trackHere(track, s), …)` have the same type, so a reading path added later compiles
+clean while disagreeing with the other four — the screen showing a value you cannot hear, or the
+section sounding right while the song does not. `mixhere.test.ts` reads the text of the first
+argument at every call of the two merges, with an allow-list of three deliberate raw calls (the merge
+itself, the whole-song voice sweep, and `editPart` — where using `trackHere` would be a *bug*,
+because `splitRow` writes the row back onto the track).
+
+**What the build found that the brief had wrong.** §2 counted three reading paths and there are
+five: `songText` builds its own `rowText(rowOf(…))` rather than going through `partChain`, so the
+shown source would have disagreed with the music, and `clippedIn` is section-scoped and was not
+counted at all. The scan found `songText` before it had a caller — and then found a hole in itself,
+because its comment-stripper treated a template literal like a quoted string and blanked the very
+call it existed to see. A guard that passes by not looking is this repository's most expensive
+failure shape; both halves are now pinned by controls.
+
+**Two commands, not one.** `section.mix` writes, `section.mixOff` removes. `section.silence` is one
+command carrying a boolean *because its two directions are not independent* — silencing shelves the
+part so un-silencing can give it back — and these two have nothing to recover. "Clear" also cannot
+ride inside the patch: `undefined` does not survive JSON, and `null` is a **legal `Filter`** meaning
+*no filter at all*.
+
+**What it cost.** One optional field, no schema bump — an absent `mix` reads back byte-identical, the
+same D16 argument `room` and `delay` arrived under. Collab cost is ~zero, because an override is keyed
+by section *and* track, so two people working on different sections cannot conflict. The part that was
+not cheap is the one §3 named: every mix control in the panel now has to answer *this track, or this
+track here?*, and `Editor.tsx`'s `rowEdit` answers it **per key** — the panel draws the effective row,
+so an overridden field whose slider still wrote the track would move on screen and change nothing you
+could hear.
+
+**Not in scope, and both remain open decisions rather than omissions:** per-section **tempo** and
+per-section **key**. `SONG-MODEL.md` §2.2 has why they are harder rather than merely later — `base`
+cannot move to the section while a part may appear in two, and a key change re-reads every degree.
+A mix has no such coupling: it is a leaf value on the way to the engine.
+
+**Related:** D16 (`room`/`delay` per track, and the argument that an addition needs no version bump),
+D21 (the edit core owns what an edit *means*), D25 (an export renders the hap list — so `.mid` and
+`.wav` inherit the override for free, through `songDoc`), D28 (the other decision that turned on a
+property being scoped to the wrong thing).

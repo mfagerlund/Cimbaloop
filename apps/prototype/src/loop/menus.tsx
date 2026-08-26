@@ -8,7 +8,7 @@
  * carries overrides and inherits everything it does not set, which is why `Cell`'s control fields
  * are optional rather than defaulted.
  */
-import { type JSX, useState } from 'react';
+import { type CSSProperties, type JSX, useState } from 'react';
 import { ChordHelp, FilterHelp, SpreadHelp } from './Help.tsx';
 import { Info } from './Info.tsx';
 import { MIDI_CAVEAT } from './midi.ts';
@@ -226,7 +226,16 @@ function SweepFields({ sweep, set }: { sweep: Sweep; set: (patch: Partial<Sweep>
  * `hpenv` once, against 180 files using the cutoff. The low-pass has three controls because it is
  * used with three.
  */
-function HighPassField({ hpf, onFilter }: { hpf: Filter; onFilter: (f: Filter) => void }): JSX.Element {
+function HighPassField({
+  hpf,
+  onFilter,
+  here,
+}: {
+  hpf: Filter;
+  onFilter: (f: Filter) => void;
+  /** D31's override chip for one field — see `HereMark`. */
+  here: (field: string) => JSX.Element | undefined;
+}): JSX.Element {
   const sweep = isSweep(hpf) ? hpf : null;
   const mode = sweep !== null ? 'sweep' : hpf === null ? 'off' : 'fixed';
   const set = (patch: Partial<Sweep>): void => onFilter({ ...(sweep ?? DEFAULT_SWEEP), ...patch });
@@ -235,6 +244,7 @@ function HighPassField({ hpf, onFilter }: { hpf: Filter; onFilter: (f: Filter) =
       <div className="pop__group">high-pass</div>
       <Field
         label="hpf"
+        here={here('hpf')}
         hint="High-pass filter — removes everything below this pitch. Thins a part so it stops fighting the kick, or, set high, leaves nothing but air. Used in 24% of the sets sampled for this editor, which is more than the resonance control beside it. It has no resonance or envelope of its own: the ones under the low-pass belong to the low-pass, and superdough's high-pass equivalents are used in 0 and 1 of 737 sets."
       >
         <select
@@ -283,6 +293,7 @@ function FilterField({
   lpattack,
   onFilter,
   onRow,
+  here,
 }: {
   lpf: Filter;
   resonance: number;
@@ -290,6 +301,8 @@ function FilterField({
   lpattack: number;
   onFilter: (f: Filter) => void;
   onRow: (patch: Partial<Row>) => void;
+  /** D31's override chip for one field — see `HereMark`. */
+  here: (field: string) => JSX.Element | undefined;
 }): JSX.Element {
   const sweep = isSweep(lpf) ? lpf : null;
   const mode = sweep !== null ? 'sweep' : lpf === null ? 'off' : 'fixed';
@@ -312,6 +325,7 @@ function FilterField({
       <div className="pop__group">low-pass</div>
       <Field
         label="lpf"
+        here={here('lpf')}
         hint="Low-pass filter — muffles everything above this pitch. A sweep moves it; ten of the thirty-one tunes measured for this editor drive their filter from a signal rather than pinning it. The three controls under it — resonance, envelope, attack — are this filter's, and do nothing to the high-pass."
       >
         <select
@@ -367,6 +381,7 @@ function FilterField({
           control you are looking at. */}
       <Field
         label="resonance"
+        here={here('resonance')}
         hint="How hard the LOW-PASS rings at its cutoff — a whistle, not a space. It does nothing to the high-pass, which has no resonance of its own here. This is also not the sound of a room: for that, use `room` in the left column. Past about 8 it starts to sing, which is the point — every use of it in the tunes measured for this editor is between 8 and 20."
       >
         <input
@@ -390,6 +405,7 @@ function FilterField({
           unreachable. */}
       <Field
         label="envelope"
+        here={here('lpenv')}
         hint="Move the LOW-PASS cutoff on every note, in octaves — the high-pass is unaffected. Positive opens the filter as the note starts; negative starts it bright and drops it, which is what six of the seven uses in the measured tunes do."
       >
         <input
@@ -415,6 +431,7 @@ function FilterField({
           for the same reason; this is the half that says so. */}
       <Field
         label="attack"
+        here={here('lpattack')}
         hint="How long the LOW-PASS envelope above takes to travel. superdough's default is 5 ms — a snap; every use of it in the measured tunes is 100–200 ms, which is a swell. This is most of the difference between a filter that plucks and one that breathes."
       >
         <input
@@ -982,11 +999,61 @@ const DeleteIcon = (): JSX.Element => (
   </svg>
 );
 
+/**
+ * D31's per-section override — one chip per mix control, and it is **the mark and the gesture at
+ * once**.
+ *
+ * ❗**Drawn whether or not it is set**, exactly as the row head's `here` chip is, and for the same
+ * reason: "this value is this section's" and "this value could be this section's" are the same
+ * control, and hiding it until it is on makes turning it on undiscoverable. `editor-ui.md` has that
+ * one twice — *"a mark is only information once its absence is"* and *"a tooltip is not an
+ * affordance"* — and both are what rule out a hover.
+ *
+ * ❗**Absent is a third state, and it has to look like one.** The fields this cannot appear on —
+ * `span`, `nudge`, `rev`, and the two verb rows — belong to the *part*, not to the track's mix. A
+ * blank there must not read as "off", so `off` is an outlined chip with a word in it rather than
+ * empty space.
+ *
+ * ❗It wears the section's hue, like the row head's chip, so the tie to the coloured block in the
+ * strip above is made by looking rather than by remembering.
+ */
+export interface HereMix {
+  /** Which of this track's mix fields this section overrides. */
+  fields: readonly string[];
+  /** The section's name and colour, for the chip and for the sentence in its title. */
+  section: { name: string; hue: number };
+  /** Branch this field here, starting from the value it already has. */
+  onSet: (field: string) => void;
+  /** Stop overriding it — the track's own value comes back. */
+  onClear: (field: string) => void;
+}
+
+function HereMark({ field, mix }: { field: string; mix: HereMix }): JSX.Element {
+  const on = mix.fields.includes(field);
+  return (
+    <button
+      type="button"
+      className={`pop__here ${on ? 'pop__here--on' : ''}`}
+      style={{ '--hue': String(mix.section.hue) } as CSSProperties}
+      aria-pressed={on}
+      onClick={() => (on ? mix.onClear(field) : mix.onSet(field))}
+      title={
+        on
+          ? `This is ${mix.section.name}’s own value — every other section still uses the track’s. Click to let the track decide again.`
+          : `This is the track’s value, everywhere. Click to give ${mix.section.name} its own, starting from what it is now.`
+      }
+    >
+      here
+    </button>
+  );
+}
+
 export function RowMenu({
   row,
   base,
   loopKey,
   anchor,
+  mix,
   onClose,
   onRow,
   onTranspose,
@@ -999,6 +1066,15 @@ export function RowMenu({
   base: number;
   loopKey: Key;
   anchor: Anchor;
+  /**
+   * D31's overrides for this track, or `null` when there is nowhere for "here" to mean anything.
+   *
+   * ❗**`null` in a one-section song**, and that is not a tidiness rule. With one section *here* and
+   * *everywhere* are the same place, so the chip would offer a distinction that does not exist and
+   * its lit state would be a claim about a scope with no outside. A control that is never
+   * information is one this panel has been trimmed of before.
+   */
+  mix: HereMix | null;
   onClose: () => void;
   onRow: (patch: Partial<Row>) => void;
   /** Shift every note in the row by whole degrees. */
@@ -1016,6 +1092,9 @@ export function RowMenu({
   // A shift picked at one grid size and read at another is no longer a round fraction of a step.
   // Rather than silently rounding it, the list gains an entry for wherever it actually is.
   const offered = NUDGES.some((n) => Math.abs(n - nudge) < 1e-9) ? NUDGES : [...NUDGES, nudge].sort((a, b) => a - b);
+  /** The override chip for one mix field, or nothing where there is no "here" to mean. */
+  const here = (field: string): JSX.Element | undefined =>
+    mix === null ? undefined : <HereMark field={field} mix={mix} />;
 
   return (
     /**
@@ -1051,6 +1130,7 @@ export function RowMenu({
       title={`track — ${row.sound}`}
       onClose={onClose}
       width="wide3"
+      labels={mix === null ? undefined : 'wide'}
       /**
        * ❗**The two verbs that destroy something, and they moved *towards* the × rather than away
        * from it.** They sat in a footer, and the docblock there argued that a panel's foot is the one
@@ -1113,7 +1193,7 @@ export function RowMenu({
           whose usability *is* its width, so it belongs wherever there is width to give it — which is
           also why it is **above** the two columns rather than in one: half a panel is 128 pixels of
           travel, i.e. worse than the row it was moved off. */}
-      <Field label="gain" hint="How loud the track is, before any step overrides it.">
+      <Field label="gain" hint="How loud the track is, before any step overrides it." here={here('gain')}>
         <input
           className="slider"
           type="range"
@@ -1133,6 +1213,7 @@ export function RowMenu({
           <Field
             label="octave"
             hint="Which octave degree 0 sits in. This is the difference between a bass part and a lead playing the same degrees — and, on a sampled voice, how far it is being repitched from the C3 the file was recorded at."
+            here={here('octave')}
           >
             <select
               className="pick"
@@ -1259,7 +1340,7 @@ export function RowMenu({
           gesture is "put this one there". The keyboard route came with it — ↑/↓ on the focused
           grip — so nothing was traded away for the drag. See `Grid.tsx` and `reorder.ts`. */}
 
-      <Field label="speed" hint="Playback rate for every step that does not set its own.">
+      <Field label="speed" hint="Playback rate for every step that does not set its own." here={here('speed')}>
         <select
           className="pick"
           value={row.speed}
@@ -1281,6 +1362,7 @@ export function RowMenu({
       <Field
         label="room"
         hint="How much of this track goes to its reverb — the size-of-the-space control, and the one people mean by “resonance”. A send, not an effect: the track is still heard dry as well. Per track only, because reverb is a node the whole track plays through."
+        here={here('room')}
       >
         <input
           className="slider"
@@ -1297,6 +1379,7 @@ export function RowMenu({
       <Field
         label="delay"
         hint="How much of this track goes to its echo. The repeat is 3/16 of a cycle, so it follows the tempo, and it feeds back at half."
+        here={here('delay')}
       >
         <input
           className="slider"
@@ -1335,8 +1418,9 @@ export function RowMenu({
           lpattack={row.lpattack}
           onFilter={(lpf) => onRow({ lpf })}
           onRow={onRow}
+          here={here}
         />
-        <HighPassField hpf={row.hpf} onFilter={(hpf) => onRow({ hpf })} />
+        <HighPassField hpf={row.hpf} onFilter={(hpf) => onRow({ hpf })} here={here} />
       </div>
       </div>
 

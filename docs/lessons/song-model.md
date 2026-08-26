@@ -341,3 +341,23 @@ were silent — read the whole file before working in the area it covers.
   the track and the section it produced was perfectly valid, with nothing for `checkSong` to object
   to. Unlike a wrong-typed field that is *stored*, this one disappears into the branch it chose.
   `=== true` and `=== false`, so anything else declines rather than picking a side.
+
+- **🛑 "THERE IS EXACTLY ONE MERGE" IS A CLAIM ABOUT CALL SITES, AND A HELPER THAT REBUILDS THE SAME
+  THING BY HAND IS NOT ONE OF THEM.** D31 gives a mix value two homes — `Track.gain` and
+  `Section.mix[trackId].gain` — and the whole argument for the feature being small is that
+  `rowOf`/`partChain` are the only merge, so `trackHere(track, section)` at every section-scoped read
+  is the entire change. `docs/MIX.md` §2 enumerated those reads from the *type*: three, `resolve`,
+  `sectionDoc`, `entryChain`. There are five. `songText` — the panel's "show me the source" readout —
+  does not call `partChain` at all; it builds `rowText(rowOf(t, part), …)` itself, because it wants
+  text rather than a `Chain`. `clippedIn` takes a `sectionId` and was not counted either.
+  Left alone, `songText` would have printed the song **with no override in it**, next to music that
+  had them: the one readout in this editor whose entire job is to say what is playing, saying
+  something else, with nothing throwing and nothing looking wrong.
+  The mechanism: two functions that produce different *shapes* from the same inputs do not share a
+  call graph even when they share every rule, and the second one is usually written later, for a
+  neighbouring purpose (`Chain` for the engine, `string` for the screen). A count taken by reading
+  the primary path misses it by construction.
+  The generalisation: **when a value acquires a second home, enumerate its readers with a `grep`, not
+  with a reading** — and put the `grep` in a test, because the compiler cannot distinguish
+  `f(track, …)` from `f(trackHere(track, s), …)`. `mixhere.test.ts` is that scan; it found both
+  uncounted sites before either had a caller, which is the only time this class of bug is cheap.
