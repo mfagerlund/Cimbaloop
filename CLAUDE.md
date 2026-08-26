@@ -21,6 +21,7 @@ countersigned lives there — this table is only what is true *now*.
 | **S1 · S2.5 · B2** song administration | **BUILT** 2026-08-08 | ~~never opened in a browser~~ **opened 2026-08-25**: `smoke.mjs` step 6 renders the access panel and the shelf's role groups against a live relay — no exception, no `console.error`, the panel names the caller's role and states what a link means in words. ❗**The visitor path only.** The owner half — private/link, the grant list, revoking somebody — needs an account, so it needs a real Google credential and is therefore a human gate (`GATES.md`). S2.5's eviction needs two clients *and* an owner |
 | **U0–U7** the UI plan | **COMPLETE** 2026-08-10, `docs/UI-PLAN.md` §9 has what each did | **DEPLOYED 2026-08-12**. `Make this mine` is deliberately absent: §10 **Q2 was answered no** |
 | **S4** invitations | **BUILT** 2026-08-10 as U7 | gate met in four real browsers; deployed with the rest |
+| **Audio export** | **BUILT** 2026-08-26 | `wav.ts`, the `wav` button. **The exit that needs nothing on the other side** — a `.mid` still wants a DAW. `docs/AUDIO-EXPORT.md`: the engine already ships an offline WAV renderer, so the realtime capture `SCHOOL.md` assumed was never the honest route; it is ~100× realtime and cannot record the cold-sample discard. ❗**It closes the live `AudioContext`**, measured as Spike E, and the export owns the reboot |
 | **MIDI export** | **BUILT** 2026-08-25 | `midi.ts`, the `midi` button in the song panel. **The one exit that lets work leave this app** — `.cimbaloop.json` and the bundle are readable by nothing else, so a finished piece existed only as a URL into our relay. ❗**Rendered from the haps, not from the model**: the model has no scale table (`partChain` emits `.scale("C4:minor")` and `@strudel/tonal` resolves it at play time), so walking the song would mean a second declaration of what a degree means. Querying the same `songDoc` the transport plays means the file *cannot* disagree with what you heard. Drums on channel 10; effects do not survive and the button says so |
 | **S9** classroom switch | **BUILT** 2026-08-25 | `CIMBALOOP_ANONYMOUS_ONLY=1` **declares** that a deployment has no accounts, and collapses the client id so it enforces rather than announces. The gap it closes is the *third* state: sign-in off **and undeclared**, which had been drawn with the settled words a designed deployment gets. Not yet set on any box |
 | **D24** account deletion | **BUILT** 2026-08-19 | `DELETE /api/me`, the panel's question, and the guard tying `privacy.html` to it. The page had promised this since 2026-08-12 with **nothing behind it** |
@@ -61,10 +62,13 @@ audio. ✅ **Settled 2026-08-26 — `docs/SAMPLES.md`, D29: we do not mirror.**
 Mirroring Dirt-Samples is off the table on its own maintainer's word, and linking distributes
 nothing; what is owed instead is `npm run preflight`. A hybrid CC0 mirror (§4.2) waits on a booked
 pilot that fails it. ✅ **B3 is built 2026-08-25 — `docs/CLAIM.md`, D27**:
-a pupil takes a code and their work is theirs on any machine. What is left of the classroom list is
-B2's mirror and **B4, the teacher**, which is where slip listing, expiry and revocation belong —
-**B5 was answered 2026-08-26, `docs/PERIMETER.md`**: the bundled token is acceptable, and the thing
-that actually bites is that one relay means one shelf.
+a pupil takes a code and their work is theirs on any machine. **B5 was answered 2026-08-26,
+`docs/PERIMETER.md`**: the bundled token is acceptable, and the thing that actually bites is that one
+relay means one shelf. ✅ **The two delight items are built 2026-08-26** — the **dice** (*roll the
+steps*) and the **`.wav`** (`docs/AUDIO-EXPORT.md`, D30), which is the first exit that needs nothing
+on the other side. **What is left of the classroom list is `SCHOOL.md` §4's human gates, per-section
+mix overrides, "record your own sound", and B4, the teacher** — where slip listing, expiry and
+revocation belong.
 
 ### The shape that resulted
 
@@ -97,7 +101,7 @@ vendored `corpus/` makes it load-bearing.
 
 ```
 npm install                          # npm workspaces: packages/*, apps/*, spikes
-npm test                             # vitest, whole workspace (2 354 as of 2026-08-26)
+npm test                             # vitest, whole workspace (2 368 as of 2026-08-26)
 npm run typecheck                    # tsc --noEmit over everything
 npm run check                        # typecheck + test
 npx vitest run packages/loopgraph    # one package
@@ -138,7 +142,7 @@ node tools/ingest/sound-census.mjs                        # → corpus/sound-cen
 | `docs/CLAIM.md` | **B3's design — a durable anonymous claim, and it is waiting on one answer.** §1 is what actually happens today, measured: U6's device view already survives Monday *on that machine*, and the real breakage is a different machine plus a shelf that lists the whole relay to everybody. §3 weighs a class code against a resume slip, §4 recommends the slip, **§5 is the decision** — may a durable but anonymous credential own a song. ❗No code written yet, deliberately | `server-collab` |
 | `docs/LICENCE.md` | 🛑 **The licence, settled (D26).** What is AGPL and what is not, measured from the installed packages; why the relay is clear and the bundle is not; the four options and why A was taken; what was built, and §4.1 what was deliberately *not*. ❗§1.5 is the finding that changed `SCHOOL.md`'s order: **B2's sample mirror is not independent of this** | `guards-and-tests` |
 | `docs/SAMPLES.md` | **B2's brief — the sample mirror, and which pack we may actually serve.** Written 2026-08-26. §1 measures what a mirror would carry (**501 files, not 2 038** — the app offers 42 of the pack's 218 names); §2 re-checks every candidate's licence and quotes Tidal's maintainer answering the redistribution question *no*; §2.2 is the find that the app's whole `808*` family **is** the CC0 `sounds-tr808-fischer` pack; §2.3 is what it costs — **no preset names an `808*` sound**. §3 recommends A now, C when a pilot is booked. ❗No code written yet, deliberately | `strudel-engine` |
-| `docs/AUDIO-EXPORT.md` | **The `.wav`, decided (§5 is the decision).** Written 2026-08-26. §2 is the finding: `@strudel/webaudio` already **ships** an offline WAV renderer, so `SCHOOL.md`'s premise that a realtime capture was the honest route was simply false. §3 is what it costs — `renderPatternAudio` opens with `await audioContext.close()` on the **live** context — and §5 is **Spike E's measurement of that**: silent afterwards, recoverable in three calls with no reload, 8 s of correct 16-bit stereo rendered in 63 ms. Three obligations came with the decision. ❗No export code written yet | `strudel-engine` |
+| `docs/AUDIO-EXPORT.md` | **The `.wav`, decided (§5 is the decision).** Written 2026-08-26. §2 is the finding: `@strudel/webaudio` already **ships** an offline WAV renderer, so `SCHOOL.md`'s premise that a realtime capture was the honest route was simply false. §3 is what it costs — `renderPatternAudio` opens with `await audioContext.close()` on the **live** context — and §5 is **Spike E's measurement of that**: silent afterwards, recoverable in three calls with no reload, 8 s of correct 16-bit stereo rendered in 63 ms. Three obligations came with the decision. §6 is what was **BUILT 2026-08-26**: `wav.ts`, the `wav` button, `bootAudio` | `strudel-engine` |
 | `docs/PERIMETER.md` | **B5's answer — the bundled token is acceptable, and B5 was pointing at the wrong thing.** Written 2026-08-26. Extracting `VITE_CIMBALOOP_TOKEN` grants nothing that loading the page does not; every control with weight is downstream of it, and §9.1's caveat is discharged by S3 and B3. 🛑 §3 is the finding that matters: **`/api/shelf` is a property of the relay and takes no scoping parameter**, so a class sharing a relay with the public site shares a shelf with it — the mitigation is a second relay, not code | `server-collab` |
 | `docs/BACKLOG.md` | **Small things found by using it** — too small for a phase, too shallow for a lesson. Entries leave when fixed or decided against | |
 | `docs/GATES.md` | **The human gates, written as scripts.** Eight signoff boxes wait on people rather than code; §1 is R4's last box, runnable by one person with two Google accounts. §2 and §3 are not boxes but owed **first renders** — D24's deletion, and S1's owner half with S2.5's eviction | |
@@ -151,6 +155,7 @@ node tools/ingest/sound-census.mjs                        # → corpus/sound-cen
 | `packages/sequencer-model/src/` | **The edit core, D21's package.** What a song *is*, what an edit *means*, how two people's edits reconcile — no audio, no React, no browser, no network. `model.ts` the loop · `song.ts` the song (`resolve`, `editRow`, `sectionDoc`/`songDoc`, `checkSong`) · `commands`/`events`/`authority`/`replica` R3's protocol · `storage.ts` the one door a stored song comes through · `bundle.ts` · `library.ts` R1's `ProjectStore` (D14) · `samples`/`instruments`/`sample-pack`/`euclid` the vocabulary a row can name. ❗**Every test of this code lives in `apps/prototype` except `boundary.test.ts`** — read the package `README.md` first | **`song-model`** |
 | `packages/sequencer-model/src/boundary.test.ts` | The one rule: **it links no audio engine** (AGPL §13). Enumerates every file and rejects any import but `@cimbaloop/loopgraph`, then spawns a real `node` to prove the graph loads without one | `song-model` |
 | `apps/prototype/src/loop/` | The loop editor, and since D21 the **host**: React components, `idb.ts`, the hooks, `presets.ts`, and every test of the model but one. `runtime.ts` is the only file importing Strudel and **is** the vocabulary; `engine.ts` the IR hot-swap; `audio.ts` the boot and the sample warm | **`editor-ui`**, `strudel-engine` |
+| `apps/prototype/src/loop/wav.ts` | **The song as a `.wav`** — `exportWav`, and it owns nothing but the **order**: hush, render, recover, unhush, with the last two in a `finally`. The renderer is the engine's own `renderPatternAudio`, which is ~100× realtime and **closes the live `AudioContext`** on its way in; `audio.ts`'s `bootAudio` is the way back. `WavDeps` is injected because the order is the only part testable without a browser, and `smoke.mjs` step 10 is the part that is not | **`strudel-engine`**, `guards-and-tests` |
 | `apps/prototype/src/loop/midi.ts` | **The song as a Standard MIDI File** — `renderMidi`/`songNotes`/`songBars`. A consumer of P2's hap relation rather than a walk over `Song`, for the reason the state table gives. `songNotes` is exported so the conversion is testable as *which notes at which times* rather than as a hex diff of a header | **`guards-and-tests`** |
 | `apps/prototype/src/loop/session.ts` | R4's client. `transport.ts` Socket.IO (**joining recurs** on every reconnection) · `session.ts` the replica driver · `useCollab`/`useSong` the React seam · `config.ts` whether there is a server at all · `httpStore.ts` a fourth `ProjectStore` · `presence`/`sync`/`chronicle` R4.5 · `identity.ts` a 128-bit secret per tab per origin and **nothing else** — the id is derived on the server and arrives on the join ack · `signin.ts`/`useAccount.ts` S3 · `resume.ts`/`Keep.tsx` **B3's carried credential — hex on the wire, Crockford base32 on paper** · `Invite.tsx` S4's `/i/:code` landing · `Access.tsx` S1's panel — **no second copy of the permission matrix**: the server sends `can`, the caller's row, and controls enable from it | **`server-collab`** |
 | `apps/server/` | The relay. `db.ts` the schema (`project_head` the materialised document **as of its own `sequence`** · `project_event` the tail and the durable record · `server_lock` the writer lock plus the `fence`) · `room.ts` one authority per open project, `checkpoint`, `prune` · `wire.ts` the envelope check · `io.ts` the socket · `http.ts` the library API · `core.ts` the **only** file naming `@cimbaloop/sequencer-model` · `actor.ts` identity · `access.ts` the **permission matrix**, a literal table called by both doors · `invites.ts` S4's codes — 128 bits, stored as a digest, one refusal for every reason · `backup.ts`+`restore.test.ts` the restore drill, run on every `npm test` · `lock.test.ts`. `README.md` covers running, configuring, deploying | **`server-collab`** |
@@ -179,7 +184,7 @@ would boot a second `AudioContext` and a second scheduler, so the one thing the 
 would be measured against a rig unlike the product.
 
 ❗**The editor has now been rendered, and the thing that renders it is not vitest.**
-`scripts/smoke.mjs` drives headless Chrome over CDP with real key events — **37 checks, green
+`scripts/smoke.mjs` drives headless Chrome over CDP with real key events — **39 checks, green
 2026-08-26 against a live relay** — `node scripts/smoke.mjs`,
 or `node scripts/smoke.mjs http://localhost:5190/` against a dev server already up. ❗**Either form
 needs the relay** — both are dev builds, so both read `.env.development` and point at `localhost:8787`
@@ -188,7 +193,8 @@ It boots the editor, asserts no uncaught exception, no `console.error` and no dr
 presses keys, and since 2026-08-25 also renders the access panel, exports a real `.mid`, and (step 8)
 takes a **resume code** through the real UI and offers it to the real relay, asserting the actor comes
 back as `r…`. **Step 9 presses the dice** and reads the row's lit steps before and after — the click
-is not the measure, the cells are. It exists because round 6 found two affordances that render, look right and do
+is not the measure, the cells are — and **step 10 presses `wav`** and parses the header of the blob
+that comes back, because `RIFF`/`WAVE` is satisfied by 44 bytes over no audio at all. It exists because round 6 found two affordances that render, look right and do
 nothing, invisible to 1 953 passing tests and to five rounds of reading the source.
 
 ❗**`jsdom` exists as of 2026-08-09, and is opted into per file** (`// @vitest-environment jsdom`, see
@@ -209,7 +215,7 @@ execution format and `Opaque` is a rejection** · **D20 the edit core does not l
 is a licence boundary rather than a preference** · **D21 the vocabulary belongs to the HOST, and the
 boundary is a directory with a scan on it rather than a `package.json`** · **D25 an export renders the
 HAP LIST, never a second walk over the model** · **D27 ownership belongs to a credential that can
-COME BACK, and a slip of paper is one — so `isDurableActor`, an allow-list of two, and no table** · **D28 a classroom gets its OWN RELAY, because `/api/shelf` is a property of the relay and takes no scoping parameter — one relay is one shelf** · **D29 we do NOT mirror the samples — linking is not redistributing, and the owed thing is `npm run preflight`** · **D26 Cimbaloop is AGPL-3.0-or-later, and the offer
+COME BACK, and a slip of paper is one — so `isDurableActor`, an allow-list of two, and no table** · **D28 a classroom gets its OWN RELAY, because `/api/shelf` is a property of the relay and takes no scoping parameter — one relay is one shelf** · **D29 we do NOT mirror the samples — linking is not redistributing, and the owed thing is `npm run preflight`** · **D30 the audio export is the ENGINE'S OWN offline renderer, ~100× realtime, and the export owns the reboot — because `renderPatternAudio` closes the live `AudioContext` and every state flag still reads healthy** · **D26 Cimbaloop is AGPL-3.0-or-later, and the offer
 of source is a route (`/source`) built by the deploy from the commit it deployed — not an email
 address, not a public repo** — the model has no scale table, so walking it would
 mean a second declaration of what a degree means.

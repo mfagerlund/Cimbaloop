@@ -135,6 +135,25 @@ export type MidiResult =
  * `song.sections` instead would export each section once and silently drop the arrangement, which is
  * the failure that looks most like success: every note is right, the piece is a third as long.
  */
+/**
+ * The whole arrangement, evaluated — the one place this app turns a `Song` into something playable
+ * that is not the transport.
+ *
+ * ❗**Exported because `wav.ts` needs the same thing, and two spellings of "how a song becomes a
+ * pattern" is the second declaration this file's own docblock argues against at length.** The MIDI
+ * export renders the hap list of *this* pattern and the audio export renders the sound of *this*
+ * pattern, so the two exits cannot disagree with each other or with what was heard.
+ */
+export function songPattern(song: Song): { pattern: unknown } | { why: string } {
+  try {
+    return { pattern: evalDoc(songDoc(song), makeRuntime(FULL_VOCABULARY)).pattern };
+  } catch (e) {
+    // ❗`evalDoc` throws rather than degrading, on purpose (D12), so this is the honest report of a
+    // song the engine itself would refuse — not something to paper over with a partial file.
+    return { why: `this song could not be evaluated: ${e instanceof Error ? e.message : String(e)}` };
+  }
+}
+
 export function songBars(song: Song): number {
   const bars = new Map(song.sections.map((s) => [s.id, Math.max(1, Math.floor(s.bars))]));
   let total = 0;
@@ -180,18 +199,12 @@ export function songNotes(song: Song): { notes: Note[]; bars: number } | { why: 
   const bars = songBars(song);
   if (bars <= 0) return { why: 'this song has no sections in its arrangement yet' };
 
-  let queried: unknown[];
-  try {
-    const { pattern } = evalDoc(songDoc(song), makeRuntime(FULL_VOCABULARY));
-    // ❗`EvalResult.pattern` is `unknown` on purpose — `loopgraph` links no engine, so it cannot name
-    // a Strudel type. `queryArc` is the one method this file needs and it is named here rather than
-    // widened to `any`, so a change to that signature is a compile error instead of a runtime one.
-    queried = (pattern as { queryArc(from: number, to: number): unknown[] }).queryArc(0, bars);
-  } catch (e) {
-    // ❗`evalDoc` throws rather than degrading, on purpose (D12), so this is the honest report of a
-    // song the engine itself would refuse — not something to paper over with a partial file.
-    return { why: `this song could not be evaluated: ${e instanceof Error ? e.message : String(e)}` };
-  }
+  const built = songPattern(song);
+  if ('why' in built) return built;
+  // ❗`EvalResult.pattern` is `unknown` on purpose — `loopgraph` links no engine, so it cannot name
+  // a Strudel type. `queryArc` is the one method this file needs and it is named here rather than
+  // widened to `any`, so a change to that signature is a compile error instead of a runtime one.
+  const queried = (built.pattern as { queryArc(from: number, to: number): unknown[] }).queryArc(0, bars);
 
   /**
    * 🛑 **`queryArc` swallows exceptions and returns `[]`.** So an empty result is either a song with

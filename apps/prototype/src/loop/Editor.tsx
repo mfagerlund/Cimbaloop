@@ -33,7 +33,7 @@
  * store, the address.
  */
 import { type JSX, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { isRoutineLog, onStrudelLog, warm } from '../audio.ts';
+import { bootAudio, ensureAudio, isRoutineLog, onStrudelLog, warm } from '../audio.ts';
 import { type Engine, type SwapMode, boot } from '../engine.ts';
 import type { Runtime } from '@cimbaloop/loopgraph/eval';
 import { FULL_VOCABULARY, makeRuntime } from '../runtime.ts';
@@ -81,6 +81,26 @@ import { namesOf } from './chronicle.ts';
 import { underAModal } from './modality.ts';
 import { download, downloadBytes, midiNameFor } from './download.ts';
 import { renderMidi } from './midi.ts';
+import { exportWav, fmt, wavPlan } from './wav.ts';
+
+/**
+ * Wait `n` painted frames.
+ *
+ * ❗**Not `setTimeout(0)`.** What has to have happened is a React commit *and* the effect that
+ * ships the document to the engine, and a macrotask can beat both. `requestAnimationFrame` is the
+ * clock those actually run against. Used by the audio export, whose first obligation is that the
+ * transport is genuinely silent before the render starts (`wav.ts`).
+ */
+const frames = (n: number): Promise<void> =>
+  new Promise((resolve) => {
+    let left = n;
+    const tick = (): void => {
+      left -= 1;
+      if (left <= 0) resolve();
+      else requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
 
 /**
  * The play button's three states.
@@ -1181,6 +1201,16 @@ function SongSession({
    * questions are asked by the same person for opposite reasons.
    */
   const [midiSaid, setMidiSaid] = useState<string | null>(null);
+  /**
+   * What the last audio export did, and — while one is running — that one is running.
+   *
+   * ❗**Its own readout, not `midiSaid`'s.** The two exports answer different questions and a
+   * shared line would let the newer one erase the older one's answer while somebody is still
+   * reading it. `wavBusy` is separate again, because a render is the only control in this panel
+   * that takes long enough for a second press to mean anything.
+   */
+  const [wavSaid, setWavSaid] = useState<string | null>(null);
+  const [wavBusy, setWavBusy] = useState(false);
   const saveFailed = useRef(false);
   useEffect(() => {
     const at = setTimeout(() => {
@@ -1397,6 +1427,56 @@ function SongSession({
     } else {
       setMidiSaid(got.why);
     }
+  };
+
+  /**
+   * The audio export — `docs/AUDIO-EXPORT.md` §5, and the only control here that pauses the music.
+   *
+   * ❗**Every await is one of the three obligations, and `wav.ts` owns their order.** This function
+   * owns only what is React's: refusing a second press, saying that a render is in flight, and
+   * turning `setHushed` — a state change delivered to the engine by an effect one commit later —
+   * into something `exportWav` can actually wait on. `frames(2)` is that: a state change is visible
+   * to the effect on the next commit, and the engine's hush is delivered urgently rather than
+   * coalesced, so two frames is the swap having landed rather than a hopeful sleep.
+   *
+   * ❗**`ensureAudio()` first, and a refusal if it will not start.** Rendering needs a live context
+   * to read a sample rate off and to close; a page where audio has never been started has neither,
+   * and "nothing happened" is what that looks like from the outside.
+   */
+  const exportWavFile = () => {
+    if (wavBusy) return;
+    const plan = wavPlan(song);
+    if ('why' in plan) {
+      setWavSaid(plan.why);
+      return;
+    }
+    setWavBusy(true);
+    setWavSaid(`rendering ${fmt(plan.seconds)} of audio…`);
+    void (async () => {
+      try {
+        const webaudio = await ensureAudio();
+        const got = await exportWav(song, {
+          hush: async (on) => {
+            setHushed(on);
+            await frames(2);
+          },
+          sampleRate: () => webaudio.getAudioContext().sampleRate,
+          render: (pattern, cps, bars, rate, name) =>
+            webaudio.renderPatternAudio(pattern, cps, 0, bars, rate, webaudio.DEFAULT_MAX_POLYPHONY, false, name),
+          recover: async () => {
+            await bootAudio(webaudio);
+            // The pack is registered again by `bootAudio`; the *buffers* the next hit needs are a
+            // separate matter, and this is the one path that can know a fresh context is underneath.
+            await warm(songVoices(song));
+          },
+        });
+        setWavSaid(got.ok ? `${fmt(got.seconds)} of audio, ${got.bars} bars` : got.why);
+      } catch (e) {
+        setWavSaid(`audio is not running: ${e instanceof Error ? e.message : String(e)}`);
+      } finally {
+        setWavBusy(false);
+      }
+    })();
   };
 
   /**
@@ -1933,6 +2013,9 @@ function SongSession({
           canEdit={canEdit}
           saved={saved}
           midiSaid={midiSaid}
+          onExportWav={exportWavFile}
+          wavSaid={wavSaid}
+          wavBusy={wavBusy}
           onExport={exportSong}
           onExportMidi={exportMidi}
           onImport={onImport}

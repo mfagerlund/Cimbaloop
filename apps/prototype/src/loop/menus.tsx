@@ -12,6 +12,7 @@ import { type JSX, useState } from 'react';
 import { ChordHelp, FilterHelp, SpreadHelp } from './Help.tsx';
 import { Info } from './Info.tsx';
 import { MIDI_CAVEAT } from './midi.ts';
+import { WAV_CAVEAT } from './wav.ts';
 import { type Anchor, Field, OfTrack, PanelAction, Popover } from './Popover.tsx';
 import { SoundOptions } from './SoundOptions.tsx';
 import { euclidOnsets, spreadName } from '@cimbaloop/sequencer-model/euclid';
@@ -1375,6 +1376,9 @@ export function LoopMenu({
   onExport,
   onExportMidi,
   midiSaid,
+  onExportWav,
+  wavSaid,
+  wavBusy,
   onImport,
 }: {
   loop: Loop;
@@ -1417,6 +1421,17 @@ export function LoopMenu({
   onExportMidi: () => void;
   /** What the last MIDI export did, or why it did not. `null` until one is pressed. */
   midiSaid: string | null;
+  /**
+   * ❗**A third export rather than a format picker**, for the reason `onExportMidi` gives and one
+   * more of its own: this is the only one of the three that *costs* something to press. It pauses
+   * the music and takes a moment, so it has to be a control somebody chose, never an option inside
+   * a menu they were already in.
+   */
+  onExportWav: () => void;
+  /** What the last audio export did, or that one is running. `null` until one is pressed. */
+  wavSaid: string | null;
+  /** A render is in flight. The control is disabled and says so — see `WAV_CAVEAT`. */
+  wavBusy: boolean;
   onImport: (file: File) => void;
 }): JSX.Element {
   return (
@@ -1592,6 +1607,21 @@ export function LoopMenu({
         {/* ❗**Only after a press.** A permanent slot saying nothing is a control reporting a state
             that does not exist yet, and the readout beside it already carries the autosave. */}
         {midiSaid !== null && <span className="readout">{midiSaid}</span>}
+        {/* ❗**Live while held, like the other two.** Taking a copy away is not an edit, and the
+            person who may not change a note is exactly the person most likely to want the file.
+            ❗**Disabled only while it is running**, and the label says which — a control that
+            looks pressable during a render invites the second press that would close the context
+            out from under the first. */}
+        <button
+          type="button"
+          className="toggle"
+          onClick={onExportWav}
+          disabled={wavBusy}
+          title={`Render the whole song to a .wav anybody can play — no DAW needed. ${WAV_CAVEAT}`}
+        >
+          {wavBusy ? 'rendering…' : 'wav'}
+        </button>
+        {wavSaid !== null && <span className="readout">{wavSaid}</span>}
         {/* 🛑 **The one control that could rewrite the whole song while you may not change one cell.**
             Found by driving the real held state in a browser — every `disabled={!canEdit}` above was
             put there by reading the file, and reading the file is exactly how this was missed twice:

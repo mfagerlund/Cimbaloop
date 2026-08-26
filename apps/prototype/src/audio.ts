@@ -24,6 +24,39 @@ export interface WebAudio {
   getAudioContext(): AudioContext;
   webaudioOutput: unknown;
   superdough(value: Record<string, unknown>, t: number, duration: number, cps?: number): Promise<void>;
+  /**
+   * The engine's own **offline** WAV renderer (`webaudio.mjs`), and the whole of `wav.ts`.
+   *
+   * 🛑 **It closes the live `AudioContext` as its second statement** and nulls the global one in a
+   * `finally`, so every caller owes a `bootAudio` afterwards — see `bootAudio` and
+   * `docs/AUDIO-EXPORT.md` §5. It hands the file over itself, by clicking an anchor; there is no
+   * blob to intercept, which is why `download.ts` has no fourth wrapper for this one.
+   *
+   * `begin`/`end` are in **cycles**, not seconds — `cps` converts, and the offline buffer is sized
+   * `((end - begin) / cps) * sampleRate`.
+   */
+  /**
+   * superdough's own default (`superdough.mjs`, 128), re-exported.
+   *
+   * ❗**Read rather than repeated.** `bootAudio` calls `initAudio()` with no options, so the live
+   * engine runs on this value — and `renderPatternAudio` takes polyphony as a *positional argument*
+   * with no default, so a hard-coded 128 here would be a second declaration that goes wrong the day
+   * upstream changes theirs: the export would then render a different voice budget than the one you
+   * heard, which is a quiet, believable, wrong file. (The word *p‑l‑a‑u‑s‑i‑b‑l‑e* is avoided here
+   * on purpose: `privacy.test.ts`'s analytics scan matches it as a substring of an analytics
+   * vendor's name, and it caught this docblock the first time it was written.)
+   */
+  DEFAULT_MAX_POLYPHONY: number;
+  renderPatternAudio(
+    pattern: unknown,
+    cps: number,
+    begin: number,
+    end: number,
+    sampleRate: number,
+    maxPolyphony: number,
+    multiChannelOrbits: boolean,
+    downloadName?: string,
+  ): Promise<void>;
   /** Whether a name resolves to a registered sound. Used to prove the pack actually loaded. */
   getSound(s: string): { data?: { type?: string; samples?: unknown } } | undefined | null;
   /**
@@ -134,6 +167,34 @@ export function samplePack(): string {
 let ready: Promise<WebAudio> | null = null;
 
 /**
+ * Everything a usable engine needs, on whatever `AudioContext` is current.
+ *
+ * ❗**Separate from `ensureAudio` because it has a second caller, and the second caller is not a
+ * retry.** `renderPatternAudio` — the WAV export's renderer — begins by *closing* the live context
+ * and ends by nulling it, so afterwards there is a brand-new context with no worklets, no synth
+ * voices and no pack registered on it. Spike E measured what that looks like from the outside:
+ * `state === 'running'`, the cyclist advancing, the master node present, and **peak level zero**
+ * (`docs/AUDIO-EXPORT.md` §5, `strudel-engine.md`). Nothing in the app's state can tell that this
+ * has to be run, so the export runs it on the way back up rather than waiting to be asked.
+ *
+ * ❗**Not memoised, and it must not be.** `ensureAudio`'s memo is about *not booting twice*; this is
+ * about booting again on purpose, and a cached promise here would make the recovery a no-op —
+ * silently, which is the only way this failure ever presents.
+ */
+export async function bootAudio(webaudio: WebAudio): Promise<void> {
+  await webaudio.initAudio();
+  await webaudio.registerSynthSounds();
+  const pack = samplePack();
+  await webaudio.samples(pack);
+  // See CANARY: `samples()` resolves happily on a manifest that is valid JSON and not a pack.
+  // ❗The message names `pack` rather than `SAMPLE_PACK`: a deployment that overrode the address
+  // needs to be told which address failed, and the default is the one thing it did not use.
+  if (webaudio.getSound(CANARY) === undefined || webaudio.getSound(CANARY) === null) {
+    throw new Error(`sample pack did not load: "${CANARY}" is not registered after ${pack}`);
+  }
+}
+
+/**
  * Start the audio context and load the pack, once.
  *
  * Must be reached from a user gesture the first time — browsers will not start an `AudioContext`
@@ -150,16 +211,7 @@ export function ensureAudio(): Promise<WebAudio> {
   if (ready !== null) return ready;
   const attempt = (async () => {
     const webaudio = (await import('@strudel/webaudio')) as unknown as WebAudio;
-    await webaudio.initAudio();
-    await webaudio.registerSynthSounds();
-    const pack = samplePack();
-    await webaudio.samples(pack);
-    // See CANARY: `samples()` resolves happily on a manifest that is valid JSON and not a pack.
-    // ❗The message names `pack` rather than `SAMPLE_PACK`: a deployment that overrode the address
-    // needs to be told which address failed, and the default is the one thing it did not use.
-    if (webaudio.getSound(CANARY) === undefined || webaudio.getSound(CANARY) === null) {
-      throw new Error(`sample pack did not load: "${CANARY}" is not registered after ${pack}`);
-    }
+    await bootAudio(webaudio);
     return webaudio;
   })();
   ready = attempt;

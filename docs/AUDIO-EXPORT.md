@@ -1,11 +1,11 @@
 # Audio export — the other half of "it can leave"
 
-`SCHOOL.md` §2 lists this as **Undecided**, and it is the last thing between a pupil and a file
-their friends can play. This is the brief. Measured 2026-08-26 against the installed packages
+`SCHOOL.md` §2 listed this as **Undecided**, and it was the last thing between a pupil and a file
+their friends can play. This is the brief that closed it. Measured 2026-08-26 against the installed packages
 (`superdough` and `@strudel/webaudio` in `node_modules`, read with PowerShell per `CLAUDE.md`),
 not against the upstream repository.
 
-🛑 **No code written yet, deliberately.** §5 is the decision.
+✅ **Decided and BUILT 2026-08-26.** §5 is the decision and §7 is what was built.
 
 ---
 
@@ -14,7 +14,7 @@ not against the upstream repository.
 | | |
 |---|---|
 | **MIDI export** | ✅ `midi.ts`, D25. Notes and timing. **Effects do not survive** and the button says so |
-| **Audio export** | ❌ Nothing. `getUserMedia`, `MediaRecorder`, `MediaStreamAudioDestinationNode` and `OfflineAudioContext` appear **nowhere** in `apps/` or `packages/` — verified by grep, not assumed |
+| **Audio export** | ❌ *At the time of writing*: nothing. `getUserMedia`, `MediaRecorder`, `MediaStreamAudioDestinationNode` and `OfflineAudioContext` appeared **nowhere** in `apps/` or `packages/` — verified by grep, not assumed. §6 is what exists now |
 | **A tap point** | ✅ `orbitOutput(webaudio, orbit)` in `audio.ts` already reaches into superdough's mixer for the level meters, so the precedent for touching the graph exists and is documented |
 | **A hand-over** | ✅ `download.ts`'s `downloadBlob`, with the revoke-on-a-timeout that the two typed wrappers exist to share |
 
@@ -87,14 +87,16 @@ disconnect() {
 So calling the shipped function **stops the music**, which is P1's one promise, and leaves the
 engine holding a closed context.
 
-❗**Whether the app recovers on its own is unmeasured, and the code reads as though it might.**
+❗**Whether the app recovers on its own was the open question here, and §5 answers it: it does not,
+and the code reads as though it might** — which is exactly why it had to be measured rather than
+reasoned about.
 `engine.ts:139` passes `getTime: () => webaudio.getAudioContext().currentTime` — a live call, not a
 captured reference — so after `setAudioContext(null)` the next tick would build a *fresh* context
 and read `currentTime` from it. That is not obviously recovery: the clock jumps backwards to ~0
 under a running cyclist, and a context created outside a user gesture starts suspended. `audio.ts`'s
 `ensureAudio()` memoises a resolved promise, so nothing in this app would notice it should re-warm
-the samples. **This is the question any option built on §2 has to answer, and it has to be answered
-in a browser.**
+the samples. **This was the question any option built on §2 had to answer, and it could only be
+answered in a browser.** It was — Spike E, §5.
 
 ## 4 · The three options
 
@@ -195,7 +197,31 @@ all. The honest gate is a smoke step that exports a file and asserts its **heade
 `RIFF`, `WAVE`, and a byte count consistent with `songLength(song) / cps` — because "a file
 downloaded" is satisfied by 44 bytes of header and silence.
 
-## 6 · Not in scope
+## 6 · What was built
+
+`apps/prototype/src/loop/wav.ts`, the `wav` button beside `midi` in the song panel, and
+`audio.ts`'s `bootAudio` — which existed inside `ensureAudio` and was lifted out because the
+recovery is a **second caller, and not a retry**.
+
+| | |
+|---|---|
+| `wav.ts` | `wavPlan` (pure: bars, seconds, and every refusal), `wavNameFor`, `fmt`, and `exportWav`, which owns nothing but the order |
+| `WavDeps` | hush · sampleRate · render · recover, injected — the only way the *order* is testable at all |
+| `midi.ts` | gained `songPattern`, and `songNotes` now calls it. **One declaration of how a song becomes a pattern**, so the two exits cannot disagree with each other or with what was heard |
+| `audio.ts` | `bootAudio` (not memoised, on purpose), `renderPatternAudio` and `DEFAULT_MAX_POLYPHONY` on the `WebAudio` interface |
+| `Editor.tsx` | `frames(2)` — a hush is a state change delivered by an effect, so `setHushed(true)` has silenced nothing by the next statement |
+| `wav.test.ts` | 14, all about **order**, with a call-log fake. Both controls run red first: drop the recovery and three fail; move the hush after the render and the same three fail |
+| `smoke.mjs` step 10 | the button, in real Chrome. **384 044 bytes — 2 ch, 16-bit, 48 kHz, 2.00 s**, which is `2 × 48000 × 2 × 2 + 44` exactly. Its own control — `onClick={() => {}}` — reports *"the export says what it wrote"* red |
+
+❗**The cap is real**: `MAX_WAV_SECONDS = 600`. The model permits an arrangement over two hours long,
+which is several gigabytes of float before it is encoded and a tab that dies with no message.
+
+❗**Recovery is not asserted by the smoke step, deliberately.** Whether the engine comes back is a
+*level* measurement — every state flag reads healthy either way — and that is Spike E's job. A step
+that watched the button re-enable and called it recovery would be the confident wrong answer the
+lesson in `strudel-engine.md` is about.
+
+## 7 · Not in scope
 
 - **Stems.** One file per track is the same machinery with the orbit filter changed, and it is what
   a teacher wants rather than what a pupil wants. After.

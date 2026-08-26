@@ -1982,3 +1982,50 @@ a hybrid mirror, is the shape to take **when a pilot is booked on a network the 
 
 **Related:** D26 (the same §5 reasoning about who conveys what, applied to audio instead of code),
 D28 (the other classroom item that turned out to be a deployment shape rather than a build).
+
+---
+
+## D30 — The audio export is the ENGINE'S OWN OFFLINE RENDERER, and the export owns the reboot
+
+**2026-08-26.** `docs/AUDIO-EXPORT.md`, built the same day. Supersedes the assumption in
+`SCHOOL.md` §2 that a realtime capture through a `MediaStreamDestination` was the honest route.
+
+**The decision.** A `.wav` is produced by calling `@strudel/webaudio`'s `renderPatternAudio` on the
+same pattern the transport plays, and the export is responsible for putting the engine back
+together afterwards. We write **no encoder**, tap **no master node**, and record **nothing in
+realtime**.
+
+**Why the premise it replaces was wrong.** D25's boundary holds — a `.wav` is not a hap list, so
+this is the engine's output rather than a second walk over the model — but the sentence that
+followed it did not survive contact with `node_modules`. The engine already ships an offline
+renderer, and it is better than a capture on every axis that is about the *file*:
+
+- **~100× realtime.** Eight seconds of audio in 63 ms, measured. A capture costs the length of the
+  song, every time, and a mistake is found four minutes in.
+- **It cannot record the cold-sample discard.** `renderPatternAudio` `await`s `superdough(…)` for
+  every hap *before* `startRendering()`, and an offline context's `currentTime` is 0 until then, so
+  `onTriggerSample`'s "took too long" drop — which loses the first hit of every sample in a fresh
+  session, by construction — has nothing to fire against. A realtime capture writes that loss into
+  the file, and the first export of a session is the one missing the crash in bar 1.
+- **Its encoder is already correct**, and `audioBufferToWav` is private to `webaudio.mjs`, so the
+  alternative was writing a second one. Copying theirs is legally free under D26 and still an
+  irreversible act.
+
+**🛑 What it costs, and why that is a decision rather than a detail.** `renderPatternAudio`'s second
+statement is `await audioContext.close()` on the **live** context, and its `finally` runs
+`setAudioContext(null)` and `resetGlobalEffects()`. Spike E measured what that leaves behind: a
+`running` context, an advancing cyclist, a present master node — and **peak level zero**. Every
+state flag reads healthy. So the export carries three obligations, in `exportWav`'s `finally`:
+**hush before** (the live cyclist ticks into the *offline* context during the render, and whatever
+it schedules lands in the file), **recover after**, and **recover even when the render throws** — a
+failed export that also silently kills the music is the worst outcome available.
+
+**What this makes true.** Cimbaloop now has an exit that needs nothing on the other side. `.mid`
+was the first one (D25) and it still wants a DAW; a `.wav` plays on a phone, in a message, on a
+school's projector. For `SCHOOL.md`'s "could someone make real music with it", that is the half
+that was missing.
+
+**Related:** D25 (an export renders the hap list — still true; this renders the *sound* of the same
+pattern, and `songPattern` is the one declaration both go through), D26 (the licence under which
+copying from the engine is free and still avoided), D29 (the other decision this month that was
+settled by reading the installed package rather than the upstream repository).

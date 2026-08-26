@@ -1178,6 +1178,121 @@ async function main() {
     ok('and the panel is still open, so it can be pressed again');
   }
 
+
+  /**
+   * 10 · The audio export — `docs/AUDIO-EXPORT.md`, in a browser.
+   *
+   * 🛑 **This is the only place the `.wav` is ever produced by this repository.** `wav.test.ts`
+   * asserts the *order* — hush, render, recover, unhush — with a call log, and says so plainly:
+   * there is no `AudioContext` in vitest, so nothing there can know whether a file comes out. Spike
+   * E proved the renderer works against the engine; this proves the button in the app reaches it.
+   *
+   * ❗**The blob is intercepted at `URL.createObjectURL`, exactly as step 7 does**, and for the same
+   * reason: it is the path the user's browser actually takes, and `renderPatternAudio` hands its
+   * anchor a URL from that function. A `<a download>` click writes nothing this harness can read.
+   *
+   * ❗**The header is parsed, not glanced at.** `RIFF`/`WAVE` is satisfied by 44 bytes of header
+   * over no audio at all — which is precisely what a render of an empty arrangement would produce —
+   * so this reads `byteRate` out of the fmt chunk and checks that the payload is long enough to be
+   * *seconds* of sound rather than a container. A stub file passes the first check and fails this.
+   *
+   * ❗**Recovery is NOT asserted here, and that is deliberate rather than an omission.** Whether the
+   * engine comes back after `renderPatternAudio` closes its context is a level measurement — every
+   * state flag reads healthy either way — and it is Spike E's job (`spikes/e-render/probe.mjs`,
+   * `strudel-engine.md`). Claiming it here off a button that merely re-enabled would be the exact
+   * confident wrong answer that lesson is about.
+   */
+  console.log('\n10 · the audio export writes a real .wav, in a browser');
+  const wav = await (async () => {
+    await cdp.send('Page.navigate', { url });
+    await until(cdp, `document.querySelector('.lib__row a[href^="/s/"]') !== null`, 'the collection');
+    await evaluate(cdp, `document.querySelector('.lib__row a[href^="/s/"]').click(); return true;`);
+    await until(cdp, `document.querySelector('.transport') !== null`, 'the editor');
+    await evaluate(
+      cdp,
+      `const c = [...document.querySelectorAll('.transport__stats .chip')].find(x => x.querySelector('.chip__k')?.textContent === 'preset');
+       c?.click();
+       return true;`,
+    );
+    const button = await reached(
+      cdp,
+      `[...document.querySelectorAll('button.toggle')].some(b => (b.textContent ?? '').trim() === 'wav')`,
+      15_000,
+    );
+    if (!button) return { button: false };
+
+    await evaluate(
+      cdp,
+      `const real = URL.createObjectURL.bind(URL);
+       globalThis.__wav = null;
+       URL.createObjectURL = (blob) => { globalThis.__wav = blob; return real(blob); };
+       return true;`,
+    );
+    await evaluate(
+      cdp,
+      `[...document.querySelectorAll('button.toggle')].find(b => (b.textContent ?? '').trim() === 'wav').click();
+       return true;`,
+    );
+    // Generous: this boots the engine if the page has not, renders, and then re-fetches the sample
+    // pack over the network on the way back up.
+    const said = await reached(
+      cdp,
+      // ❗`[0-9]` rather than `\d`, and it is not a style choice: this string is a **template
+      // literal**, where an unknown escape is simply dropped — `\d` becomes `d`, so the pattern
+      // silently became `/of audio, d+ bars/` and the step timed out reporting "the export says
+      // what it wrote" as the failure while the readout beside it said `0:02 of audio, 1 bars`.
+      `[...document.querySelectorAll('.readout')].some(r => /of audio, [0-9]+ bars/.test(r.textContent ?? ''))`,
+      90_000,
+    );
+    return {
+      button: true,
+      said,
+      readout: await evaluate(
+        cdp,
+        `return [...document.querySelectorAll('.readout')].map(r => (r.textContent ?? '').trim()).join(' | ');`,
+      ),
+      file: await evaluate(
+        cdp,
+        `const blob = globalThis.__wav;
+         if (blob === null || blob === undefined) return null;
+         const head = new DataView(await blob.slice(0, 44).arrayBuffer());
+         const tag = (at) => String.fromCharCode(head.getUint8(at), head.getUint8(at + 1), head.getUint8(at + 2), head.getUint8(at + 3));
+         return {
+           size: blob.size,
+           type: blob.type,
+           riff: tag(0),
+           wave: tag(8),
+           channels: head.getUint16(22, true),
+           sampleRate: head.getUint32(24, true),
+           byteRate: head.getUint32(28, true),
+           bits: head.getUint16(34, true),
+         };`,
+      ),
+    };
+  })();
+
+  if (wav.button !== true) {
+    no('the song panel offers a wav export', 'no button.toggle reading "wav"');
+  } else if (wav.said !== true) {
+    no('the export says what it wrote', `readouts were: ${wav.readout}`);
+  } else if (wav.file === null) {
+    no('a blob reached the browser', 'URL.createObjectURL was never called — a control that renders and does nothing');
+  } else if (wav.file.riff !== 'RIFF' || wav.file.wave !== 'WAVE') {
+    no('the file is a WAV', `header read "${wav.file.riff}"/"${wav.file.wave}"`);
+  } else if (wav.file.byteRate <= 0) {
+    no('the header declares a byte rate', JSON.stringify(wav.file));
+  } else {
+    const seconds = (wav.file.size - 44) / wav.file.byteRate;
+    ok(
+      `the wav export writes ${wav.file.size} bytes — ${wav.file.channels}ch ${wav.file.bits}-bit ` +
+        `${wav.file.sampleRate} Hz, ${seconds.toFixed(2)}s`,
+    );
+    // A header over silence is 44 bytes and a fraction of a second of anything is a stub. One
+    // second is well under any real arrangement and well over anything accidental.
+    if (seconds >= 1) ok('and it is seconds of audio rather than a container');
+    else no('the wav holds real audio', `only ${seconds.toFixed(3)}s of payload — that is a stub`);
+  }
+
   console.log(`\n${passed} passed, ${failed} failed`);
   cdp.close();
   cleanup();
