@@ -1939,3 +1939,46 @@ work private *from the class* needs `private` visibility plus grants — which e
 to administer it, which is **B4**. **Related:** D26 (the deploy already builds per-box from
 `/etc/cimbaloop.env`, which is where the second token lives), D27 (a resume code is what makes a
 pupil's song undeletable by their neighbours).
+
+
+## D29 — We do NOT mirror the samples. Linking is not redistributing, and the owed thing is a network check
+
+**Settled 2026-08-26.** `docs/SAMPLES.md` is the measurement and the four options; B2 in
+`docs/SCHOOL.md` is the blocker it answers.
+
+**The easy option was closed by the people who assembled the pack.** `Dirt-Samples` has no `LICENSE`,
+its README says nothing about redistribution, and `GET /repos/tidalcycles/Dirt-Samples/license`
+answers 404. Asked in public whether the pack may be bundled into another free-software project,
+Tidal's maintainer answered *"the provenance of the contents of Dirt-Samples is largely unknown"*.
+That is not a licence we failed to find; it is one that does not exist. Hosting those files and
+pointing `VITE_CIMBALOOP_SAMPLES` at them would make **us** the redistributor of unlicensed audio, to
+a school, from our own domain — a stronger act than the AGPL question D26 settled, because there we
+at least know what the terms are.
+
+**Linking is not that act.** `samples()` registers `raw.githubusercontent.com` URLs and each browser
+fetches from GitHub; we distribute nothing. So the decision is to keep doing that, and to pay for it
+somewhere else.
+
+**What is owed instead is a check, and a bound that is only stated is not a bound.** B2's real
+content is that a filtered or throttled school network fails *one row at a time, minutes in, as
+silence*. `scripts/preflight.mjs` — `npm run preflight` — fetches the manifest, the canary, and the
+first variant of every one of the 42 sounds the picker offers, and times each against `COLD_LEAD`
+read out of `audio.ts`. **350 ms is the discard threshold, not a nicety**: a cold sample scheduled
+350 ms out and not loaded in time is dropped, so *"can this network fetch the sounds"* has no verdict
+and *"can it fetch them inside 350 ms"* does. Its first step is a URL that must 404, because a
+captive portal answers everything with a 200 and a probe that only asks for things that exist cannot
+tell the two apart.
+
+❗**What it cannot do is stand in for a classroom.** One machine is not twenty-five, and the second
+run is fast because the CDN edge is warm. Both are printed rather than left for a reader to assume.
+
+**What was measured on the way, and is worth keeping.** A mirror would be **501 files, not 2 038** —
+the app offers 42 of the pack's 218 names. The whole `808*` family **is**
+`tidalcycles/sounds-tr808-fischer`, **CC0-1.0**, with a named copyright holder and per-pack
+`clean-0.1` metadata; `sgossner/VCSL` is CC0 too. But **no preset names an `808*` sound** and
+`COMMON_SOUNDS` — the census result over both populations — is unlicensed to the last name, so a
+CC0-only mirror would silence all eighteen presets. That is why option B was rejected and option C,
+a hybrid mirror, is the shape to take **when a pilot is booked on a network the preflight fails**.
+
+**Related:** D26 (the same §5 reasoning about who conveys what, applied to audio instead of code),
+D28 (the other classroom item that turned out to be a deployment shape rather than a build).

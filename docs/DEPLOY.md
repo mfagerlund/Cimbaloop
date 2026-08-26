@@ -711,7 +711,7 @@ button over a policy that does not describe it.
 | **S2b** | The sharing axis — private / link-edit / link-view / public+fork | S1 |
 | **S8** | Licence on a song, attribution on a published one | S3 |
 | **S4** | Invitations — mint, redeem, revoke | S3 |
-| **M** | 🛑 **Host the sample pack** and set `VITE_CIMBALOOP_SAMPLES` on the box. §9.4 is the argument; the variable exists and the mirror does not. **Owed before a classroom pilot**, not after one — a filtered network makes the app silent one row at a time, and nothing on screen can say why. ❗**No longer "ours to do" alone, found 2026-08-25:** `Dirt-Samples` reports `license: null`, so linking to GitHub distributes nothing while mirroring makes *us* the redistributor of unlicensed audio, from our own domain, to a school. `LICENCE.md` §1.5 — a pack we may serve has to be chosen first | ✅ **Briefed 2026-08-26 — `docs/SAMPLES.md`.** Mirroring Dirt-Samples is **off the table**: Tidal's maintainer has answered the redistribution question in public, *"the provenance of the contents of Dirt-Samples is largely unknown"*. A mirror is **501 files, not 2 038**; the app's whole `808*` family **is** the CC0 `tidalcycles/sounds-tr808-fischer`; and **no preset names an `808*` sound**, so a CC0-only mirror silences all eighteen. §3 recommends A now, C when a pilot is booked | a decision: `SAMPLES.md` §3, options A–D |
+| ~~**M**~~ | ~~Host the sample pack and set `VITE_CIMBALOOP_SAMPLES` on the box~~ | ✅ **SETTLED 2026-08-26 — `docs/SAMPLES.md`, D29: we do NOT host it.** Tidal's maintainer has said in public that *"the provenance of the contents of Dirt-Samples is largely unknown"*, so mirroring it would make us the redistributor of unlicensed audio, to a school, from our own domain — and **linking is not that act**. What §9.4's argument actually owed is a check: **`npm run preflight`** fetches the manifest, the canary and the first variant of all 42 offered sounds and times each against `COLD_LEAD`. Run it on a school machine, on their wifi, **before** a class sits down. `VITE_CIMBALOOP_SAMPLES` stays, and the preflight takes a pack address as its argument, so it is also the acceptance test for a mirror if one is ever built (§4.2) |
 | **X** | 🛑 **A classroom gets its OWN relay** — own process, own SQLite file, own `CIMBALOOP_TOKEN`, `CIMBALOOP_ANONYMOUS_ONLY=1`. **D28, 2026-08-26, `docs/PERIMETER.md`.** Not a scaling decision: `/api/shelf` is a property of the relay and takes **no scoping parameter**, so a class sharing a relay with the public site shares a shelf with it — pupils get whatever strangers left on `cimbaloop.com`, strangers get the class's work with `visitor.edit` and `visitor.write` true. Costs a second unit and a second address and no code | a second box, when a pilot is booked |
 | ~~**S9**~~ | ~~`CIMBALOOP_ANONYMOUS_ONLY` — the classroom switch~~ | ✅ **built 2026-08-25**. Set it and this deployment has no accounts *on purpose*: the client id is collapsed to `null` at the top of `httpApi`, so `/api/signin` refuses 501 even with `CIMBALOOP_GOOGLE_CLIENT_ID` also set, and `/api/me` carries `anonymous: true`. ❗**The point is the third state**, `off and undeclared` — sign-in was already switchable off by *losing* the client id, which every layer reported correctly and which therefore made a broken relay look like a finished one. Boot now warns on that case with the remedy in it, and the header says *"sign-in not configured"* rather than *"no sign-in here"*. `classroom.test.ts`, negative control first |
 
@@ -890,8 +890,15 @@ Two deployments where the default cannot be relied on, and they are the same dep
 - **Twenty-five machines with cold caches inside the same minute.** Every one of them fetches every
   sample it plays, from a host with no relationship to us and no commitment to us.
 
-`VITE_CIMBALOOP_SAMPLES` is the answer: set it to a self-hosted `strudel.json` and nothing leaves the
-building. Unset it is the vendored default, which is the shipping configuration and is tested as such
+✅ **Answered 2026-08-26 — `docs/SAMPLES.md`, D29 — and not the way this section assumed.** The mirror
+is not built and will not be: `Dirt-Samples` carries no licence and its own maintainer says the
+provenance is unknown, so hosting it is a stronger act than the one D26 settled. **Run
+`npm run preflight` on a school machine instead**, on their wifi, before a class sits down — it
+fetches the manifest, the canary and the first variant of all 42 offered sounds and times each
+against `COLD_LEAD`, which is the number that decides whether a cold hit plays at all.
+
+`VITE_CIMBALOOP_SAMPLES` is the answer if a mirror is ever built: set it to a self-hosted
+`strudel.json` and nothing leaves the building. Unset it is the vendored default, which is the shipping configuration and is tested as such
 (`audio.test.ts`, the control first). A blank value falls back rather than through — `VITE_X=` is far
 easier to produce from a deploy template than an unset variable, and passing `''` to superdough
 requests the current page, which resolves and registers nothing.

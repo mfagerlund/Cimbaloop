@@ -1,7 +1,7 @@
 # The sample mirror
 
-**B2 of `SCHOOL.md`, and the last blocker that is a decision rather than a build.** Written
-2026-08-26.
+**B2 of `SCHOOL.md`.** Written 2026-08-26. ✅ **Settled the same day: option A — do not mirror, and
+check the network instead.** §4 is what was built for it. D29.
 
 `SCHOOL.md` B2 is half done: `VITE_CIMBALOOP_SAMPLES` lets a build point at a self-hosted
 `strudel.json` (`DEPLOY.md` §9.4). The mirror it points at does not exist, and `LICENCE.md` §1.5
@@ -10,7 +10,7 @@ reports no licence at all**, so hosting it makes us the party redistributing aud
 provenance, to a school, from our own domain.
 
 This file is what a mirror would have to carry, measured; which packs we may actually serve,
-measured; what each option costs the app; and the one question that needs answering.
+measured; what each option costs the app; and which one was taken.
 
 🛑 **I am not a lawyer and none of this is legal advice.** §1 and §2 are measurements and can be
 re-checked from the named addresses. §3 weighs options. Where I am reasoning rather than measuring,
@@ -142,10 +142,10 @@ redistribute**, which is an uncomfortable finding and is why this is a decision 
 
 | | Option | What it costs | Verdict |
 |---|---|---|---|
-| **A** | **Do not mirror. Keep linking to GitHub, and make the network a pre-flight check.** Tell the school to allow-list `raw.githubusercontent.com`, and verify it from a pupil machine before the session | Zero legal exposure and zero rebuild. Leaves the failure mode: a filtered network, and twenty-five cold caches in one minute. ❗The boot canary already catches a *blocked* GitHub loudly — `samples()` fetches the manifest, and `getSound('bd')` failing throws with the address in it — so what is left is *throttling*, which arrives as `could not load` per row and already reaches the error banner via `onStrudelLog` | Cheapest honest answer |
-| **B** | **Mirror the CC0 808 pack only**, regenerate `sample-pack.ts` from it, and re-cut `samples.ts` and `presets.ts` to a TR-808 vocabulary | Nothing leaves the building, and everything we serve has a named copyright holder. Costs all 18 presets, the census-backed `COMMON_SOUNDS` group, and the entire `perc` and `bass` groups. A day or two of work and a real loss of range | Safe, and a smaller instrument |
-| **C** | **Mirror the CC0 808 pack, and keep GitHub as the fallback for everything else.** Two addresses: ours for what we may serve, GitHub for the rest | Halves the classroom's dependence on GitHub without redistributing anything unlicensed, and keeps every preset working. ❗**superdough takes one pack address**, so this is not a config change — it needs a merged `strudel.json` whose entries carry absolute URLs, which the format does support. Presets keep working and a filtered network still silences the acoustic half | Most range per unit of risk, most build |
-| **D** | **Author a CC0 pack.** Pick and name sounds out of VCSL and the Clean-Samples repos, rewrite the presets against them | The only route to a school-safe app with a full vocabulary. Weeks, and it is instrument design, not deployment | Not before a pilot |
+| **A** | ✅ **CHOSEN 2026-08-26.** **Do not mirror. Keep linking to GitHub, and make the network a pre-flight check.** Tell the school to allow-list `raw.githubusercontent.com`, and verify it from a pupil machine before the session | Zero legal exposure and zero rebuild. Leaves the failure mode: a filtered network, and twenty-five cold caches in one minute. ❗The boot canary already catches a *blocked* GitHub loudly — `samples()` fetches the manifest, and `getSound('bd')` failing throws with the address in it — so what is left is *throttling*, which arrives as `could not load` per row and already reaches the error banner via `onStrudelLog` | ✅ **CHOSEN 2026-08-26** |
+| **B** | **Mirror the CC0 808 pack only**, regenerate `sample-pack.ts` from it, and re-cut `samples.ts` and `presets.ts` to a TR-808 vocabulary | Nothing leaves the building, and everything we serve has a named copyright holder. Costs all 18 presets, the census-backed `COMMON_SOUNDS` group, and the entire `perc` and `bass` groups. A day or two of work and a real loss of range | ❌ Not taken — see §3.1 |
+| **C** | **Mirror the CC0 808 pack, and keep GitHub as the fallback for everything else.** Two addresses: ours for what we may serve, GitHub for the rest | Halves the classroom's dependence on GitHub without redistributing anything unlicensed, and keeps every preset working. ❗**superdough takes one pack address**, so this is not a config change — it needs a merged `strudel.json` whose entries carry absolute URLs, which the format does support. Presets keep working and a filtered network still silences the acoustic half | ⬜ The shape to take when a pilot is booked |
+| **D** | **Author a CC0 pack.** Pick and name sounds out of VCSL and the Clean-Samples repos, rewrite the presets against them | The only route to a school-safe app with a full vocabulary. Weeks, and it is instrument design, not deployment | ⬜ Only if this outlives the pilot |
 | **E** | **Mirror Dirt-Samples with attribution and a takedown promise** | — | ❌ Ruled out by §2.1. The maintainers say the provenance is unknown; we would be asserting a permission nobody has |
 
 ### 3.1 Recommendation
@@ -170,13 +170,54 @@ risk; linking is not that act, and B pays a real price to avoid a risk A does no
 
 ---
 
-## 4 · Waiting on
+## 4 · A was chosen 2026-08-26. This is what was built
 
-**The decision is which of A–D to take, and it is a product decision as much as a legal one** —
-`SCHOOL.md` §3 says so, and §2.3 above is the measurement behind it: a different pack changes which
-sounds `presets.ts` can name, and the answer turns out to be *none of them*.
+**`scripts/preflight.mjs`, and `npm run preflight`.** Option A's whole obligation is *check the
+network before a class sits down*, and this repo's own rule is that **a bound which is only stated is
+not a bound** (`docs/lessons/server-collab.md`). A line in a checklist saying *"make sure GitHub
+works"* is that kind of bound. A script that fetches every sound and times it is not.
 
-Nothing is built yet, deliberately. When the answer is C or D, the work is:
+What it does, in order:
+
+1. 🛑 **The control, first, and everything else is refused if it passes.** It fetches a path that
+   *cannot* exist. A captive portal, a filtering proxy or a hijacked DNS answers everything with a
+   200, and a probe that only ever asks for things that exist cannot tell that apart from a working
+   network. If the bogus URL resolves, the script reports nothing and says why.
+2. The manifest — the one fetch `samples()` makes at boot, and the one the app's canary already
+   covers.
+3. `"bd"` is in it. The same canary `audio.ts` asserts, for the same reason: `samples()` resolves
+   happily on a manifest that is valid JSON and not a sample pack.
+4. The 42 names the picker offers, **read out of `samples.ts` rather than listed** — so it also
+   reports upstream drift, a name the app offers that the pack no longer has.
+5. The **first variant of every one of them**, timed against `COLD_LEAD`.
+
+❗**The threshold is not a nicety, and it is read out of `audio.ts` rather than restated.** A sample
+that has never been played is scheduled 350 ms out; `onTriggerSample` awaits the buffer and then
+checks `currentTime > t`, so a fetch that misses the lead is **discarded** — the hit does not play,
+the console says `took too long`, and the first click on every unheard sample is silent. So *"can
+this network fetch the sounds"* is the wrong question and *"can it fetch them inside 350 ms"* is the
+right one, and only the second has a verdict.
+
+`scripts/preflight.test.ts` is the guard on the three regexes that read those numbers, **each with
+its negative control, and all three were run red first**: breaking the `COLD_LEAD` reader, the
+`SAMPLE_REPO` reader and the `SOUND_GROUPS` reader each turns the matching test red. A reader that
+silently stops matching returns *nothing*, which reads exactly like *"the network is fine"* — that is
+the failure this file exists to prevent, and it is the shape of all six guards in
+`docs/lessons/guards-and-tests.md` that passed while covering nothing.
+
+### 4.1 What it deliberately does not do
+
+- ❗**One machine is not twenty-five.** B2 has two halves and this measures the first. Twenty-five
+  cold caches inside the same minute needs twenty-five machines, and no script on one laptop stands
+  in for it. The output says so rather than letting a green run read as a green classroom.
+- **The first run is the honest one.** A second is fast because the CDN edge is now warm — which is
+  real good news for machines 2–25 and tells you nothing about machine 1. Also printed.
+- **It does not fix anything.** When it fails, the remedy is a conversation with whoever runs the
+  school's network, and the output names the host to allow-list.
+
+### 4.2 When option C is taken instead
+
+Not now, and the trigger is a booked pilot on a network this script fails. The work then:
 
 - `tools/ingest/build-mirror.mjs` — fetch the chosen packs, emit a merged `strudel.json` with
   absolute URLs, write the audio into a directory the deploy serves. ❗The Fischer repo has **no
@@ -185,3 +226,5 @@ Nothing is built yet, deliberately. When the answer is C or D, the work is:
 - `deploy.sh` serves the directory and sets `VITE_CIMBALOOP_SAMPLES`, per `DEPLOY.md` §9.4.
 - A test in the family of `audio.test.ts` that the mirrored manifest registers the canary, with the
   control — an empty manifest — run first.
+- ❗**`npm run preflight <the mirror's address>` is then the acceptance test for it**, unchanged. It
+  takes a pack address as its argument for exactly this.

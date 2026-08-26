@@ -57,9 +57,10 @@ Cimbaloop is **AGPL-3.0-or-later** and always was; the repo stays private and th
 at `/source`. The guardrail was never in the way, because its reason is *outside contributions* and
 complying requires accepting none. ❗**B2 inherited the hard part**: `Dirt-Samples` reports
 `license: null`, so hosting the mirror a classroom needs makes us the redistributor of unlicensed
-audio. ✅ **Briefed 2026-08-26 — `docs/SAMPLES.md`**: mirroring Dirt-Samples is **off the table**
-(its own maintainer says the provenance is unknown), the CC0 TR-808 pack is in, and the cost is
-measured — **no preset names an `808*` sound**. Waiting on a choice between §3's options A–D. ✅ **B3 is built 2026-08-25 — `docs/CLAIM.md`, D27**:
+audio. ✅ **Settled 2026-08-26 — `docs/SAMPLES.md`, D29: we do not mirror.**
+Mirroring Dirt-Samples is off the table on its own maintainer's word, and linking distributes
+nothing; what is owed instead is `npm run preflight`. A hybrid CC0 mirror (§4.2) waits on a booked
+pilot that fails it. ✅ **B3 is built 2026-08-25 — `docs/CLAIM.md`, D27**:
 a pupil takes a code and their work is theirs on any machine. What is left of the classroom list is
 B2's mirror and **B4, the teacher**, which is where slip listing, expiry and revocation belong —
 **B5 was answered 2026-08-26, `docs/PERIMETER.md`**: the bundled token is acceptable, and the thing
@@ -96,7 +97,7 @@ vendored `corpus/` makes it load-bearing.
 
 ```
 npm install                          # npm workspaces: packages/*, apps/*, spikes
-npm test                             # vitest, whole workspace (1 960 as of 2026-08-09)
+npm test                             # vitest, whole workspace (2 339 as of 2026-08-26)
 npm run typecheck                    # tsc --noEmit over everything
 npm run check                        # typecheck + test
 npx vitest run packages/loopgraph    # one package
@@ -119,6 +120,10 @@ npm run prototype                    # the app on http://localhost:5190 — PINN
                                      # edit. Never `npm run dev` (--watch) — it restarts into its own
                                      # 15s database lock and then just stops, looking like a dead
                                      # relay. The script kills the holder and waits it out.
+
+npm run preflight                    # can THIS network fetch the sounds, inside the 350 ms
+                                     # cold lead? Run it on a school machine, on their wifi, before
+                                     # a class sits down. Takes a pack address as an argument.
 
 node tools/ingest/extract-corpus.mjs <strudel-checkout>   # regenerate corpus/ (text only)
 node tools/ingest/period-histogram.mjs                    # ~1 min, EXECUTES the corpus
@@ -150,7 +155,7 @@ node tools/ingest/sound-census.mjs                        # → corpus/sound-cen
 | `apps/server/` | The relay. `db.ts` the schema (`project_head` the materialised document **as of its own `sequence`** · `project_event` the tail and the durable record · `server_lock` the writer lock plus the `fence`) · `room.ts` one authority per open project, `checkpoint`, `prune` · `wire.ts` the envelope check · `io.ts` the socket · `http.ts` the library API · `core.ts` the **only** file naming `@cimbaloop/sequencer-model` · `actor.ts` identity · `access.ts` the **permission matrix**, a literal table called by both doors · `invites.ts` S4's codes — 128 bits, stored as a digest, one refusal for every reason · `backup.ts`+`restore.test.ts` the restore drill, run on every `npm test` · `lock.test.ts`. `README.md` covers running, configuring, deploying | **`server-collab`** |
 | `apps/prototype/src/soak/` | R0's browser soak, `npm run soak`. Mounts the **real editor** and drives its real markup, counting `skip query: too late`. The cache toggle is the control run and is **expected to fail**. `peer.mts` is a separate node process, since two tabs share the thread under test | `editor-ui`, `guards-and-tests` |
 | `apps/prototype/` (rest) | Phase 0's vertical prototype. `tiles.ts` is the board's model — every edit a pure `Chain → Chain`, so `tiles.test.ts` tests it without a browser; `level.test.ts` runs P3's winnability gate headlessly. `board/` is React | `loopgraph-equiv` |
-| `scripts/` | `deploy.sh` the deploy on the box (§10 of `DEPLOY.md`) · `deploy-drill.sh` its rollback, drilled against stub commands · `smoke.mjs` **the editor in a real browser** — headless Chrome over CDP with real key events · `firstboot.mjs` **what a browser that has never been here leaves behind**, counted on the relay rather than on the page, with the create-button as its control. ❗These two are the only things in this repo that render `App`; every vitest file runs with no DOM |
+| `scripts/` | `deploy.sh` the deploy on the box (§10 of `DEPLOY.md`) · `deploy-drill.sh` its rollback, drilled against stub commands · `preflight.mjs` **can this network fetch the sounds, and inside `COLD_LEAD`** — D29's answer to B2, `npm run preflight`; step 1 is a URL that must 404, because a captive portal answers everything · `smoke.mjs` **the editor in a real browser** — headless Chrome over CDP with real key events · `firstboot.mjs` **what a browser that has never been here leaves behind**, counted on the relay rather than on the page, with the create-button as its control. ❗These two are the only things in this repo that render `App`; every vitest file runs with no DOM |
 | `corpus/` | The vendored Strudel corpus + `manifest`/`filter-report`/`period-histogram`/`sound-census` JSON. **Generated** — read `corpus/README.md`, never hand-edit | `loopgraph-equiv` |
 | `tools/ingest/` | `extract-corpus` (text only) · `period-histogram` (executes patterns, hardened child) · `strudel-node-resolver` · `extract-samples` (→ `sample-pack.ts`) · `sound-census` (→ what the corpus actually *plays*; tunes and docs counted apart) | `loopgraph-equiv` |
 | `spikes/` | `a-headless/` Spike A + period differentials + `07-eval-differential` (D12's evidence) + `08-equiv-vectors` (`equiv.md` §10 against the real engine) · `c-parsing/` Spike C · `{b-hotswap,d-orbits,s1-kill}/` the browser spikes, **run 2026-08-03**, all three answered | `loopgraph-equiv` |
@@ -202,7 +207,7 @@ execution format and `Opaque` is a rejection** · **D20 the edit core does not l
 is a licence boundary rather than a preference** · **D21 the vocabulary belongs to the HOST, and the
 boundary is a directory with a scan on it rather than a `package.json`** · **D25 an export renders the
 HAP LIST, never a second walk over the model** · **D27 ownership belongs to a credential that can
-COME BACK, and a slip of paper is one — so `isDurableActor`, an allow-list of two, and no table** · **D28 a classroom gets its OWN RELAY, because `/api/shelf` is a property of the relay and takes no scoping parameter — one relay is one shelf** · **D26 Cimbaloop is AGPL-3.0-or-later, and the offer
+COME BACK, and a slip of paper is one — so `isDurableActor`, an allow-list of two, and no table** · **D28 a classroom gets its OWN RELAY, because `/api/shelf` is a property of the relay and takes no scoping parameter — one relay is one shelf** · **D29 we do NOT mirror the samples — linking is not redistributing, and the owed thing is `npm run preflight`** · **D26 Cimbaloop is AGPL-3.0-or-later, and the offer
 of source is a route (`/source`) built by the deploy from the commit it deployed — not an email
 address, not a public repo** — the model has no scale table, so walking it would
 mean a second declaration of what a degree means.

@@ -20,6 +20,7 @@
     "spike:browser": "vite --config spikes/vite.config.ts",
     "prototype": "vite --config apps/prototype/vite.config.ts",
     "soak": "vite --config apps/prototype/vite.config.ts --open /soak.html",
+    "preflight": "node scripts/preflight.mjs",
     "soak:peer": "node --disable-warning=ExperimentalWarning apps/prototype/src/soak/peer.mts",
     "bench": "node --disable-warning=ExperimentalWarning apps/server/bench.mts"
   },
