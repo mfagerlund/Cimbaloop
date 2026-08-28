@@ -116,6 +116,25 @@ export function verdict(run: Run): { outcome: Outcome; text: string } {
       text: 'VOID — the console monitor saw nothing all run. `[cyclist] start` alone should have reached it, so the patch is not installed and the dropped-tick count means nothing.',
     };
   }
+  /**
+   * 🛑 **A run that never started is not a clean run, and it read as one for eighteen days.**
+   * Measured 2026-08-28: `Soak` mounts `<App/>`, and since U0 the app renders **by route** — at
+   * `/soak.html` the route is `unknown`, so what mounted was the chrome and a "no such page", the
+   * transport button never appeared, `start()` gave up with a note, and the report printed
+   * **PASS — no tick was dropped**. Every instrument in this file was working: `seen` counted the
+   * two console lines Vite writes, and the selector check compares `found < tried` **per kind of
+   * gesture**, so a run with *no kinds at all* has nothing to compare and falls through clean.
+   *
+   * ❗The same rule as the three below it, applied one step earlier: `seen`, `found` and `flashes`
+   * each catch an instrument that saw nothing, and this catches the workload that did nothing. An
+   * empty `attempts` is not "no misses"; it is no evidence.
+   */
+  if (run.ticks === 0 || Object.keys(run.attempts).length === 0) {
+    return {
+      outcome: 'void',
+      text: `VOID — the workload never ran: ${run.ticks} tick${run.ticks === 1 ? '' : 's'} and no gesture was even attempted. Read the note under the controls; the usual cause is that the editor never mounted, and a dropped-tick count from a page with no editor on it is a statement about nothing.`,
+    };
+  }
   const missed = Object.entries(run.attempts).filter(([, a]) => a.found < a.tried);
   if (missed.length > 0) {
     return {

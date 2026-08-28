@@ -624,3 +624,13 @@ were silent — read the whole file before working in the area it covers.
     never hand-edited: a CI run left a dirty tree, and a change to `filter.ts` **rewrote its own
     evidence** instead of disagreeing with it. The committed file is the expectation now, and
     regenerating is `CIMBALOOP_WRITE_CORPUS=1`.
+
+- **🛑 "NO MISSES" AND "NO ATTEMPTS" ARE THE SAME NUMBER OF MISSES.** `report.ts` voids a soak whose
+  console monitor saw nothing, whose selectors missed, or whose peer-fed run drew no flash — three
+  instruments, one rule, all written down. It still printed **PASS** for a run in which the editor
+  never mounted and not one gesture was attempted, because the selector check compares `found <
+  tried` **per kind of gesture** and a run with no kinds has nothing to compare: `Object.entries({})`
+  is empty, so the filter passes. The empty case is not the clean case, and every scan in this file
+  that counts *what it found* needs the same line as the ones that count *what it missed*. Fixed
+  2026-08-28 with a `void` branch on `ticks === 0 || no attempts`; the run that exposed it is
+  `docs/artifacts/soak-2026-08-28.md`, and `docs/lessons/editor-ui.md` has why the editor was absent.

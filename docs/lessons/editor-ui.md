@@ -1086,3 +1086,30 @@ were silent — read the whole file before working in the area it covers.
   reads the render blocks out of `Grid.tsx` and requires each kind to be in exactly one of the two
   sets — so a sixth panel is gated or gone by construction, and its control is the source as it
   shipped, with the one `canEdit` taken away.
+
+- **🛑 A HARNESS THAT MOUNTS THE APP IS A CONSUMER OF THE ROUTER, AND THE ROUTER CHANGED UNDER IT.**
+  Measured 2026-08-28, and the symptom is the worst one this repo has: `npm run soak` — R0's
+  instrument, and the one `ROADMAP.md` R4.5 box 3 is waiting on — reported **PASS — no tick was
+  dropped** while rendering no editor at all. `Soak.tsx` mounts the real `<App/>` on purpose, U0 made
+  the app render **by route**, and `/soak.html` parses as `unknown`: what mounted was the chrome and
+  *"No such page"*, `.btn--play` never appeared, and `start()` gave up after sixty seconds with a
+  note nobody was reading. **The soak was written 2026-08-08 and routing landed on the 10th**, so the
+  instrument was dismantled by an unrelated feature two days after it was built, and nothing has run
+  it since — which is why the box it serves is also the reason nobody noticed.
+  Three things worth keeping apart:
+  - **The fix is not to render `Editor` directly.** Driving the real app is the whole argument of the
+    file; what was missing was an address. The fixture is now written through the app's own store
+    (`cachedStore`/`idbStore`, chosen by `serverConfig` exactly as `App` chooses it) and reached at
+    `/s/<id>` via `replaceState` before the mount — which, with a relay configured, is also what
+    makes the *room* real, and the room is what `soak:peer` discovers off the shelf.
+  - **A page that is not a route is not a bug in the router.** `parseRoute` answering `unknown` for
+    `/soak.html` is correct — the harness page is served by Vite and the app is mounted inside it.
+    What was wrong was a harness assuming the app renders whatever is on screen.
+  - **And the workload had gone quiet a second time, three weeks later.** `field()` matched
+    `.pop__label`'s whole `textContent` against a word, and D31 put the per-section `here` chip
+    *inside* that label on 2026-08-26 — so `lpf` became `lpf` plus the chip's text, `filter` and
+    `slide` found nothing, and the filter drag R2's signoff is about drove air. Both guards stayed
+    green: one checks that every class in `SELECTORS` is rendered *somewhere*, the other that the
+    panel still labels a field `lpf`. **A guard keyed on a control's shape cannot see the control
+    changing shape around it** — `soak.test.ts` now pins the relationship (`.pop__word` inside
+    `.pop__label`, with a sibling allowed) rather than the parts.

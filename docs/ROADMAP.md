@@ -811,6 +811,25 @@ four other documents.
       so all three are checked before the gates. The *claim* stays an operator's checkbox and is not
       derived from the evidence — deriving it would make the two agree by construction and leave
       nothing to catch.
+      🛑 **And the harness could not run at all, from 2026-08-10 until 2026-08-28.** `Soak` mounts
+      the real `<App/>`; **U0 made the app render by route**, and `/soak.html` is not one — so what
+      mounted was the chrome and *"No such page"*, the transport never appeared, and the run gave up
+      after sixty seconds. **It reported PASS.** Every instrument in the file was working: `seen`
+      counted the two console lines Vite writes, and the selector check compares `found < tried` per
+      *kind* of gesture, so a run with no kinds at all had nothing to compare. R0's instrument was
+      dismantled by a feature two days after it was built, this box has been open ever since, and the
+      failure read as a clean result. Repaired 2026-08-28 — the fixture is written to the app's own
+      store and reached at `/s/<id>` (which is also what makes the room real for the peer), a run
+      with no gesture attempted is now `void`, and the workload's field lookup reads `.pop__word`
+      rather than the whole label, because D31 put the `here` chip **inside** `.pop__label` and
+      `filter` and `slide` had found nothing since 2026-08-26.
+      ▸ **Measured 2026-08-28, and the box stays open**: `docs/artifacts/soak-2026-08-28.md`. Four
+      runs on one developer machine, headless. Peer-fed, two minutes, six edits a second: **0 dropped
+      ticks with 678 remote edits drawn**, 699 accepted and 0 refused — the count this box asks for
+      in place of an ear. The stall run is the positive control and agrees with the lookahead model
+      to within a tick, so that zero is a real zero. **What is still owed is the word in the box**: a
+      person at a browser, on a machine that is not the one the peer is running on. Headless Chrome
+      on loopback is evidence about a machine, and the gate is about a session.
 - [ ] Two instances sync to a **stated tolerance, measured and recorded** — not "sounds right".
       ▸ **Half done, and the open half is the word *instances*.** What is measured: over a real
       socket the estimate is asserted to lie inside the tolerance it reports (machine-independent —

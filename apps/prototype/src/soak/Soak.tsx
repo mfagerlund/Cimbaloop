@@ -54,6 +54,11 @@ import type { CSSProperties, JSX } from 'react';
 import { App } from '../loop/App.tsx';
 import { type Counting, FULL_VOCABULARY, counting, makeRuntime } from '../runtime.ts';
 import { STORAGE_KEY, serialiseSong } from '@cimbaloop/sequencer-model/storage';
+import { cachedStore } from '../loop/cachedStore.ts';
+import { serverConfig } from '../loop/config.ts';
+import { httpStore } from '../loop/httpStore.ts';
+import { idbStore } from '../loop/idb.ts';
+import { pathFor } from '../loop/route.ts';
 import { SOAK_SHAPE, soakSong } from './fixture.ts';
 import { type Monitor, monitor } from './monitor.ts';
 import { type Peers, peers } from './peers.ts';
@@ -131,7 +136,39 @@ export function Soak(): JSX.Element {
 
     // Through `serialiseSong`, so the app's own `loadSong` → `readSong` → `checkSong` path is what
     // admits it. A fixture injected past the trust boundary is a fixture the app might refuse.
-    localStorage.setItem(STORAGE_KEY, serialiseSong(soakSong(SOAK_SHAPE), new Date().toISOString()));
+    const at = new Date().toISOString();
+    const song = soakSong(SOAK_SHAPE);
+    localStorage.setItem(STORAGE_KEY, serialiseSong(song, at));
+
+    /**
+     * 🛑 **The app renders by ROUTE, and this page's address is not one** — so mounting `<App/>`
+     * here rendered the chrome and *"No such page"*, the transport never appeared, and the run ended
+     * before it began. It reported **PASS**, because every instrument was working and there was
+     * simply nothing to instrument (`report.ts`'s new `void` branch is the other half of this).
+     * The soak was written 2026-08-08, U0's routing landed on the 10th, and nothing has run it
+     * since: R0's instrument was quietly dismantled by a feature two days after it was built, and
+     * the box it is owed to (`ROADMAP.md` R4.5, the peer-fed run) has been waiting on it ever since.
+     *
+     * ❗**The song is written to the app's own store and reached at its own address**, rather than
+     * the harness rendering `Editor` directly. Driving the real app is this file's whole argument —
+     * and with a relay configured it is also what makes the *room* real, which is what `soak:peer`
+     * discovers off the shelf.
+     */
+    const server = serverConfig();
+    const store =
+      server.url === null
+        ? idbStore()
+        : cachedStore({
+            remote: httpStore({ url: server.url, ...(server.token === undefined ? {} : { token: server.token }) }),
+            cache: idbStore(),
+          });
+    const written = await store.write(song, at);
+    if (!written.ok) {
+      setNote(`the fixture could not be stored: ${written.error}`);
+      setPhase('done');
+      return;
+    }
+    history.replaceState(null, '', pathFor({ kind: 'song', projectId: song.projectId, panel: null }));
 
     mon.current = monitor();
     // ❗Started **before the app mounts**, like the console monitor and for the same reason: a remote

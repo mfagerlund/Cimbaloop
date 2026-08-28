@@ -67,8 +67,18 @@ export const SELECTORS = {
   stats: '.row__stats',
   /** One labelled control in an open popover. Which one is decided by its label — see `FIELDS`. */
   field: '.pop__field',
-  /** The label inside a field, whose text is the word the player reads. */
+  /** The label inside a field. */
   label: '.pop__label',
+  /**
+   * 🛑 **The word itself, which stopped being the label's whole text on 2026-08-26.** D31 put the
+   * per-section `here` chip *inside* `.pop__label`, so `label.textContent` became `lpf` plus the
+   * chip's own text and matched no `FIELDS` entry: `filter` and `slide` found nothing, and every
+   * cycle of the drag that R2's signoff is about drove air. Nothing said so — the guards below check
+   * that each **class** is rendered somewhere and that the panel still *labels* a field `lpf`, and
+   * both of those stayed true. A guard keyed on a control's shape cannot see the control changing
+   * shape around it.
+   */
+  word: '.pop__word',
   /** A range input inside a field. */
   slider: '.pop__control input.slider',
   /** A dropdown inside a field. */
@@ -250,10 +260,17 @@ const click = (el: Element): void => {
   el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
 };
 
-/** The open panel's field carrying exactly this label, or `null`. See `FIELDS`. */
+/**
+ * The open panel's field carrying exactly this label, or `null`. See `FIELDS`.
+ *
+ * ❗**The word, not the label's whole text** — `SELECTORS.word` has the story. The fallback keeps a
+ * field whose label carries no `.pop__word` findable rather than invisible, since a field this
+ * cannot see is a gesture the run silently does not make.
+ */
 function field(doc: Document, label: string): Element | null {
   for (const el of doc.querySelectorAll(SELECTORS.field)) {
-    if (el.querySelector(SELECTORS.label)?.textContent?.trim() === label) return el;
+    const mark = el.querySelector(SELECTORS.word) ?? el.querySelector(SELECTORS.label);
+    if (mark?.textContent?.trim() === label) return el;
   }
   return null;
 }

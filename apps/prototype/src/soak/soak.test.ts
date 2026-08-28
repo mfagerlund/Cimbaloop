@@ -613,3 +613,46 @@ describe('React drops a value assignment, which is what setValue is for', () => 
     expect(body).not.toMatch(/slider\.value\s*=[^=]/);
   });
 });
+
+/**
+ * 🛑 **The shape of a label, not only its text** — the check that was missing on 2026-08-26.
+ *
+ * `FIELDS` names two controls by the word a person reads, and the guards above assert that the panel
+ * still *labels* a field `lpf` and that every class in `SELECTORS` is rendered somewhere. Both stayed
+ * true when D31 put the per-section `here` chip **inside** `.pop__label`: the word was still there,
+ * the classes were still there, and `label.textContent` was no longer the word. `filter` and `slide`
+ * found nothing from that day, so the drag R2's signoff is about drove air — and the only thing that
+ * said so was a two-minute session somebody had to run.
+ *
+ * These pin the *relationship* the lookup depends on, which is the part a rename cannot state.
+ */
+describe('a field is found by its word, and the markup still spells one', () => {
+  const popover = (): Promise<string> => readFile(new URL('../loop/Popover.tsx', import.meta.url), 'utf8');
+
+  test('the label wraps its word in an element of its own', async () => {
+    const src = await popover();
+    expect(
+      src,
+      'the field label no longer wraps its word — `field()` compares against the label’s whole text',
+    ).toMatch(/className="pop__label"[\s\S]{0,200}className="pop__word"/);
+  });
+
+  test('and the label may carry more than the word, which is why the word is what is read', async () => {
+    const src = await popover();
+    // The `here` chip renders as a sibling of `.pop__word`, inside the same label. That is the fact
+    // the lookup has to survive, and it is asserted rather than assumed.
+    expect(src).toMatch(/className="pop__word">\{label\}<\/span>\s*\{here\}/);
+  });
+
+  test('the lookup prefers the word and still falls back to the label', () => {
+    const has = (sel: string, text: string) => ({
+      querySelector: (q: string) => (q === sel ? { textContent: text } : null),
+    });
+    const pick = (el: { querySelector: (q: string) => { textContent: string } | null }): string | undefined =>
+      (el.querySelector(SELECTORS.word) ?? el.querySelector(SELECTORS.label))?.textContent?.trim();
+    expect(pick(has(SELECTORS.word, 'lpf'))).toBe('lpf');
+    expect(pick(has(SELECTORS.label, 'lpf'))).toBe('lpf');
+    // The control: the shape that broke it — a label whose text is the word plus a chip's.
+    expect(pick(has(SELECTORS.label, 'lpf here'))).not.toBe('lpf');
+  });
+});
