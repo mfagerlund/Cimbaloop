@@ -48,10 +48,22 @@ is. Not obviously the same answer: the header sits on `--ground` already.
 Nothing is measured here yet. The first question is whether the ring reads at all at 16px once the
 disc behind it goes, which is a look, not an argument.
 
-✅ **Answered 2026-08-28: show the options at 16px first, then decide.** Today's black square, a
-transparent ring and a ring on `--ground`, rendered at real tab size against both a light and a dark
-tab strip. The entry stays open until that render exists, because *"make it transparent"* is a
-decision about something nobody has looked at.
+✅ **Answered 2026-08-28: show the options at 16px first, then decide.** ⬜ **The render exists —
+`docs/artifacts/favicon-options.html`, made by `scripts/favicon-options.py`** — and this entry now
+waits on nothing but a look. Four candidates at real 16 and 32 px, in a mock light tab strip and a
+dark one, beside neighbours that have no box:
+
+| | | |
+|---|---|---|
+| **A** | today | the mark on near-black `#080a09` |
+| **B** | the square goes | alpha outside the mark, nothing else moved |
+| **C** | the square goes **and the mark fills the box** | see the measurement below |
+| **D** | on `--ground` | the square stays and becomes `#0e100e`, so the tab and the header agree |
+
+❗**One thing did get measured, and it is a second question the entry had not asked.** A radial
+max-luminance profile of `cimbaloop-header-icon.png` puts the outer edge of the pad ring at
+**r ≈ 0.79** of the half-width — so the mark occupies 79% of its own frame, and **a fifth of a 16 px
+tab icon is spent on empty black** whatever colour that black is. C is what answers both at once.
 
 ### 2. Two console warnings that are not ours, recorded so the next reader stops looking
 

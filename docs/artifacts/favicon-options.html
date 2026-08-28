@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Cimbaloop — the favicon at 16px</title>
+    <style>
+      :root {
+        --ink: #14161a;
+        --dim: #5b6270;
+        --line: #dfe3ea;
+        --card: #fff;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        padding: 32px 28px 64px;
+        background: #f4f6f9;
+        color: var(--ink);
+        font: 15px/1.55 -apple-system, "Segoe UI", system-ui, sans-serif;
+      }
+      h1 { font-size: 21px; margin: 0 0 6px; letter-spacing: -0.01em; }
+      h2 { font-size: 14px; margin: 34px 0 10px; text-transform: uppercase; letter-spacing: 0.09em; color: var(--dim); }
+      p { margin: 0 0 14px; max-width: 62ch; color: #333842; }
+      code { font: 12.5px/1 ui-monospace, "Cascadia Code", Consolas, monospace; background: #e9edf3; padding: 1px 5px; border-radius: 4px; }
+      .lede { max-width: 66ch; }
+
+      /* ── the mock tab strips ─────────────────────────────────────────── */
+      .strip {
+        display: flex;
+        align-items: flex-end;
+        gap: 2px;
+        padding: 8px 8px 0;
+        border-radius: 10px 10px 0 0;
+        overflow-x: auto;
+      }
+      .strip--light { background: #dee1e6; }
+      .strip--dark { background: #202124; }
+      .tab {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 168px;
+        padding: 8px 12px;
+        border-radius: 8px 8px 0 0;
+        font-size: 12px;
+        white-space: nowrap;
+      }
+      .strip--light .tab { background: #f1f3f4; color: #3c4043; }
+      .strip--light .tab--on { background: #fff; }
+      .strip--dark .tab { background: #292a2d; color: #c9ccd1; }
+      .strip--dark .tab--on { background: #35363a; }
+      .tab img, .tab svg { width: 16px; height: 16px; flex: none; display: block; }
+      .page {
+        height: 26px;
+        border-radius: 0 0 10px 10px;
+      }
+      .strip--light + .page { background: #fff; }
+      .strip--dark + .page { background: #35363a; }
+
+      /* ── the side-by-side board ──────────────────────────────────────── */
+      .board { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; }
+      .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+      .card h3 { margin: 0 0 2px; font-size: 14px; }
+      .card .why { margin: 0 0 14px; font-size: 12.5px; color: var(--dim); min-height: 3.2em; }
+      .sizes { display: flex; align-items: flex-end; gap: 18px; }
+      .size { text-align: center; }
+      .size span { display: block; margin-top: 6px; font-size: 11px; color: var(--dim); }
+      .on-light, .on-dark { padding: 7px; border-radius: 7px; display: inline-flex; }
+      .on-light { background: #f1f3f4; }
+      .on-dark { background: #292a2d; }
+      .px16 { width: 16px; height: 16px; display: block; }
+      .px32 { width: 32px; height: 32px; display: block; }
+      .px128 { width: 128px; height: 128px; display: block; border-radius: 6px; }
+      .pairs { display: flex; gap: 10px; margin-top: 12px; }
+      .note { font-size: 12.5px; color: var(--dim); }
+      .rule { border: 0; border-top: 1px solid var(--line); margin: 34px 0 0; }
+    </style>
+  </head>
+  <body>
+    <h1>The favicon at 16 pixels</h1>
+    <p class="lede">
+      <code>BACKLOG.md</code> #1: <em>“the cimbaloop logo has a black background which isn’t very
+      fetching as a favicon.”</em> Nothing was measured, and the first question is whether the mark
+      reads at all once the black square goes — which is a look, not an argument. These are real
+      16&nbsp;px and 32&nbsp;px renders of four candidates, sitting in mock tab strips next to
+      neighbours that have no box.
+    </p>
+    <p class="note">
+      ❗The mark occupies <strong>79%</strong> of its own frame today, measured off
+      <code>cimbaloop-header-icon.png</code> — so a fifth of a 16&nbsp;px tab icon is spent on empty
+      black. That is a separate question from the background, and <strong>C</strong> is what answers
+      both at once.
+    </p>
+
+    <h2>In a light tab strip — the case the entry says is worst</h2>
+    <div class="strip strip--light">
+      <div class="tab"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="#4285f4"/></svg>A search engine</div>
+      <div class="tab"><svg viewBox="0 0 16 16"><rect x="1" y="1" width="14" height="14" rx="3" fill="#24292f"/><path d="M8 4.2 10 8l-2 3.8L6 8z" fill="#fff"/></svg>A code host</div>
+      <div class="tab tab--on"><img src="./favicon/a-today-16.png" alt="A" />Cimbaloop — A, today</div>
+      <div class="tab"><img src="./favicon/b-transparent-16.png" alt="B" />B — no square</div>
+      <div class="tab"><img src="./favicon/c-filled-16.png" alt="C" />C — no square, filled</div>
+      <div class="tab"><img src="./favicon/d-ground-16.png" alt="D" />D — on --ground</div>
+    </div>
+    <div class="page"></div>
+
+    <h2>In a dark tab strip</h2>
+    <div class="strip strip--dark">
+      <div class="tab"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="#4285f4"/></svg>A search engine</div>
+      <div class="tab"><svg viewBox="0 0 16 16"><rect x="1" y="1" width="14" height="14" rx="3" fill="#e6e8eb"/><path d="M8 4.2 10 8l-2 3.8L6 8z" fill="#24292f"/></svg>A code host</div>
+      <div class="tab tab--on"><img src="./favicon/a-today-16.png" alt="A" />Cimbaloop — A, today</div>
+      <div class="tab"><img src="./favicon/b-transparent-16.png" alt="B" />B — no square</div>
+      <div class="tab"><img src="./favicon/c-filled-16.png" alt="C" />C — no square, filled</div>
+      <div class="tab"><img src="./favicon/d-ground-16.png" alt="D" />D — on --ground</div>
+    </div>
+    <div class="page"></div>
+
+    <h2>The four, at the sizes a browser actually draws</h2>
+    <div class="board">
+      <div class="card">
+        <h3>A — today</h3>
+        <p class="why">The mark on a near-black square (<code>#080a09</code>), 79% of the frame. What
+          ships now, in all five files.</p>
+        <div class="sizes">
+          <div class="size"><span class="on-light"><img class="px16" src="./favicon/a-today-16.png" alt=""></span><span>16 light</span></div>
+          <div class="size"><span class="on-dark"><img class="px16" src="./favicon/a-today-16.png" alt=""></span><span>16 dark</span></div>
+          <div class="size"><span class="on-light"><img class="px32" src="./favicon/a-today-32.png" alt=""></span><span>32</span></div>
+        </div>
+        <div class="pairs"><img class="px128" src="./favicon/a-today.png" alt=""></div>
+      </div>
+
+      <div class="card">
+        <h3>B — the square goes</h3>
+        <p class="why">Alpha outside the mark, everything else untouched. The disc keeps its glow and
+          keeps its 79%, so the icon is the same size and simply has no box.</p>
+        <div class="sizes">
+          <div class="size"><span class="on-light"><img class="px16" src="./favicon/b-transparent-16.png" alt=""></span><span>16 light</span></div>
+          <div class="size"><span class="on-dark"><img class="px16" src="./favicon/b-transparent-16.png" alt=""></span><span>16 dark</span></div>
+          <div class="size"><span class="on-light"><img class="px32" src="./favicon/b-transparent-32.png" alt=""></span><span>32</span></div>
+        </div>
+        <div class="pairs"><img class="px128" src="./favicon/b-transparent.png" alt=""></div>
+      </div>
+
+      <div class="card">
+        <h3>C — the square goes, and the mark fills the box</h3>
+        <p class="why">B, plus the 21% of empty frame cropped away — so every pixel of a 16&nbsp;px
+          tab icon is the mark. The pads and the cymbal are each about a fifth larger.</p>
+        <div class="sizes">
+          <div class="size"><span class="on-light"><img class="px16" src="./favicon/c-filled-16.png" alt=""></span><span>16 light</span></div>
+          <div class="size"><span class="on-dark"><img class="px16" src="./favicon/c-filled-16.png" alt=""></span><span>16 dark</span></div>
+          <div class="size"><span class="on-light"><img class="px32" src="./favicon/c-filled-32.png" alt=""></span><span>32</span></div>
+        </div>
+        <div class="pairs"><img class="px128" src="./favicon/c-filled.png" alt=""></div>
+      </div>
+
+      <div class="card">
+        <h3>D — on <code>--ground</code></h3>
+        <p class="why">The square stays but becomes the app’s own background (<code>#0e100e</code>)
+          rather than black. Keeps the header and the tab agreeing about what the logo is — which is
+          the entry’s second question.</p>
+        <div class="sizes">
+          <div class="size"><span class="on-light"><img class="px16" src="./favicon/d-ground-16.png" alt=""></span><span>16 light</span></div>
+          <div class="size"><span class="on-dark"><img class="px16" src="./favicon/d-ground-16.png" alt=""></span><span>16 dark</span></div>
+          <div class="size"><span class="on-light"><img class="px32" src="./favicon/d-ground-32.png" alt=""></span><span>32</span></div>
+        </div>
+        <div class="pairs"><img class="px128" src="./favicon/d-ground.png" alt=""></div>
+      </div>
+    </div>
+
+    <hr class="rule" />
+    <h2>Two things that do not change whichever you pick</h2>
+    <p>
+      🛑 <strong><code>apple-touch-icon.png</code> keeps an opaque background.</strong> iOS composites
+      it onto its own tile and renders transparency as black, so making all five files consistent is
+      the wrong move — it is four files with transparency and one deliberately without, and that
+      asymmetry needs a comment next to it or somebody will “fix” it back.
+    </p>
+    <p>
+      ❗<strong>The header mark is the same image</strong> (<code>cimbaloop-header-icon.png</code>),
+      and the header already sits on <code>--ground</code>. B and C look identical there — the square
+      is invisible against a background of the same colour — so the tab and the header do not have to
+      disagree about what the logo is whichever way this goes.
+    </p>
+  </body>
+</html>
