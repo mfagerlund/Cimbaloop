@@ -564,3 +564,63 @@ were silent — read the whole file before working in the area it covers.
   reads the stripped copy **by default**, and pairs the strip with the file's oldest rule — an
   assertion on a line the stripper must *not* have eaten, so a stripper that runs away is red rather
   than agreeable.
+
+- **🛑 NINE GUARDS, AUDITED AT ONCE, AND THE QUESTION WAS "COULD THIS PASS WHILE COVERING NOTHING?"**
+  Done 2026-08-28 over all 40 filesystem-reading tests in the tree, because this file's oldest rule —
+  *run the negative control* — had been applied one guard at a time, as each was written, by whoever
+  was already thinking about it. Auditing them as a set is a different act, and it found nine. The
+  exemplary ones are worth naming too: `mixhere.test.ts`, `boundary.test.ts` (twelve planted
+  spellings, with the control strings *assembled* so the control is not itself inside the scan),
+  `title.test.ts` (which re-runs its own **old broken stripper** and proves it was green while
+  blind), `disposition.test.ts`, `pages.test.ts`, `migrate.test.ts`.
+  - **A guard demanding a claim the app had outgrown, satisfied by an apology for it.**
+    `privacy.test.ts` asks whether sign-in is built and then holds the page to the answer. Two tests
+    in that file computed *built* differently: the policy test reads the whole `apps/server/src`
+    listing (the fix its own docblock records, after S3 put Google verification in `google.ts`), and
+    the About test still read `actor.ts` alone. So it answered **false** for thirteen days, took the
+    `else` branch, and asserted that `About.tsx` still says *"there are no accounts"* — passing,
+    because the sentence survives in a **comment explaining that it is false**. Two of this file's
+    entries firing at once: a list of inputs is a thing you can leave one off, and a file that
+    explains why it does not do X contains the string X. ❗The fix is not only the input: the branch
+    itself is now asserted, because *"sign-in is not built"* is a premise, not a discovery.
+  - **A scan blind to exactly the shape it exists to catch.** `protocol.test.ts` reads
+    `socket.on('x', identifier` — the shape of a *wrapped* handler — so `socket.on('x', (raw) => …)`,
+    the one shape a careless author writes, matched nothing, entered no list, and left the "bare
+    handlers" set empty. Under a docblock arguing that passing for the handlers somebody thought of
+    says nothing about the fourth. **Counting the registrations is what closes it**: a `socket.on(`
+    the parser cannot read is now a failure rather than a silence.
+  - **A stripper that blanked code, in its second file.** `docs/MIX.md` §4 records a comment-stripper
+    treating a template literal like a quoted string and erasing the one call site the brief had got
+    wrong. The same three regexes were in `commands.test.ts`, and `library.test.ts` had a third
+    variant whose `//` pass was unanchored and truncated real lines whose *string content* was
+    `'// '`. There is now one `strip.ts` — a character walk that keeps interpolations, with
+    `mixhere.test.ts` holding its controls — and three files read their input through it.
+  - **A file list that had lost the biggest file in the tree.** `commands.test.ts`'s `UI` was
+    `App.tsx, Grid.tsx, Roll.tsx, menus.tsx, Sections.tsx` — the surface as it was **before U1 split
+    `Editor.tsx` out of `App.tsx`** — so 117 kB carrying every transport control and every panel call
+    site sat outside both of its scans from that day. Clean, as it happens. The directory is the
+    input now, and the listing is asserted.
+  - **`test.each([])` registers no tests and reports nothing.** `vocabulary.test.ts` listed `.tsx`
+    files and asserted nothing about the listing, so an empty one would have left the describe
+    holding a single passing test about `model.ts`. Its extractor is the gnarliest regex here and the
+    three regressions its docblocks narrate survive as prose rather than as tests; two of them are
+    now assertions.
+  - **A regex that harvested selectors as declarations.** `css.test.ts`'s `declarations()` matched
+    `(--[\w-]+)\s*:\s*([^;{}]+)` unanchored, so `.btn--play:disabled {` read as a custom property
+    `--play` with the value `disabled`: **16 of 83 "declared" names were BEM modifiers**. A phantom
+    only ever widens the set a `var()` may refer to, so the hole is silent, permanent, and shaped
+    like the classes this stylesheet uses most.
+  - **Three more of the same family.** `css.test.ts`'s `:disabled` scan asserted only that nothing
+    was naked — 51 live controls could have dropped to zero and it would still pass (floored now, on
+    both sides). Its zen-pairing test opened with `if (!premise) return;`, which is seven assertions
+    that switch themselves off the day the premise moves (asserted now). `reorder.test.ts` parsed
+    rules with `[^}]*` for the body, which lets an at-rule swallow the rule inside it — so a
+    `display: none` nested one level deep would be attributed to a media query (the parse must now
+    account for every `display: none` in the file). And `library.test.ts`'s `store.close()` rule has
+    **never matched anything** — both occurrences are in docblocks — so it had only ever proved its
+    own stripper works; it keeps the rule and gains a control.
+  - **A test that wrote into the repository.** `spikes/c-parsing/04-corpus-filter.test.ts` wrote
+    `corpus/filter-report.json` on every `npm test`, into a directory documented as generated and
+    never hand-edited: a CI run left a dirty tree, and a change to `filter.ts` **rewrote its own
+    evidence** instead of disagreeing with it. The committed file is the expectation now, and
+    regenerating is `CIMBALOOP_WRITE_CORPUS=1`.

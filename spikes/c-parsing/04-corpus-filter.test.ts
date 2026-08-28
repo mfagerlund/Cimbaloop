@@ -1,5 +1,5 @@
 /**
- * Spike C / 4 — run the static filter over the whole corpus and write the report.
+ * Spike C / 4 — run the static filter over the whole corpus and check the committed report.
  *
  * This answers a curation question, not a security one. `specs/security.md` is explicit that a
  * static check is not the boundary; what it buys here is a *named list* of which vendored
@@ -8,7 +8,7 @@
  *
  * Nothing in this file evaluates anything.
  */
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { filterSource, type Finding } from '@cimbaloop/loopgraph/sandbox/filter';
@@ -35,7 +35,7 @@ const rows: Row[] = patterns.map((p) => {
 });
 
 describe('corpus filter report', () => {
-  test('every pattern gets a verdict, and the report is written', () => {
+  test('every pattern gets a verdict, and the committed report still describes them', () => {
     const byVerdict = { allow: 0, flag: 0, deny: 0 } as Record<string, number>;
     const byRule: Record<string, number> = {};
     const byName: Record<string, number> = {};
@@ -59,7 +59,27 @@ describe('corpus filter report', () => {
       flagged: rows.filter((r) => r.verdict === 'flag'),
     };
 
-    writeFileSync(join(CORPUS_DIR, 'filter-report.json'), JSON.stringify(report, null, 2) + '\n', 'utf8');
+    /**
+     * 🛑 **A test may not write into the repository, and this one did — on every `npm test`.**
+     * `corpus/` is documented as generated and never hand-edited, and this rewrote one of its files
+     * as a side effect of running the suite: a CI run left a dirty tree, and a change to `filter.ts`
+     * silently rewrote the committed artefact instead of disagreeing with it. **Never let a
+     * conversion be its own evidence** — the same rule `assets/` exists for, where a generator
+     * whose input was one of its outputs would have degraded the mark a little per run.
+     *
+     * So the committed report is now the **expectation**: the run compares, and regenerating is a
+     * deliberate act with a name.
+     */
+    const text = JSON.stringify(report, null, 2) + '\n';
+    const at = join(CORPUS_DIR, 'filter-report.json');
+    if (process.env['CIMBALOOP_WRITE_CORPUS'] === '1') {
+      writeFileSync(at, text, 'utf8');
+    } else {
+      expect(
+        readFileSync(at, 'utf8'),
+        'corpus/filter-report.json no longer matches what filter.ts produces — rerun with CIMBALOOP_WRITE_CORPUS=1 and commit the diff',
+      ).toBe(text);
+    }
 
     console.log('verdicts:', JSON.stringify(byVerdict));
     console.log('rules:', JSON.stringify(byRule));

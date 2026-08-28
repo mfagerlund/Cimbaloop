@@ -21,6 +21,7 @@ import { readSong, serialiseSong } from '@cimbaloop/sequencer-model/storage';
 import { DB_NAME, DB_VERSION, idbStore } from './idb.ts';
 import { groupShelf, nextFree, rowNote, size, when } from './Library.tsx';
 import { type ShelfRow, shapeCan } from './httpStore.ts';
+import { stripped } from './strip.ts';
 import { AT, LATER, named, runStoreContract } from '@cimbaloop/sequencer-model/store-contract';
 import {
   type ProjectStore,
@@ -242,7 +243,7 @@ describe('there is one door', () => {
     const guilty = sources()
       // Comments name `JSON.parse` while explaining why nothing calls it — the same trap that made
       // `css.test.ts` pass its own negative control by reading a comment as a rule.
-      .map((s) => ({ ...s, text: s.text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '') }))
+      .map((s) => ({ ...s, text: stripped(s.text) }))
       .filter((s) => s.text.includes('JSON.parse') && !PARSERS.includes(s.file))
       .map((s) => s.file);
     expect(guilty, 'a second path into the editor that never met checkSong').toEqual([]);
@@ -306,7 +307,7 @@ describe('there is one door', () => {
    */
   test('nothing closes the store as a React cleanup', () => {
     const guilty = sources()
-      .map((s) => ({ ...s, text: s.text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '') }))
+      .map((s) => ({ ...s, text: stripped(s.text) }))
       // ❗**The receiver is named, and it did not used to be.** The first version of this scan
       // forbade `.close()` *anywhere* in the directory but `idb.ts`, which caught the real bug and
       // then flagged `session.ts` and `transport.ts` the day a socket arrived — neither of which is
@@ -319,6 +320,21 @@ describe('there is one door', () => {
       .filter((s) => /\bstore\.close\(\)/.test(s.text) && s.file !== 'idb.ts')
       .map((s) => s.file);
     expect(guilty, 'an effect cleanup is not a teardown — see the note above').toEqual([]);
+
+    /**
+     * ❗**The control, because this pattern has never matched anything in the tree.** Both live
+     * occurrences of `store.close()` are inside docblocks — including the one above — so the scan
+     * has only ever proved that its own stripper works. The rule is worth keeping (the defect it
+     * describes cost a day), but "no hits" and "the regex is broken" have been the same result
+     * since the fix, and one of them is not evidence.
+     */
+    const strip = (t: string): string =>
+      t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    expect(
+      /\bstore\.close\(\)/.test(strip('useEffect(() => () => store.close(), [store]);')),
+      'the scan can no longer recognise the defect it exists for',
+    ).toBe(true);
+    expect(/\bstore\.close\(\)/.test(strip('  // useEffect(() => () => store.close());')), 'a comment counted').toBe(false);
   });
 
   /**

@@ -31,9 +31,19 @@ const CSS = readFileSync(fileURLToPath(new URL('./loop.css', import.meta.url)), 
  */
 const BODY = CSS.replace(/\/\*[\s\S]*?\*\//g, '');
 
-/** Every `--name: value` declaration, in source order. Comments are stripped first. */
+/**
+ * Every `--name: value` declaration, in source order. Comments are stripped first.
+ *
+ * 🛑 **Anchored to the start of a declaration, because unanchored it harvested SELECTORS.**
+ * `.btn--play:disabled {` matched `(--[\w-]+)\s*:\s*([^;{}]+)` and was read as a custom property
+ * named `--play` with the value `disabled`: measured 2026-08-28, **16 of the 83 "declared" names
+ * were BEM modifiers** (`--play`, `--danger`, `--on`, `--here`, `--tied`, …). Nothing was red,
+ * because a phantom only ever *widens* the set of names a `var()` may refer to — which is precisely
+ * the check below, so the guard was carrying sixteen holes shaped like the classes this stylesheet
+ * uses most.
+ */
 function declarations(): { name: string; value: string }[] {
-  return [...BODY.matchAll(/(--[\w-]+)\s*:\s*([^;{}]+)/g)].map((m) => ({
+  return [...BODY.matchAll(/(?:^|[{;])\s*(--[\w-]+)\s*:\s*([^;{}]+)/gm)].map((m) => ({
     name: m[1]!,
     value: m[2]!.trim(),
   }));
@@ -64,6 +74,22 @@ describe('loop.css custom properties', () => {
     // The message names the property because the failure it prevents is invisible in the browser:
     // whichever rule loses the shadowing just stops painting.
     expect(clashing, 'a custom property means two different kinds of thing').toEqual([]);
+  });
+
+  /**
+   * ❗**The control on `declarations()` itself, and it is the reason the anchor is there.** A
+   * `--name` this function invents widens `declared` and can only make the assertion below easier to
+   * satisfy, so the failure is silent and permanent. `--play` is a BEM modifier on `.btn--play`, and
+   * it was in the "declared" set with the value `disabled` until 2026-08-28.
+   */
+  test('the control: a BEM modifier in a selector is not a declaration', () => {
+    const declared = new Set(declarations().map((d) => d.name));
+    expect(BODY, 'the anchor is pinned to a selector no longer in the stylesheet').toContain('--play:');
+    for (const phantom of ['--play', '--danger', '--tied', '--here']) {
+      expect(declared, `${phantom} is a class modifier being read as a custom property`).not.toContain(phantom);
+    }
+    // …and the real ones are still found, or the anchor has simply stopped matching.
+    expect(declared.size, 'the anchored scan found almost no declarations').toBeGreaterThan(50);
   });
 
   test('every var() refers to a property that is declared somewhere', () => {
@@ -480,7 +506,18 @@ describe('zen hides chrome without moving the music', () => {
     const hidden = ZEN.filter((r) => /display: none/.test(r.body)).flatMap((r) =>
       r.selector.split(',').map((s) => s.trim()),
     );
-    if (!hidden.some((s) => /\.row__stats$/.test(s))) return; // the chips are still there to click
+    /**
+     * 🛑 **This was `if (…) return;`, which is seven assertions that switch themselves off.** The
+     * premise — zen hides `.row__stats` — is true today and is the *reason* the test exists, so a
+     * whitespace change in that rule, or a rename of the class, would have turned the whole test
+     * into a silent no-op reported as a pass. A precondition a guard depends on is a thing to
+     * assert, not to branch on: if the chips ever stop being hidden this should go red and be
+     * deleted deliberately, by somebody reading the paragraph above.
+     */
+    expect(
+      hidden.some((s) => /\.row__stats$/.test(s)),
+      'zen no longer hides .row__stats — the pairing below is about a state that has gone',
+    ).toBe(true);
 
     const shown = ZEN.find((r) => /\.row__gear$/.test(r.selector));
     expect(shown, 'zen hides the chips and nothing takes over the panel').toBeDefined();
@@ -776,9 +813,19 @@ describe('every class in the markup exists in the stylesheet', () => {
 describe('a declined control looks declined', () => {
   test('every class that can be disabled has a disabled style', () => {
     const styled = new Set([...BODY.matchAll(/\.([\w-]+):disabled/g)].map((m) => m[1]!));
-    const naked = readdirSync(fileURLToPath(HERE))
+    const harvest = readdirSync(fileURLToPath(HERE))
       .filter((f) => f.endsWith('.tsx'))
-      .flatMap((f) => disabledControls(readFileSync(fileURLToPath(new URL(f, HERE)), 'utf8')))
+      .flatMap((f) => disabledControls(readFileSync(fileURLToPath(new URL(f, HERE)), 'utf8')));
+    /**
+     * ❗**What it looked at, and not only what it failed to find.** The only assertion below is
+     * `naked` being empty, which is also what an empty harvest looks like — a moved directory, a
+     * renamed attribute, or `disabledControls`' own `className` regex quietly failing to read a
+     * nested template (which is a defect this file has already had, two describes up). Both halves
+     * are floored: the controls found, and the `:disabled` rules they are checked against.
+     */
+    expect(harvest.length, 'no disabled control was found in the whole editor').toBeGreaterThan(20);
+    expect(styled.size, 'the stylesheet has no :disabled rules, so every control below "matches"').toBeGreaterThan(10);
+    const naked = harvest
       // Any one of an element's classes carrying the rule is enough — `btn btn--primary` is styled
       // by the modifier, `hits__b hits__b--sel` by the base.
       .filter((classes) => !classes.some((c) => styled.has(c)))

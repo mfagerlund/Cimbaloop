@@ -257,8 +257,20 @@ describe('the drag stays off the scheduler’s thread and off the mouse', () => 
    */
   test('nothing hides the only way to reorder, and it answers the keyboard', () => {
     const css = read('loop.css').replace(/\/\*[\s\S]*?\*\//g, '');
-    const hidden = [...css.matchAll(/([^{}]*)\{([^}]*)\}/g)]
-      .filter((m) => /display:\s*none/.test(m[2]!))
+    /**
+     * ❗**A rule body may not contain a brace, which is what keeps an at-rule from swallowing the
+     * rule inside it.** With `[^}]*` for the body, `@media (…) { .row__grip { display: none } }`
+     * matches as one "rule" whose *selector* is the media query — so the declaration is seen and
+     * attributed to nothing, and the filter below never fires. Nothing is hidden that way today (all
+     * five `display: none` declarations sit at the top level, and the count below says so), so this
+     * is closing a hole rather than fixing a break.
+     */
+    const rules = [...css.matchAll(/([^{}]*)\{([^{}]*)\}/g)].filter((m) => /display:\s*none/.test(m[2]!));
+    expect(
+      rules.length,
+      'a `display: none` in this stylesheet is not being parsed as a rule — probably one nested in an at-rule',
+    ).toBe((css.match(/display:\s*none/g) ?? []).length);
+    const hidden = rules
       .flatMap((m) => m[1]!.split(',').map((s) => s.trim()))
       .filter((s) => /\.row__grip$/.test(s));
     expect(hidden, 'the grip is hidden somewhere, and it is the only route there is').toEqual([]);

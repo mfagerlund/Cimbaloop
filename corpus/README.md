@@ -15,10 +15,15 @@ sound-census.json      which sounds are played, tunes and docs counted apart
 ```bash
 git clone --depth 1 --filter=blob:none https://codeberg.org/uzu/strudel.git /tmp/strudel
 node tools/ingest/extract-corpus.mjs /tmp/strudel     # -> manifest.json + patterns/
-npx vitest run spikes/c-parsing                        # -> filter-report.json
+CIMBALOOP_WRITE_CORPUS=1 npx vitest run spikes/c-parsing   # -> filter-report.json
 node tools/ingest/period-histogram.mjs                 # -> period-histogram.json
 node tools/ingest/sound-census.mjs                     # -> sound-census.json
 ```
+
+❗**Without `CIMBALOOP_WRITE_CORPUS=1` that run *checks* `filter-report.json` instead of writing it**,
+and says so when it disagrees. It wrote on every `npm test` until 2026-08-28, which made an ordinary
+suite run modify a tracked, generated file: a CI run left a dirty tree, and a change to `filter.ts`
+rewrote its own evidence rather than disagreeing with it.
 
 The extractor is pure text analysis; it evaluates nothing. Only `period-histogram.mjs` runs
 pattern code, and it does so in a hardened child process — read its header before touching it.

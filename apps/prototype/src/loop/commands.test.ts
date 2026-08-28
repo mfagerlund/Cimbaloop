@@ -18,9 +18,10 @@
  * negative control by reading a *comment* that named the rule, and a doc comment here quoting
  * `paint(l, r, i, on, degs)` reads exactly like the call it forbids.
  */
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
+import { stripped } from './strip.ts';
 
 /**
  * Two roots, because D21 moved the model out and the surface stayed.
@@ -36,16 +37,16 @@ const readUi = (name: string): string => readFileSync(fileURLToPath(new URL(name
 const readModel = (name: string): string => readFileSync(fileURLToPath(new URL(name, MODEL_DIR)), 'utf8');
 
 /**
- * Comments out, and **string and template literals blanked**, because a rejection message may
- * legitimately name the verb it is rejecting.
+ * Comments out, and **string literals blanked**, because a rejection message may legitimately name
+ * the verb it is rejecting.
+ *
+ * 🛑 **This had its own three regexes, and the third blanked code.** `` `(?:[^`\\]|\\.)*` `` takes
+ * the *whole* template literal, interpolations included — so `` `${paint(row, 3)} steps` `` arrived
+ * here as an empty template and a call site went unexamined. That is `docs/MIX.md` §4's defect
+ * exactly, in a second file: the scan reports the file clean by not looking at a quarter of it.
+ * `strip.ts` is the one corrected walk, and `mixhere.test.ts` holds its controls.
  */
-const strip = (src: string): string =>
-  src
-    .replace(/\/\*[\s\S]*?\*\//g, ' ')
-    .replace(/^\s*\/\/.*$/gm, ' ')
-    .replace(/'(?:[^'\\\n]|\\.)*'/g, "''")
-    .replace(/"(?:[^"\\\n]|\\.)*"/g, '""')
-    .replace(/`(?:[^`\\]|\\.)*`/g, '``');
+const strip = stripped;
 
 /**
  * Every exported function of a module, as `name → return type`.
@@ -117,7 +118,21 @@ const ALLOWED: Readonly<Record<string, string>> = {
   songFromLoop: 'the v1 load boundary',
 };
 
-const UI = ['App.tsx', 'Grid.tsx', 'Roll.tsx', 'menus.tsx', 'Sections.tsx'];
+/**
+ * 🛑 **The directory, not a list — because the list had lost `Editor.tsx`, the largest file in the
+ * tree.** It read `['App.tsx', 'Grid.tsx', 'Roll.tsx', 'menus.tsx', 'Sections.tsx']`, which is what
+ * the surface was **before U1 split the editor out of `App.tsx`**; from that day, 117 kB carrying
+ * every transport control, the section strip's handlers and every panel call site sat outside both
+ * scans below, and nothing about a green run said so. Same shape as `privacy.test.ts`'s server scan
+ * naming `actor.ts` while S3 put sign-in in `google.ts`: **a list of inputs is a thing you can leave
+ * one off**, so the directory is the input and the listing is what gets read.
+ *
+ * ❗Every `.tsx` here, since a component is a place a gesture can be written; the `.ts` modules are
+ * hooks and adapters, and `useSong`/`useCollab` *are* the command path this gate is about.
+ */
+const UI = readdirSync(fileURLToPath(UI_DIR))
+  .filter((f) => f.endsWith('.tsx') && !f.endsWith('.test.tsx'))
+  .sort();
 
 describe('§6.3 — the completeness gate', () => {
   test('the forbidden set is enumerated, not guessed', () => {
@@ -128,6 +143,26 @@ describe('§6.3 — the completeness gate', () => {
       expect(found, `${name} is a mutator and the scan cannot see it`).toContain(name);
     }
     expect(found.size).toBeGreaterThan(25);
+  });
+
+  test('the scan reads every UI file, and reads code rather than blanks', () => {
+    /**
+     * ❗**What it looked at, not only what it failed to find.** Two silent ways this scan has been
+     * blind: a file left off `UI` when the editor was split, and a stripper that blanked template
+     * interpolations. Both leave the assertion below green over text nobody examined, so the floor
+     * is on the *examined bytes*, and the second half proves a call inside a template hole survives.
+     */
+    expect(UI.length, 'the .tsx listing came back nearly empty').toBeGreaterThan(10);
+    for (const anchor of ['App.tsx', 'Editor.tsx', 'Grid.tsx', 'menus.tsx']) {
+      expect(UI, `${anchor} is not in the listing this scan reads`).toContain(anchor);
+    }
+    let read = 0;
+    for (const file of UI) read += strip(readUi(file)).replace(/\s+/g, '').length;
+    expect(read, 'the UI scan is reading almost nothing').toBeGreaterThan(100_000);
+    expect(strip('const s = `${paint(row, 3)} steps`;')).toContain('paint(');
+    expect(strip("const why = 'call paint() yourself';"), 'a string was read as code').not.toContain(
+      'paint(',
+    );
   });
 
   test('no UI file reaches a model mutator outside the command path', () => {

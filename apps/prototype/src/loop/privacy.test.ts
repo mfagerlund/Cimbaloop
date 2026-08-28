@@ -422,17 +422,49 @@ describe('the sign-in section is marked unbuilt, and must stop being so when it 
     // reached reads as coverage without being any. About.tsx is the surface people actually read —
     // "There are no accounts, and nothing here asks who you are" is true today and false the day
     // sign-in ships, and nothing about shipping sign-in would draw an eye to it.
-    const built = SIGN_IN.test(clientSources()) || SIGN_IN.test(read('../../../server/src/actor.ts'));
+    /**
+     * 🛑 **This read `actor.ts` alone, and so it answered `false` while the test above answered
+     * `true` — two tests in one file disagreeing about whether sign-in shipped.** It is the *same*
+     * mistake the docblock above `serverSources` records and claims to have fixed: naming the file
+     * identity lived in when the guard was written, while S3 put the whole of Google verification in
+     * `google.ts`. The fix reached the policy test and not this one. So this guard took the `else`
+     * branch for thirteen days, demanding that About.tsx still say *"there are no accounts"* — and
+     * passing, because the sentence survives in a **comment** explaining that it is false. A guard
+     * asserting the opposite of what it exists for, satisfied by its own subject's apology for it.
+     */
+    const built = SIGN_IN.test(clientSources()) || SIGN_IN.test(serverSources().text);
     // ❗The same list as the policy, deliberately. This assertion used to carry its own private
     // phrase, which is how the two surfaces drifted: the policy's spelling was updated and this
     // one's was not, so each guard was watching for a sentence the other page no longer used.
+    /**
+     * ❗**And the page is read comment-stripped, for the reason the test below already gives**: the
+     * paragraph that used to make the claim is still quoted, in a docblock, to explain that it is
+     * false. A scan that counts an apology as the offence is one that can only be satisfied by
+     * deleting the explanation — which is the other half of what kept this green.
+     */
+    const said = ABOUT.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\{\/\*[\s\S]*?\*\/\}/g, '');
     if (built) {
       for (const claim of NOT_YET) {
-        expect(ABOUT, `sign-in exists — About.tsx still claims ${String(claim)}`).not.toMatch(claim);
+        expect(said, `sign-in exists — About.tsx still claims ${String(claim)}`).not.toMatch(claim);
       }
     } else {
-      expect(NOT_YET.some((c) => c.test(ABOUT))).toBe(true);
+      expect(NOT_YET.some((c) => c.test(said))).toBe(true);
     }
+  });
+
+  /**
+   * ❗**The control on the branch, which is what was missing.** Both branches above are satisfiable
+   * by a `built` computed from the wrong files — `false` sends the guard into an `else` that asserts
+   * a claim the app has outgrown, and nothing in the output distinguishes that from a clean pass.
+   * So the branch itself is asserted: sign-in **is** built today, and the scan can see it.
+   */
+  it('the control: the scan can see that sign-in shipped', () => {
+    expect(
+      SIGN_IN.test(clientSources()) || SIGN_IN.test(serverSources().text),
+      'sign-in is built (S3, 2026-08-15) and this scan cannot find it — every branch above is guessing',
+    ).toBe(true);
+    // …and it is not a matcher that matches anything, which would make the branch above unfalsifiable.
+    expect(SIGN_IN.test('a module about nothing in particular')).toBe(false);
   });
 
   it('and About does not state the "nothing is collected" claim unconditionally either', () => {

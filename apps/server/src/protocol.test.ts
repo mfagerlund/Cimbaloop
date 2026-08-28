@@ -587,8 +587,35 @@ describe('every socket handler is guarded', () => {
       ).toContain(e);
     }
 
+    /**
+     * 🛑 **Every `socket.on(` in the file has to be one this scan could read.** The pattern above
+     * requires an *identifier* after the comma, which is what a wrapped handler looks like — so a
+     * handler written the careless way, `socket.on('x', (raw) => { … })`, matches nothing, never
+     * enters `handlers`, and leaves `bare` empty. The one shape this guard exists to catch is the
+     * one shape it could not see, under a docblock arguing that passing for the handlers somebody
+     * thought of says nothing about the fourth. Counting the registrations is what closes it: a
+     * registration the scan cannot parse is now a failure rather than a silence.
+     */
+    expect(
+      [...io_ts.matchAll(/socket\.on\(/g)].length,
+      'a socket handler is registered in a shape this scan cannot read, so it was not examined',
+    ).toBe(handlers.length);
+
     // `guarded` wraps the three that acknowledge; `leaving` wraps the two that cannot reply.
     const bare = handlers.filter((h) => h.wrappedIn !== 'guarded' && h.wrappedIn !== 'leaving');
     expect(bare, 'a socket handler is registered without a catch — a throw there ends the relay').toEqual([]);
+  });
+
+  /**
+   * ❗**The control, on the scan itself rather than on `io.ts`.** Both assertions above are
+   * satisfiable by a regex that has quietly stopped matching; this proves the pair bites, on text
+   * that is not the file — the careless shape is counted as a registration and is not recognised as
+   * a handler, which is exactly the disagreement the check turns into a failure.
+   */
+  test('the control: an unwrapped arrow handler is a registration the parser cannot read', () => {
+    const doctored = `${io_ts}\n    socket.on('newthing', (raw) => { throw new Error('boom'); });`;
+    const parsed = [...doctored.matchAll(/socket\.on\(\s*'([a-z]+)'\s*,\s*([A-Za-z]+)/g)].length;
+    const registered = [...doctored.matchAll(/socket\.on\(/g)].length;
+    expect(registered, 'the planted handler was not even counted as a registration').toBeGreaterThan(parsed);
   });
 });

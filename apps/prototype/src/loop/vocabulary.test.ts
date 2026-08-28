@@ -132,6 +132,27 @@ const ROW = /\brows?(?:['’]s)?\b/i;
 describe('the surface says track, the code says row', () => {
   const files = readdirSync(fileURLToPath(HERE)).filter((f) => f.endsWith('.tsx'));
 
+  /**
+   * 🛑 **Nothing here asserted what the scan looked at, and `test.each([])` registers no tests at
+   * all.** An empty listing — a moved directory, a renamed extension — would leave this describe
+   * holding one passing test about `model.ts` and no evidence about the surface, which reads
+   * identically to a clean run. And `visibleText` is the gnarliest regex in this tree; the three
+   * regressions its docblocks narrate are all *extraction* failures, none of which survives as a
+   * test. So: the listing is asserted, and the extractor is made to prove it can still find text it
+   * is looking at.
+   */
+  test('the scan read the markup it claims to', () => {
+    expect(files.length, 'the .tsx listing came back empty').toBeGreaterThan(20);
+    for (const anchor of ['Grid.tsx', 'menus.tsx', 'Editor.tsx']) {
+      expect(files, `${anchor} is not in the listing`).toContain(anchor);
+    }
+    // The extractor, on both shapes it has historically lost: an attribute and a JSX text run.
+    expect(visibleText('<button title="delete this row">x</button>')).toContain('delete this row');
+    expect(visibleText('<p>every row of the grid</p>')).toContain('every row of the grid');
+    // …and it is not simply returning its input, which would make every file above trivially clean.
+    expect(visibleText('const rows = loop.rows;')).toEqual([]);
+  });
+
   test.each(files)('%s has no user-visible "row"', (file) => {
     const src = readFileSync(fileURLToPath(new URL(file, HERE)), 'utf8');
     const found = visibleText(src)
