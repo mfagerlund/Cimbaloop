@@ -56,6 +56,14 @@
  * (`401`), where a stranger asking about a private project must be told **the same thing a caller
  * asking about a project that does not exist is told** — otherwise the API confirms which of 2⁶⁴ ids
  * are real to anybody willing to ask. Naming them apart is what keeps that decision visible.
+ *
+ * ❗**`listener` is the seventh and it is `viewer`'s cells exactly**, which is the same argument
+ * one step on. A `viewer` was **given** that role by the owner; a `listener` merely holds the link
+ * on a relay that has declared a link does not buy editing (`Relay.linkEdits`). The matrix cannot
+ * tell them apart and nothing downstream should have to guess: the shelf files one under *Shared
+ * with you* and says somebody gave it to you, which is a sentence that must not appear over a song
+ * nobody shared. Two roles with identical rows is the `stranger`/`unauthenticated` precedent, and it
+ * is here for the same reason — **they mean different things and earn different words.**
  */
 export type Role =
   | 'teacher'
@@ -64,6 +72,7 @@ export type Role =
   | 'editor'
   | 'viewer'
   | 'visitor'
+  | 'listener'
   | 'stranger'
   | 'unauthenticated';
 
@@ -105,10 +114,36 @@ export interface Relay {
    * exactly that reason: no new column, no new state, and nothing to render half-correctly.
    */
   readonly frozen: boolean;
+  /**
+   * **What holding a link buys here** — `CIMBALOOP_LINK`, and `true` on every relay that does not
+   * say otherwise, which is every relay in existence today.
+   *
+   * `true` is R4's model and the one R3's countersign is waiting on: an id is 64 bits, so a link
+   * project has the posture of an unlisted URL and anyone you send it to can edit. `false` narrows
+   * that to *open and listen* — a link-holder becomes a `listener` instead of a `visitor`, and
+   * editing together becomes an invitation the owner mints (S4).
+   *
+   * 🛑 **It narrows an OWNED song and cannot narrow an unowned one, and that asymmetry is the whole
+   * design rather than an omission.** `roleOf` answers `custodian` for unowned-and-link before it
+   * reaches this, and it must: an anonymous maker's identity dies with the tab (`identity.ts`, and
+   * the defect at `7239d8e`), so there is nobody for an unowned song to belong *to*. Narrowing it
+   * would not protect the maker, it would lock the maker out. **A song is somebody's only once a
+   * credential that can come back has claimed it — D27 — so on a class relay this is what makes
+   * B3's resume slip worth taking**, and a pupil who takes no slip still has today's commons.
+   *
+   * ❗**A property of the relay, like the two above, because it cannot be anything else.** Every
+   * pupil legitimately holds every link the moment `/api/shelf` answers them (`PERIMETER.md` §3:
+   * one relay is one shelf), so *"only edit what you were sent"* is not a rule the client can be
+   * asked to keep. The deployment says what a link means, or nothing does.
+   */
+  readonly linkEdits: boolean;
 }
 
-/** A relay with no teacher and no freeze — what every deployment but a classroom is. */
-export const OPEN_RELAY: Relay = { teachers: new Set(), frozen: false };
+/**
+ * A relay with no teacher, no freeze, and links that edit — what every deployment but a classroom
+ * is, and what R4 shipped.
+ */
+export const OPEN_RELAY: Relay = { teachers: new Set(), frozen: false, linkEdits: true };
 
 /**
  * The actions a frozen relay refuses. `read` and `list` are not here, so an ended lesson can still
@@ -233,6 +268,14 @@ const MATRIX: Readonly<Record<Role, Readonly<Record<Action, boolean>>>> = {
   editor: { read: true, edit: true, write: true, delete: false, grant: false, list: true },
   viewer: { read: true, edit: false, write: false, delete: false, grant: false, list: true },
   visitor: { read: true, edit: true, write: true, delete: false, grant: false, list: true },
+  /**
+   * ❗**`viewer`'s row, copied deliberately rather than shared.** The two are the same permission and
+   * a different fact, and writing `listener: MATRIX.viewer` would make the *sameness* the thing the
+   * table asserts — so the day a listener should differ (a class where listening is all a link buys
+   * but a pupil may still leave a comment, say) the change would silently apply to everybody who was
+   * ever handed a viewer grant. `access.test.ts` walks every cell of both.
+   */
+  listener: { read: true, edit: false, write: false, delete: false, grant: false, list: true },
   stranger: { read: false, edit: false, write: false, delete: false, grant: false, list: false },
   unauthenticated: { read: false, edit: false, write: false, delete: false, grant: false, list: false },
 };
@@ -273,7 +316,16 @@ export function roleOf(actorId: string | null, access: ProjectAccess, relay: Rel
   // ❗An unowned *private* project is unreachable by anybody, for ever. `http.ts` refuses to create
   // that state and this is what it would mean if a row were edited by hand: not a mistake to
   // paper over, since the safe reading of "private with no owner" is nobody, not everybody.
-  return access.visibility === 'link' ? 'visitor' : 'stranger';
+  if (access.visibility !== 'link') return 'stranger';
+  /**
+   * ❗**The only place `linkEdits` is read, and it is the last question rather than the first.**
+   * Everything above it — teacher, owner, an explicit grant, the unowned commons — is a fact about
+   * *this person and this song*, and a relay-wide policy must not be able to answer any of them: a
+   * classroom that narrowed what a link buys and thereby narrowed the **owner** would be the
+   * `7239d8e` defect with a switch on it. What is left here is exactly the case the decision is
+   * about: somebody else's owned song, reached because the shelf handed you the link.
+   */
+  return relay.linkEdits ? 'visitor' : 'listener';
 }
 
 /**

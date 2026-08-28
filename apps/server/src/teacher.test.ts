@@ -53,7 +53,13 @@ const THEIRS_PRIVATE: ProjectAccess = {
   edited: true,
 };
 
-const relayWith = (teachers: string[], frozen = false): Relay => ({ teachers: new Set(teachers), frozen });
+const relayWith = (teachers: string[], frozen = false): Relay => ({
+  teachers: new Set(teachers),
+  frozen,
+  // B4's tests are about the teacher and the freeze; what a link buys is `commons.test.ts`'s subject,
+  // and every case here is stated against the relay every deployment but a classroom is.
+  linkEdits: true,
+});
 
 describe('who the teacher is', () => {
   test('a declared actor is the teacher on every project on this relay, whoever owns it', () => {

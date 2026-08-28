@@ -471,7 +471,7 @@ describe('grouping the shelf', () => {
     );
 
   test('no server, no headings — one flat list, which is what it has always been', () => {
-    expect(groupShelf([row('a')], null)).toBeNull();
+    expect(groupShelf([row('a')], null, true)).toBeNull();
   });
 
   test('the three groups, and every role in the matrix lands in one of them', () => {
@@ -481,17 +481,21 @@ describe('grouping the shelf', () => {
       'viewer',
       'custodian',
       'visitor',
+      'listener',
       'stranger',
       'unauthenticated',
     ];
     const groups = groupShelf(
       roles.map(row),
       detail(Object.fromEntries(roles.map((r) => [r, r]))),
+      true,
     );
     expect(groups?.map((g) => [g.key, g.rows.map((r) => r.projectId)])).toEqual([
       ['yours', ['owner']],
       ['shared', ['editor', 'viewer']],
-      ['everyone', ['custodian', 'visitor', 'stranger', 'unauthenticated']],
+      // ❗`listener` is here rather than beside `viewer`, and it is the whole reason the role was
+      // added — *Shared with you* says somebody gave you a role, and nobody gave you this one.
+      ['everyone', ['custodian', 'visitor', 'listener', 'stranger', 'unauthenticated']],
     ]);
     // ❗Nothing is dropped. A song filed under no heading is a song that has disappeared off the
     // shelf, which is the one failure a *reading* order must not have.
@@ -501,14 +505,14 @@ describe('grouping the shelf', () => {
   test('an empty group is not drawn', () => {
     // Three permanent headings over one song is a filing system pretending to be a library, and on a
     // fresh server two of them are always empty.
-    expect(groupShelf([row('a')], detail({ a: 'owner' }))?.map((g) => g.key)).toEqual(['yours']);
+    expect(groupShelf([row('a')], detail({ a: 'owner' }), true)?.map((g) => g.key)).toEqual(['yours']);
   });
 
   test('🛑 a row the detail has not caught up with goes to “everyone’s”, never to “yours”', () => {
     // The two readings are one request apart, so a song made in between arrives ungrouped. Guessing
     // generously here would put somebody else's song under the one heading a person deletes from
     // without looking twice — `shapeAccess`'s closed-value rule, one surface out.
-    expect(groupShelf([row('brand-new')], detail({}))?.map((g) => g.key)).toEqual(['everyone']);
+    expect(groupShelf([row('brand-new')], detail({}), true)?.map((g) => g.key)).toEqual(['everyone']);
   });
 
   test('🛑 no heading states a permission rule the matrix would have to agree with', () => {
@@ -525,7 +529,7 @@ describe('grouping the shelf', () => {
      * members disagree. `Access.tsx` carries no second matrix for exactly this reason and is
      * guarded by a source scan; this is the same rule on the surface that had no guard.
      */
-    const groups = groupShelf([row('a')], detail({ a: 'custodian' }));
+    const groups = groupShelf([row('a')], detail({ a: 'custodian' }), true);
     const everyone = groups?.find((g) => g.key === 'everyone');
     // What was read — a scan that does not say so cannot tell "clean" from "looked at nothing".
     expect(everyone?.hint).toMatch(/anybody with the link can open and change them/);

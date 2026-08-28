@@ -28,14 +28,26 @@ const AT = '2026-08-08T10:00:00.000Z';
 
 /** Every role the server can send. Written out rather than imported — this is the cross-check. */
 const ROLES: readonly AccessRole[] = [
+  // ❗`teacher` was missing from this list from the day B4 added it, and the file's own comment calls
+  // this the cross-check — so the one thing it exists to catch is exactly what it missed. The switch
+  // is exhaustive, so the compiler covered the *case*; nothing covered the sentence.
+  'teacher',
   'owner',
   'custodian',
   'editor',
   'viewer',
   'visitor',
+  'listener',
   'stranger',
   'unauthenticated',
 ];
+
+/**
+ * Which roles edit on an ordinary relay — the rig's convenience default for a role push, and
+ * **not a rule**. The real answer travels beside the role on the wire (`transport.ts`'s `mayEdit`);
+ * this only saves every caller below from stating the obvious half of a demotion.
+ */
+const EDITS = new Set<AccessRole>(['teacher', 'owner', 'custodian', 'editor', 'visitor']);
 
 const state = (patch: Partial<AccessState> = {}): AccessState => ({
   role: 'visitor',
@@ -147,7 +159,7 @@ const base = (): Song => ({ ...starterSong(), createdAt: AT, updatedAt: AT });
  */
 function rig(song = base(), role: AccessRole | null = 'editor') {
   let evict: ((why: { projectId: string; error: string }) => void) | null = null;
-  let told: ((said: { projectId: string; role: AccessRole }) => void) | null = null;
+  let told: ((said: { projectId: string; role: AccessRole; mayEdit: boolean }) => void) | null = null;
   const none = (): (() => void) => (): void => {};
   const sent: CommandEnvelope[] = [];
 
@@ -202,9 +214,15 @@ function rig(song = base(), role: AccessRole | null = 'editor') {
       if (evict === null) throw new Error('the session never subscribed to evictions');
       evict(why);
     },
-    tell: (said: { projectId: string; role: AccessRole }): void => {
+    /**
+     * A role push. `mayEdit` defaults to what the role actually allows on an ordinary relay, so a
+     * caller that only cares about the *word* does not have to state the permission too — but it
+     * is a real argument, because the demotion cases below are exactly the ones where the two
+     * travel together and a rig that hard-coded `true` could not see the editor closing.
+     */
+    tell: (said: { projectId: string; role: AccessRole; mayEdit?: boolean }): void => {
       if (told === null) throw new Error('the session never subscribed to role changes');
-      told(said);
+      told({ ...said, mayEdit: said.mayEdit ?? EDITS.has(said.role) });
     },
   };
 }
@@ -265,6 +283,38 @@ describe('what the server says you are', () => {
     r.session.subscribe((s) => seen.push(s.role));
     r.tell({ projectId: r.song.projectId, role: 'viewer' });
     expect(seen, 'the role changed and nothing was notified').toContain('viewer');
+  });
+
+  /**
+   * 🛑 **The client half of the class commons, and it is a fix for a defect that predates it.**
+   *
+   * `SessionState.canEdit` was `status === 'live' && replica !== null` — the socket is up and there
+   * is a document — and the role was never consulted. So a `viewer` was handed the whole editor:
+   * every gesture applied locally, refused at the server one command at a time, an error banner and
+   * a pending queue that never drained. `menus.tsx` had documented the opposite behaviour
+   * (*"`canEdit` … is false … while a role is only `viewer`"*) since the day viewers existed.
+   *
+   * ❗**The answer comes from the server** (`mayEdit`, beside the role on the ack and the push),
+   * never from mapping the role here — that would be the second copy of the matrix `Access.tsx` is
+   * scanned for above, in the file every writing control is drawn from.
+   */
+  test('🛑 a demotion closes the editor, not only the chip', async () => {
+    const r = rig();
+    await r.ready;
+    expect(r.session.snapshot().canEdit, 'the rig did not start editable').toBe(true);
+    r.tell({ projectId: r.song.projectId, role: 'listener' });
+    const after = r.session.snapshot();
+    expect(after.role).toBe('listener');
+    expect(after.canEdit, 'the role changed and the editor stayed open').toBe(false);
+    expect(after.canUndo).toBe(false);
+  });
+
+  test('the control: a role that still edits leaves the editor open', async () => {
+    // Or the assertion above passes for a client that closes the editor on *any* role push.
+    const r = rig();
+    await r.ready;
+    r.tell({ projectId: r.song.projectId, role: 'visitor' });
+    expect(r.session.snapshot().canEdit).toBe(true);
   });
 
   test('the control: an unchanged role does not churn every memo downstream', async () => {
@@ -393,8 +443,19 @@ describe('the panel says which role you are, in a word', () => {
    * redundant, which is a decision rather than a regression.
    */
   test('the control: no sentence contains the name of its own role', () => {
-    const naming = ROLES.filter((r) => whatYouAre(r).toLowerCase().includes(r));
+    /**
+     * ❗**`teacher` is the one exception and it is deliberate, which this list is here to keep
+     * deliberate.** Its sentence opens *"You are this server's teacher"* because the role is a
+     * large thing to hold, nothing else on screen says it, and it cannot be arrived at by accident
+     * — `Access.tsx` argues that at the case. The exception was invisible until `teacher` was added
+     * to `ROLES` above, which is the same defect twice: a list that claims to be every role, and
+     * is not, hides whatever it left out.
+     */
+    const NAMES_ITSELF: readonly AccessRole[] = ['teacher'];
+    const naming = ROLES.filter((r) => !NAMES_ITSELF.includes(r) && whatYouAre(r).toLowerCase().includes(r));
     expect(naming, 'a sentence now names its role — re-decide whether the label earns its place').toEqual([]);
+    // The exception is itself asserted, or it silently becomes a list of roles nobody checks.
+    for (const r of NAMES_ITSELF) expect(whatYouAre(r).toLowerCase()).toContain(r);
   });
 
   test('every role the matrix can return has a sentence to draw beside its name', () => {

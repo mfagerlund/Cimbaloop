@@ -118,6 +118,9 @@ export function Collection({
         ready={library.ready}
         listing={library.listing}
         seen={seen}
+        // What a link buys here — one heading's sentence, `groupShelf`. Off `useAccount`, which is
+        // the same round trip the frozen banner reads, so it is answered before the shelf draws.
+        linkEdits={account.linkEdits}
         staleAt={library.freshness.at}
         onRetry={refresh}
         server={server.url}

@@ -44,8 +44,13 @@ const shapeRole = (said: unknown): AccessRole | null =>
  * says this connection is on this project — never computed here, because the matrix has one copy and
  * it is on the server. A relay that does not send it leaves the role unknown, which is a state the
  * chip draws as nothing rather than as a guess.
+ *
+ * ❗**`mayEdit` is the answer the role is only the word for**, and it is here rather than derived
+ * from `role` for the reason above: deriving it is writing the matrix down twice. Optional, and
+ * `undefined` means *yes* — a relay predating this cannot say, and holding the editor shut against
+ * a perfectly writable server is the direction of wrongness that stops somebody working.
  */
-export type InitialSync = { actorId?: string; role?: AccessRole } & (
+export type InitialSync = { actorId?: string; role?: AccessRole; mayEdit?: boolean } & (
   | { kind: 'tail'; sequence: number; events: readonly EventEnvelope[] }
   | { kind: 'snapshot'; snapshot: Snapshot }
 );
@@ -142,7 +147,7 @@ export interface CollaborationTransport {
    * carries the role at the start and this carries every move afterwards, so nothing on screen has
    * to poll to stay true.
    */
-  onRole(fn: (said: { projectId: string; role: AccessRole }) => void): Unsubscribe;
+  onRole(fn: (said: { projectId: string; role: AccessRole; mayEdit: boolean }) => void): Unsubscribe;
   /**
    * One clock round trip — `sync.ts`.
    *
@@ -308,7 +313,9 @@ export function socketTransport(opts: TransportOptions): CollaborationTransport 
       // ❗Shaped, not cast — the same rule `onPeers` follows, and it matters more here: an unshaped
       // role goes on screen as the word for what somebody is allowed to do.
       const said = shapeRole(reply['role']);
-      const mine = said === null ? who : { ...who, role: said };
+      const withRole = said === null ? who : { ...who, role: said };
+      // ❗`=== false` and not `!== true`: only an explicit refusal closes the editor. See the type.
+      const mine = reply['mayEdit'] === false ? { ...withRole, mayEdit: false } : withRole;
       return reply['kind'] === 'tail'
         ? {
             ...mine,
@@ -340,13 +347,21 @@ export function socketTransport(opts: TransportOptions): CollaborationTransport 
       );
     },
     onRole(fn) {
-      return on<{ projectId?: unknown; role?: unknown }>('role', (said) => {
+      return on<{ projectId?: unknown; role?: unknown; mayEdit?: unknown }>('role', (said) => {
         const role = shapeRole(said?.role);
         // ❗A role that will not read is dropped, never defaulted. `httpStore` can fall back to
         // `stranger` because it is answering a question that was just asked; this arrives unbidden,
         // and inventing a role from a malformed push would *change* what the screen says somebody
         // is on the strength of a message the client could not parse.
-        if (role !== null) fn({ projectId: typeof said?.projectId === 'string' ? said.projectId : '', role });
+        if (role !== null) {
+          fn({
+            projectId: typeof said?.projectId === 'string' ? said.projectId : '',
+            role,
+            // ❗The same *yes* default as the join ack, and reached the same way: a push whose
+            // `mayEdit` did not parse must not shut an editor that is working.
+            mayEdit: said?.mayEdit !== false,
+          });
+        }
       });
     },
     onEviction(fn) {

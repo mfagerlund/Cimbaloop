@@ -340,7 +340,9 @@ describe('a revoked grant empties one seat', () => {
     // is refused, nothing stops, and a surface showing the role would go on saying `viewer` for as
     // long as the socket stayed up. `evicted` covers the loud case; this is the same silent middle
     // one notch in.
-    expect(guest.roles).toEqual([{ projectId: song.projectId, role: 'visitor' }]);
+    // ❗`mayEdit` rides the push beside the word — the demotion has to reach the *editor*, not only
+    // the chip. A `visitor` on a link relay still edits, which is what makes this the quiet case.
+    expect(guest.roles).toEqual([{ projectId: song.projectId, role: 'visitor', mayEdit: true }]);
   });
 
   test('the role rides the join ack, so a surface has it before anything changes', async () => {
@@ -386,7 +388,7 @@ describe('a revoked grant empties one seat', () => {
     await alice.put(`/api/projects/${song.projectId}/access`, { grants: { [bob.actorId]: 'editor' } });
     await guest.settle();
     expect(guest.evictions, 'a promotion threw somebody out').toEqual([]);
-    expect(guest.roles).toEqual([{ projectId: song.projectId, role: 'editor' }]);
+    expect(guest.roles).toEqual([{ projectId: song.projectId, role: 'editor', mayEdit: true }]);
   });
 });
 

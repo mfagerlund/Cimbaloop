@@ -60,6 +60,11 @@ describe('the matrix', () => {
     editor: ['read', 'edit', 'write', 'list'],
     viewer: ['read', 'list'],
     visitor: ['read', 'edit', 'write', 'list'],
+    // ❗`viewer`'s cells exactly, and the sameness is asserted twice on purpose — here by hand, and
+    // in `commons.test.ts` as the claim that the two rows agree. What separates them is not a
+    // permission, it is who gave it to you: a `viewer` was granted, a `listener` merely holds a link
+    // on a relay that has said a link does not edit.
+    listener: ['read', 'list'],
     stranger: [],
     unauthenticated: [],
   };

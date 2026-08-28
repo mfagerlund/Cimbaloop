@@ -65,6 +65,11 @@ export interface Account {
    * trip the app already makes, so the answer is on screen before the first gesture.
    */
   frozen: boolean;
+  /**
+   * **What a link buys here** — `Me.link`, and the same cautious default: a relay that does not say
+   * edits on a link, because that is what every relay older than this build does.
+   */
+  linkEdits: boolean;
   /** Whether this relay honours **you** as its teacher — `Me.teacher`. */
   teacher: boolean;
   /**
@@ -273,6 +278,10 @@ export function useAccount(server: { url: string | null; token?: string | undefi
     clientId: me?.signIn ?? null,
     anonymousOnly: me?.anonymous === true,
     frozen: me?.frozen === true,
+    // ❗`!== 'listen'` rather than `=== 'edit'`: an unreachable relay, an older one, and a value
+    // nobody recognises all have to mean "a link edits" — see `Me.link` for which direction of
+    // wrongness is recoverable.
+    linkEdits: me?.link !== 'listen',
     teacher: me?.teacher === true,
     resumeCode,
     startResume,

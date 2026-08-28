@@ -79,6 +79,29 @@ const { teachers, rejected: teachersRejected } = teacherList(process.env['CIMBAL
 const frozen = process.env['CIMBALOOP_FROZEN'] === '1';
 
 /**
+ * **What a link buys here — `SCHOOL.md` §3.1's first answer, and `TEACHER.md` §2's finding closed.**
+ *
+ * `edit` (the default) is R4's model: holding a song's id is enough to change it. `listen` narrows
+ * that to opening and playing, so a pupil who has taken a resume slip owns a song their classmates
+ * can hear and cannot alter, and working together is an invitation the owner mints.
+ *
+ * ❗**A word rather than a `=1`, because both states are real and the reader is an operator.**
+ * `CIMBALOOP_FROZEN=1` can be a flag: unset means the ordinary thing. Here the unset state is a
+ * *policy* — "anybody with the link may edit" — that a school would not choose, so the variable is
+ * written to be read back: `CIMBALOOP_LINK=listen` says what the relay does.
+ *
+ * ❗**An unrecognised value warns and falls back to `edit`, and the fallback is the loose one.**
+ * That is uncomfortable and it is still right: the alternative — a typo silently making a relay
+ * read-only — would take `cimbaloop.com` down in a way that reads as a broken app. So the typo is
+ * *loud* instead, and the banner below prints the mode it actually ran with. Silence is the failure
+ * this repo has paid for (`server-collab.md`: a supported mode and a lost configuration look
+ * identical), never the fallback itself.
+ */
+const linkSaid = (process.env['CIMBALOOP_LINK'] ?? '').trim().toLowerCase();
+const linkEdits = linkSaid !== 'listen';
+const linkUnreadable = linkSaid !== '' && linkSaid !== 'listen' && linkSaid !== 'edit';
+
+/**
  * ❗**A refused boot is one sentence and exit 3, not a stack trace.** The cause is almost always an
  * operator's — a second `npm start`, a deploy that overlapped, a `CIMBALOOP_DB` pointing at the live
  * file — so the message has to be readable by the person who can fix it. A distinct exit code
@@ -96,6 +119,7 @@ function boot() {
       trustProxy,
       teachers,
       frozen,
+      linkEdits,
       // ❗**Exit, rather than carry on read-only.** Losing the lock means another process is issuing
       // sequences for these projects; this one is holding rooms that have stopped being true and
       // sockets whose clients believe they are talking to the authority. Stopping lets them
@@ -165,6 +189,16 @@ for (const bad of teachersRejected) {
 }
 if (frozen) {
   console.log('  frozen    CIMBALOOP_FROZEN=1 — read-only: nothing on this relay may be changed');
+}
+if (!linkEdits) {
+  console.log('  link      CIMBALOOP_LINK=listen — a link to a song somebody owns opens and plays it');
+  console.log('            and does not change it. Editing together is an invitation the owner mints;');
+  console.log('            a song nobody owns is still everybody’s, because nobody is there to own it.');
+}
+if (linkUnreadable) {
+  console.warn(`  ⚠ CIMBALOOP_LINK is ${JSON.stringify(linkSaid)}, which is neither "edit" nor "listen".`);
+  console.warn('    Running as "edit": anybody holding a song’s link may change it. Set CIMBALOOP_LINK=listen');
+  console.warn('    if this is a classroom.');
 }
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {

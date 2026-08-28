@@ -76,6 +76,11 @@ export interface LibraryProps {
   onStart: (presetId: string) => void;
   /** Ids this browser has made or opened — `seen.ts`. The device view's whole membership. */
   seen: readonly string[];
+  /**
+   * What a link buys on this relay — `useAccount`'s `linkEdits`. Read for one heading's sentence and
+   * for nothing else; every permission on this page still comes from the row's own `role`.
+   */
+  linkEdits: boolean;
   /** Copy **that** song — the row's, not "the one you have open". See the file docblock. */
   onDuplicate: (projectId: ProjectId, name: string) => void;
   onRename: (projectId: ProjectId, name: string) => void;
@@ -168,6 +173,12 @@ export interface ShelfGroup {
 export function groupShelf(
   rows: readonly SongSummary[],
   detail: ReadonlyMap<string, ShelfRow> | null,
+  /**
+   * What a link buys on this relay — `useAccount`'s `linkEdits`, and it changes **one heading's
+   * sentence**, never which group a row lands in. Required rather than defaulted, so the compiler
+   * asks every call site rather than letting one render the open promise over a classroom.
+   */
+  linkEdits: boolean,
 ): ShelfGroup[] | null {
   if (detail === null) return null;
   const of: Record<ShelfGroup['key'], SongSummary[]> = { yours: [], shared: [], everyone: [] };
@@ -182,6 +193,13 @@ export function groupShelf(
      */
     if (role === 'owner') of.yours.push(row);
     else if (role === 'editor' || role === 'viewer') of.shared.push(row);
+    /**
+     * ❗**A `listener` is filed under *Everyone's*, and that is the reason the role exists.** Its
+     * permissions are a `viewer`'s exactly, so the obvious thing is to put it beside one — and
+     * *Shared with you* says **"Somebody gave you a role on these"**, which would then be a
+     * sentence on screen about an act that never happened. On a class relay it would be that
+     * sentence over every song in the room. The heading a person reads is a claim like any other.
+     */
     else of.everyone.push(row);
   }
   return [
@@ -211,7 +229,16 @@ export function groupShelf(
        * the panel that asks the server — which is the same shape *Shared with you* above already
        * uses, and the reason `Access.tsx` carries no second matrix either.
        */
-      hint: 'Nobody owns these, or you are here because you have the link — so anybody with the link can open and change them. What else is allowed depends on the song, and the access panel on the song says.',
+      /**
+       * ❗**Two sentences for two relays, and the second is not a softening of the first.** With
+       * `CIMBALOOP_LINK=listen` this group holds two genuinely different kinds of row — songs
+       * nobody owns, which anybody may still change, and songs somebody owns, which you may open
+       * and play. A single sentence covering both would have to be vague about the one thing
+       * somebody is here to find out.
+       */
+      hint: linkEdits
+        ? 'Nobody owns these, or you are here because you have the link — so anybody with the link can open and change them. What else is allowed depends on the song, and the access panel on the song says.'
+        : 'Some of these nobody owns, and anybody here can change those. The rest belong to somebody, and on this server a link lets you open and listen to them — ask whoever made one for an invitation if you want to help. The access panel on the song says which it is.',
       rows: of.everyone,
     },
     // ❗Empty groups are dropped rather than drawn with "nothing here". Three permanent headings over
@@ -263,7 +290,9 @@ export function shownRows(
 export function rowNote(row: ShelfRow | undefined): string | null {
   if (row === undefined) return null;
   if (row.visibility === 'private') return 'private';
-  if (row.role === 'viewer') return 'listen only';
+  // ❗A `listener` reads the same on a row and differently in a heading — `groupShelf` above. What a
+  // row note says is what you may *do*, and there the two are the same thing.
+  if (row.role === 'viewer' || row.role === 'listener') return 'listen only';
   if (row.role === 'editor') return 'can edit';
   return null;
 }
@@ -288,6 +317,7 @@ export function Library({
   onNew,
   onStart,
   seen,
+  linkEdits,
   onDuplicate,
   onRename,
   onRemove,
@@ -321,7 +351,7 @@ export function Library({
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<Sort>('recent');
   const shown = shownRows(rows, view, seen, query, sort);
-  const groups = groupShelf(shown, detail);
+  const groups = groupShelf(shown, detail, linkEdits);
 
   return (
     <section className="page">
@@ -450,9 +480,13 @@ export function Library({
         *
         * ❗**Three starting points, from `presets.ts`, and each is one press away from a beat.** They
         * are real preset songs rather than a seeded example on the server: `visitor.edit` is
-        * deliberately `true` and there is no read-only-for-link-holders role, so a demo song on the
-        * front door would ship as a globally editable song anybody could vandalise (§8 item 10). A
-        * preset costs nothing, needs no server change, and cannot be defaced.
+        * deliberately `true`, so a demo song on the front door would ship as a globally editable
+        * song anybody could vandalise (§8 item 10). A preset costs nothing, needs no server change,
+        * and cannot be defaced.
+        *
+        * ❗**A read-only-for-link-holders role now exists** — `listener`, 2026-08-28 — and it does
+        * not change this. It is a *classroom's* declaration (`CIMBALOOP_LINK=listen`), and the
+        * front door this card is drawn on is the public site, where a link still edits.
         *
         * ❗**Only when the server actually said "none".** `stale` and `failed` are not empty shelves,
         * and offering somebody a fresh start over a list that merely failed to load is the exact

@@ -665,3 +665,24 @@ were silent — read the whole file before working in the area it covers.
   drives that contradiction through both doors, and leads with the negative control that proves the
   same credential really does sign in when the switch is off — every other assertion in the file is
   a refusal, and a broken keypair refuses just as convincingly.
+
+- **🛑 THE EDITOR WAS OPEN FOR EVERY VIEWER SINCE VIEWERS EXISTED, BECAUSE `canEdit` NEVER ASKED.**
+  `SessionState.canEdit` was `this.status === 'live' && this.replica !== null` — the socket is up and
+  there is a document — and the role was not in the expression at all. So somebody granted `viewer`
+  got the whole editor: every gesture applied optimistically, every command refused at `io.ts` one at
+  a time (*"you may read this song but not change it"*), an error banner, and a pending queue that
+  never drained because a refusal is not an answer the rebase can use. The server was right, the
+  matrix was right, the chip said `viewer`, and the grid was live.
+  ❗**It survived because a docblock described the behaviour nobody had written.** `menus.tsx` said
+  `canEdit` *"is false from the moment the socket drops and while a role is only `viewer`"* — so a
+  reader checking whether the case was handled found a sentence saying it was. The half that was
+  true (the socket) is what made the half that was not (the role) unremarkable.
+  ❗**And it was found by a feature, not by a test.** D33 makes *listen-only* the ordinary state of a
+  class relay, which would have turned a rare rough edge into thirty pupils watching an editor do
+  nothing. The generalisation: **a permission the client never asks about is one it will draw as
+  granted**, and the symptom is not a refusal — it is a control that works locally and does not
+  arrive. Where a decision is the server's, the client must receive the **answer**, not the inputs:
+  the join ack and the `role` push now carry `mayEdit`, computed from the same matrix as the refusal,
+  because a client mapping role → permission is the second copy of the table `Access.tsx` is scanned
+  to prevent. The frozen relay inherited the fix without asking for it, which is the tell that the
+  missing thing was structural rather than a case somebody forgot.

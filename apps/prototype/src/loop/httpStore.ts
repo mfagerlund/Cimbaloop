@@ -175,6 +175,12 @@ export type AccessRole =
   | 'editor'
   | 'viewer'
   | 'visitor'
+  /**
+   * ❗**`viewer`'s permissions and a different sentence** — `access.ts`'s row explains why the two
+   * are not one word. You hold the link; this relay has said a link opens and plays rather than
+   * edits. Nobody gave you anything, so nothing on screen may say they did.
+   */
+  | 'listener'
   | 'stranger'
   | 'unauthenticated';
 export type AccessAction = 'read' | 'edit' | 'write' | 'delete' | 'grant' | 'list';
@@ -209,7 +215,7 @@ export interface AccessState {
 }
 
 const ROLES = new Set<string>([
-  'teacher', 'owner', 'custodian', 'editor', 'viewer', 'visitor', 'stranger', 'unauthenticated',
+  'teacher', 'owner', 'custodian', 'editor', 'viewer', 'visitor', 'listener', 'stranger', 'unauthenticated',
 ]);
 
 /**

@@ -156,7 +156,7 @@ describe('the shelf knows what you are on each row', () => {
     const listed = await hers.list();
     expect(listed.ok).toBe(true);
     if (!listed.ok) return;
-    const groups = groupShelf(listed.value, new Map(out.value.map((r) => [r.projectId, r])));
+    const groups = groupShelf(listed.value, new Map(out.value.map((r) => [r.projectId, r])), true);
     expect(groups?.map((g) => [g.key, g.rows.length])).toEqual([
       ['shared', 1],
       ['everyone', 2],

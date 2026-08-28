@@ -78,8 +78,15 @@ lists as a missing feature and which the shelf half-provides already.
 
 Neither follows from the token being readable. Both follow from one relay meaning one shelf.
 
+✅ **The second bullet's second half is closed — D33, 2026-08-28, `TEACHER.md` §10.** A relay may now
+declare that a link *listens*, so on a class relay a song a pupil owns is theirs to change and
+everyone else's to hear. ❗**It does not close the first bullet or the sentence below it**: what a
+link buys is not who sees the shelf, and `/api/shelf` still takes no scoping parameter. The mitigation
+below stands unchanged, and D33 is what makes ownership on that relay worth having.
+
 **The mitigation is a deployment shape, not code: a classroom gets its own relay** — its own process,
-its own SQLite file, its own `CIMBALOOP_TOKEN`, and `CIMBALOOP_ANONYMOUS_ONLY=1`. That is already how
+its own SQLite file, its own `CIMBALOOP_TOKEN`, `CIMBALOOP_ANONYMOUS_ONLY=1`, and now
+`CIMBALOOP_LINK=listen`. That is already how
 the server is built (*one process, one SQLite file*), so it costs a second unit and a second address
 and nothing else.
 

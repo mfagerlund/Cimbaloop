@@ -157,6 +157,22 @@ export interface Me {
    */
   frozen?: boolean;
   /**
+   * **What holding a link buys on this relay** (`CIMBALOOP_LINK`) — `'edit'`, which is R4's model
+   * and every relay in existence today, or `'listen'`, which is a classroom.
+   *
+   * ❗**Read for one sentence and no permission.** The shelf's *Everyone's* heading tells a person
+   * what they may do with the songs under it; on a `listen` relay the old wording is false for
+   * every song there that somebody owns. Every actual decision still comes from the server's `can`
+   * — a second copy of the matrix in the client is one nobody re-runs `access.test.ts` against.
+   *
+   * ❗**Optional, and `undefined` reads as `'edit'`, which is the cautious default in the direction
+   * that matters here.** A relay older than this build edits on a link and has no way to say so;
+   * describing it as listen-only would put a *narrower* promise on screen than the server keeps,
+   * which is the one lie that cannot be recovered from by trying — somebody believes their song is
+   * safe. The other direction is a vaguer heading over an accurate refusal.
+   */
+  link?: 'edit' | 'listen';
+  /**
    * **Whether *you* are this relay's teacher** (`CIMBALOOP_TEACHER`).
    *
    * ❗**A boolean about the caller, never the list.** Who else a relay honours is the operator's

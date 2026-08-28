@@ -196,6 +196,12 @@ export function whatYouAre(role: AccessRole): string {
       return 'You have been given read access. You can open it and listen; edits you make will be refused by the server.';
     case 'visitor':
       return 'You are here because you have the link. That is enough to open and edit this song, and not enough to change who else can.';
+    case 'listener':
+      // ❗**Says whose song it is and what would let you in**, because the two questions somebody
+      // meeting this sentence has are "why not" and "then how". A refusal with no way forward is
+      // where a person concludes the app is broken; the way forward is the owner's invitation, and
+      // it is one they can actually ask for — they are almost certainly in the same room.
+      return 'You are here because you have the link, and on this server a link lets you open and listen. Somebody owns this song; ask them for an invitation and you can edit it too.';
     case 'stranger':
     case 'unauthenticated':
       return 'You cannot reach this song.';

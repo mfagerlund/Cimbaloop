@@ -452,6 +452,14 @@ export function httpApi(opts: HttpOptions) {
       signIn: googleClientId,
       anonymous: anonymousOnly,
       frozen: relay.frozen,
+      /**
+       * ❗**What a link buys here, for the same reason `frozen` is sent**: the client has a sentence
+       * to write and no way to derive it. The shelf's *Everyone's* heading tells a person what they
+       * may do with the songs under it, and on a `listen` relay the old sentence — *"anybody with
+       * the link can open and change them"* — is false for every song in the group that somebody
+       * owns. A heading that is wrong about permission is worse than one that is vague.
+       */
+      link: relay.linkEdits ? 'edit' : 'listen',
       teacher: asker !== null && relay.teachers.has(asker),
       account:
         account === null

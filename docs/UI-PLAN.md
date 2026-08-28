@@ -279,10 +279,14 @@ cachedStore(httpStore, idbStore, index)
 5. No sign-in prompt appears at any point.
 
 ❗**`Open an example` is a bundled preset in `presets.ts`, not a seeded song on the server.** A
-read-only server song is not buildable without a new role: `visitor.edit` is deliberately `true`
-(`access.ts:111`) and there is no read-only-for-link-holders row, so a seeded demo would ship as a
-globally editable song on the front door. A preset costs nothing, needs no server change, and cannot
-be vandalised.
+read-only server song was not buildable when this was written: `visitor.edit` is deliberately `true`,
+so a seeded demo would ship as a globally editable song on the front door. A preset costs nothing,
+needs no server change, and cannot be vandalised.
+
+❗**A read-only-for-link-holders row does now exist — `listener`, 2026-08-28 — and the conclusion is
+unchanged.** It is a *classroom's* declaration (`CIMBALOOP_LINK=listen`, `SCHOOL.md` §3.1), and this
+card is drawn on the public site, where a link still edits. The reason to keep the example a preset
+was never only the missing row: a preset needs no server at all.
 
 ### 4.2 Return visit
 

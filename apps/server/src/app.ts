@@ -66,6 +66,12 @@ export interface ServerOptions {
    */
   teachers?: readonly string[];
   frozen?: boolean;
+  /**
+   * **What holding a link buys on this relay** — `CIMBALOOP_LINK`, `access.ts`'s `Relay.linkEdits`.
+   * Defaults to `true`, which is R4's model: an id is enough to edit. A classroom sets it false and
+   * a link becomes *open and listen*.
+   */
+  linkEdits?: boolean;
 }
 
 /**
@@ -130,7 +136,15 @@ export function createCimbaloop(opts: ServerOptions): Cimbaloop {
   const store = sqliteStore(db, rooms);
 
   /** One value, both doors — see `ServerOptions.teachers`. */
-  const relay: Relay = { teachers: new Set(opts.teachers ?? []), frozen: opts.frozen ?? false };
+  const relay: Relay = {
+    teachers: new Set(opts.teachers ?? []),
+    frozen: opts.frozen ?? false,
+    // ❗**`?? true`, and the default is the permissive one on purpose.** Every relay that exists
+    // today edits on a link, and a default that silently narrowed R4's model would break the
+    // collaboration story R3's countersign is waiting on — in a way that looks like the app being
+    // broken rather than like a policy. The classroom is the deployment that has to say so.
+    linkEdits: opts.linkEdits ?? true,
+  };
 
   /**
    * 🛑 **The one back-reference in this file, and the indirection is the construction order rather

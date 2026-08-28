@@ -2164,3 +2164,47 @@ those and nothing new), D28 (one relay is one shelf, which is what makes the she
 also what makes §2's finding bite), D26 (the licence, the other decision settled by reading what the
 deployment already was), S9 (a mode has to be declared to be a mode — `CIMBALOOP_TEACHER` and
 `CIMBALOOP_FROZEN` are two more declarations in the same file).
+
+---
+
+## D33 — A RELAY declares what holding a link buys, and a link on a class relay listens
+
+**2026-08-28.** `docs/TEACHER.md` §10. Closes §2's finding, which D32 named and deliberately left
+open — the last thing on `SCHOOL.md`'s classroom list that was a build rather than a booking or a
+brief.
+
+**The decision.** `CIMBALOOP_LINK=listen` makes a link to a song **somebody owns** open-and-listen
+rather than editable, and working together an invitation the owner mints (S4). `Relay.linkEdits` is
+the third field beside `teachers` and `frozen`; `listener` is a seventh role with `viewer`'s cells.
+Unset — every relay in existence, `cimbaloop.com` included — is `edit`, which is R4's model.
+
+**Why the relay, for the third time.** Because a pupil legitimately holds every link the moment
+`/api/shelf` answers them (`PERIMETER.md` §3: one relay is one shelf, and D28 makes that the class
+list on purpose). *"Only edit what you were sent"* is therefore not a rule the client can be asked
+to keep, and it is not a fact about any one song. The deployment says what a link means or nothing
+does — the same shape as S9, D28 and D32.
+
+🛑 **Why it narrows an owned song and cannot narrow an unowned one.** An anonymous maker's identity
+dies with the tab, so an unowned song has nobody to belong to — narrowing it would lock the maker
+out rather than protect them, which is `7239d8e` with a switch on it. So `roleOf` reads `linkEdits`
+**after** the unowned commons, and the honest consequence is that a pupil who takes no resume slip
+keeps today's arrangement. That is not a gap to be closed later: it is D27 restated. **What the
+decision does is give the slip a reason a pupil can feel** — take the code and your song is yours.
+
+**Why a seventh role rather than reusing `viewer`.** They are the same permission and a different
+fact, and exactly one surface can tell: *Shared with you* says **"Somebody gave you a role on
+these"**, which must not appear over a song nobody shared. Two roles with identical rows is the
+`stranger`/`unauthenticated` precedent — they earn different words, not different cells.
+
+🛑 **The finding the build produced, which was older than the feature.** `SessionState.canEdit` was
+`status === 'live' && replica !== null` and **never consulted the role**, so a `viewer` — and on a
+frozen relay everybody — got the whole editor: optimistic gestures, refusals one command at a time,
+a banner, a pending queue that never drained. `menus.tsx` had documented the opposite the whole
+time. The join ack and the `role` push now carry **`mayEdit`**, decided by the server from the same
+matrix as the refusal, because a client mapping role → permission is the second copy of the table.
+Without that fix this feature would have shipped as a classroom full of editors that do nothing.
+
+**Related:** D32 (the teacher — a remedy where this is the prevention, and the two are complementary
+rather than alternatives), D28 (one relay is one shelf, which is what makes this necessary), D27
+(ownership belongs to a credential that can come back — this is what makes it worth having), S4 (the
+invitation, which is the way back in and needed no change).

@@ -258,12 +258,88 @@ is the reason a roster is acceptable where an unrevocable credential generally i
 - ❗**"End the session" is a restart.** `CIMBALOOP_FROZEN=1` is set by whoever runs the relay, so a
   teacher cannot end a lesson from inside the app. That is §5.3's decision and not an oversight, but
   it is the sharpest edge on this build: a pilot where the operator is not in the room will feel it.
-- ❗**Nothing narrows `visitor.write`.** §2's finding — every pupil may replace every other pupil's
-  song wholesale — is **still true after this build**. A teacher can now reach and repair, which is a
-  remedy rather than a prevention. Preventing it means either a per-project participation mode
-  (§10.6's guest design, deliberately untouched) or narrowing a cell the whole product depends on.
+- ~~❗**Nothing narrows `visitor.write`.**~~ ✅ **Closed 2026-08-28 — §10 below.** §2's finding was
+  true of this build and is not any more: the relay may now declare what a link buys, and a
+  classroom says *listen*.
 - **Expiry and revocation of a slip are still absent**, and §6 is the argument that they should be:
   both need the table D27 declined.
 - **No teacher UI beyond what already existed.** The shelf, the access panel and `/api/export` are
   the teacher's tools; nothing was built to gather them into a console, because each one already
   answers on its own and a console would be a fourth place the permission model is described.
+
+---
+
+## 10 · The commons, closed — 2026-08-28
+
+§2 was written as a finding B4 deliberately did not fix, and §9 recorded it as this build's sharpest
+remaining edge. It was asked as a question on 2026-08-28 (`SCHOOL.md` §3.1) and answered **listen
+only, edit by invitation**.
+
+### 10.1 What was built
+
+**`Relay.linkEdits`** — a third field beside `teachers` and `frozen`, set from **`CIMBALOOP_LINK`**
+(`edit`, the default and every relay in existence; `listen`, a classroom). And a seventh role,
+**`listener`**: `viewer`'s permissions exactly, reached by holding a link rather than by being given
+anything.
+
+```
+roleOf:  teacher → owner → an explicit grant → unowned-and-link is the commons
+         → private is a stranger → and only then: linkEdits ? visitor : listener
+```
+
+🛑 **The ordering is the design, not a tidy place to put the check.** Everything above the last line
+is a fact about *this person and this song*; a relay-wide policy must not be able to answer any of
+them. In particular it is read **after** the unowned commons, so:
+
+- a song **somebody owns** narrows to open-and-listen, and
+- a song **nobody owns does not, and must not.** An anonymous maker's identity dies with the tab
+  (`identity.ts`, and the defect at `7239d8e`), so an unowned song has nobody to belong to; narrowing
+  it would not protect the maker, it would lock the maker out. **A song is somebody's only once a
+  credential that can come back has claimed it — D27 — so on a class relay this is what makes B3's
+  resume slip worth taking.** A pupil who takes no slip keeps today's arrangement, which is the
+  honest limit of this and is stated rather than hidden.
+
+### 10.2 The finding this produced, which was not the feature
+
+🛑 **`SessionState.canEdit` never consulted the role, and had not since viewers existed.** It was
+`status === 'live' && replica !== null` — the socket is up and there is a document. So a `viewer`
+(and, on a frozen relay, *everybody*) was handed the full editor: every gesture applied optimistically
+here, refused there one command at a time, an error banner, and a pending queue that never drained.
+Renders, looks right, does nothing — and `menus.tsx` had documented the **opposite** behaviour
+(*"`canEdit` … is false … while a role is only `viewer`"*) the whole time, which is how it stayed
+invisible.
+
+Shipping listen-only on top of that would have turned a rare rough edge into the ordinary classroom
+experience. So the join ack and the `role` push now carry **`mayEdit`**, computed by the server from
+the same matrix as the refusal — never mapped from the role in the client, which would be the second
+copy of the table `Access.tsx` is scanned to prevent. The freeze inherits the fix for free.
+
+### 10.3 Where a listener is filed, and why it is not a viewer
+
+*Shared with you* says **"Somebody gave you a role on these"**. A `listener` was given nothing, and on
+a class relay that heading would carry that sentence over every song in the room — so the shelf files
+them under *Everyone's*, whose hint now has a second wording for a `listen` relay because the group
+then holds two genuinely different kinds of row. **That is the whole reason the role exists**: the
+matrix cannot tell a listener from a viewer and nothing downstream should have to guess.
+
+### 10.4 What proves it
+
+- `commons.test.ts` — **13 tests, both halves.** The rules as pure functions (the owner untouched, the
+  unowned commons untouched, a grant still a grant, private still private, the teacher still the
+  teacher, and `listener` equal to `viewer` in every cell), then both real doors: a classmate who may
+  `GET` and may not `PUT`, a join whose ack says `mayEdit: false`, a command refused with nothing
+  written. **Every case has its control on an ordinary relay**, and the mechanism was falsified on
+  purpose: making `roleOf` ignore `linkEdits` reddens 3.
+- `access.test.ts` (client) — a role push closing the editor, with the control that a role which
+  still edits leaves it open. Neutering `canEdit` reddens 1.
+- ❗**`ROLES` in that file was missing `teacher`**, and its own comment calls it the cross-check — so
+  the one thing it existed to catch is what it had missed. Adding `listener` is what surfaced it.
+
+### 10.5 What this does not do
+
+- **It is not on by default and must not be.** `CIMBALOOP_LINK` is unset everywhere; `cimbaloop.com`
+  edits on a link, which is R4's model and the sentence R3's countersign is waiting on.
+- **It does not scope the shelf.** `PERIMETER.md` §3 stands: one relay is one shelf, and a class still
+  needs its own relay (D28). This decides what the links on that shelf *mean*, not who sees them.
+- **A pupil with no resume slip is still in a commons** — see 10.1. The remedy is a slip, which is
+  `/roster` and B3, and now has a reason a pupil can feel.

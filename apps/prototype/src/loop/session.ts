@@ -211,6 +211,16 @@ export class CollabSession {
   private actorId: string | null = null;
   /** See `SessionState.role`. Cleared with the connection, because it is a fact about a join. */
   private role: AccessRole | null = null;
+  /**
+   * Whether the server says this connection may send commands — the join ack's `mayEdit`, moved by
+   * the `role` push.
+   *
+   * 🛑 **`true` until told otherwise, and the default is the permissive one for a measured reason.**
+   * A relay predating this cannot answer, and a client that defaulted to *no* would grey out the
+   * whole editor against every server that is working perfectly. The failure in this direction is
+   * one refused command and a sentence; in the other it is an app that appears broken.
+   */
+  private mayEdit = true;
   private readonly mintId: () => string;
   private readonly listeners = new Set<(s: SessionState) => void>();
   private readonly undos: Undoable[] = [];
@@ -365,8 +375,9 @@ export class CollabSession {
         // room, so this cannot normally be about another project — but acting on one that was would
         // relabel the room we are actually in.
         if (said.projectId !== '' && said.projectId !== this.projectId) return;
-        if (said.role === this.role) return;
+        if (said.role === this.role && said.mayEdit === this.mayEdit) return;
         this.role = said.role;
+        this.mayEdit = said.mayEdit;
         this.announce();
       }),
       this.transport.onEviction((why) => {
@@ -437,8 +448,12 @@ export class CollabSession {
       pending: this.replica?.pending.length ?? 0,
       error: this.error,
       fault: this.fault,
-      canEdit: live,
-      canUndo: live && this.undos.length > 0,
+      // 🛑 **The role's answer, not the role.** This was `live` alone — the socket is up and there is
+      // a document — so a `viewer` was handed the full editor and every gesture was applied here,
+      // refused there, and left in a pending queue that never drained. `menus.tsx` had documented
+      // the opposite (*"false … while a role is only `viewer`"*) since the day viewers existed.
+      canEdit: live && this.mayEdit,
+      canUndo: live && this.mayEdit && this.undos.length > 0,
       actorId: this.actorId,
       role: this.role,
       lapsed: this.lapsed,
@@ -687,6 +702,9 @@ export class CollabSession {
     // `?? null` rather than a keep-the-old-value: a server that stops saying is a server we no
     // longer know the answer from.
     this.role = sync.role ?? null;
+    // ❗Re-read on every join for the reason above, and `?? true` for the reason in the field: a
+    // relay that does not say is one that cannot, and the editor stays open.
+    this.mayEdit = sync.mayEdit ?? true;
     if (sync.kind === 'snapshot') {
       this.replica =
         this.replica === null

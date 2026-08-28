@@ -360,7 +360,14 @@ export function attachIo(http: HttpServer, opts: IoOptions): Attached {
          * `reappraise` runs only when access has actually been written, so this is one small emit
          * per reader per grant change, and the client applies it idempotently.
          */
-        socket.emit('role', { projectId, role: roleOf(actorId, access, relay) });
+        socket.emit('role', {
+          projectId,
+          role: roleOf(actorId, access, relay),
+          // ❗**The answer, beside the word for it** — see the join ack. A demotion that changed the
+          // chip and left the grid live is the "silent middle" this emit exists to close, and the
+          // chip alone does not close it: nothing on the client may turn a role into a permission.
+          mayEdit: may(roleOf(actorId, access, relay), 'edit', access, relay),
+        });
         continue;
       }
       socket.emit('evicted', { projectId, error: 'this song is no longer shared with you' });
@@ -453,7 +460,24 @@ export function attachIo(http: HttpServer, opts: IoOptions): Attached {
        * ❗**And it moves without a join.** See `reappraise`: an access change that does not
        * evict still changes what somebody is, so the role is pushed there too.
        */
-      const role = roleOf(actorId, db.access(body.projectId) ?? OPEN_ACCESS, relay);
+      const joinAccess = db.access(body.projectId) ?? OPEN_ACCESS;
+      const role = roleOf(actorId, joinAccess, relay);
+      /**
+       * 🛑 **Whether this caller may edit, decided here, because the client had been deciding it by
+       * not asking.** `SessionState.canEdit` was `status === 'live' && replica !== null` — the
+       * socket is up and there is a document — and the role was never consulted. So a `viewer` (and
+       * on a frozen relay, everybody) got the full editor: every gesture applied optimistically,
+       * every command refused one at a time, an error banner, and a pending queue that never
+       * drained. Renders, looks right, does nothing.
+       *
+       * ❗**It is a permission and not a role, so the server sends the answer.** A client mapping
+       * `role → canEdit` would be the second copy of the matrix this file's `role` docblock refuses
+       * three paragraphs up, and it would be the copy every writing control is drawn from.
+       *
+       * ❗**`edit` and not `write`.** The socket is the command door; `write` is `PUT`, a different
+       * door with a different answer, and a `listener` on a class relay is refused at both.
+       */
+      const mayEdit = may(role, 'edit', joinAccess, relay);
       const tail = after === 0 ? [] : opened.room.eventsAfter(after);
       const head = opened.room.snapshot().sequence;
       /**
@@ -476,9 +500,9 @@ export function attachIo(http: HttpServer, opts: IoOptions): Attached {
         after <= head &&
         (tail.length === 0 ? after === head : tail[0]!.sequence === after + 1);
       if (contiguous && tail !== null && tail.length <= tailLimit) {
-        reply({ ok: true, actorId, role, kind: 'tail', sequence: head, events: tail });
+        reply({ ok: true, actorId, role, mayEdit, kind: 'tail', sequence: head, events: tail });
       } else {
-        reply({ ok: true, actorId, role, kind: 'snapshot', snapshot: opened.room.snapshot() });
+        reply({ ok: true, actorId, role, mayEdit, kind: 'snapshot', snapshot: opened.room.snapshot() });
       }
       announce(body.projectId);
     }));
