@@ -51,6 +51,10 @@ import { type Loop, type Row, emptyPitchedRow, emptyRow } from '@cimbaloop/seque
 import {
   type Song,
   atCycle,
+  // ❗The same function `songDoc` builds the arrangement's `late` from, imported here on purpose:
+  // sync corrects the position in the *music*, so it must subtract exactly what the document added.
+  // Deriving it any other way would be a second declaration of where bar 1 is.
+  originShift,
   resolve,
   sectionDoc,
   songDoc,
@@ -60,7 +64,7 @@ import {
   songText,
   songVoices,
 } from '@cimbaloop/sequencer-model/song';
-import { periodOf, phaseShift, syncStale } from './sync.ts';
+import { periodOf, phaseShift, syncStale, type SyncedAgainst } from './sync.ts';
 import { type PartEdit, type SongCommand, addedSection, addedTrack } from '@cimbaloop/sequencer-model/commands';
 import { fileNameFor, type ReadResult, saveSong, serialiseSong } from '@cimbaloop/sequencer-model/storage';
 import type { Library as LibraryStore } from './useLibrary.ts';
@@ -1082,9 +1086,9 @@ function SongSession({
    * ❗**Both clocks are read on adjacent lines**, because δ is the difference between them and any
    * work between the two reads is error in it.
    */
-  const [synced, setSynced] = useState<{ toleranceMs: number; cps: number } | null>(null);
-  const syncing = useRef({ engine, doc, song, transport, live, sync: collab.sync });
-  syncing.current = { engine, doc, song, transport, live, sync: collab.sync };
+  const [synced, setSynced] = useState<{ toleranceMs: number; at: SyncedAgainst } | null>(null);
+  const syncing = useRef({ engine, doc, song, transport, live, origin, sync: collab.sync });
+  syncing.current = { engine, doc, song, transport, live, origin, sync: collab.sync };
 
   const syncPhase = useCallback(async (): Promise<boolean> => {
     const clock = await syncing.current.sync();
@@ -1101,6 +1105,12 @@ function SongSession({
       at.transport === 'song'
         ? songLength(at.song)
         : (at.song.sections.find((s) => s.id === at.live)?.bars ?? 1);
+    // 🛑 **What the document already delays itself by, and leaving it out was the bug.** In song
+    // transport `songDoc` emits `late(originShift(song, origin))` and `origin` is *this browser's*
+    // — so aligning `engine.now()` aligned the scheduler and left the two peers in different
+    // sections, with the readout reporting a clean measurement because the clock estimate was
+    // clean. `sync.ts` has the full argument. Zero in section transport, which has no `late`.
+    const shift = at.transport === 'song' ? originShift(at.song, at.origin) : 0;
     const localCycle = at.engine.now();
     const localMs = Date.now();
     at.engine.setPhase(
@@ -1110,18 +1120,29 @@ function SongSession({
         offsetMs: clock.offsetMs,
         cps: at.song.cps,
         period: periodOf(at.doc, fallback),
+        originShift: shift,
       }),
     );
-    setSynced({ toleranceMs: clock.toleranceMs, cps: at.song.cps });
+    setSynced({ toleranceMs: clock.toleranceMs, at: { cps: at.song.cps, originShift: shift } });
     return true;
   }, []);
 
-  // ❗A tempo change is the one edit that invalidates a measured sync — see `sync.ts`. Dropping the
-  // readout is the whole of the fix: a number that has silently stopped being true is worse than no
-  // number, and the button is right there.
+  // ❗**Two things invalidate a measured sync, and only one of them was watched** — see `sync.ts`.
+  // A tempo change is one. The other is **pressing song**, which calls `fromTheTop`, re-seeds
+  // `origin` off this browser's clock and moves where bar 1 sits; δ was measured against the old
+  // placement. Dropping the readout is the whole of the fix: a number that has silently stopped
+  // being true is worse than no number, and the button is right there.
+  //
+  // ❗Keyed on the *shift*, not on `origin`, because `originShift` is `origin mod songLength` — the
+  // arrangement's period is its length, so an origin a whole song later is the same placement and
+  // must not throw a sync away.
+  const nowAgainst = useMemo<SyncedAgainst>(
+    () => ({ cps: song.cps, originShift: transport === 'song' ? originShift(song, origin) : 0 }),
+    [song, transport, origin],
+  );
   useEffect(() => {
-    setSynced((s) => (s !== null && syncStale(s.cps, song.cps) ? null : s));
-  }, [song.cps]);
+    setSynced((s) => (s !== null && syncStale(s.at, nowAgainst) ? null : s));
+  }, [nowAgainst]);
 
   /**
    * ❗**Preload every sample the song can sound.** See `warm` — a sample's first hit is *dropped*,

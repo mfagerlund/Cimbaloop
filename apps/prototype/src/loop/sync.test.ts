@@ -17,7 +17,15 @@ import { describe, expect, test } from 'vitest';
 import { evalDoc } from '@cimbaloop/loopgraph/eval';
 import { FULL_VOCABULARY, core, makeRuntime } from '../runtime.ts';
 import { CollabSession } from './session.ts';
-import { type Song, sectionDoc, songDoc, songLength, starterSong } from '@cimbaloop/sequencer-model/song';
+import {
+  type Section,
+  type Song,
+  originShift,
+  sectionDoc,
+  songDoc,
+  songLength,
+  starterSong,
+} from '@cimbaloop/sequencer-model/song';
 import type { CollaborationTransport } from './transport.ts';
 import {
   type TimeSample,
@@ -112,7 +120,7 @@ describe('the shift', () => {
 
   test('is in [0, period)', () => {
     for (const localCycle of [0, 0.3, 7, 123.456, 10_000]) {
-      const d = phaseShift({ localCycle, localMs: 1_800_000_000_000, offsetMs: 0, cps: CPS, period: 4 });
+      const d = phaseShift({ localCycle, localMs: 1_800_000_000_000, offsetMs: 0, cps: CPS, period: 4, originShift: 0 });
       expect(d, `${localCycle}`).toBeGreaterThanOrEqual(0);
       expect(d, `${localCycle}`).toBeLessThan(4);
     }
@@ -129,6 +137,7 @@ describe('the shift', () => {
         offsetMs: 0,
         cps: CPS,
         period: 4,
+        originShift: 0,
       });
     const first = at(1_800_000_060_000);
     for (const later of [1_800_000_061_000, 1_800_000_120_000, 1_800_003_600_000]) {
@@ -138,12 +147,12 @@ describe('the shift', () => {
 
   test('a clock offset moves it by exactly that much', () => {
     // 2 s of offset at cps 0.5 is one whole cycle, which mod 4 is a shift of 1.
-    const base = { localCycle: 10, localMs: 1_800_000_000_000, cps: CPS, period: 4 };
+    const base = { localCycle: 10, localMs: 1_800_000_000_000, cps: CPS, period: 4, originShift: 0 };
     expect(phaseShift({ ...base, offsetMs: 0 }) - phaseShift({ ...base, offsetMs: 2000 })).toBeCloseTo(1, 5);
   });
 
   test('nonsense in is zero out, never NaN', () => {
-    const base = { localCycle: 4, localMs: 1_800_000_000_000, offsetMs: 0, cps: CPS, period: 4 };
+    const base = { localCycle: 4, localMs: 1_800_000_000_000, offsetMs: 0, cps: CPS, period: 4, originShift: 0 };
     expect(phaseShift({ ...base, cps: 0 })).toBe(0);
     expect(phaseShift({ ...base, localCycle: Number.NaN })).toBe(0);
     expect(phaseShift({ ...base, offsetMs: Number.POSITIVE_INFINITY })).toBe(0);
@@ -152,13 +161,28 @@ describe('the shift', () => {
   });
 
   test('is rounded, so nothing hands a seventeen-digit float to a Fraction', () => {
-    const d = phaseShift({ localCycle: 3.14159265358979, localMs: 1_800_000_123_456, offsetMs: 7.7, cps: 0.51, period: 4 });
+    const d = phaseShift({
+      localCycle: 3.14159265358979,
+      localMs: 1_800_000_123_456,
+      offsetMs: 7.7,
+      cps: 0.51,
+      period: 4,
+      originShift: 0,
+    });
     expect(String(d).replace(/^\d+\.?/, '').length).toBeLessThanOrEqual(6);
   });
 
-  test('a tempo change is what invalidates a sync, and nothing else', () => {
-    expect(syncStale(0.5, 0.5)).toBe(false);
-    expect(syncStale(0.5, 0.52)).toBe(true);
+  test('a tempo change invalidates a sync', () => {
+    expect(syncStale({ cps: 0.5, originShift: 0 }, { cps: 0.5, originShift: 0 })).toBe(false);
+    expect(syncStale({ cps: 0.5, originShift: 0 }, { cps: 0.52, originShift: 0 })).toBe(true);
+  });
+
+  test('and so does moving bar 1 — which is what pressing `song` does', () => {
+    // ❗The half that was missing. `fromTheTop` re-seeds `origin` off this browser's clock, so the
+    // arrangement jumps and δ describes a placement that is gone. Before this, the readout kept
+    // standing: `±0 ms` over two peers in different sections.
+    expect(syncStale({ cps: 0.5, originShift: 3 }, { cps: 0.5, originShift: 3 })).toBe(false);
+    expect(syncStale({ cps: 0.5, originShift: 3 }, { cps: 0.5, originShift: 5 })).toBe(true);
   });
 });
 
@@ -227,7 +251,7 @@ describe.each([
    */
   function heard(startedAt: number, shifted: boolean): string[] {
     const localCycle = ((NOW - startedAt) * cps) / 1000;
-    const shift = shifted ? phaseShift({ localCycle, localMs: NOW, offsetMs: 0, cps, period }) : 0;
+    const shift = shifted ? phaseShift({ localCycle, localMs: NOW, offsetMs: 0, cps, period, originShift: 0 }) : 0;
     const { pattern } = evalDoc(doc, makeRuntime(FULL_VOCABULARY));
     const playing = shift === 0 ? pattern : core.late(shift, pattern);
     const state = new core.State(
@@ -260,9 +284,148 @@ describe.each([
     // The tolerance is the thing being demonstrated: a peer whose estimate of the server is 40 ms
     // wrong is 40 ms out of alignment — `cps` × 40 ms of a cycle — and no more.
     const localCycle = ((NOW - PRESSED_PLAY.omar) * cps) / 1000;
-    const right = phaseShift({ localCycle, localMs: NOW, offsetMs: 0, cps, period });
-    const wrong = phaseShift({ localCycle, localMs: NOW, offsetMs: 40, cps, period });
+    const right = phaseShift({ localCycle, localMs: NOW, offsetMs: 0, cps, period, originShift: 0 });
+    const wrong = phaseShift({ localCycle, localMs: NOW, offsetMs: 40, cps, period, originShift: 0 });
     expect(Math.abs(right - wrong) / cps).toBeCloseTo(0.04, 4);
+  });
+});
+
+/**
+ * 🛑 **The transport the test above does not use, and the one the bug was in.**
+ *
+ * `sectionDoc` has no `late` of its own, so aligning the scheduler and aligning the music are the
+ * same act there and every assertion above passes either way. `songDoc` emits
+ * `late(originShift(song, origin))`, where `origin` is the cycle at which *this browser* pressed
+ * **song** — local state, never shared — so the two are not the same act at all.
+ *
+ * Reported from a browser 2026-08-28: sync pressed, `±0 ms` on the button, two peers in different
+ * sections of the same song. The clock estimate really was that good; it was measuring the wrong
+ * distance.
+ */
+describe('two peers converge on the same BAR of the arrangement', () => {
+  /**
+   * Two sections that do not sound alike, so landing in the wrong one is visible in the haps.
+   *
+   * ❗**The second section inverts the first track's cells rather than repeating them.** Two sections
+   * playing the same part is a fixture that cannot fail: the arrangement would sound identical
+   * whichever bar each peer was on, and the negative control below would go green with the bug still
+   * in place. Same trap as `polymetric`'s, and it is the reason that comment exists.
+   */
+  function arranged(base: Song): Song {
+    const first = base.sections[0]!;
+    const trackId = base.tracks[0]!.id;
+    const partId = first.parts[trackId]!;
+    const part = base.parts[partId]!;
+    const otherPart = { ...part, id: 'p-other' as typeof partId, cells: part.cells.map((c) => ({ ...c, on: !c.on })) };
+    // ❗**Two bars each, so the arrangement is four cycles long.** At one bar each it is two, and two
+    // origins that differ by an even number of cycles reduce to the *same* shift — the fixture then
+    // has the bug in it and cannot see it. Measured: the first draft of this file did exactly that
+    // and the negative control below went green.
+    const second: Section = { ...first, id: 's-other' as typeof first.id, name: 'B', bars: 2, parts: { ...first.parts, [trackId]: otherPart.id } };
+    return {
+      ...base,
+      parts: { ...base.parts, [otherPart.id]: otherPart },
+      sections: [{ ...first, bars: 2 }, second],
+      song: [
+        { id: 'o-1' as Song['song'][number]['id'], sectionId: first.id },
+        { id: 'o-2' as Song['song'][number]['id'], sectionId: second.id },
+      ],
+    };
+  }
+
+  const song = arranged(starterSong());
+  const cps = song.cps;
+  const total = songLength(song);
+
+  interface Hap {
+    whole?: { begin: { valueOf(): number } };
+    part: { begin: { valueOf(): number } };
+    value: Record<string, unknown>;
+  }
+
+  /** When each peer pressed play, in server milliseconds. Deliberately not a whole number of cycles. */
+  const PRESSED_PLAY = { nina: 1_800_000_000_000, omar: 1_800_000_003_517 };
+  const NOW = 1_800_000_060_000;
+
+  /**
+   * What one peer hears in the two cycles after `NOW`.
+   *
+   * `correct` is the whole experiment: `true` subtracts the document's own shift before taking the
+   * difference — the fix — and `false` is the shipped behaviour, aligning `engine.now()` and
+   * therefore the scheduler rather than the music.
+   */
+  function heard(startedAt: number, correct: boolean): string[] {
+    const localCycle = ((NOW - startedAt) * cps) / 1000;
+    // ❗`fromTheTop` seeds `origin` from `Math.ceil(engine.now())` at the moment **song** is pressed.
+    // Both peers press it a beat after they start, so each gets its own number — which is the whole
+    // of the problem, and is not visible anywhere in the document they share.
+    const origin = Math.ceil(((NOW - 55_000 - startedAt) * cps) / 1000);
+    const shift = originShift(song, origin);
+    const doc = songDoc(song, false, origin);
+    const delta = phaseShift({
+      localCycle,
+      localMs: NOW,
+      offsetMs: 0,
+      cps,
+      period: periodOf(doc, total),
+      originShift: correct ? shift : 0,
+    });
+    const { pattern } = evalDoc(doc, makeRuntime(FULL_VOCABULARY));
+    const playing = delta === 0 ? pattern : core.late(delta, pattern);
+    const state = new core.State(
+      new core.TimeSpan(core.Fraction(String(localCycle)), core.Fraction(String(localCycle + 2))),
+      {},
+    );
+    return (playing as { query: (s: unknown) => Hap[] })
+      .query(state)
+      .filter((h) => h.whole !== undefined && Number(h.whole.begin.valueOf()) === Number(h.part.begin.valueOf()))
+      .map((h) => ({ at: Number(h.whole!.begin.valueOf()) - localCycle, v: h.value }))
+      .filter((h) => h.at > 0.05 && h.at < 1.95)
+      .sort((a, b) => a.at - b.at || String(a.v['s']).localeCompare(String(b.v['s'])))
+      .map((h) => `${String(h.v['s'])}:${String(h.v['n'] ?? 0)}@${h.at.toFixed(3)}`);
+  }
+
+  test('the negative control: correcting the SCHEDULER leaves them in different bars', () => {
+    // 🛑 This is the shipped behaviour, and it is what a browser reported. Both peers have applied a
+    // correction, both readouts say the clock was measured cleanly, and they are not together.
+    const nina = heard(PRESSED_PLAY.nina, false);
+    const omar = heard(PRESSED_PLAY.omar, false);
+    expect(nina.length, 'the window caught nothing, so it compared nothing').toBeGreaterThan(3);
+    expect(omar).not.toEqual(nina);
+  });
+
+  test('correcting the MUSIC puts them on the same bar', () => {
+    const nina = heard(PRESSED_PLAY.nina, true);
+    const omar = heard(PRESSED_PLAY.omar, true);
+    expect(nina.length, 'the window caught nothing, so it compared nothing').toBeGreaterThan(3);
+    expect(omar).toEqual(nina);
+  });
+
+  test('the two peers really do hold different origins, or neither test above means anything', () => {
+    // ❗The other half of the fixture's control, and the half that was wrong first time. If the two
+    // origins reduce to the same shift there is nothing for the correction to correct, and both
+    // tests above pass with the defect in place.
+    const originOf = (startedAt: number): number => Math.ceil(((NOW - 55_000 - startedAt) * cps) / 1000);
+    expect(originShift(song, originOf(PRESSED_PLAY.nina))).not.toBe(originShift(song, originOf(PRESSED_PLAY.omar)));
+  });
+
+  test('the two sections really do sound different, or neither test above means anything', () => {
+    // ❗The fixture's own control. `arranged` is only a test of alignment if being in section B is
+    // distinguishable from being in section A — and the obvious way to build it, duplicating the
+    // section, is not.
+    const a = songDoc(song, false, 0);
+    const bar = (from: number): string[] => {
+      const { pattern } = evalDoc(a, makeRuntime(FULL_VOCABULARY));
+      const state = new core.State(new core.TimeSpan(core.Fraction(String(from)), core.Fraction(String(from + 1))), {});
+      return (pattern as { query: (s: unknown) => Hap[] })
+        .query(state)
+        .filter((h) => h.whole !== undefined && Number(h.whole.begin.valueOf()) === Number(h.part.begin.valueOf()))
+        .map((h) => `${String(h.value['s'])}@${(Number(h.whole!.begin.valueOf()) - from).toFixed(3)}`)
+        .sort();
+    };
+    // ❗Cycle 0 against cycle **2**, not cycle 1: each section is two bars long, so cycles 0 and 1
+    // are both section A and comparing them would compare a section with itself.
+    expect(bar(2)).not.toEqual(bar(0));
   });
 });
 

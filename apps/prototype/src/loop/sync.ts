@@ -35,6 +35,29 @@
  * and a new way for the music to stop. A press when it feels off costs nothing and cannot fight the
  * scheduler. P1 is what would pay for the other design.
  *
+ * ## 🛑 What the correction is applied to — and the bug that was here until 2026-08-28
+ *
+ * It is applied to **the position in the music**, which is not the scheduler's cycle counter. This
+ * file used to take `localCycle = engine.now()` and align *that*, and in `song` transport the two
+ * differ by a whole number nobody else can see: `songDoc` emits `late(originShift(song, origin))`,
+ * and `origin` is the cycle at which **this browser** pressed **song** — local React state
+ * (`Editor.tsx`), never in the document and never on the wire.
+ *
+ * So two peers converged on the absolute cycle, then each subtracted its own origin, and stayed
+ * `(originA − originB) mod period` apart for ever. Reported from a browser: `±0 ms`, and the two of
+ * them in different sections of the song. Measured with these functions — pressing **song** five
+ * cycles apart put a clean sync's peers on arrangement cycles 7 and 2, ten seconds apart at cps 0.5.
+ *
+ * ❗**Nothing in the suite could see it**, because the two-peer test at the centre of `sync.test.ts`
+ * plays `sectionDoc`, which has no `late` of its own. The case that was broken was the one transport
+ * the test did not use. `originShift` is now a **required** field on `PhaseInput` for that reason.
+ *
+ * ❗**It is not fixed by sharing `origin`.** `origin` is a position in the *local* cyclist's
+ * free-running counter, whose zero is the moment that browser started; the number means nothing in
+ * another browser. And making it a document field would turn one person's "from the top" into an
+ * edit that yanks everybody. Correcting to the heard position keeps `fromTheTop` local, which is
+ * what it is for.
+ *
  * ❗**Changing the tempo invalidates a sync.** `canonical` is server-seconds × `cps`, and
  * server-seconds is a number around 1.8 × 10¹²; multiplying it by a *different* `cps` moves the
  * canonical position by an amount with no relation to the old one, while the local cyclist's counter
@@ -146,6 +169,32 @@ export interface PhaseInput {
    * `packages/loopgraph`'s `period()` errs upward by design, which is why it is the right source.
    */
   period: number;
+  /**
+   * Cycles the **document already delays itself by** — `originShift(song, origin)`, or `0` when the
+   * document has no `late` of its own. In song transport it is never `0` for long.
+   *
+   * 🛑 **Required, because leaving it out is the defect this field exists to close, and an optional
+   * field would have let every existing call site keep it.** `engine.now()` is the *scheduler's*
+   * position, and in song transport the arrangement's bar 1 does not sit on it: `songDoc` emits
+   * `late(originShift(song, origin))`, where `origin` is the cycle at which **this browser** pressed
+   * **song**. That number is local React state — not in `Song`, not in a preset, not on the wire —
+   * so two peers hold different ones.
+   *
+   * Aligning the scheduler therefore aligns the wrong thing. Both peers end up agreeing on the
+   * absolute cycle and each then subtracts its own origin, leaving them
+   * `(originA − originB) mod period` apart, *permanently*, with the readout reporting a clean
+   * measurement because the clock estimate really was clean. Reported from a browser 2026-08-28:
+   * `±0 ms`, and two people hearing different sections.
+   *
+   * ❗**The correction is to the position in the MUSIC, not to the position of the clock.** Subtract
+   * it from `localCycle` before the difference is taken and the rest of this file is unchanged —
+   * `δ` is still constant in time, because a document's shift does not move either.
+   *
+   * ❗**And it makes `fromTheTop` invalidate a sync, exactly as a tempo change does** — see
+   * `syncStale`. Pressing **song** re-seeds `origin`, which moves this number, which moves where the
+   * music is. That is a real desync and the readout has to stop claiming otherwise.
+   */
+  originShift: number;
 }
 
 /**
@@ -165,11 +214,21 @@ export function phaseShift(input: PhaseInput): number {
   const period = Number.isFinite(input.period) && input.period > 0 ? input.period : 1;
   if (!Number.isFinite(localCycle) || !Number.isFinite(localMs) || !Number.isFinite(offsetMs)) return 0;
   if (!Number.isFinite(cps) || cps <= 0) return 0;
+  // ❗Nonsense here is `0`, not a refusal: a document with no shift of its own is the common case,
+  // and treating an unreadable one as "no shift" degrades to the old behaviour rather than to
+  // silence. The rest of this function cannot produce NaN once it is finite.
+  const originShift = Number.isFinite(input.originShift) ? input.originShift : 0;
+
+  // ❗**The position in the music, not the position of the clock.** `localCycle` is the scheduler's
+  // free-running counter; what a peer actually *hears* is that minus everything the document delays
+  // itself by. Aligning the former leaves two peers agreeing on the cycle and disagreeing about
+  // which bar of the arrangement it is — see `originShift` on `PhaseInput`.
+  const heardAt = localCycle - originShift;
 
   const periodMs = (period / cps) * 1000;
   const serverMs = localMs + offsetMs;
   const canonical = (mod(serverMs, periodMs) / 1000) * cps;
-  return Number(mod(localCycle - canonical, period).toFixed(6));
+  return Number(mod(heardAt - canonical, period).toFixed(6));
 }
 
 /** Euclidean remainder — JS `%` keeps the sign of the dividend, and every use here needs `[0, m)`. */
@@ -212,12 +271,30 @@ export function periodOf(doc: Doc, fallback: number): number {
 }
 
 /**
+ * The two inputs a correction is only true *for*. Anything else about the song may change freely.
+ */
+export interface SyncedAgainst {
+  cps: number;
+  /** `originShift(song, origin)` at the moment of the measurement — `0` outside song transport. */
+  originShift: number;
+}
+
+/**
  * Whether a recorded sync still describes the music.
  *
- * ❗The tempo is the one input a peer can change out from under a correction, and it does not
- * degrade the answer gently — see the note at the top of this file. Anything else that changes (a
- * new section, a repainted row, a track added) leaves δ correct, because δ is about the *clock*.
+ * ❗**Two inputs, and the second one was missing.** The tempo is the one a peer can change out from
+ * under a correction without it degrading gently — see the note at the top of this file. The other
+ * is **where bar 1 is**: pressing **song** calls `fromTheTop`, which re-seeds `origin` off the local
+ * clock, and the arrangement jumps by that much. δ was measured against the old placement and is
+ * simply the wrong number afterwards.
+ *
+ * ❗Everything *else* that changes — a new section, a repainted row, a track added, another peer's
+ * edit landing — leaves δ correct, because δ is about the clock and about bar 1, and nothing else.
+ *
+ * 🛑 **A record rather than four scalars, and required rather than optional**, because the failure
+ * mode here is a readout that keeps standing after the thing it measured has moved. A caller that
+ * forgets an argument must not compile.
  */
-export function syncStale(syncedAtCps: number, cps: number): boolean {
-  return syncedAtCps !== cps;
+export function syncStale(at: SyncedAgainst, now: SyncedAgainst): boolean {
+  return at.cps !== now.cps || at.originShift !== now.originShift;
 }

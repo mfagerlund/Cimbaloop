@@ -16,7 +16,7 @@ countersigned lives there — this table is only what is true *now*.
 | **R2** mixer | signed off 2026-08-07 (D15, D16, D17) | §4.6.1 item 4, the per-step lane, is **last or never** |
 | **R3** commands | **BUILT** 2026-08-07 | countersign needs **two people**, not two browsers — one person driving both sides cannot falsify "is this faster than working alone" |
 | **R4** identity | **BUILT** 2026-08-08, both halves | 3 of 4 signoff boxes ticked; the 4th needs two *accounts* sharing a private project |
-| **R4.5** history/flash/sync | **BUILT** 2026-08-08 | 1 of 5 boxes; four are human — a remote edit *noticed*, the peer-fed soak **run**, two real *machines* synced, the call |
+| **R4.5** history/flash/sync | **BUILT** 2026-08-08 | 1 of 5 boxes; four are human — a remote edit *noticed*, the peer-fed soak **run**, two real *machines* synced, the call. ❗**The sync was wrong in `song` transport until 2026-08-28**: it corrected `engine.now()`, the scheduler's counter, and the arrangement's bar 1 sits at `late(originShift(song, origin))` where `origin` is *this browser's* — so two peers converged on the cycle and stayed `(originA − originB) mod songLength` apart, with `±0 ms` on the button because the clock estimate was genuinely that good. `sync.ts`'s two-peer test plays `sectionDoc`, which has no `late`, so **the transport the test did not use was the one the bug was in**. `docs/lessons/server-collab.md` |
 | **S3** Google sign-in | signed off 2026-08-15 | — exercised against **real Google**, locally and on production |
 | **S1 · S2.5 · B2** song administration | **BUILT** 2026-08-08 | ~~never opened in a browser~~ **opened 2026-08-25**: `smoke.mjs` step 6 renders the access panel and the shelf's role groups against a live relay — no exception, no `console.error`, the panel names the caller's role and states what a link means in words. ❗**The visitor path only.** The owner half — private/link, the grant list, revoking somebody — needs an account, so it needs a real Google credential and is therefore a human gate (`GATES.md`). S2.5's eviction needs two clients *and* an owner |
 | **U0–U7** the UI plan | **COMPLETE** 2026-08-10, `docs/UI-PLAN.md` §9 has what each did | **DEPLOYED 2026-08-12**. `Make this mine` is deliberately absent: §10 **Q2 was answered no** |
@@ -118,7 +118,7 @@ vendored `corpus/` makes it load-bearing.
 
 ```
 npm install                          # npm workspaces: packages/*, apps/*, spikes
-npm test                             # vitest, whole workspace (2 467 as of 2026-08-28)
+npm test                             # vitest, whole workspace (2 472 as of 2026-08-28)
 npm run typecheck                    # tsc --noEmit over everything
 npm run check                        # typecheck + test
 npx vitest run packages/loopgraph    # one package

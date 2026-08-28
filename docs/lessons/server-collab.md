@@ -686,3 +686,43 @@ were silent — read the whole file before working in the area it covers.
   because a client mapping role → permission is the second copy of the table `Access.tsx` is scanned
   to prevent. The frozen relay inherited the fix without asking for it, which is the tell that the
   missing thing was structural rather than a case somebody forgot.
+
+- **🛑 A CORRECTION HAS TO BE APPLIED TO THE THING PEOPLE HEAR, AND `engine.now()` IS NOT IT.**
+  Reported from a browser 2026-08-28: two people press **sync**, both buttons read `±0 ms`, and they
+  are in different sections of the same song. Everything in the chain was working. `sync.ts` measures
+  the server clock by Cristian's algorithm, computes the canonical cycle position from server time
+  and `cps` alone, and shifts by `δ = localCycle − canonical` — with `localCycle = engine.now()`,
+  the cyclist's free-running counter. In **song** transport that counter is not where the music is:
+  `songDoc` emits `late(originShift(song, origin))`, and `origin` is the cycle at which *this browser*
+  pressed **song** — `useState` in `Editor.tsx`, re-seeded by `fromTheTop`, never in `Song`, never in
+  a preset, never on the wire. So both peers converged on the absolute cycle and each then subtracted
+  its own origin, leaving them `(originA − originB) mod songLength` apart, permanently. Measured with
+  the repo's own functions: pressing **song** five cycles apart put a *cleanly synced* pair on
+  arrangement cycles 7 and 2 — ten seconds, at cps 0.5.
+  Four things worth keeping apart:
+  - **The readout could not falsify it.** `syncedMs` is `roundTripMs / 2`, the bound on the *clock
+    estimate*, and on localhost that really is `±0 ms`. `Room.tsx` says so in a comment — *"not a
+    claim that the two are 7 ms apart"* — and it was still the number the report opened with. **A
+    measurement that reads perfect in the failure case is worse than no measurement**, because it is
+    the thing the user quotes back at you.
+  - **The suite could not see it either, and the reason is a fixture.** `sync.test.ts`'s two-peer test
+    — the one its own header calls the centre of the file, with a negative control — plays
+    `sectionDoc`, which has **no `late` of its own**. There, aligning the scheduler and aligning the
+    music are the same act, so every assertion passed either way. **The transport the test did not
+    use was the transport the bug was in.** The fix ships with the song-transport twin.
+  - **The fix is not to share `origin`.** It is a position in the *local* cyclist's counter, whose
+    zero is the moment that browser started, so the number means nothing in another browser; and
+    putting it in the document would turn one person's "from the top" into an edit that yanks
+    everybody. `originShift` became a **required** field on `PhaseInput` instead — the compiler
+    enumerated the call sites, all of them in tests — and the correction subtracts it before taking
+    the difference. Same move as D32's required `Relay`.
+  - **Staleness had the same hole.** `syncStale` watched `cps` and nothing else, under a comment
+    asserting that everything else *"leaves δ correct, because δ is about the clock"*. Pressing
+    **song** moves where bar 1 sits and is exactly the counterexample. It now takes a record of the
+    two things a correction is true for, so a caller that forgets one does not compile.
+  Guard: `sync.test.ts`'s `two peers converge on the same BAR of the arrangement`, which is three
+  tests and two of them are controls — the buggy path must leave the peers apart, the two sections
+  must sound unalike, and the two origins must reduce to different shifts. **The first draft of that
+  fixture had a one-bar arrangement, so the two origins reduced to the same shift and the negative
+  control went green with the defect still in place.** A period of two cycles cannot tell an even
+  offset from no offset.
