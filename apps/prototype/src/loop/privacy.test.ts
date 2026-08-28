@@ -455,6 +455,27 @@ describe('the sign-in section is marked unbuilt, and must stop being so when it 
       toMatch(/If you have not signed in, nothing is collected/);
   });
 
+  it('🛑 offers exactly the visibilities the server has, and does not offer publishing', () => {
+    // ❗**Found 2026-08-28 by sweeping `COLLABORATIVE-SEQUENCER.md` §14, and it is D24's shape
+    // again: a published page promising a feature with nothing behind it.** The page said you
+    // *"decide whether each one is private, shared by link or published"* and that *"published
+    // songs can carry your name and a licence you choose"*, and the account-fields test below
+    // still carries the reasoning that kept `name` on the strength of it. There is no third
+    // visibility, there is no licence field anywhere in this repo, and §5.6's public state is not
+    // built. The name is kept for a reason that IS real — `io.ts` sends a signed-in actor's
+    // account name to everybody in the room — and that is now what the row says.
+    //
+    // The union is READ from the server rather than listed here, so building publishing makes this
+    // red and sends whoever builds it to the page. That is the whole point: a promise gets made
+    // here first (`DEPLOY.md` §7.6) or it gets made falsely.
+    const ACCESS = read('../../../server/src/access.ts');
+    const decl = /visibility:\s*((?:'[a-z]+'\s*\|\s*)*'[a-z]+');/.exec(ACCESS);
+    expect(decl, 'access.ts no longer declares the visibility union in the shape this reads').not.toBeNull();
+    const states = [...(decl?.[1] ?? '').matchAll(/'([a-z]+)'/g)].map((m) => m[1]).sort();
+    expect(states).toEqual(['link', 'private']);
+    expect(POLICY, 'the page offers a visibility the server does not have').not.toMatch(/publish/i);
+  });
+
   it('names every thing an account will store, so adding a fourth is a visible edit', () => {
     // ❗**Settled 2026-08-08, and the previous answer was mine rather than the owner's.** An
     // earlier version of this page committed to hashing the Google `sub` and discarding the name

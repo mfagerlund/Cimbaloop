@@ -2246,8 +2246,9 @@ nobody decided on, and an exemption left by a file that no longer imports it. It
 and three of its seven tests are controls. All four failure modes were run red on purpose.
 
 ❗**And one went red unprovoked**: the barrel assertion, because the docblock explaining why
-`index.ts` no longer exports `sandbox/` contains the string `sandbox/`. `pages.test.ts`'s trap,
-met again the first time anybody wrote a second scan of this shape.
+`index.ts` no longer exports `sandbox/` contains the string `sandbox/`. `pages.test.ts`'s trap, and the
+**fifth** time this repo has hit it — `privacy.test.ts` counts three before `pages.test.ts`, each
+writing the lesson down where it bit. Reading stripped is now the default rather than the remedy.
 
 **Also closed here: `ROADMAP.md` §7 item 1, `djf`.** Measured — it appears nowhere in `apps/` or
 `packages/` and never has. §4.3's leak stands (the node is created lazily and never removed), but

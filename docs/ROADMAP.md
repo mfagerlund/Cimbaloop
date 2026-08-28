@@ -952,8 +952,18 @@ a test per command", it is **a gate that fails when a command has no test**:
    ✅ **5 and 6 were answered 2026-08-28: they stay closed** — `SCHOOL.md` §3.1, and *by choice rather
    than by neglect*. A pilot needs no modulation, and `SONG-MODEL.md` §2.2's argument is that tempo is
    not a per-section value at all but a property of the transport. **3, 7 and 8 remain open.**
-3. `COLLABORATIVE-SEQUENCER.md` §14's fourteen, none of which are closed here — this document
-   orders work, it does not choose a provider or a licence.
+3. ~~`COLLABORATIVE-SEQUENCER.md` §14's fourteen, none of which are closed here~~ ✅ **SWEPT
+   2026-08-28, and there are ten rather than fourteen** — the count has been wrong since this
+   line was written. **Seven are answered by things that were built**: the store is one SQLite
+   file rather than either hosted option (R4/D22), there is no second login path and B3's slip
+   is what the item wanted (D27), a project outlives every room by construction, a fork is a
+   copy owned by whoever made it (D23), the arrangement was always shared live, deletion makes
+   the person say what happens to their songs (D24), and checkpointing is built and measured
+   (`LOAD.md`). **Two stay open with nothing built behind them** — project tags, and the
+   user-content licence. 🛑 The sweep also found `privacy.html` promising a *published*
+   visibility and a *licence you choose*, neither of which exists; the page is corrected and
+   `privacy.test.ts` now reads the union from `access.ts`. The tenth, the clock, is built as
+   R4.5 and its *validation* is a human gate.
 4. ~~**D6 and the corpus.**~~ ✅ **ANSWERED 2026-08-25 — D26, `docs/LICENCE.md`.** Cimbaloop is
    **AGPL-3.0-or-later**: the client bundle contains the engine and serving it conveys a copy, so the
    licence was settled the day `runtime.ts` imported it. The tension this item named was not real —

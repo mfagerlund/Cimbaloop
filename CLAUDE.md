@@ -37,6 +37,13 @@ nobody made. `npm run check` green (2 157) and `scripts/smoke.mjs` 25/25 first. 
 the relay up**, because `.env.development` points a dev build at `localhost:8787` — with no relay it
 fails at *"+ New song"* with a 20-second timeout that reads exactly like a regression in the app.
 
+🛑 **`privacy.html` carries a correction that is not deployed yet, 2026-08-28.** The live page
+promises a **published** visibility and *"a licence you choose"*; `access.ts` has
+`visibility: 'link' | 'private'` and there is no licence field anywhere. Found by sweeping
+`COLLABORATIVE-SEQUENCER.md` §14 — D24's shape again, a public page promising a feature with
+nothing behind it. Fixed on `main`, guarded by `privacy.test.ts` reading the union from the
+server, and **`DEPLOY.md` §7.6 puts the privacy page first**, so this ships with the next deploy.
+
 ✅ **Deployed 2026-08-12, `0701fdd`, `v1.2`** — U0–U7, S4, the revised privacy page, and the fix for
 the songs nobody made. The privacy page went first, which is what `DEPLOY.md` §7.6 requires, so
 `CIMBALOOP_GOOGLE_CLIENT_ID` may now be set; unset is a real mode (S9's classroom switch) and the
@@ -111,7 +118,7 @@ vendored `corpus/` makes it load-bearing.
 
 ```
 npm install                          # npm workspaces: packages/*, apps/*, spikes
-npm test                             # vitest, whole workspace (2 466 as of 2026-08-28)
+npm test                             # vitest, whole workspace (2 467 as of 2026-08-28)
 npm run typecheck                    # tsc --noEmit over everything
 npm run check                        # typecheck + test
 npx vitest run packages/loopgraph    # one package

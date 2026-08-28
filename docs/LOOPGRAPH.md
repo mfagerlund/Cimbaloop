@@ -193,9 +193,11 @@ Each of the four ways to be wrong was **made to happen** and the matching test w
 ❗**And one failed without being provoked.** The barrel assertion was red on its first run, because
 the docblock that explains *why* `index.ts` no longer exports `sandbox/` contains the string
 `sandbox/`. It is `pages.test.ts`'s trap exactly — *"a scan of the raw text would find the
-rationale and report the rule broken"* — met again the first time anybody wrote a second scan of
-this shape, which is the argument for reading comment-stripped by default rather than after being
-bitten. The stripper has the control `pages.test.ts` gives it: an assertion on a line it must not
+rationale and report the rule broken"* — and it is the **fifth** time this repo has hit it:
+`privacy.test.ts`'s header already counts three (`css.test.ts`, `library.test.ts`, and
+`privacy.html`'s own docblock) and `pages.test.ts` is the fourth. Every one of those files writes
+the lesson down where it bit, and it happened again anyway, which is the argument for reading
+comment-stripped **by default** rather than after being bitten. The stripper has the control `pages.test.ts` gives it: an assertion on a line it must not
 have eaten.
 
 ---

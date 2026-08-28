@@ -675,14 +675,62 @@ session with a loop none of them would have made alone.
 
 ## 14. Open decisions
 
-1. Hosted Supabase or self-hosted Postgres/VPS after the collaboration spike.
-2. Email magic link versus email/password for the non-Google login path.
-3. Guest-room expiry and whether the musical project outlives the room by default.
-4. Whether project tags are editor-controlled or owner-controlled.
-5. Whether collaborators may publish their own forks without owner approval.
-6. The default public license and whether public-but-all-rights-reserved is offered.
-7. Whether the arrangement is shared live during editing or changed only by the owner initially.
-8. Account deletion and orphaned-project ownership policy.
-9. Revision checkpoint frequency and retention after real snapshot measurements.
-10. The playback clock and conflict UX validated by Phase 4; the proposed synchronization protocol
-    is defined in `specs/collaboration-protocol.md`.
+**Swept 2026-08-28**, closing `ROADMAP.md` §7 item 3. ❗**There are ten, not fourteen** — the roadmap
+has miscounted this list since it was written, which is worth one sentence because a wrong count is
+how a list stops being read as a list. **Seven are answered by things that were built**, and the two
+that remain open have nothing built behind them at all.
+
+Every answer below is measured, not remembered.
+
+1. ~~Hosted Supabase or self-hosted Postgres/VPS after the collaboration spike.~~ ✅ **Neither —
+   answered by R4 and D22.** One process, one SQLite file (`node:sqlite`, **synchronous**), on our
+   own box. Not a preference: `server_lock` enforces one writer so that `decide → persist →
+   broadcast` is uninterruptible, and a hosted database with a connection pool is the shape that
+   bound forbids. `apps/server/README.md` and `DEPLOY.md`.
+2. ~~Email magic link versus email/password for the non-Google login path.~~ ✅ **Answered by
+   absence, and deliberately.** S3 shipped Google and nothing else; there is no second login path
+   and none is planned. What this item assumed was needed — a way in without Google — is **B3's
+   resume slip** (D27): a durable credential with no email, no address and no table, which works
+   against a relay that has never heard of it. And S9 says a deployment may have no accounts at all.
+3. ~~Guest-room expiry and whether the musical project outlives the room by default.~~ ✅ **Answered
+   by construction.** A room is `room.ts`'s in-memory authority for one *open* project; the project
+   is a row in SQLite. The document outlives every room, always, and there is no such thing as an
+   expiring room. What does expire is an **invitation** — S4, seven days by default, up to a year
+   since 2026-08-28.
+4. Whether project tags are editor-controlled or owner-controlled. ⬜ **Open, and nothing is built.**
+   Grepped 2026-08-28: no `tags` anywhere in the server or the model. §5.5 is unimplemented; the
+   shelf orders songs and does not tag them. The question arrives with the feature.
+5. ~~Whether collaborators may publish their own forks without owner approval.~~ ✅ **Yes, and it is
+   called a copy.** `duplicateProject`, `App.tsx`'s `copy` route and `Arrive.tsx`. A copy is a new
+   project owned by whoever made it; no approval exists and none is asked for, which follows from
+   **D23** — ownership is claimed at creation and never later. It is also the answer `Access.tsx`
+   gives in words to somebody holding a song they do not own.
+6. The default public license and whether public-but-all-rights-reserved is offered. ⬜ **Open, and
+   as of 2026-08-28 honestly so.** 🛑 The sweep found `privacy.html` promising a *published*
+   visibility and *"a licence you choose"* — **neither exists**: `access.ts` has
+   `visibility: 'link' | 'private'` and there is no licence field anywhere in this repo. Same shape
+   as D24, a published page promising a feature with nothing behind it. The page is corrected, and
+   `privacy.test.ts` now reads the visibility union **from `access.ts`**, so whoever builds
+   publishing gets a red test pointing at the page. The licence question is real and arrives with
+   the feature, not before it.
+7. ~~Whether the arrangement is shared live during editing or changed only by the owner initially.~~
+   ✅ **Shared live, and there was never a second mode.** Sections and occurrences are part of the
+   document, so every structural command goes through the same authority as every other (R3, D18).
+   The thing that narrows what a *reader* may do is a role, not a special case for arrangement —
+   D33.
+8. ~~Account deletion and orphaned-project ownership policy.~~ ✅ **D24.** `DELETE /api/me` refuses
+   without `?songs=delete` or `?songs=keep`: **the policy is that the person deleting has to say.**
+   A kept song loses its owner and becomes the unowned case, which is exactly what D33 reads before
+   it narrows anything — so the orphan is a state the model already has words for rather than a
+   dangling row.
+9. ~~Revision checkpoint frequency and retention after real snapshot measurements.~~ ✅ **Built and
+   measured.** `room.ts`'s `checkpoint` and `prune`, `project_head` as the materialised document *as
+   of its own sequence* with `project_event` as the tail, and the numbers are in `docs/LOAD.md`
+   (`npm run bench`).
+10. ~~The playback clock and conflict UX validated by Phase 4.~~ ✅ **Built as R4.5**, and
+    `specs/collaboration-protocol.md` is the spec it was built against. The clock is `sync.ts`, which
+    asks `period()` how long a document is and errs upward on purpose; the conflict model is R3's —
+    `pending` holds **commands**, so a rebase re-decides rather than replaying a stale preview.
+    ❗**"Validated" is the part that is not code**: R4.5 has one of five signoff boxes ticked and the
+    other four are human gates — a remote edit *noticed*, the peer-fed soak *run*, two real machines
+    synced. `GATES.md`.
