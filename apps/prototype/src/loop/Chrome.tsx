@@ -173,6 +173,11 @@ export function Page({
             plain left click. */}
         <h1 className="brand">
           <Link to={HOME} overlay className="brand__home" title="Your songs — everything you have made">
+            {/* ❗**The mark, transparent since 2026-08-28 and the same framing it always had** —
+                candidate B, not the tab's C. The header sits on `--ground`, so removing the square
+                changes nothing anybody can see and buys the tab and the header the same ground;
+                C's crop would make this a fifth larger, which is a layout change nobody asked
+                for. `scripts/favicon-options.py` writes both. */}
             <img
               className="brand__mark"
               src="/cimbaloop-header-icon.png"

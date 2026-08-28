@@ -3,6 +3,20 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!--
+      🛑 **These four are NOT four copies of one image, and the odd one out is deliberate.** The three
+      `icon` files are the mark with a transparent ground and cropped to fill the frame — candidate C,
+      chosen 2026-08-28 (`BACKLOG.md`, `docs/artifacts/favicon-options.html`), because a hard black
+      rectangle among transparent neighbours is what a tab strip actually shows, and because the mark
+      only occupied 79% of its own frame so a fifth of a 16px icon was empty.
+
+      ❗**`apple-touch-icon.png` keeps an opaque background and its original framing**, and both
+      halves matter: iOS composites the tile onto its own background and renders transparency as
+      **black**, and it masks the tile to a squircle, which clips the corners a full-bleed mark would
+      put artwork in. Making all four consistent is the wrong move — it is three files with
+      transparency and one deliberately without. `scripts/favicon-options.py --install` is what wrote
+      the three, and it does not touch this one.
+    -->
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
     <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />

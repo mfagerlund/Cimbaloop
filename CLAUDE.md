@@ -111,7 +111,7 @@ vendored `corpus/` makes it load-bearing.
 
 ```
 npm install                          # npm workspaces: packages/*, apps/*, spikes
-npm test                             # vitest, whole workspace (2 458 as of 2026-08-28)
+npm test                             # vitest, whole workspace (2 459 as of 2026-08-28)
 npm run typecheck                    # tsc --noEmit over everything
 npm run check                        # typecheck + test
 npx vitest run packages/loopgraph    # one package
@@ -174,6 +174,7 @@ node tools/ingest/sound-census.mjs                        # → corpus/sound-cen
 | `apps/prototype/src/soak/` | R0's browser soak, `npm run soak`. Mounts the **real editor** and drives its real markup, counting `skip query: too late`. The cache toggle is the control run and is **expected to fail**. `peer.mts` is a separate node process, since two tabs share the thread under test | `editor-ui`, `guards-and-tests` |
 | `apps/prototype/` (rest) | Phase 0's vertical prototype. `tiles.ts` is the board's model — every edit a pure `Chain → Chain`, so `tiles.test.ts` tests it without a browser; `level.test.ts` runs P3's winnability gate headlessly. `board/` is React | `loopgraph-equiv` |
 | `scripts/` | `deploy.sh` the deploy on the box (§10 of `DEPLOY.md`) · `deploy-drill.sh` its rollback, drilled against stub commands · `preflight.mjs` **can this network fetch the sounds, and inside `COLD_LEAD`** — D29's answer to B2, `npm run preflight`; step 1 is a URL that must 404, because a captive portal answers everything · `smoke.mjs` **the editor in a real browser** — headless Chrome over CDP with real key events · `firstboot.mjs` **what a browser that has never been here leaves behind**, counted on the relay rather than on the page, with the create-button as its control. ❗These two are the only things in this repo that render `App`; every vitest file runs with no DOM |
+| `assets/` | **The hand-made images everything else derives from — one file today, `cimbaloop-mark.png`.** It exists because `scripts/favicon-options.py --install` writes `public/cimbaloop-header-icon.png`, which had been the script's own *input*: a second run would have cropped an already-cropped mark, degrading a little each time with nothing to compare against. A generator whose input is one of its outputs is "never let a conversion be its own evidence" with a ratchet on it |
 | `corpus/` | The vendored Strudel corpus + `manifest`/`filter-report`/`period-histogram`/`sound-census` JSON. **Generated** — read `corpus/README.md`, never hand-edit | `loopgraph-equiv` |
 | `tools/ingest/` | `extract-corpus` (text only) · `period-histogram` (executes patterns, hardened child) · `strudel-node-resolver` · `extract-samples` (→ `sample-pack.ts`) · `sound-census` (→ what the corpus actually *plays*; tunes and docs counted apart) | `loopgraph-equiv` |
 | `spikes/` | `a-headless/` Spike A + period differentials + `07-eval-differential` (D12's evidence) + `08-equiv-vectors` (`equiv.md` §10 against the real engine) · `c-parsing/` Spike C · `{b-hotswap,d-orbits,s1-kill}/` the browser spikes, **run 2026-08-03**, all three answered · `e-render/` **Spike E, run 2026-08-26** — the only spike that is not a listening test: it taps an `AnalyserNode` on superdough's master node and reports a **peak sample**, so `probe.mjs` reads the answer off a build machine over CDP | `loopgraph-equiv` |

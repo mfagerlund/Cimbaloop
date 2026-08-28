@@ -16,56 +16,7 @@ out to need a human to judge it graduates to `GATES.md`.
 
 ## Open
 
-### 1. The favicon is a logo on a black square
-
-**Observed** 2026-08-21, mid-signoff: *"the cimbaloop logo has a black background which isn't very
-fetching as a favicon."*
-
-The mark itself is a ring on a dark ground, and at 16px in a tab strip the ground is most of what
-renders — a hard black rectangle sitting among other sites' transparent marks. It is worst in a light
-browser theme, where every neighbouring tab has no box at all.
-
-What is there today (`apps/prototype/public/`, all dated 2026-08-08, and `index.html` lines 6–9 link
-four of them):
-
-| File | Linked as | Note |
-|---|---|---|
-| `favicon.ico` | `rel="icon" sizes="any"` | 13 kB, multi-size |
-| `favicon-32x32.png` | `32x32` | the one a desktop tab actually draws |
-| `favicon-16x16.png` | `16x16` | |
-| `apple-touch-icon.png` | `apple-touch-icon` | |
-| `cimbaloop-header-icon.png` | — | the header's mark, not linked from `index.html` |
-
-❗**`apple-touch-icon.png` must keep an opaque background.** iOS composites it onto its own tile and
-renders transparency as black, so making all five consistent is the wrong move — it is four files
-with transparency and one deliberately without, and that asymmetry needs a comment next to it or
-somebody will "fix" it back.
-
-❗The mark is also the thing the header draws, so whatever is decided about the ground should be
-decided for both at once rather than leaving the tab and the header disagreeing about what the logo
-is. Not obviously the same answer: the header sits on `--ground` already.
-
-Nothing is measured here yet. The first question is whether the ring reads at all at 16px once the
-disc behind it goes, which is a look, not an argument.
-
-✅ **Answered 2026-08-28: show the options at 16px first, then decide.** ⬜ **The render exists —
-`docs/artifacts/favicon-options.html`, made by `scripts/favicon-options.py`** — and this entry now
-waits on nothing but a look. Four candidates at real 16 and 32 px, in a mock light tab strip and a
-dark one, beside neighbours that have no box:
-
-| | | |
-|---|---|---|
-| **A** | today | the mark on near-black `#080a09` |
-| **B** | the square goes | alpha outside the mark, nothing else moved |
-| **C** | the square goes **and the mark fills the box** | see the measurement below |
-| **D** | on `--ground` | the square stays and becomes `#0e100e`, so the tab and the header agree |
-
-❗**One thing did get measured, and it is a second question the entry had not asked.** A radial
-max-luminance profile of `cimbaloop-header-icon.png` puts the outer edge of the pad ring at
-**r ≈ 0.79** of the half-width — so the mark occupies 79% of its own frame, and **a fifth of a 16 px
-tab icon is spent on empty black** whatever colour that black is. C is what answers both at once.
-
-### 2. Two console warnings that are not ours, recorded so the next reader stops looking
+### 1. Two console warnings that are not ours, recorded so the next reader stops looking
 
 **Observed** 2026-08-21, same session. Neither is a defect and neither should be chased again.
 
@@ -109,3 +60,17 @@ more" and "somebody dealt with it" are the same fact.
   `LASTS` offers a year, and `access.test.ts` reads both files and asserts every option is one the
   relay accepts, with the control that a longer one is recognised as longer. The **default** is
   untouched at seven days: the ceiling moved, not what anybody gets by pressing mint.
+- **The favicon is a logo on a black square** — ✅ **fixed 2026-08-28, candidate C.** Four candidates
+  were rendered at real 16 and 32 px in a mock light tab strip and a dark one
+  (`docs/artifacts/favicon-options.html`, made by `scripts/favicon-options.py`) and **C was chosen**:
+  the square goes *and* the mark fills the frame. ❗**The render found a second question the entry
+  had not asked** — a radial max-luminance profile puts the mark's outer edge at **r ≈ 0.79** of the
+  half-width, so a fifth of a 16 px tab icon was empty black whatever colour it was. 🛑 **The
+  asymmetry the entry warned about is written at both sites**: `apple-touch-icon.png` keeps its
+  opaque ground **and its original framing** (iOS renders transparency as black *and* masks the tile
+  to a squircle, which would clip a full-bleed mark), and the header gets candidate **B** —
+  transparency, same framing — because it sits on `--ground` already, so nothing visible changes and
+  C's crop would have made the header mark a fifth larger. ❗**The generator nearly ate its own
+  source**: `--install` overwrites `cimbaloop-header-icon.png`, which was the script's input, so a
+  second run would have cropped an already-cropped mark. The master now lives in `assets/` and the
+  script asserts its corner is opaque before deriving anything.

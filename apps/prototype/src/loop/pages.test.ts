@@ -111,6 +111,21 @@ describe('the pages that ship', () => {
     }
   });
 
+  /**
+   * ❗**An icon is linked by path and served from `public/`, so a rename is silent.** Vite copies
+   * `public/` verbatim and never resolves these hrefs, so a file renamed on one side and not the
+   * other builds cleanly, passes every test, and is a missing tab icon on the deployed site — the
+   * same shape as a page left out of `input`, which is what this file is about.
+   */
+  it('every icon the page links is a file that exists', () => {
+    const html = readFileSync(resolve(ROOT, 'index.html'), 'utf8').replace(/<!--[\s\S]*?-->/g, '');
+    const linked = [...html.matchAll(/rel="(?:icon|apple-touch-icon)"[^>]*href="\/([^"]+)"/g)].map((m) => m[1]!);
+    expect(linked, 'the scan found no icon links at all').toHaveLength(4);
+    for (const file of linked) {
+      expect(readdirSync(resolve(ROOT, 'public')), `index.html links ${file}`).toContain(file);
+    }
+  });
+
   it('the control: a page nobody has written is neither', () => {
     // The whole file rests on `isInput` being able to answer no. A regex that matched anything —
     // the failure mode of every scan in this repo that has ever passed while covering nothing —
