@@ -713,6 +713,12 @@ Every answer below is measured, not remembered.
    `privacy.test.ts` now reads the visibility union **from `access.ts`**, so whoever builds
    publishing gets a red test pointing at the page. The licence question is real and arrives with
    the feature, not before it.
+   ❗**And it arrives sooner than publishing does.** A song is user content that we already store,
+   but it is notes — nothing in it is anybody's likeness. `RECORD.md` §4.2 changes that: a recording
+   is a person's **voice**, which is a different category of data in every regime that has
+   categories, and `CIMBALOOP_ANONYMOUS_ONLY=1` means there is no account to attach a consent or a
+   licence to. So whoever answers this item should answer it for *voice* first and publishing
+   second, which is the reverse of the order this item was written in.
 7. ~~Whether the arrangement is shared live during editing or changed only by the owner initially.~~
    ✅ **Shared live, and there was never a second mode.** Sections and occurrences are part of the
    document, so every structural command goes through the same authority as every other (R3, D18).

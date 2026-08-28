@@ -979,7 +979,8 @@ a test per command", it is **a gate that fails when a command has no test**:
    copy owned by whoever made it (D23), the arrangement was always shared live, deletion makes
    the person say what happens to their songs (D24), and checkpointing is built and measured
    (`LOAD.md`). **Two stay open with nothing built behind them** — project tags, and the
-   user-content licence. 🛑 The sweep also found `privacy.html` promising a *published*
+   user-content licence. ❗The licence one is **due before publishing is**, because `RECORD.md` §4.2
+   would make user content somebody's *voice* while S9 leaves no account to attach a consent to. 🛑 The sweep also found `privacy.html` promising a *published*
    visibility and a *licence you choose*, neither of which exists; the page is corrected and
    `privacy.test.ts` now reads the union from `access.ts`. The tenth, the clock, is built as
    R4.5 and its *validation* is a human gate.

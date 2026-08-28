@@ -2259,3 +2259,52 @@ it adds a coarser, non-removable second filter on the same sum. Not offered.
 **Related:** D12 (why the sandbox has no premise), D20/D21 (the other two boundaries in this repo
 that are a directory plus a scan rather than a `package.json`), D9 (the game the grader was written
 for).
+
+
+## Open — recording your own sound, and the promise it would falsify, 2026-08-28
+
+Briefed in `docs/RECORD.md`, **no code**. Recorded here because three of the four are decisions
+rather than engineering, and one of them is ours rather than the pilot organisation's.
+
+1. 🛑 **Do we withdraw `About.tsx`'s no-chat sentence, or keep voice off the shelf?** ⬜ **Open, and
+   it is OURS.** The app tells every visitor *"there is no chat, and that is deliberate … the only
+   thing you can send another person here is music"*, and `CLAUDE.md` carries the same as what makes
+   the school case safe rather than merely unaddressed. A microphone plus a shelf the whole class can
+   open is user-to-user audio delivery: D33 narrowed *editing*, not listening. **Either the feature
+   keeps that sentence true or the sentence goes first** — the order is the difference between a
+   decision and a defect, and it is the same shape as D24 and as `privacy.html`'s *published*
+   visibility. `RECORD.md` §4.1.
+2. **May a school store children's voices on our relay?** ⬜ **Open, and NOT ours** — `RECORD.md`
+   §4.2. It decides whether the relay switch in §5 item 5 is ever turned on, and it is asked of a
+   deployment where `CIMBALOOP_ANONYMOUS_ONLY=1` means there is no account to attach a consent to.
+   Related: `COLLABORATIVE-SEQUENCER.md` §14 item 6, which should be answered for **voice** before
+   it is answered for publishing.
+3. **Does the loop keep playing while you record?** ⬜ Open. P1 says the music never stops; a
+   microphone on a classroom laptop hears the speakers. `RECORD.md` §3.1 — a question about feel,
+   so it wants a person and a laptop rather than a paragraph.
+4. **What is the byte budget?** ⬜ Open. 2 MiB is the hard ceiling (`MAX_BODY`); the useful number is
+   smaller and prices the relay's disk rather than only the song — see below.
+
+**Measured while briefing it, and it moved the recommendation** (`RECORD.md` §2.1.1, §3.4):
+
+- **An event carries a whole entity (D18), so any field that grows is written again on every
+  gesture.** `events.ts:124` diffs tracks by reference identity, and nothing ever deletes a
+  `project_event` row — `prune` drops the in-memory `seen` map, and the only `DELETE` reaching events
+  is the `project_head` cascade. A 40 kB recording on a `Track` turns `LOAD.md`'s flat ~0.6 kB per
+  command into **~40 kB**, and `DRAG_MS = 100` makes a slider drag **~400 kB/s into a table that only
+  grows**. The fix is an entity of its own — a `sounds` map on `Song` with its own event kind — not a
+  smaller recording.
+- **The checkpoint rewrites the whole document once a second**, so eight recordings make a room
+  ~350 kB/s against `LOAD.md` §4's 31 kB/s, three times the row §2 already flags as *"a measurement
+  of the disk"*. §5's *"~600 concurrent editors"* does not survive. **This one is not fixed by the
+  entity separation** and is the honest argument for the beside-the-document option D-numbered
+  nowhere yet.
+- **`mint.ts` limits creation and deliberately not writes**, and the reasoning is sound *because a
+  document is text somebody typed*. A recording removes the premise: 2 MiB per `PUT` at any rate with
+  no storage bound in `db.ts`, and a socket ceiling of 256 kB chosen under a comment reading *"a few
+  kilobytes"*. ❗Thirty enthusiastic pupils reach the same arithmetic as a script, so **the budget is
+  the capacity plan, not a hardening pass**, and it has to be true on the relay.
+
+**Related:** D18 (why an event carries a whole entity), D28 (one relay is one shelf), D33 (what a
+link buys), D32/§9.1 of `TEACHER.md` (the freeze is the only lever, so no moderation layer exists),
+D24 and `ROADMAP.md` §7 item 3 (a published page promising what nothing implements — twice already).

@@ -198,6 +198,17 @@ export function About({ server }: { server: string | null }): JSX.Element {
         you can name, limit and withdraw later, for when you want to let a group in without giving
         away something you cannot take back.
       </p>
+      {/* 🛑 **This paragraph is a constraint on what may be built, not a description to be updated
+          afterwards.** It is the promise `CLAUDE.md` names as the thing that makes the school case
+          safe rather than merely unaddressed. ❗A feature that lets one person put arbitrary audio
+          in front of another falsifies it: a microphone plus a shelf the whole class can open is
+          user-to-user audio delivery, and D33 narrowed *editing* rather than listening. Moderation
+          cannot rescue it either — no account to suspend under S9, no slip to revoke (D27), and a
+          report button would itself be a messaging surface (`TEACHER.md` §9.1). So either the
+          feature keeps this sentence true, or this sentence goes FIRST and deliberately. The order
+          is the difference between a decision and a defect, and this repo has met the other order
+          twice: D24's deletion, and `privacy.html` promising a published visibility that did not
+          exist. `docs/RECORD.md` §4.1 is the worked case. */}
       <p>
         <strong>There is no chat, and that is deliberate.</strong> No messages, no comments, no
         nicknames to type — the only thing you can send another person here is music. It keeps the

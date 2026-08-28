@@ -137,6 +137,16 @@ These are the ones likely to bite first in production.
 - **The event tail is never trimmed.** ~0.6 kB per command, so ~4 MB per editor-hour at 1 command/s.
   Fine for months, not for ever, and `db.ts` notes that a historical snapshot table only earns its
   keep once trimming exists.
+- 🛑 **Every number on this page assumes a document is text somebody typed, and that premise is not
+  stated anywhere else.** It is what makes ~0.6 kB per command flat, `MAX_BODY` a ceiling nothing
+  approaches, and §5's capacity table meaningful at all. Nothing in the app today can add a hundred
+  kilobytes to a song, so the premise has never had to be defended — which is exactly why it would
+  be removed without anyone noticing. **The first feature that carries bytes a person did not type
+  invalidates this page**, and `RECORD.md` §2.1.1 is that arithmetic worked through for one:
+  a 40 kB recording on a `Track` makes the flat 0.6 kB into ~40 kB (an event carries a whole entity),
+  and eight of them make the once-a-second head write ~350 kB/s per room against the 31 kB/s here.
+  ❗The two multipliers are *independent* — the tail grows per gesture and never shrinks, the head
+  per second while a room is dirty — so neither is visible in the other's number.
 - **One process is the ceiling.** Two server processes on one database would both accept the same next
   sequence. The unique index on `(project_id, sequence)` turns that from silent divergence into a
   crash, which is the right failure but is still a failure.

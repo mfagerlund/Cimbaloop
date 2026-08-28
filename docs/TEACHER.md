@@ -269,6 +269,23 @@ is the reason a roster is acceptable where an unrevocable credential generally i
 
 ---
 
+## 9.1 · ❗The freeze is the only lever, and that becomes load-bearing
+
+Added 2026-08-28 from `RECORD.md` §4.1. §9's honest part — *the teacher cannot end the lesson from
+inside the app* — reads today as an inconvenience about restarts. It is also the whole of this
+deployment's moderation story, and nothing has needed one yet because a song is notes.
+
+**A teacher has exactly two moves: freeze the entire relay, or nothing.** There is no account to
+suspend (S9 means `isNamedActor` is false for everybody), no way to revoke a resume slip (D27's "no
+table", and §9 says expiry and revocation should stay unbuilt because both need it), and no report
+button — one would itself be a messaging surface, which is the thing `About.tsx` promises does not
+exist. D33 narrowed *editing*; listening is the point of a shelf and was deliberately left open.
+
+🛑 **So no feature here may be designed assuming a moderation layer exists**, and a pilot
+organisation must be told that before they assume one does. The first feature to make this bite is
+recording — `RECORD.md` §4.1 — and it is the reason that brief treats keeping voice off the shelf as
+a precondition rather than a preference.
+
 ## 10 · The commons, closed — 2026-08-28
 
 §2 was written as a finding B4 deliberately did not fix, and §9 recorded it as this build's sharpest

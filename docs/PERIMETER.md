@@ -98,6 +98,16 @@ it rather than find it out.
 
 ---
 
+❗**A second consequence, found 2026-08-28 while briefing recordings** (`RECORD.md` §4.1). This
+section reads as a *capacity and privacy* finding — one relay is one shelf, so a class shares a
+listing with the public site. It is also a **delivery** finding: whatever a song can contain, the
+shelf hands to everybody on that relay. That costs nothing while a song contains only notes, which
+is why it has never been written down. It stops being free the moment a song can contain a
+recording of somebody's voice, because the shelf then makes every recording a broadcast to the whole
+class by construction — and `About.tsx` promises every visitor that the only thing you can send
+another person here is music. The mitigation named below (a second relay) does not touch this one:
+the class shelf is still a class-wide channel.
+
 ## 4 · The answer
 
 **B5 is answerable *yes, acceptable*, on two conditions, and neither is a build:**
