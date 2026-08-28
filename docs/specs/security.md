@@ -1,7 +1,19 @@
 # Threat Model and Execution Sandbox
 
 Status: **Phase 0 deliverable, draft 1 — partially implemented, 2026-08-03.** Written 2026-08-02,
-before any code existed. What is now code and tested:
+before any code existed.
+
+> 🛑 **"Partially implemented" now means rendered, tested and *unreachable* — D34, 2026-08-28,
+> `docs/LOOPGRAPH.md` §2.3.** D12 removed this document's premise (§1 says so at length) and
+> therefore removed the sandbox, so `protocol.ts` is the parent side of a conversation with
+> something that does not exist and is not planned: **it has no consumer anywhere in the tree.**
+> It is kept as the rendering of §5.4/§5.5 rather than deleted, and this line is here because the
+> sentence below otherwise lands on a reader auditing D12 as *there is a validated boundary
+> between me and hostile data*. There is not. `filter.ts` and `signals.ts` are different — they
+> have a live job that is not the sandbox's, which is corpus triage, and `filter.ts` says so
+> about itself at length.
+
+What is now code and tested:
 [`packages/loopgraph/src/sandbox/protocol.ts`](../../packages/loopgraph/src/sandbox/protocol.ts)
 (§5.4's message shapes, §5.5's parent-side validation, §7's limit table, the rate limiter) and
 [`signals.ts`](../../packages/loopgraph/src/sandbox/signals.ts) (§8's name filter *and* the

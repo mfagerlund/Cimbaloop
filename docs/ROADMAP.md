@@ -937,11 +937,21 @@ a test per command", it is **a gate that fails when a command has no test**:
 
 ~~1. The effect schema shape~~ — **closed as D16**, values on tracks, 2026-08-06.
 
-1. Whether `djf` is offered at all, given §4.3's leak.
+1. ~~Whether `djf` is offered at all, given §4.3's leak.~~ ✅ **ANSWERED 2026-08-28 — no, and it never
+   was.** `docs/LOOPGRAPH.md` §5, D34. Measured: `djf` appears nowhere in `apps/` or `packages/`, so
+   this closes a question rather than removing a control. §4.3's leak stands, and the reason is now
+   smaller than the leak: ❗**under P9 there is one orbit per track**, so `djf`'s bus is one track and
+   the "only genuinely shared filter" is not shared. What it would add over the `lpf` a track already
+   has — with resonance, an envelope, and an independent `hpf` — is a coarser, non-removable second
+   filter on the same sum, spelled as a `0..1` knob whose bypass is `0.5`. §4.3 is kept as the record
+   of why the obvious mixer control is a trap.
 2. `SONG-MODEL.md` §11's open decisions **3** (structural edits mid-play re-map absolute time), 5
    (per-section `base`), 6 (per-section key), 7 (shared-part UI), 8 (audition a section against the
    song). ▸ Decision 3 was *not* forced by R3 and is still open; it becomes much harder to avoid once
    two people are arranging at once.
+   ✅ **5 and 6 were answered 2026-08-28: they stay closed** — `SCHOOL.md` §3.1, and *by choice rather
+   than by neglect*. A pilot needs no modulation, and `SONG-MODEL.md` §2.2's argument is that tempo is
+   not a per-section value at all but a property of the transport. **3, 7 and 8 remain open.**
 3. `COLLABORATIVE-SEQUENCER.md` §14's fourteen, none of which are closed here — this document
    orders work, it does not choose a provider or a licence.
 4. ~~**D6 and the corpus.**~~ ✅ **ANSWERED 2026-08-25 — D26, `docs/LICENCE.md`.** Cimbaloop is
@@ -954,9 +964,19 @@ a test per command", it is **a gate that fails when a command has no test**:
    `export-ignore`s it out of the source offer with a control that nothing else joins it.
    ❗What is *left* of this item is the samples: `Dirt-Samples` reports `license: null`, which does
    not bite while we only link to GitHub and bites the moment B2's mirror is hosted.
-5. The **`packages/loopgraph` disposition.** It is the only code `CLAUDE.md` calls "the only code
-   with a future", written for a game the product brief supersedes. `equiv/` grades player input
-   against a target; nothing in R0–R5 needs that. Decide what it is for, or decide it is dormant.
+   ✅ **And that was answered 2026-08-26 — D29, `docs/SAMPLES.md`: we do not mirror.** Linking
+   distributes nothing, so the condition this sentence names is one nothing is going to meet; what the
+   decision owed instead is `npm run preflight`.
+5. ~~The **`packages/loopgraph` disposition.**~~ ✅ **ANSWERED 2026-08-28 — `docs/LOOPGRAPH.md`, D34**,
+   and the item's own framing is what the measurement falsified. It offers two answers, *for
+   something* or *dormant*, and the package needs three. The **spine** (`ir` `build` `eval`
+   `validate` `rational` `period`, 1 889 lines) is D12's execution format and is what runs when
+   anybody presses play — "the only code with a future" has been wrong since R3 took the tree.
+   **`equiv/`** is retained for `equiv.md` §8's standing re-validation and nothing else, and may not
+   enter the product path. **`sandbox/`** is an archive: `filter.ts` and `signals.ts` still triage the
+   corpus, `protocol.ts` has no consumer at all, and nothing is deleted because what is wrong is a
+   sentence in `specs/security.md` rather than the code. `disposition.test.ts` is what holds the three
+   apart — a map of importer → **reason**, so a new importer and a stale exemption are both red.
 6. **`score()`'s retrospective deadline** (`equiv.md` §7.6). `observe` runs the query to completion
    and *then* checks the clock, so the budget cannot bound spending — it only converts an answer
    already paid for into a `0`. Under P1 a GC pause mid-solve reports the player at 0%, driving the

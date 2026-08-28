@@ -541,3 +541,24 @@ were silent — read the whole file before working in the area it covers.
   answer about the application into a right answer about the harness. Same family as the two barrier
   entries above: a harness that fails for the wrong reason sends you to the wrong file, and this one
   sends you there with corroborating numbers.
+
+- **🛑 A FILE THAT EXPLAINS WHY IT DOES NOT DO X CONTAINS THE STRING X, SO A RAW-TEXT SCAN OF IT IS
+  RED BY CONSTRUCTION — TWICE NOW.** `disposition.test.ts` (D34) asserts that
+  `packages/loopgraph/src/index.ts` no longer re-exports `sandbox/`. It failed on its first run. The
+  export was gone; what matched was the docblock added in the same edit, which says *"Not
+  `sandbox/`"* and then spends four lines on why. `pages.test.ts` had hit this before, in
+  `vite.config.ts`, whose comment names `board.html` and `soak.html` while explaining that they are
+  deliberately not build inputs — and it is written up there at length precisely so the next one
+  would not be surprised. It was.
+  The mechanism is that a rule and its rationale live in the same file **by design**: this repo's
+  house style is that a decision is written where the thing lives, so the better the comment, the
+  more certainly it contains the forbidden token. The scan is not reading code, it is reading code
+  plus an essay about the code.
+  ❗**Note the direction, because the neighbouring entry above is the opposite case** — there,
+  comment-stripping did *not* save the scan, since the planted violation was a string literal and a
+  string literal is not a comment. Both are true at once: **strip comments before scanning, and do
+  not believe that stripping is a boundary.** The generalisation is to make the strip the default
+  for any scan over a file this repo documents, and to pair it with the file's oldest rule — an
+  assertion on a line the stripper must *not* have eaten, so a stripper that runs away is red rather
+  than agreeable.
+

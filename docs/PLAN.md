@@ -223,10 +223,14 @@ packages/loopgraph/src/
   validate.ts    ✅ the runtime Doc boundary, called unconditionally by evalDoc — D13
   sandbox/       ✅ protocol.ts, filter.ts, signals.ts — the static filter and the
                     hap/message protocol. The Worker/frame wiring D12 made unnecessary
-                    was never built, and is not owed
+                    was never built, and is not owed.
+                    ❗D34: an ARCHIVE. filter/signals still triage the corpus for one
+                    spike; protocol.ts has no consumer at all — docs/LOOPGRAPH.md §2.3
   equiv/         ✅ hap normalisation + diff + scoring — spec: specs/equiv.md
                     (shared by tests AND the game). A directory, not one file, so that
                     the versioned whitelist in controls.ts is a diff of its own (§8)
+                    ❗D34: kept for equiv.md §8's re-validation and nothing else, and
+                    BARRED from the deployed path — the one crossing is a type
   import.ts      ⬜ Strudel source  -> Doc
   emit.ts        ⬜ Doc             -> Strudel source (export and debug; NOT the play path)
   mini/          ⬜ mini-notation parse + print (its own little grammar)

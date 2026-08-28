@@ -2208,3 +2208,53 @@ Without that fix this feature would have shipped as a classroom full of editors 
 rather than alternatives), D28 (one relay is one shelf, which is what makes this necessary), D27
 (ownership belongs to a credential that can come back — this is what makes it worth having), S4 (the
 invitation, which is the way back in and needed no change).
+
+## D34 — LoopGraph is the EXECUTION FORMAT; `equiv/` is an obligation and `sandbox/` an archive
+
+**2026-08-28.** `docs/LOOPGRAPH.md`. Closes `ROADMAP.md` §7 item 5, open since 2026-08-05:
+*"decide what it is for, or decide it is dormant."*
+
+**The item's framing is what the measurement falsifies.** It offers two answers and the package
+needs three, because three unrelated things share it:
+
+- **The spine** — `ir` `build` `eval` `validate` `rational` `period`, 1 889 lines. D12's execution
+  format. Twenty-two files import `eval`, eighteen import `ir`, and eight of the importers are on
+  the deployed path. It is not code with a *future*; it is what runs when anybody presses play, and
+  `CLAUDE.md`'s "the only code with a future" has been wrong since R3 took the tree.
+- **`equiv/`** — the game's grader, retained for **one standing obligation** and nothing else:
+  `equiv.md` §8's re-validation over the authored levels whenever the scoring whitelist changes,
+  which `revalidate.test.ts` performs on every `npm test`. Delete the grader and §8 is discharged by
+  remembering to, which is the exact thing §8 exists to prevent.
+- **`sandbox/`** — the archive of a boundary D12 removed the need for. `filter.ts` and `signals.ts`
+  still do corpus triage (P7, D10) for one spike; `protocol.ts` has **no consumer at all**.
+
+**Measured, not asserted.** The built chunks contain no `equiv/` and no `sandbox/` — seven distinct
+literals, zero hits, with the control that two literals from `eval.ts` are found. The single
+crossing from the product into `equiv/` is `runtime.ts`'s `import type { Clock }`, and a type is
+erased before a bundler sees it.
+
+**Nothing is deleted, and `protocol.ts` least of all.** Deleting is the one move that cannot be
+undone by reading, and it buys 425 lines nobody is paying for: the bundle carries none of them and
+the 64 sandbox tests cost 100 ms. What is actually wrong is a *sentence* — `security.md`'s
+"partially implemented" lands on a reader auditing D12 as *there is a validated boundary between me
+and hostile data*, and there is not. The sentence is what gets fixed.
+
+**The disposition is a test.** `disposition.test.ts` classifies every importer of the two restricted
+directories against a map of path → **reason**, so both ways of being wrong are red: a new importer
+nobody decided on, and an exemption left by a file that no longer imports it. It asserts
+`runtime.ts`'s crossing is type-only — the only thing standing between the grader and the bundle —
+and three of its seven tests are controls. All four failure modes were run red on purpose.
+
+❗**And one went red unprovoked**: the barrel assertion, because the docblock explaining why
+`index.ts` no longer exports `sandbox/` contains the string `sandbox/`. `pages.test.ts`'s trap,
+met again the first time anybody wrote a second scan of this shape.
+
+**Also closed here: `ROADMAP.md` §7 item 1, `djf`.** Measured — it appears nowhere in `apps/` or
+`packages/` and never has. §4.3's leak stands (the node is created lazily and never removed), but
+the reason not to offer it is smaller: **under P9 there is one orbit per track**, so `djf`'s bus is
+one track, and the "only genuinely shared filter" is not shared. Over the `lpf` a track already has
+it adds a coarser, non-removable second filter on the same sum. Not offered.
+
+**Related:** D12 (why the sandbox has no premise), D20/D21 (the other two boundaries in this repo
+that are a directory plus a scan rather than a `package.json`), D9 (the game the grader was written
+for).
