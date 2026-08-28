@@ -145,7 +145,11 @@ Blockers first, because they gate a pilot rather than improve it.
       `row.dice` carrying its own seed, and `smoke.mjs` step 9 pressing the real button in a real
       browser — because the class of bug it belongs to (renders, looks right, does nothing) is
       invisible to every test that does not click
-- [ ] **Record your own sound** — the other half of "the most delight per line"
+- [ ] **The class commons** — ✅ **decided 2026-08-28**, §3.1: a link to a song somebody owns is
+      *listen only* on a relay that declares it, and editing together is an invitation. `TEACHER.md`
+      §2's finding, which D32 named and deliberately did not fix
+- [ ] **Record your own sound** — the other half of "the most delight per line". ✅ **How, decided
+      2026-08-28**: a brief before any code, §3.1
 - [x] **B4 · the teacher** — ✅ **2026-08-26**, `docs/TEACHER.md`, D32. Briefed as its own feature per
       `SONG-MANAGEMENT.md` §10.6, and the brief's own §1 is what changed the work: three of the four
       needs already existed. `CIMBALOOP_TEACHER` declares the principal, `CIMBALOOP_FROZEN` ends the
@@ -154,6 +158,24 @@ Blockers first, because they gate a pilot rather than improve it.
       ❗**Expiry and revocation of a slip are still absent and should stay so**: both need that table.
       ❗And the teacher cannot end the lesson from inside the app — a freeze is an environment
       variable and a restart, which a pilot whose operator is not in the room will feel
+
+---
+
+## 3.1 · Answered 2026-08-28
+
+Everything still open in this repo that was a *question* rather than a gate, asked and answered in
+one sitting. Recorded here rather than in six places because the value is in seeing them together:
+five of the six are answered "narrow it or leave it", and the one that is answered "build it" is the
+one that is about somebody else's child losing their work.
+
+| Question | Answer | Where it lands |
+|---|---|---|
+| **The class commons** — on a class shelf every pupil holds every link, and `visitor.edit`/`visitor.write` let any of them change or replace a classmate's song (`TEACHER.md` §2) | **Listen only, edit by invitation** — and *relay-declared*, the shape D32 already built for `teachers` and `frozen`. On a relay that says so, a link to a song somebody **owns** opens and plays and does not change it; working together means the owner mints an S4 invite. **Unowned songs stay a commons** because nothing else is possible — the maker's identity dies with the tab (`7239d8e`) | `access.ts`. **Next**, and the public site is untouched by it |
+| **Record your own sound** | **Brief it first, no code** — the `CLAIM`/`SAMPLES`/`MIX` pattern. Where a recorded blob lives, whether it survives a machine change, what `runtime.ts` would have to accept, and whether audio of children on a relay is a conversation we want, all measured before §5 decides | a brief, unwritten |
+| **Per-section tempo and key** | **Stays closed.** `ROADMAP.md` §7 decisions 5 & 6 remain open **by choice rather than by neglect** — a pilot needs no modulation, and `SONG-MODEL.md` §2.2's argument is that tempo is not a per-section value at all but a property of the transport | nothing to build |
+| **Invitation lifetime** (`BACKLOG.md`) | **Add a year.** The cheap middle: a class gets one standing join link, and the property that makes a leaked code survivable — that it ends — is kept. The relay's 90-day `MAX_TTL_MS` has to move with it, or the panel offers something the server refuses | `Access.tsx`'s `LASTS`, `invites.ts` |
+| **The favicon's black square** (`BACKLOG.md`) | **Show the options at 16px first.** It is a look and not an argument; the ring may not read at all once the disc goes, which is the part nobody has measured | a render, then a decision |
+| **The repeated `google.accounts.id.initialize()`** (`BACKLOG.md`) | **Leave it as noise.** The remedy trades a console warning for a stale-closure hazard in the one flow whose failure mode is *"signed in, and the app does not know"* | closed, decided against |
 
 ---
 

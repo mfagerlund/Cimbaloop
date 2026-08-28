@@ -48,6 +48,11 @@ is. Not obviously the same answer: the header sits on `--ground` already.
 Nothing is measured here yet. The first question is whether the ring reads at all at 16px once the
 disc behind it goes, which is a look, not an argument.
 
+✅ **Answered 2026-08-28: show the options at 16px first, then decide.** Today's black square, a
+transparent ring and a ring on `--ground`, rendered at real tab size against both a light and a dark
+tab strip. The entry stays open until that render exists, because *"make it transparent"* is a
+decision about something nobody has looked at.
+
 ### 2. An invitation cannot be made to last indefinitely
 
 **Observed** 2026-08-21, minting an editor invitation mid-gate: *"note that there's no option of
@@ -76,26 +81,12 @@ A cheap middle exists and should be considered first: **a month is the current c
 not obviously worse**, whereas *never* removes the property that makes a leak survivable. Decide
 before building; this is a policy question with a one-line implementation either way.
 
-### 3. `google.accounts.id.initialize()` is called every time the panel opens
+✅ **Answered 2026-08-28: add a year, and not *never*.** A class or a band gets one standing join
+link, and the property that makes a leaked code survivable — that it ends — is kept. ❗**Not a
+one-line change after all**: the relay's `MAX_TTL_MS` is 90 days, so a year offered by the panel is a
+year the server refuses. The ceiling moves with the option or the picker offers a lie.
 
-**Observed** 2026-08-21, in the console while running R4's gate:
-`[GSI_LOGGER]: google.accounts.id.initialize() is called multiple times. This could cause unexpected
-behavior and only the last initialized instance will be used.`
-
-Accurate, and currently harmless. `SignIn.tsx`'s effect is keyed on `at` — the popover's anchor —
-because the node Google's button renders into is created and destroyed with the popover, and an
-effect that did not re-run would draw into a removed node. So each open re-runs `initialize` and then
-`renderButton`, and *"only the last initialized instance will be used"* is exactly the instance whose
-button is on screen. Sign-in works; this is noise.
-
-❗**It is not a free fix, which is why it is here rather than done.** The reason `initialize` is
-re-called is that its `callback` closes over `signIn`, `setBusy`, `setAt` and `setWhy` — it has to
-see this render's state. The standard remedy is to initialise once and have the callback read a ref,
-which trades a console warning for a stale-closure hazard in the one flow whose failure mode is
-"signed in, and the app does not know". Do it deliberately, with `signin.test.ts` extended, not as a
-tidy-up.
-
-### 4. Two console warnings that are not ours, recorded so the next reader stops looking
+### 3. Two console warnings that are not ours, recorded so the next reader stops looking
 
 **Observed** 2026-08-21, same session. Neither is a defect and neither should be chased again.
 
@@ -121,3 +112,11 @@ more" and "somebody dealt with it" are the same fact.
   `rollupOptions.input`; the build now emits three html files. `DEPLOY.md` §9.2 carries what was
   done and why the dev server is deliberately unaffected, and `pages.test.ts` is the guard that a
   page cannot be silently unshipped from now on.
+- **`google.accounts.id.initialize()` is called every time the panel opens** — ✅ **decided against
+  2026-08-28.** The warning is accurate and harmless: `SignIn.tsx`'s effect is keyed on the
+  popover's anchor because the node Google renders into is created and destroyed with the popover,
+  and *"only the last initialized instance will be used"* names exactly the instance whose button is
+  on screen. The remedy — initialise once, read the callback's `signIn`/`setBusy`/`setAt`/`setWhy`
+  from a ref — trades a console line nobody outside this repo reads for a stale-closure hazard in
+  the one flow whose failure mode is **"signed in, and the app does not know"**. Left alone
+  deliberately; if the warning is met again, this is the answer rather than a fresh investigation.
