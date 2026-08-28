@@ -205,6 +205,24 @@ silently stops matching returns *nothing*, which reads exactly like *"the networ
 the failure this file exists to prevent, and it is the shape of all six guards in
 `docs/lessons/guards-and-tests.md` that passed while covering nothing.
 
+### 4.0 One reading, so the numbers are not only a shape — 2026-08-28
+
+Run on a developer machine in Sweden, ordinary domestic fibre, cold cache:
+
+```
+  1  control · a URL that must not resolve … 404, good — this probe can see a failure
+  2  manifest · 218 names, 47 KB, 46 ms
+  4  vocabulary · the picker offers 42 names, all present in the manifest
+  5  audio · 42 files, 6 at a time — ok 42, median 222 ms, slowest 471 ms, 2.6 MB in 1.6 s
+     ⚠ 808lt 471 ms · east 427 ms · gretsch 405 ms · tabla 398 ms — over the 350 ms lead
+```
+
+❗**Four of forty-two miss the lead on a good connection**, and the script's own verdict is the honest
+one: *usable, and it will feel broken on the first pass through a new kit* — the first hit of those
+rows is discarded and plays nothing, the second is fine. Worth writing down because it sets the
+expectation for a school's network rather than leaving *"all green"* as the imagined baseline: the
+question on the day is not whether anything is over, it is **how many** and by how much.
+
 ### 4.1 What it deliberately does not do
 
 - ❗**One machine is not twenty-five.** B2 has two halves and this measures the first. Twenty-five

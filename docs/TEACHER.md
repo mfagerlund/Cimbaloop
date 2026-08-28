@@ -331,7 +331,13 @@ matrix cannot tell a listener from a viewer and nothing downstream should have t
   written. **Every case has its control on an ordinary relay**, and the mechanism was falsified on
   purpose: making `roleOf` ignore `linkEdits` reddens 3.
 - `access.test.ts` (client) — a role push closing the editor, with the control that a role which
-  still edits leaves it open. Neutering `canEdit` reddens 1.
+  still edits leaves it open. Neutering `canEdit` reddens 1. Since 2026-08-28 it also holds the
+  *seam*: no gesture reaches the wire after the relay says no, including `undo`, which has no control
+  on it — with the control that the same command is accepted while the role still edits.
+- ✅ **And in a browser, 2026-08-28** — `docs/artifacts/listen-relay-2026-08-28.md`, the first render
+  of a `listen` relay. A second relay with `CIMBALOOP_LINK=listen`, a song owned by a resume slip, and
+  an anonymous visitor holding the link: the shell is held, both roots are `inert`, real key presses
+  paint nothing, and the shelf row refuses delete and rename before the press. 6/6.
 - ❗**`ROLES` in that file was missing `teacher`**, and its own comment calls it the cross-check — so
   the one thing it existed to catch is what it had missed. Adding `listener` is what surfaced it.
 
