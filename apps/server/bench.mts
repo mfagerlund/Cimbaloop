@@ -57,7 +57,7 @@ const SHAPES = [
   { label: 'large     16 tracks, 8 sections', tracks: 16, sections: 8 },
 ];
 
-type Phase = 'eager' | 'defer' | 'decide' | 'serial';
+type Phase = 'eager' | 'defer' | 'decide' | 'serial' | 'tail';
 
 let counter = 0;
 const wrap = (command: Parameters<typeof envelope>[0], baseSequence: number): CommandEnvelope => {
@@ -105,6 +105,12 @@ interface Reading {
   bytes: number;
   /** Bytes the database grew by, `full` only. */
   grew: number;
+  /** `tail` only — mean serialised bytes of the event batch one gesture of each kind produces. */
+  perPaint?: number;
+  perMix?: number;
+  /** `tail` only — how many of `N` the authority actually accepted, per gesture. */
+  tookPaint?: number;
+  tookMix?: number;
 }
 
 // ── child: one shape, one phase, a clean heap ─────────────────────────────────
@@ -123,12 +129,80 @@ if (process.argv[2] === 'measure') {
     on: n % 2 === 0,
   });
 
+  /**
+   * ❗**A gain drag goes through `row.update`, not `track.update`** — `commands-cover.test.ts` is
+   * where that was found, and `track.update` has **no non-test call site** at all. `splitRow` puts
+   * `gain` on the **track**, so `decide`'s diff emits a `track.set`.
+   */
+  /**
+   * 🛑 **The value's period must be coprime with the track count, or this measures nothing.** The
+   * first version cycled the gain on `n % 8` and the track on `n % tracks`, so on the 8-track shape
+   * every track was handed the *same* value for ever and `decide` correctly answered `no_effect`
+   * from command 9 onward. The reading came back as **1 byte per command** — not an error, not an
+   * empty result, just a confident small number, which is this repo's whole reason for running the
+   * control. 89 is prime and larger than any `tracks` here, so a track never sees a repeat.
+   */
+  const gain = (n: number) => ({
+    kind: 'row.update' as const,
+    sectionId: song.sections[n % song.sections.length]!.id,
+    trackId: song.tracks[n % song.tracks.length]!.id,
+    patch: { gain: 0.05 + (n % 89) / 200 },
+  });
+
   const dir = mkdtempSync(join(tmpdir(), 'cimba-bench-'));
   let low = Infinity;
   let grew = 0;
+  let perPaint = 0;
+  let perMix = 0;
+  let tookPaint = 0;
+  let tookMix = 0;
   for (let r = 0; r < REPEATS; r += 1) {
     globalThis.gc?.();
-    if (phase === 'serial') {
+    if (phase === 'tail') {
+      /**
+       * **What one command appends to `project_event`, by gesture.** `LOAD.md` §6 records
+       * *"~0.6 kB per command, flat"*, and this phase is what says which word in that sentence is
+       * load-bearing. Measured in **bytes**, so it needs no timing: the loop runs once and the outer
+       * repeat costs nothing.
+       *
+       * ❗**"Flat" is a property of the gesture that was measured, not of the tail.** A cell paint's
+       * event carries a `Part`, whose size does not grow with the song. A mix gesture's event
+       * carries the whole `Track` (D18 — an event carries a whole entity), so it is priced by the
+       * track rather than by the change. **The ratio between the two columns is the thing to read:**
+       * it is what any field added to `Track` is multiplied by, on every gesture, permanently —
+       * `project_event` is append-only and nothing trims it.
+       */
+      const sum = (
+        label: string,
+        make: (n: number) => Parameters<typeof envelope>[0],
+        report: (took: number) => void,
+      ): number => {
+        const authority = new ProjectAuthority(song);
+        let total = 0;
+        let took = 0;
+        for (let n = 0; n < N; n += 1) {
+          const r = authority.execute(wrap(make(n), n));
+          if (!('sequence' in r)) continue;
+          total += JSON.stringify(r.events).length;
+          took += 1;
+        }
+        // ❗**Count what was not measured, and divide by it.** A declined command contributes no
+        // bytes, so a gesture the authority refuses reports as a *small mean* rather than as a
+        // failure — which is exactly how the first version of this phase read 1 byte per command and
+        // looked entirely plausible. Dividing by `took` is the fix; **printing `took` is the guard**,
+        // because a mean over three accepted commands is not wrong so much as unfounded.
+        //
+        // ❗Declines are expected and are not a defect: `paint` alternates a cell's state, so about
+        // half of them set it to what it already is, and `decide` correctly answers `no_effect`. The
+        // timing phases divide by `N` on purpose — a declined command still costs a `decide`.
+        if (took < N / 10) throw new Error(`${label}: the authority took only ${took} of ${N}, which is too few to average`);
+        report(took);
+        return total / took;
+      };
+      perPaint = sum('paint', paint, (n) => { tookPaint = n; });
+      perMix = sum('mix', gain, (n) => { tookMix = n; });
+      low = 0;
+    } else if (phase === 'serial') {
       low = Math.min(low, ms(() => {
         for (let n = 0; n < N; n += 1) serialiseSong(song, AT);
       }));
@@ -171,7 +245,7 @@ if (process.argv[2] === 'measure') {
     }
   }
   rmSync(dir, { recursive: true, force: true });
-  const reading: Reading = { ms: low, bytes, grew };
+  const reading: Reading = { ms: low, bytes, grew, perPaint, perMix, tookPaint, tookMix };
   process.send?.(reading);
   process.exit(0);
 }
@@ -220,3 +294,26 @@ console.log(
     'which this loop is too fast to show. Read it as "plus one eager command per second".\n' +
     'x is eager/defer: how much of a command the head write was.',
 );
+
+console.log('');
+console.log('what one command appends to project_event, by gesture — the events column, in bytes');
+console.log('');
+console.log('song                          doc     paint       mix        x     accepted');
+for (const [i, shape] of SHAPES.entries()) {
+  const t = await measure(i, 'tail');
+  console.log(
+    `${shape.label.padEnd(28)}${(t.bytes / 1024).toFixed(1).padStart(6)}kB` +
+      `${Math.round(t.perPaint ?? 0).toString().padStart(10)}B` +
+      `${Math.round(t.perMix ?? 0).toString().padStart(9)}B` +
+      `${((t.perMix ?? 1) / (t.perPaint ?? 1)).toFixed(1).padStart(9)}` +
+      `${`${t.tookPaint ?? 0}/${t.tookMix ?? 0}`.padStart(13)}`,
+  );
+}
+console.log('');
+console.log('paint carries a Part; mix carries the whole Track (D18: an event carries a whole');
+console.log('entity), and nothing ever trims project_event. So the mix column is what ANY field');
+console.log('added to Track is multiplied by, on every gesture, permanently. LOAD.md section 6 says');
+console.log('"~0.6 kB per command, flat" — that is the whole ROW (ids, actor, command, timestamps);');
+console.log('these two columns are the events payload alone, which is the part a fat field grows.');
+console.log('Flat is a property of the gesture that was measured, not of the tail. docs/RECORD.md');
+console.log('section 2.1.1 is the worked case: a recording carried on a Track.');

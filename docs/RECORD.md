@@ -104,9 +104,13 @@ entire `Track`, which is `events.ts`'s own documented design (*"why an event car
 entity"*). Put the recording on the track and every one of those gestures writes the full base64
 into `project_event.events`. **Nothing deletes a `project_event` row**: `prune` drops the in-memory
 `seen` map (`authority.ts`), and the only `DELETE` that reaches events is the `project_head` cascade
-when a song is deleted outright. `LOAD.md` §6 states the baseline — *"the event tail is never
-trimmed, ~0.6 kB per command, so ~4 MB per editor-hour"* — and a 40 kB recording makes that **~40 kB
-per command**, a **65× amplification on the one table that only grows**. `DRAG_MS = 100`, so a
+when a song is deleted outright. ✅ **Measured 2026-08-28, `npm run bench`, the `tail` phase** — a mix event is **257 B and flat in
+the size of the song**, at every shape, because it is priced by the `Track` it carries rather than by
+the change or by the document. `LOAD.md` §6 has the table and the baseline for the whole row
+(*"~0.6 kB per command, so ~4 MB per editor-hour"*). A 40 kB recording takes that 257 B payload to
+~40 kB: **about 160× on the payload and ~68× on the row**, on the one table that only grows.
+❗**A mix event is currently smaller than a paint event** (257 B against 309 B), which is why nobody
+has had cause to notice that one of them is priced by an entity that can grow. `DRAG_MS = 100`, so a
 slider drag is ten commands a second: **~400 kB/s into an append-only table**, and a five-second
 gain nudge writes the same sound fifty times, permanently.
 

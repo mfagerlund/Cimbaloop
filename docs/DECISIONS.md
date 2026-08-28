@@ -2290,10 +2290,16 @@ rather than engineering, and one of them is ours rather than the pilot organisat
 - **An event carries a whole entity (D18), so any field that grows is written again on every
   gesture.** `events.ts:124` diffs tracks by reference identity, and nothing ever deletes a
   `project_event` row — `prune` drops the in-memory `seen` map, and the only `DELETE` reaching events
-  is the `project_head` cascade. A 40 kB recording on a `Track` turns `LOAD.md`'s flat ~0.6 kB per
-  command into **~40 kB**, and `DRAG_MS = 100` makes a slider drag **~400 kB/s into a table that only
-  grows**. The fix is an entity of its own — a `sounds` map on `Song` with its own event kind — not a
-  smaller recording.
+  is the `project_head` cascade. ✅ **Measured**, `npm run bench`'s `tail` phase, added the same day:
+  a mix event is **257 B and flat in the size of the song** at every shape, because it is priced by
+  the entity rather than by the change — and it is currently *smaller* than a paint's 309 B, which is
+  why nobody had cause to notice that one of them can grow. A 40 kB recording takes it to ~40 kB:
+  **~160× on the payload, ~68× on the row**, and `DRAG_MS = 100` makes a slider drag ~400 kB/s into a
+  table that only grows. The fix is an entity of its own — a `sounds` map on `Song` with its own
+  event kind — not a smaller recording. ❗The bench phase found the mechanism **twice**: its first
+  version cycled the gain and the track on the same modulus, so every repeat was a correct
+  `no_effect` and the reading came back as **1 byte per command** — plausible, small, and entirely
+  wrong. It now counts and prints what the authority accepted.
 - **The checkpoint rewrites the whole document once a second**, so eight recordings make a room
   ~350 kB/s against `LOAD.md` §4's 31 kB/s, three times the row §2 already flags as *"a measurement
   of the disk"*. §5's *"~600 concurrent editors"* does not survive. **This one is not fixed by the

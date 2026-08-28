@@ -137,16 +137,33 @@ These are the ones likely to bite first in production.
 - **The event tail is never trimmed.** ~0.6 kB per command, so ~4 MB per editor-hour at 1 command/s.
   Fine for months, not for ever, and `db.ts` notes that a historical snapshot table only earns its
   keep once trimming exists.
-- 🛑 **Every number on this page assumes a document is text somebody typed, and that premise is not
-  stated anywhere else.** It is what makes ~0.6 kB per command flat, `MAX_BODY` a ceiling nothing
-  approaches, and §5's capacity table meaningful at all. Nothing in the app today can add a hundred
-  kilobytes to a song, so the premise has never had to be defended — which is exactly why it would
-  be removed without anyone noticing. **The first feature that carries bytes a person did not type
-  invalidates this page**, and `RECORD.md` §2.1.1 is that arithmetic worked through for one:
-  a 40 kB recording on a `Track` makes the flat 0.6 kB into ~40 kB (an event carries a whole entity),
-  and eight of them make the once-a-second head write ~350 kB/s per room against the 31 kB/s here.
-  ❗The two multipliers are *independent* — the tail grows per gesture and never shrinks, the head
-  per second while a room is dirty — so neither is visible in the other's number.
+- 🛑 **"Flat" is a property of the gesture that was measured, not of the tail.** Measured
+  2026-08-28, `npm run bench`, the `tail` phase — the **events column alone**, where the 0.6 kB above
+  is the whole row:
+
+  ```
+  song                          doc     paint       mix        x     accepted
+  starter    4 tracks, 1 section   5.7kB       315B      257B      0.8    1000/2000
+  medium     8 tracks, 4 sections  31.4kB       308B      257B      0.8    1000/2000
+  large     16 tracks, 8 sections 115.6kB       309B      257B      0.8    1000/2000
+  ```
+
+  Both columns are **flat in the size of the song**, and that is the point: an event is priced by
+  the **entity it carries** (D18), never by the change or by the document. A paint carries a `Part`;
+  a mix carries the whole `Track`. So the mix column is exactly what any field added to `Track` is
+  multiplied by, on **every** gesture, for ever — this tail is append-only and nothing trims it.
+
+  ❗**A mix event is currently *smaller* than a paint event** (257 B against 309 B), which is why
+  nobody has had reason to notice that one of them is priced by an entity that could grow and the
+  other by one that cannot. `RECORD.md` §2.1.1 is the worked case: a 40 kB recording on a `Track`
+  takes that 257 B to **~40 kB — about 160× on the payload, ~68× on the row**.
+- 🛑 **Every number on this page assumes a document is text somebody typed**, and that premise is
+  stated nowhere else. It is what makes the row cost flat, `MAX_BODY` a ceiling nothing approaches,
+  and §5's capacity table meaningful. Nothing in the app can add a hundred kilobytes to a song, so
+  the premise has never had to be defended — which is exactly why it would be removed without anyone
+  noticing. ❗The two multipliers are **independent**: the tail grows per gesture and never shrinks,
+  the head once a second while a room is dirty (eight recordings make that ~350 kB/s per room against
+  the 31 kB/s in §4). Neither is visible in the other's number.
 - **One process is the ceiling.** Two server processes on one database would both accept the same next
   sequence. The unique index on `(project_id, sequence)` turns that from silent divergence into a
   crash, which is the right failure but is still a failure.
