@@ -22,6 +22,11 @@ reading the code rather than from theory.
 
 ### 1.1 The work already survives — on that machine
 
+❗**The `Library.tsx` line numbers in this section are as of 2026-08-25 and have since drifted** —
+the file has grown by about thirty lines, and D33's row-level `can` added more. The named symbols
+(`Shelf`, the `device` default, the fallback) are what to search for; every claim about them still
+holds. Checked 2026-08-28 while sweeping this repo's docs against the code.
+
 **U6 shipped a device view.** `seen.ts` keeps, in `localStorage`, the ids of every song this browser
 has made or opened — 500 of them, most recent first, ids and timestamps and deliberately **no
 names**. `Library.tsx:224` has `Shelf = 'device' | 'server'`, and `device` is the default view

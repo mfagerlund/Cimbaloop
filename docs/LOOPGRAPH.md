@@ -14,8 +14,11 @@ standing obligation, and one is an archive of a mechanism a decision removed the
 
 ## 1 · What is in it, measured
 
-3 699 lines of source and 1 127 of test, 154 tests, eight test files, all green
-(`npx vitest run packages/loopgraph`, 2026-08-28). Importer counts are **files outside the
+3 704 lines of source and 1 307 of test, 161 tests, nine test files, all green
+(`npx vitest run packages/loopgraph`, 2026-08-28). ❗**The first numbers written here counted the
+tree without `disposition.test.ts` and `index.ts`’s rewrite — the two things the same commit
+added.** Re-measured 2026-08-28 after a sweep of this file’s own claims; the only figure that
+moved a conclusion is the one in §1.2. Importer counts are **files outside the
 package**, over `apps/`, `packages/`, `spikes/` and `tools/`.
 
 | Module | Source | Tests in the package | Importing files | In the deployed bundle |
@@ -28,7 +31,7 @@ package**, over `apps/`, `packages/`, `spikes/` and `tools/`.
 | `period.ts` | 727 | 33 | 3 | **yes** |
 | `equiv/` (5 files) | 1 191 | 24 | 4, one of them a **type** | **no**, measured |
 | `sandbox/` (3 files) | 601 | 64 | **1**, a spike test | **no**, measured |
-| `index.ts` — the barrel | 18 | — | **0** | no |
+| `index.ts` — the barrel | 23 | — | **0** | no |
 
 ¹ `emit-mini.test.ts` is the package's only test of `eval.ts`, and it tests one function of it.
 
@@ -54,7 +57,7 @@ The mechanism is unremarkable and worth stating anyway: the single crossing from
 
 ### 1.2 Two-fifths of the package's tests cover the part with no consumer
 
-`sandbox/` is **16 %** of the source and **42 %** of the tests — 64 of 154. `eval.ts`, D12's
+`sandbox/` is **16 %** of the source and **40 %** of the tests — 64 of 161. `eval.ts`, D12's
 keystone and the file the whole security argument rests on, has **seven** tests here, all of them
 about `emitMini`; its real coverage is `apps/prototype`'s `model.test.ts`, `song.test.ts`,
 `rebuild.test.ts` and `spikes/a-headless/07-eval-differential.test.ts`.
@@ -121,7 +124,8 @@ Three files, three different fates on the evidence:
   1 flag, 37 deny, zero live-state findings in 529 official patterns. `filter.ts`'s own header
   spends nine lines saying it is **not** the boundary. It stays, and it is not dormant.
 - **`protocol.ts` has no consumer at all.** 278 lines and 31 tests, imported by its own test file
-  and by a barrel nobody reads. It is the parent side of a conversation with a sandbox that does not
+  and by nothing else — ~~and by a barrel nobody reads~~, which §4 of this document removed when
+  it rewrote `index.ts`, so the sentence outlived its own fix by one section. It is the parent side of a conversation with a sandbox that does not
   exist and is not planned.
 
 🛑 **The hazard is not the lines, it is the reading.** `security.md`'s header opens *"partially
@@ -164,7 +168,7 @@ retired, the grader and the levels go together and this file is where to start.
 ## 4 · What was built
 
 - **`packages/loopgraph/src/disposition.test.ts`** — the scan, seven tests. It walks every
-  `.ts`/`.tsx` in `apps/`, `packages/`, `spikes/` and `tools/` (236 files, 2026-08-28), extracts
+  `.ts`/`.tsx` in `apps/`, `packages/`, `spikes/` and `tools/` (239 files, 2026-08-28), extracts
   every `@cimbaloop/loopgraph…` specifier with whether its statement is `import type`, and checks
   the two restricted directories against `ALLOWED`, a map of path → reason. Three of the seven are
   controls, because a scan that silently reads nothing agrees with every rule you can state and a

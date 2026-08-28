@@ -32,7 +32,7 @@ The first clause is right and is D25's boundary holding. **The second is wrong**
 exported from the entry point this app imports.
 
 ```js
-// node_modules/@strudel/webaudio/webaudio.mjs:38
+// node_modules/@strudel/webaudio/webaudio.mjs:40
 export async function renderPatternAudio(pattern, cps, begin, end, sampleRate,
                                          maxPolyphony, multiChannelOrbits, downloadName) {
   let audioContext = getAudioContext();
@@ -70,7 +70,7 @@ a `[webaudio] preloading` log line. Nobody had read what it does.
 
 ## 3 · 🛑 What it costs: it closes the live `AudioContext`
 
-`await audioContext.close()` on line 40 is on the **live** context — the one the cyclist is
+`await audioContext.close()` on line 51 is on the **live** context — the one the cyclist is
 scheduling into. The `.finally` then nulls the context and the controller and calls
 `resetGlobalEffects()`, which runs `SuperdoughOutput.disconnect()`:
 
@@ -90,7 +90,7 @@ engine holding a closed context.
 ❗**Whether the app recovers on its own was the open question here, and §5 answers it: it does not,
 and the code reads as though it might** — which is exactly why it had to be measured rather than
 reasoned about.
-`engine.ts:139` passes `getTime: () => webaudio.getAudioContext().currentTime` — a live call, not a
+`engine.ts:140` passes `getTime: () => webaudio.getAudioContext().currentTime` — a live call, not a
 captured reference — so after `setAudioContext(null)` the next tick would build a *fresh* context
 and read `currentTime` from it. That is not obviously recovery: the clock jumps backwards to ~0
 under a running cyclist, and a context created outside a user gesture starts suspended. `audio.ts`'s

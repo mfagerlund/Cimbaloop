@@ -25,7 +25,7 @@ have never been described as classroom features.
 |---|---|---|
 | **Hand out a room** | ✅ **built** | A song's URL is the room. `visibility: 'link'` is the default and `visitor.edit` is `true`, so anybody the teacher sends the link to can open it and play. S4's invitations (`/i/:code`) exist on top of that for *members* |
 | **See the class's songs in one place** | ✅ **built, and D28 is what makes it true** | `GET /api/shelf` lists every project on the relay the caller may `list`, with the caller's role on each row. `visitor.list` is `true`, so on a relay of its own — which is what D28 says a classroom gets — **the shelf is the class list**, with no code that knows the word "class" |
-| **Take a copy for marking** | ✅ **built** | `GET /api/export` is *"everything you can see, as one file"* (`http.ts:1046`) — the whole shelf as one bundle, filtered by the same matrix, `MAX_BUNDLE` capped and reporting what it truncated. Per song there is also `.cimbaloop.json`, `.mid` (D25) and `.wav` (D30) |
+| **Take a copy for marking** | ✅ **built** | `GET /api/export` is *"everything you can see, as one file"* (`http.ts:1088`) — the whole shelf as one bundle, filtered by the same matrix, `MAX_BUNDLE` capped and reporting what it truncated. Per song there is also `.cimbaloop.json`, `.mid` (D25) and `.wav` (D30) |
 | **End the session** | ❌ **nothing** | Grepped: no `freeze`, no `close` in the sense of stopping edits, no read-only anywhere in `room.ts`, `access.ts` or `http.ts`. `Rooms.close` checkpoints at shutdown; it is not a policy |
 
 ❗**That reframes B4.** It is not four features. It is **one missing control, one missing principal,
@@ -43,8 +43,8 @@ visitor:   read ✓   edit ✓   write ✓   delete ✗   grant ✗   list ✓
 custodian: read ✓   edit ✓   write ✓   delete ✓*  grant ✗   list ✓     (* narrowed to an unedited project)
 ```
 
-`write` is not a synonym for `edit`. It is `PUT /api/projects/:id` (`http.ts:1170`) — *"a whole
-document over it, a different door from `edit`, and a bigger hammer"*, in the file's own words. So on
+`write` is not a synonym for `edit`. It is `PUT /api/projects/:id` (`http.ts:1211`) — *"a whole
+document over it, a different door from `edit`, and a bigger hammer"* — `access.ts`'s own words for the action, not the route's. So on
 a shared relay, in both of the two cases a classroom actually produces:
 
 - **A pupil with no resume code.** `ownerId` is `null`, visibility is `link`, so `roleOf` returns
