@@ -804,9 +804,19 @@ already takes toward songs — **reachable by address, not advertised**:
   `Allow: /privacy` is the only exception stays green. **Complying with the licence and advertising
   the studio are separate acts**, and this is the line between them
 - don't link it from anywhere, don't post it
-- `board.html` and `soak.html` are currently build inputs and would be published too. Neither is
-  harmful — one is the abandoned game board, one is the R0 soak harness — but they are internal, and
-  I will drop them from the production build unless you want them reachable.
+- ✅ **`board.html` and `soak.html` are no longer build inputs, 2026-08-28.** Neither was harmful
+  — one is the abandoned game board, one is the R0 soak harness — but they are internal, and this
+  sentence had said *"I will drop them from the production build unless you want them reachable"*
+  since 2026-08-12 while every deploy went on publishing them. `vite.config.ts` now names the three
+  public pages and nothing else, so the build emits three html files and no board or soak chunk at
+  all. ❗**The dev server is untouched and that is the point** — it serves every html file in `root`
+  whatever `input` says, so `npm run soak` and `npm run prototype` still reach both, measured on
+  5190 rather than assumed. ❗**The removal needed a guard of its own**, because a page missing from
+  the build is invisible in dev and shows up only as a 404 on the deployed site: `pages.test.ts`
+  requires every html file on disk to be either an input or a **named** internal page, so the next
+  public page cannot be silently unshipped and a deleted internal one cannot leave a stale
+  exemption. Both negative controls run red — re-adding `board` to `input`, and an unclassified
+  `gallery.html`
 
 None of this is security. It is not pretending to be.
 

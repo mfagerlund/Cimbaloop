@@ -48,14 +48,7 @@ is. Not obviously the same answer: the header sits on `--ground` already.
 Nothing is measured here yet. The first question is whether the ring reads at all at 16px once the
 disc behind it goes, which is a look, not an argument.
 
-### 2. `board.html` and `soak.html` ship to production
-
-`DEPLOY.md` §9.2's unticked item, and visible in every `npm run build`: the game board and the soak
-harness are built into `dist/` and served. Neither is linked from anywhere and both are covered by
-`robots.txt`, so this is tidiness rather than exposure — but they are two entry points on a public
-host that nobody has ever decided should be there.
-
-### 3. An invitation cannot be made to last indefinitely
+### 2. An invitation cannot be made to last indefinitely
 
 **Observed** 2026-08-21, minting an editor invitation mid-gate: *"note that there's no option of
 making it editable forever?"*
@@ -83,7 +76,7 @@ A cheap middle exists and should be considered first: **a month is the current c
 not obviously worse**, whereas *never* removes the property that makes a leak survivable. Decide
 before building; this is a policy question with a one-line implementation either way.
 
-### 4. `google.accounts.id.initialize()` is called every time the panel opens
+### 3. `google.accounts.id.initialize()` is called every time the panel opens
 
 **Observed** 2026-08-21, in the console while running R4's gate:
 `[GSI_LOGGER]: google.accounts.id.initialize() is called multiple times. This could cause unexpected
@@ -102,7 +95,7 @@ which trades a console warning for a stale-closure hazard in the one flow whose 
 "signed in, and the app does not know". Do it deliberately, with `signin.test.ts` extended, not as a
 tidy-up.
 
-### 5. Two console warnings that are not ours, recorded so the next reader stops looking
+### 4. Two console warnings that are not ours, recorded so the next reader stops looking
 
 **Observed** 2026-08-21, same session. Neither is a defect and neither should be chased again.
 
@@ -115,3 +108,16 @@ tidy-up.
 - `WebSocket connection to 'ws://localhost:5190/?token=…' failed: Page entered Back-Forward Cache.`
   — **Vite's HMR client**, and only in development. The production build has no HMR socket. It means
   the tab was restored from the back/forward cache, which is a browser optimisation working.
+
+---
+
+## Closed
+
+An entry leaves `Open` when it is fixed or decided against, and the decision is written where the
+thing lives rather than here — this section is only the pointer, so that "it is not in the list any
+more" and "somebody dealt with it" are the same fact.
+
+- **`board.html` and `soak.html` ship to production** — ✅ **fixed 2026-08-28.** Dropped from
+  `rollupOptions.input`; the build now emits three html files. `DEPLOY.md` §9.2 carries what was
+  done and why the dev server is deliberately unaffected, and `pages.test.ts` is the guard that a
+  page cannot be silently unshipped from now on.

@@ -113,17 +113,35 @@ export default defineConfig({
   // spliced in as an identifier and fail to parse. `About.tsx` declares it and still guards with a
   // `typeof` check, so the module also loads under vitest, where nothing defines it.
   /**
-   * ❗**Every page is a build input, not just `index.html`.** `npm run check` ends with `vite build`
-   * because the CSS guards read the stylesheet as *text* — 891 tests passed once with the stylesheet
-   * syntactically broken, since a text scan cannot tell an unparseable file from a valid one. A page
-   * left out of `input` is a page that gate does not cover.
+   * ❗**Every *public* page is a build input, and since 2026-08-28 the internal two deliberately are
+   * not.** `npm run check` ends with `vite build` because the CSS guards read the stylesheet as
+   * *text* — 891 tests passed once with the stylesheet syntactically broken, since a text scan
+   * cannot tell an unparseable file from a valid one. A **public** page left out of `input` is a
+   * page that gate does not cover *and* a page the deployed site does not have, which is how a
+   * promise goes missing; `privacy.html` and `source.html` both say so below.
+   *
+   * ❗**`board.html` and `soak.html` were inputs and are not any more** — `DEPLOY.md` §9.2's
+   * unticked item. Neither is harmful, one being the abandoned game board and the
+   * other R0's soak harness, and `robots.txt` disallows both; but they were two entry points on a
+   * public host that nobody had ever decided should be there, and *"nobody linked it"* is not a
+   * decision.
+   *
+   * ❗**The gate argument does not transfer to them, and that asymmetry is the whole reason this is
+   * safe rather than merely tidy.** For a public page the failure of omission is silent and lands on
+   * a visitor. `board.css` and `soak.css` are parsed by the only person who ever opens those pages,
+   * in dev, at the moment they open them: the dev server serves every html file in `root` whatever
+   * this list says, so `npm run soak` and `npm run prototype` are untouched by this.
+   *
+   * ❗**What the removal does cost is that an omission is now invisible in dev**, so the next public
+   * page added is one nobody notices is missing until it is deployed — the exact failure the
+   * paragraph above says is silent. `pages.test.ts` is the guard: it enumerates the html files on
+   * disk and requires each to be either an input here or a **named** internal page, so a new page
+   * cannot be quietly unshipped and a removed one cannot leave a stale exemption behind.
    */
   build: {
     rollupOptions: {
       input: {
         index: resolve(here, 'index.html'),
-        board: resolve(here, 'board.html'),
-        soak: resolve(here, 'soak.html'),
         // ❗**A policy page is a build input or it is a promise nobody serves.** Google requires the
         // privacy policy at a real URL reachable from the home page, so it has to survive `vite
         // build` — left out of this list it exists in the repo, renders in dev, and is simply absent
