@@ -153,8 +153,15 @@ Blockers first, because they gate a pilot rather than improve it.
       ❗**The build found something older than itself**: `canEdit` never consulted the role, so every
       `viewer` since S4 had been handed a full editor whose every command the server refused. The
       server now sends `mayEdit`; the freeze inherits the fix
-- [ ] **Record your own sound** — the other half of "the most delight per line". ✅ **How, decided
-      2026-08-28**: a brief before any code, §3.1
+- [ ] **Record your own sound** — the other half of "the most delight per line". ✅ **Briefed
+      2026-08-28, `docs/RECORD.md`; no code, deliberately.** §1.1: the engine already takes a
+      recording — `samples({ mine: [dataUri] })`, measured in the installed `superdough` — so the
+      work is **where the bytes live**, not audio. §5 recommends the sound *in the document*,
+      compressed, with a budget enforced when it is recorded. ❗Three costs that are not obvious:
+      P1 versus a microphone that hears the speakers, a WAV export that would silently drop the
+      sound (D30's finding again), and a `.mid` that cannot carry it at all.
+      🛑 **§4 is the question the code cannot answer** — a child's voice, on a relay, on a shelf the
+      whole class can open. That is the pilot organisation's call
 - [x] **B4 · the teacher** — ✅ **2026-08-26**, `docs/TEACHER.md`, D32. Briefed as its own feature per
       `SONG-MANAGEMENT.md` §10.6, and the brief's own §1 is what changed the work: three of the four
       needs already existed. `CIMBALOOP_TEACHER` declares the principal, `CIMBALOOP_FROZEN` ends the
@@ -176,7 +183,7 @@ one that is about somebody else's child losing their work.
 | Question | Answer | Where it lands |
 |---|---|---|
 | **The class commons** — on a class shelf every pupil holds every link, and `visitor.edit`/`visitor.write` let any of them change or replace a classmate's song (`TEACHER.md` §2) | **Listen only, edit by invitation** — and *relay-declared*, the shape D32 already built for `teachers` and `frozen`. On a relay that says so, a link to a song somebody **owns** opens and plays and does not change it; working together means the owner mints an S4 invite. **Unowned songs stay a commons** because nothing else is possible — the maker's identity dies with the tab (`7239d8e`) | ✅ **BUILT 2026-08-28, D33** — `CIMBALOOP_LINK=listen`, the `listener` role, `TEACHER.md` §10. Unset everywhere, so the public site is untouched |
-| **Record your own sound** | **Brief it first, no code** — the `CLAIM`/`SAMPLES`/`MIX` pattern. Where a recorded blob lives, whether it survives a machine change, what `runtime.ts` would have to accept, and whether audio of children on a relay is a conversation we want, all measured before §5 decides | a brief, unwritten |
+| **Record your own sound** | **Brief it first, no code** — the `CLAIM`/`SAMPLES`/`MIX` pattern | ✅ **`docs/RECORD.md`, written 2026-08-28.** §1.1 is the finding: `samples({name:[dataUri]})` needs **no engine change**, so this is a *storage and travel* project rather than an audio one. §5 recommends; three questions stay open, and one of them (**may a school store children's voices**) is not ours to answer |
 | **Per-section tempo and key** | **Stays closed.** `ROADMAP.md` §7 decisions 5 & 6 remain open **by choice rather than by neglect** — a pilot needs no modulation, and `SONG-MODEL.md` §2.2's argument is that tempo is not a per-section value at all but a property of the transport | nothing to build |
 | **Invitation lifetime** (`BACKLOG.md`) | ✅ **BUILT 2026-08-28. Add a year.** The cheap middle: a class gets one standing join link, and the property that makes a leaked code survivable — that it ends — is kept. The relay's 90-day `MAX_TTL_MS` has to move with it, or the panel offers something the server refuses | ✅ `Access.tsx`'s `LASTS` and `invites.ts`'s `MAX_TTL_MS`, with a test that reads **both** — the pair was already mismatched at a month against ninety days |
 | **The favicon's black square** (`BACKLOG.md`) | **Show the options at 16px first**, then ✅ **C, chosen the same day**: the square goes *and* the mark fills the frame — the render measured that the mark occupied only **79%** of its own box, which nobody had asked about | ✅ `scripts/favicon-options.py --install`; `apple-touch-icon.png` and the header mark are deliberately **not** C |
