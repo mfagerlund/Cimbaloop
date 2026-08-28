@@ -19,7 +19,11 @@ import { resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import type { CommandEnvelope, EventEnvelope, Rejection } from '@cimbaloop/sequencer-model/authority';
 import { type AccessRole, type AccessState } from './httpStore.ts';
-import { freshNote, shareNote, whatYouAre, whyNot } from './Access.tsx';
+import { LASTS, freshNote, shareNote, whatYouAre, whyNot } from './Access.tsx';
+// ❗The relay's own constant, imported rather than restated. A second copy of a ceiling is a ceiling
+// that stops being one the day somebody moves the original — and `invites.ts` links nothing but
+// `node:crypto`, so a client-side test may read it without dragging a server into the run.
+import { DEFAULT_TTL_MS, MAX_TTL_MS } from '../../../server/src/invites.ts';
 import { CollabSession } from './session.ts';
 import { type Song, starterSong } from '@cimbaloop/sequencer-model/song';
 import type { CollaborationTransport, InitialSync } from './transport.ts';
@@ -80,6 +84,39 @@ describe('what the panel says you are', () => {
     // both mean "you cannot reach this", and they are told apart by the server, not by the reader.
     const said = ROLES.map(whatYouAre);
     expect(new Set(said).size).toBe(ROLES.length - 1);
+  });
+});
+
+describe('how long an invitation may last', () => {
+  /**
+   * 🛑 **The panel and the relay are two files, and the picker is the one people meet.** Offering a
+   * lifetime the server refuses is a control that looks like a choice and answers 400 — and the pair
+   * was already mismatched in the other direction: the panel stopped at a month while `MAX_TTL_MS`
+   * allowed ninety days, so the widest thing anybody could ask for was decided by a list nothing
+   * checked against anything.
+   */
+  test('🛑 every option the panel offers is one the relay will accept', () => {
+    expect(LASTS.length, 'the picker offers nothing at all').toBeGreaterThan(2);
+    for (const l of LASTS) {
+      expect(l.hours * 3_600_000, `"lasts ${l.label}" is longer than the relay allows`).toBeLessThanOrEqual(
+        MAX_TTL_MS,
+      );
+    }
+  });
+
+  test('the control: a lifetime past the ceiling is recognised as one', () => {
+    // Or the assertion above passes for a ceiling that is `Infinity`, which is exactly the shape the
+    // question behind this was asking for.
+    expect(24 * 400 * 3_600_000).toBeGreaterThan(MAX_TTL_MS);
+  });
+
+  test('a year is offered, and never is not', () => {
+    // `BACKLOG.md`, answered 2026-08-28: a class gets one standing join link, and a code that never
+    // expires is a permanent credential in whatever chat it was pasted into.
+    expect(LASTS.map((l) => l.label)).toContain('a year');
+    expect(MAX_TTL_MS).toBeLessThan(Number.POSITIVE_INFINITY);
+    // And the default is untouched — the ceiling moved, not what anybody gets by pressing mint.
+    expect(DEFAULT_TTL_MS).toBe(7 * 24 * 3_600_000);
   });
 });
 

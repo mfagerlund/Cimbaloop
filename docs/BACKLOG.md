@@ -53,40 +53,7 @@ transparent ring and a ring on `--ground`, rendered at real tab size against bot
 tab strip. The entry stays open until that render exists, because *"make it transparent"* is a
 decision about something nobody has looked at.
 
-### 2. An invitation cannot be made to last indefinitely
-
-**Observed** 2026-08-21, minting an editor invitation mid-gate: *"note that there's no option of
-making it editable forever?"*
-
-The lifetime picker offers three answers — **a day**, **a week** (the default), **a month**
-(`Access.tsx`, `LASTS`). The server allows up to 90 days (`MAX_TTL_MS`) so the panel is already
-narrower than the relay, and neither offers *never*.
-
-❗**Worth separating two things before deciding anything.** The **grant** already is permanent: a
-signed-in redeemer is told *"It stays on your list because you are signed in"*, and nothing expires
-it but a revocation. What expires is the **link** — how long the code may still be redeemed. So
-"editable forever" is already true of everybody who has used the invitation; the question is only
-whether the invitation itself should stay open indefinitely.
-
-Arguments both ways, and they are not close to settled:
-
-- **For.** A band or a class wants one standing join link. Re-minting every month is friction for the
-  one person who has to do it, and the link ends up pasted somewhere permanent anyway.
-- **Against.** The code travels in a URL, so it lives in whatever chat it was pasted into, for ever.
-  A never-expiring invitation is a permanent credential in somebody else's message history, and the
-  30-day ceiling is what stops a leaked link from being a leak with no end. `invites.ts` gives that
-  reason for the *default*: "seven days, because a link in a chat is read that week."
-
-A cheap middle exists and should be considered first: **a month is the current ceiling and a year is
-not obviously worse**, whereas *never* removes the property that makes a leak survivable. Decide
-before building; this is a policy question with a one-line implementation either way.
-
-✅ **Answered 2026-08-28: add a year, and not *never*.** A class or a band gets one standing join
-link, and the property that makes a leaked code survivable — that it ends — is kept. ❗**Not a
-one-line change after all**: the relay's `MAX_TTL_MS` is 90 days, so a year offered by the panel is a
-year the server refuses. The ceiling moves with the option or the picker offers a lie.
-
-### 3. Two console warnings that are not ours, recorded so the next reader stops looking
+### 2. Two console warnings that are not ours, recorded so the next reader stops looking
 
 **Observed** 2026-08-21, same session. Neither is a defect and neither should be chased again.
 
@@ -120,3 +87,13 @@ more" and "somebody dealt with it" are the same fact.
   from a ref — trades a console line nobody outside this repo reads for a stale-closure hazard in
   the one flow whose failure mode is **"signed in, and the app does not know"**. Left alone
   deliberately; if the warning is met again, this is the answer rather than a fresh investigation.
+- **An invitation cannot be made to last indefinitely** — ✅ **answered and built 2026-08-28: a
+  year, and not *never*.** A class or a band gets one standing join link, and the property that
+  makes a leaked code survivable — that it ends — is kept: the code travels in a URL, so it lives in
+  whatever chat it was pasted into for as long as that chat does. ❗**Not the one-line change this
+  entry predicted.** The relay's `MAX_TTL_MS` was 90 days and the panel stopped at a month, so the
+  pair was *already* mismatched and nothing checked it — a picker offering a lifetime the server
+  refuses is a control that looks like a choice and answers 400. `MAX_TTL_MS` is now 365 days,
+  `LASTS` offers a year, and `access.test.ts` reads both files and asserts every option is one the
+  relay accepts, with the control that a longer one is recognised as longer. The **default** is
+  untouched at seven days: the ceiling moved, not what anybody gets by pressing mint.

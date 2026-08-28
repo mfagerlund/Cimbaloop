@@ -601,10 +601,22 @@ const ROW_CLASS: Record<InviteSummary['state'], string> = {
 };
 
 /** How long an invitation lasts, offered as three answers rather than a number to type. */
-const LASTS: { label: string; hours: number }[] = [
+/**
+ * How long the *code* may still be redeemed — never how long the grant lasts, which is until it is
+ * revoked. See `invites.ts`'s `DEFAULT_TTL_MS` for why the list ends at a year and not at *never*.
+ *
+ * ❗**Exported for a test, not for a caller.** The widest option here has to be one the relay will
+ * actually accept, and the two numbers live in two files; `access.test.ts` reads both, because a
+ * picker offering a lifetime the server refuses is a control that looks like a choice and answers
+ * 400.
+ */
+export const LASTS: { label: string; hours: number }[] = [
   { label: 'a day', hours: 24 },
   { label: 'a week', hours: 24 * 7 },
   { label: 'a month', hours: 24 * 30 },
+  // 2026-08-28: a class or a band gets one standing join link, and re-minting every month is
+  // friction for the one person who has to do it. `BACKLOG.md`, and the answer that was *not* never.
+  { label: 'a year', hours: 24 * 365 },
 ];
 
 function Invitations({ invites }: { invites: Invites }): JSX.Element {

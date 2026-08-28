@@ -66,9 +66,29 @@ export const MAX_LIVE_INVITES = 20;
 export const DEFAULT_USES = 1;
 export const MAX_USES = 200;
 
-/** Default and ceiling for the lifetime. Seven days, because a link in a chat is read that week. */
+/**
+ * Default and ceiling for the lifetime. **Seven days, because a link in a chat is read that week.**
+ *
+ * ❗**The ceiling is a year as of 2026-08-28, and the thing it refuses is *never*** — `BACKLOG.md`,
+ * asked because the panel offered a day, a week and a month and somebody wanted a standing join
+ * link for a class. Two things were being confused and are worth keeping apart: **the grant is
+ * already permanent** — a signed-in redeemer keeps their role until it is revoked — and what expires
+ * is only how long the *code* may still be redeemed.
+ *
+ * So the question was whether an invitation may stay open for ever, and the answer is no. The code
+ * travels in a URL, which means it lives in whatever chat it was pasted into for as long as that
+ * chat does; an invitation with no end is a permanent credential in somebody else's message history,
+ * and the ceiling is the only thing that makes a leaked link survivable without anybody noticing it
+ * leaked. A year buys the standing link and keeps that property.
+ *
+ * ❗**`Access.tsx`'s `LASTS` may not offer more than this**, and `access.test.ts` asserts it across
+ * the two files. A panel offering a lifetime the server refuses is a control that looks like a
+ * choice and answers 400 — which is what the old pair already was in the other direction: the panel
+ * stopped at a month while the relay allowed ninety days, so the widest thing anybody could ask for
+ * was decided by a list nothing checked.
+ */
 export const DEFAULT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-export const MAX_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+export const MAX_TTL_MS = 365 * 24 * 60 * 60 * 1000;
 
 export const MAX_LABEL = 60;
 
