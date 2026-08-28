@@ -476,6 +476,18 @@ export class CollabSession {
    */
   send(command: SongCommand, seed = newSeed()): boolean {
     if (this.replica === null || this.status !== 'live' || this.actorId === null) return false;
+    /**
+     * 🛑 **The role's answer, at the seam rather than only in the markup.** The line above is
+     * *exactly* the predicate D33 found `canEdit` computing — socket up, document present — and
+     * fixing `snapshot()` left this one unchanged, so refusing an editor was still a property of
+     * every `disabled` attribute in the tree rather than of the one function every gesture goes
+     * through. `held.test.ts` is the record of what that is worth: a rule that named a class the
+     * markup does not have left twenty-two controls live on a screen that plainly looked refused,
+     * and the keyboard has no `disabled` attribute at all — ctrl+Z reaches `undo()` directly
+     * (`Editor.tsx`), which is how a stack populated before a mid-session downgrade would have been
+     * sent after it. `undo` puts its entry back when this returns false, so nothing is lost.
+     */
+    if (!this.mayEdit) return false;
     const actorId = this.actorId;
     const key = dragKey(command);
 

@@ -163,6 +163,46 @@ describe('the shelf knows what you are on each row', () => {
     ]);
   });
 
+  /**
+   * 🛑 **The row's `can`, over the wire, differing by caller.** `Library.tsx` gates `rename` and
+   * `delete` on this and on nothing else; before it existed the shelf drew both on every row for
+   * every role, and the press came back `403`. A roundtrip rather than a shape assertion, because
+   * the two ways this breaks are the server not sending it and `shapeShelf` not reading it, and a
+   * unit test of either one alone would be green through the other's failure.
+   */
+  test('what you may do with each row survives the wire, and is not one constant', async () => {
+    const url = await serve();
+    const db = running.at(-1)!.db;
+    const alice = newSecret();
+    const bob = newSecret();
+    const hers = httpStore({ url, actor: alice, timeoutMs: 4_000 });
+
+    const mine = named('hers alone');
+    const commons = named('nobody’s');
+    for (const song of [mine, commons]) expect((await hers.write(song, AT)).ok).toBe(true);
+    expect(db.claim(mine.projectId, deriveActor(alice)!)).toBe(true);
+
+    const his = await serverShelf({ url, actor: bob, timeoutMs: 4_000 });
+    expect(his.ok).toBe(true);
+    if (!his.ok) return;
+    const can = new Map(his.value.map((r) => [r.projectId, r.can]));
+    // A visitor on her song may read it and may not destroy it…
+    expect(can.get(mine.projectId)).toEqual(
+      expect.objectContaining({ read: true, edit: true, write: true, delete: false, grant: false }),
+    );
+    // …while the same caller is the custodian of the song nobody owns, and that one is still litter.
+    expect(can.get(commons.projectId)).toEqual(expect.objectContaining({ delete: true, grant: false }));
+
+    // ❗The control on the other side: her own row says `grant`, so this is not one map for everybody.
+    const ours = await serverShelf({ url, actor: alice, timeoutMs: 4_000 });
+    expect(ours.ok && new Map(ours.value.map((r) => [r.projectId, r.can.grant]))).toEqual(
+      new Map([
+        [mine.projectId, true],
+        [commons.projectId, false],
+      ]),
+    );
+  });
+
   test('visibility and ownership come back too, so the list can mark a locked song', async () => {
     const url = await serve();
     const secret = newSecret();

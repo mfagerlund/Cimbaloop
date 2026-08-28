@@ -343,3 +343,28 @@ matrix cannot tell a listener from a viewer and nothing downstream should have t
   needs its own relay (D28). This decides what the links on that shelf *mean*, not who sees them.
 - **A pupil with no resume slip is still in a commons** — see 10.1. The remedy is a slip, which is
   `/roster` and B3, and now has a reason a pupil can feel.
+
+### 10.6 The same sentence, two surfaces further — 2026-08-28
+
+§10.2's finding was that `canEdit` never consulted the role. It was fixed where it was reported, and
+an audit that then walked `access.ts` action by action — *what does the client gate on this, and
+where does that answer come from* — found the same sentence true twice more.
+
+- **`GET /api/shelf` sent no `can`.** `Library.tsx` therefore drew `rename` and `delete` on every row
+  of every group for every role, and it was right not to invent an answer: `groupShelf`'s *Everyone's*
+  heading is the record of the last time a shelf stated a permission in prose, and it was wrong twice
+  over. On a class relay that is a `delete` offered on every classmate's song; on `cimbaloop.com` it
+  is worse, because nearly every row is a `custodian` row and `custodian.delete` is narrowed to songs
+  **nobody has edited** — so the commonest press on the site spent the app's only confirmation and
+  then answered `403`. ❗**A role could never have been enough**: that narrowing reads `access.edited`,
+  a fact about the project. `canMap` is now the one builder and both doors call it.
+- **`CollabSession.send` still held the old predicate** — `replica !== null && status === 'live' &&
+  actorId !== null`, which is §10.2's sentence verbatim. So a demotion reached the markup and not the
+  wire, and the wire is what the keyboard uses: ctrl+Z reaches `undo()` with no control in between.
+
+What proves it: `apps/server/src/shelf.test.ts` (five tests, all five red without the field, each one
+the row against the **door** rather than against a second copy of the matrix), the `can` roundtrip in
+`httpStore.test.ts`, the markup scan and its doctored control in the client's `shelf.test.ts`, two
+tests plus a control in `access.test.ts` for the seam, and `smoke.mjs` **step 13** — one row's
+`delete` read before and after an edit, because the flip is the measurement and a blanket refusal
+would satisfy either half alone.

@@ -37,7 +37,7 @@ import { bootAudio, ensureAudio, isRoutineLog, onStrudelLog, warm } from '../aud
 import { type Engine, type SwapMode, boot } from '../engine.ts';
 import type { Runtime } from '@cimbaloop/loopgraph/eval';
 import { FULL_VOCABULARY, makeRuntime } from '../runtime.ts';
-import { Grid, type Menu } from './Grid.tsx';
+import { Grid, HOLD_CLOSES, type Menu } from './Grid.tsx';
 import { Modal } from './Info.tsx';
 import { LoopMenu } from './menus.tsx';
 import { type Anchor, anchorAt } from './Popover.tsx';
@@ -1005,6 +1005,20 @@ function SongSession({
   useEffect(() => {
     if (live !== sectionId) setSectionId(live);
   }, [live, sectionId]);
+
+  /**
+   * 🛑 **A panel that only edits does not outlive the editing** — `HOLD_CLOSES`, and the reason is
+   * there. The grid goes `inert` on `held`; these panels are drawn beside it, so they are not in
+   * that subtree and four of them were handed nothing to refuse with.
+   *
+   * ❗**Here rather than in `Grid`, because this is where the state is** — and where `canEdit` is.
+   * Closing on the way *in* only: `menu` is in the dependency list, so a panel opened while still
+   * held would be closed as it opens, which is why nothing opens it (the grid it is opened from is
+   * inert) and why this is stated rather than relied upon.
+   */
+  useEffect(() => {
+    if (!canEdit && menu !== null && HOLD_CLOSES.has(menu.kind)) setMenu(null);
+  }, [canEdit, menu]);
 
   const { loop, silent } = useMemo(() => resolve(song, live), [song, live]);
   /* The section the grid is editing, for the `here` chip — it names it and takes its colour. Never

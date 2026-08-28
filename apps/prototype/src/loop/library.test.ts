@@ -20,7 +20,7 @@ import { type Song } from '@cimbaloop/sequencer-model/song';
 import { readSong, serialiseSong } from '@cimbaloop/sequencer-model/storage';
 import { DB_NAME, DB_VERSION, idbStore } from './idb.ts';
 import { groupShelf, nextFree, rowNote, size, when } from './Library.tsx';
-import { type ShelfRow } from './httpStore.ts';
+import { type ShelfRow, shapeCan } from './httpStore.ts';
 import { AT, LATER, named, runStoreContract } from '@cimbaloop/sequencer-model/store-contract';
 import {
   type ProjectStore,
@@ -457,6 +457,9 @@ describe('an imported file', () => {
  * is the pair §B2's correction is about. What is worth asserting here is the **rule** — every role
  * lands somewhere, and the fallback claims the least.
  */
+/** Every answer no — the closed value, and the one these tests are deliberately not about. */
+const NO_CAN = shapeCan(undefined);
+
 describe('grouping the shelf', () => {
   const row = (id: string): SongSummary => ({
     projectId: id,
@@ -465,9 +468,17 @@ describe('grouping the shelf', () => {
     updatedAt: AT,
     bytes: 10,
   });
+  /**
+   * ❗**`can` is filled in from nothing that means anything here.** These tests are about which
+   * *heading* a role files a row under; what the row lets you do is `shelf.test.ts`'s question, and
+   * the two are deliberately separate — `groupShelf` reads the role and never the permissions.
+   */
   const detail = (each: Record<string, ShelfRow['role']>): ReadonlyMap<string, ShelfRow> =>
     new Map(
-      Object.entries(each).map(([id, role]) => [id, { projectId: id, role, visibility: 'link', owned: true }]),
+      Object.entries(each).map(([id, role]) => [
+        id,
+        { projectId: id, role, visibility: 'link', owned: true, can: NO_CAN },
+      ]),
     );
 
   test('no server, no headings — one flat list, which is what it has always been', () => {
@@ -557,7 +568,7 @@ describe('grouping the shelf', () => {
 
   test('a row says what a role adds, and stays quiet when it adds nothing', () => {
     const at = (r: Partial<ShelfRow>): ShelfRow =>
-      ({ projectId: 'x', role: 'owner', visibility: 'link', owned: true, ...r });
+      ({ projectId: 'x', role: 'owner', visibility: 'link', owned: true, can: NO_CAN, ...r });
     expect(rowNote(undefined)).toBeNull();
     expect(rowNote(at({}))).toBeNull();
     expect(rowNote(at({ role: 'custodian' }))).toBeNull();

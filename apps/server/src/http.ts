@@ -24,13 +24,13 @@
 import { type IncomingMessage, type ServerResponse } from 'node:http';
 import {
   type Action,
-  ACTIONS,
   type Grant,
   OPEN_ACCESS,
   OPEN_RELAY,
   type ProjectAccess,
   type Relay,
   type Role,
+  canMap,
   hidden,
   may,
   roleOf,
@@ -601,7 +601,7 @@ export function httpApi(opts: HttpOptions) {
          * action and reading the status. What it buys is that the refusal is drawn before the press
          * rather than after.
          */
-        can: Object.fromEntries(ACTIONS.map((a) => [a, may(role, a, access, relay)])) as Record<Action, boolean>,
+        can: canMap(role, access, relay),
         /**
          * 🛑 **How many people have *this* song open, from the server rather than from the room this
          * browser happens to be in** — §6.6.
@@ -1057,7 +1057,15 @@ export function httpApi(opts: HttpOptions) {
         if (a === undefined) return [];
         const role = roleOf(asker, a, relay);
         if (!may(role, 'list', a, relay)) return [];
-        return [{ ...s, role, visibility: a.visibility, owned: a.ownerId !== null }];
+        /**
+         * ❗**`can` per row, from the same `canMap` the access panel is drawn from.** Without it the
+         * shelf had `role` and nothing else, and re-deriving the rest from a role in `Library.tsx`
+         * is the second copy of the matrix this file exists to prevent — the one nobody re-runs
+         * `access.test.ts` against. `custodian.delete` is the reason it cannot be a role lookup at
+         * all: it is narrowed by `access.edited`, which is a fact about the project and is known
+         * here and nowhere else.
+         */
+        return [{ ...s, role, visibility: a.visibility, owned: a.ownerId !== null, can: canMap(role, a, relay) }];
       });
       send(res, 200, { songs });
       return true;

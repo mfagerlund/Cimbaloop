@@ -23,6 +23,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
+import { HOLD_CLOSES } from './Grid.tsx';
 
 const read = (name: string): string =>
   readFileSync(fileURLToPath(new URL(`./${name}`, import.meta.url)), 'utf8');
@@ -225,5 +226,75 @@ describe('a control that replaces the song is not offered while editing is held'
     const doctored = MENUS.replace('{canEdit ? (', '{true ? (');
     expect(doctored, 'the control is anchored to text no longer in the file').not.toBe(MENUS);
     expect(guarded(doctored, 'onImport')).toBe(false);
+  });
+});
+
+/**
+ * 🛑 **The panels drawn beside the grid, which the grid's `inert` does not reach.**
+ *
+ * `GridProps.held` puts `inert` on the grid's **root** rather than a `disabled` on each control,
+ * because the list of controls is the thing that rots. The five panels are rendered as *siblings* of
+ * that root — they have to be, they are positioned against the viewport — so they are outside the
+ * subtree it covers, and four of the five were handed nothing at all: the step editor, the row
+ * panel with `dice`, `clear` and `remove a track` in it, the length panel and the spread panel all
+ * kept every control they had while the editor was refused.
+ *
+ * The rule this holds is the one `HOLD_CLOSES` states: **a panel either answers the question or
+ * does not outlive it.** `sound`, `browse` and `loop` take a `canEdit` and are deliberately live
+ * while held (auditioning is not an edit; `download` and `export` are not edits). Everything else is
+ * closed by `Editor`. A new panel is in one of the two sets by construction, and this is what says
+ * so — the alternative is a sixth panel that renders, looks right, and does nothing.
+ */
+describe('a panel outside the grid is gated or gone', () => {
+  const GRID = read('Grid.tsx')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/^\s*\/\/.*$/gm, '');
+
+  /** Each `{… menu.kind === 'x' && (<Menu …/>)}` render block, as text. */
+  function panels(src: string): { kind: string; component: string; text: string }[] {
+    const out: { kind: string; component: string; text: string }[] = [];
+    for (const m of src.matchAll(/menu\.kind === '(\w+)' && \(\s*<(\w+)/g)) {
+      const end = src.indexOf('/>', m.index);
+      if (end === -1) continue;
+      out.push({ kind: m[1]!, component: m[2]!, text: src.slice(m.index, end) });
+    }
+    return out;
+  }
+
+  const found = panels(GRID);
+  /** The set, asked about a word read out of a file — the scan has text, not a `Menu`. */
+  const closes = (kind: string): boolean => (HOLD_CLOSES as ReadonlySet<string>).has(kind);
+
+  test('the scan found the panels it is about', () => {
+    expect(found.map((p) => p.kind).sort(), 'Grid stopped rendering panels the way this scan reads').toEqual(
+      ['cell', 'length', 'row', 'sound', 'spread'],
+    );
+    // ❗And every kind the rule names is one that is actually drawn — a set naming a panel nobody
+    // renders is a rule about nothing.
+    for (const kind of HOLD_CLOSES) {
+      expect(found.some((p) => p.kind === kind), `HOLD_CLOSES names ${kind}, which Grid does not draw`).toBe(true);
+    }
+  });
+
+  test('every panel either takes canEdit or is closed when editing is refused', () => {
+    const wrong = found.filter((p) => /\bcanEdit=/.test(p.text) === closes(p.kind));
+    expect(
+      wrong.map((p) => `${p.component} (${p.kind})`),
+      'a panel is neither gated while held nor closed by it',
+    ).toEqual([]);
+  });
+
+  test('the control: the panel as it shipped — no canEdit, not closed — is caught', () => {
+    // `sound` is the one that has a `canEdit`; take it away and it becomes the shape the other four
+    // were in, since `sound` is deliberately not in `HOLD_CLOSES`.
+    const doctored = GRID.replace('canEdit={props.held !== true}', '');
+    expect(doctored, 'the control is anchored to text no longer in the file').not.toBe(GRID);
+    expect(panels(doctored).filter((p) => !/\bcanEdit=/.test(p.text) && !closes(p.kind))).toHaveLength(1);
+  });
+
+  test('and the rule is consulted where the state is', () => {
+    // ❗A set nothing reads is a comment. `Editor` owns `menu`, so `Editor` is where it is applied.
+    const editor = read('Editor.tsx').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(editor, 'nothing closes a held panel').toMatch(/HOLD_CLOSES\.has\(menu\.kind\)[\s\S]{0,40}setMenu\(null\)/);
   });
 });

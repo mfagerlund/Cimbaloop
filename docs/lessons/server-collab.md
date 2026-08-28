@@ -726,3 +726,38 @@ were silent — read the whole file before working in the area it covers.
   fixture had a one-bar arrangement, so the two origins reduced to the same shift and the negative
   control went green with the defect still in place.** A period of two cycles cannot tell an even
   offset from no offset.
+
+- **🛑 D33'S SENTENCE WAS TRUE OF TWO MORE SURFACES, AND ONE OF THEM WAS THE COMMONEST PRESS ON THE
+  SITE.** Found 2026-08-28 by an audit that walked `access.ts`'s matrix action by action and asked,
+  for each, *what does the client gate on it and where does that answer come from*. Two answers came
+  back wrong.
+  - **The shelf drew `rename` and `delete` on every row, in every group, for every role**, because
+    `GET /api/shelf` sent `role`, `visibility` and `owned` — and no `can`. So `Library.tsx` had
+    nothing to gate on, and it correctly refused to invent one (`groupShelf`'s *Everyone's* heading
+    carries the record of the last time a shelf stated a permission in prose: wrong twice over). The
+    press then spent the app's **only confirmation** — *"Delete “X”? It is not undoable."* — before
+    answering `403` into a banner with the row still on screen. On `cimbaloop.com` that is not an
+    edge case but the normal case: every song is unowned until somebody signs in before making one,
+    so nearly every row is a `custodian` row, and `custodian.delete` is narrowed to songs **nobody
+    has edited**. ❗**A role could never have been enough**, which is why the fix is the same one
+    D33 made: `custodian.delete` is narrowed by `access.edited`, a fact about the *project* that no
+    matrix in the client can know. `canMap` is now the one builder and both doors call it.
+  - **`CollabSession.send` still had the predicate D33 was written about.** `snapshot()` was fixed —
+    `canEdit: live && this.mayEdit` — and `send` kept `replica !== null && status === 'live' &&
+    actorId !== null`, *socket up and document present*, verbatim. So refusing an editor was a
+    property of every `disabled` attribute in the tree rather than of the one function every gesture
+    goes through, and `held.test.ts` is the standing record of what that is worth: one CSS rule
+    naming a class the markup does not have left twenty-two controls live on a screen that plainly
+    looked refused. The keyboard has no attribute to be wrong about — ctrl+Z reaches `undo()`
+    directly. One line at the seam, and `undo` puts its entry back when it is declined.
+  The generalisation, and it is the same one twice: **fixing the surface a defect was reported on is
+  not fixing the defect.** D33 was reported as *a viewer gets an editor*, was fixed where it was
+  reported, and the same question — *who told the client it could?* — had two more answers nobody
+  asked. Guards: `apps/server/src/shelf.test.ts` (five, and every one goes red without the field —
+  the row against the *door*, never against a second copy of the matrix), the `can` roundtrip in
+  `httpStore.test.ts`, `shelf.test.ts`'s markup scan with its doctored control, and `smoke.mjs`
+  **step 13**, which reads one row's delete before and after an edit: the measure is the **flip**,
+  because a disabled delete is also what a shelf that refuses everybody everything looks like.
+  ❗The step had to put the resume slip down first, with the panel's own `stop` button: step 8 makes
+  the browser a durable actor, ownership is claimed at creation, and an owner may delete an edited
+  song — so without that the step measures the owner row and blames the feature.

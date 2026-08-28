@@ -237,10 +237,21 @@ const ACTIONS: readonly AccessAction[] = ['read', 'edit', 'write', 'delete', 'gr
  * `private`), because the failure mode of guessing generously is a control drawn as available over
  * an action the server will refuse.
  */
+/**
+ * One `can` map off the wire, closed.
+ *
+ * ❗**Shared by the two doors that send one**, because they are the same answer about the same
+ * matrix and two shapers would be two ideas of what a missing field means. `access.ts`'s `canMap`
+ * is the single builder on the other side; this is the single reader on this one.
+ */
+export const shapeCan = (raw: unknown): Record<AccessAction, boolean> => {
+  const said = (raw ?? {}) as Record<string, unknown>;
+  return Object.fromEntries(ACTIONS.map((a) => [a, said[a] === true])) as Record<AccessAction, boolean>;
+};
+
 function shapeAccess(body: unknown): AccessState {
   const b = (body ?? {}) as Record<string, unknown>;
-  const raw = (b['can'] ?? {}) as Record<string, unknown>;
-  const can = Object.fromEntries(ACTIONS.map((a) => [a, raw[a] === true])) as Record<AccessAction, boolean>;
+  const can = shapeCan(b['can']);
   const grants: Record<string, AccessGrant> = {};
   const given = b['grants'];
   if (typeof given === 'object' && given !== null && !Array.isArray(given)) {
@@ -274,6 +285,18 @@ export interface ShelfRow {
   role: AccessRole;
   visibility: 'link' | 'private';
   owned: boolean;
+  /**
+   * 🛑 **What this caller may do to this row, as the server evaluated it — never re-derived from
+   * `role`.** The shelf sent the role alone until 2026-08-28, so `Library.tsx` had nothing to gate
+   * on and drew `rename` and `delete` on every row for every role: a `viewer` was offered a delete,
+   * a class relay offered one on every classmate's song, and the commonest case on the live site —
+   * a custodian on a song somebody has edited — went confirmation, `403`, banner, row still there.
+   *
+   * ❗**`custodian.delete` is why a role could never have been enough.** It is narrowed by whether
+   * the project has ever been edited, which is a fact about the *project*; no amount of matrix in
+   * the client can know it.
+   */
+  can: Record<AccessAction, boolean>;
 }
 
 /**
@@ -294,6 +317,9 @@ function shapeShelf(body: unknown): ShelfRow[] {
       role: ROLES.has(r['role'] as string) ? (r['role'] as AccessRole) : 'stranger',
       visibility: r['visibility'] === 'private' ? 'private' : 'link',
       owned: r['owned'] === true,
+      // ❗Closed, like every other field here: a relay that does not send `can` — an older one, or a
+      // reply that did not read — leaves the writing controls off rather than drawn as granted.
+      can: shapeCan(r['can']),
     });
   }
   return out;

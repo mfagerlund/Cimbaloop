@@ -36,7 +36,7 @@ import { whereTheseAre } from './About.tsx';
 import { PRESETS } from './presets.ts';
 import { byRecency, type SongSummary } from '@cimbaloop/sequencer-model/library';
 import { type ProjectId } from '@cimbaloop/sequencer-model/song';
-import { type HttpStoreOptions, type ShelfRow, serverShelf } from './httpStore.ts';
+import { type AccessAction, type HttpStoreOptions, type ShelfRow, serverShelf } from './httpStore.ts';
 
 export interface LibraryProps {
   rows: SongSummary[];
@@ -170,6 +170,53 @@ export interface ShelfGroup {
  * list is flat — which is what it has always been and is never wrong. Inventing headings from
  * absent data is how a browser-only shelf would end up promising an account.
  */
+/**
+ * 🛑 **Whether this caller may do one thing to one row — the server's own answer, never a role.**
+ *
+ * The shelf drew `rename` and `delete` on every row of every group for every role until
+ * 2026-08-28. Each press went through the app's only confirmation and came back `403` into the
+ * banner, and on `cimbaloop.com` the commonest row there is — a custodian on a song somebody has
+ * edited — could never succeed. D33's sentence, one surface out: **a permission the client never
+ * asks about is one it will draw as granted.**
+ *
+ * ❗**`detail === null` is "there is no relay", and it means yes.** A browser-only shelf is this
+ * machine's own IndexedDB; there is nobody to ask and nobody to refuse. That is the same reading
+ * `groupShelf` gives it when it declines to invent headings.
+ *
+ * ❗**A row the detail does not carry is a no**, which is the `shapeAccess` rule rather than
+ * `groupShelf`'s. The two readings are one request apart, so a song created between them is listed
+ * with no `can` yet — and the generous guess there is a delete drawn over an answer nobody has
+ * given. Transient either way; only one of the two directions can destroy something.
+ */
+export function mayOnRow(
+  detail: ReadonlyMap<string, ShelfRow> | null,
+  projectId: string,
+  action: AccessAction,
+): boolean {
+  if (detail === null) return true;
+  return detail.get(projectId)?.can[action] === true;
+}
+
+/**
+ * What to say on a control the row refuses.
+ *
+ * ❗**It states the refusal and where the reason is, and states no rule.** The *Everyone's* heading
+ * used to carry a delete rule in prose and was wrong twice over (`groupShelf` below); a sentence
+ * here that explained `custodian.delete`'s narrowing would be that same second copy of the matrix,
+ * on the same surface, one control further down.
+ */
+export function whyNotHere(
+  detail: ReadonlyMap<string, ShelfRow> | null,
+  projectId: string,
+  action: 'write' | 'delete',
+): string {
+  if (detail !== null && detail.get(projectId) === undefined) {
+    return 'This relay has not said yet what you may do with this song.';
+  }
+  const what = action === 'delete' ? 'delete' : 'rename';
+  return `You cannot ${what} this song. Open it and its share panel says what you may do with it, and why.`;
+}
+
 export function groupShelf(
   rows: readonly SongSummary[],
   detail: ReadonlyMap<string, ShelfRow> | null,
@@ -537,6 +584,8 @@ export function Library({
           <ul className="lib__list">
             {group.rows.map((row) => {
               const busy = mode?.projectId === row.projectId ? mode.kind : null;
+              const mayWrite = mayOnRow(detail, row.projectId, 'write');
+              const mayDelete = mayOnRow(detail, row.projectId, 'delete');
               const rename = (): void => {
                 const name = draft.trim();
                 setMode(null);
@@ -647,9 +696,15 @@ export function Library({
 
                   {busy === 'menu' && (
                     <div className="lib__menu">
+                      {/* ❗**Disabled rather than absent, and the title says why.** The same shape
+                          `Access.tsx` uses for a control the matrix refuses: hiding it would answer
+                          *"where did rename go"* with nothing, and this list is where somebody looks
+                          for the answer to *what may I do with this song*. */}
                       <button
                         type="button"
                         className="lib__b"
+                        disabled={!mayWrite}
+                        title={mayWrite ? undefined : whyNotHere(detail, row.projectId, 'write')}
                         onClick={() => {
                           setDraft(row.name);
                           setMode({ kind: 'rename', projectId: row.projectId });
@@ -692,11 +747,21 @@ export function Library({
                       </Link>
                       <span className="spacer" />
                       <span className="lib__size">{size(row.bytes)}</span>
+                      {/* 🛑 **The confirmation is not the guard.** A question asked before a
+                          refusal is the worst of both — it says the act is about to happen, takes
+                          the press, and answers 403. `mayDelete` is the server's own answer, and on
+                          `cimbaloop.com` it is `false` for the commonest row there is: a custodian
+                          on a song somebody has edited. */}
                       <button
                         type="button"
                         className="lib__b lib__b--bad"
+                        disabled={!mayDelete}
                         onClick={() => setMode({ kind: 'delete', projectId: row.projectId })}
-                        title="Delete this song. Not undoable."
+                        title={
+                          mayDelete
+                            ? 'Delete this song. Not undoable.'
+                            : whyNotHere(detail, row.projectId, 'delete')
+                        }
                       >
                         delete
                       </button>

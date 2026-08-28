@@ -379,6 +379,23 @@ export const may = (role: Role, action: Action, access: ProjectAccess, relay: Re
 };
 
 /**
+ * A caller's whole row of the matrix, for one project — what a client draws its controls from.
+ *
+ * 🛑 **One builder, because the second copy was the defect.** `GET /api/projects/:id/access` has
+ * sent this map since S1 and `Access.tsx` enables from it and from nothing else; `GET /api/shelf`
+ * sent `role` alone, so `Library.tsx` had **no answer to gate on** and drew `rename` and `delete` on
+ * every row of every shelf for every role. The commonest press on `cimbaloop.com` — a custodian
+ * deleting a song somebody has edited — went confirmation, `403`, banner, row still there. That is
+ * D33's finding one surface out: *a permission the client never asks about is one it will draw as
+ * granted*, and the fix is the same one, which is to be told rather than to re-derive.
+ *
+ * ❗**Not a grant.** Every value here is already discoverable by trying the action and reading the
+ * status; what it buys is that the refusal is drawn before the press rather than after.
+ */
+export const canMap = (role: Role, access: ProjectAccess, relay: Relay): Record<Action, boolean> =>
+  Object.fromEntries(ACTIONS.map((a) => [a, may(role, a, access, relay)])) as Record<Action, boolean>;
+
+/**
  * The whole decision in one call — what both doors use.
  *
  * ❗**`unauthenticated` is passed in rather than derived**, because whether the perimeter was crossed

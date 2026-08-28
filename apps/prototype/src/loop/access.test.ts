@@ -354,6 +354,46 @@ describe('what the server says you are', () => {
     expect(r.session.snapshot().canEdit).toBe(true);
   });
 
+  /**
+   * 🛑 **And the demotion has to reach the wire, not only the markup.** D33 fixed `snapshot()`, so
+   * every control drawn from `canEdit` went inert — and `send` kept the old predicate, *socket up
+   * and document present*, which is the very sentence D33 was written about. Refusing an editor was
+   * therefore a property of every `disabled` attribute in the tree: `held.test.ts` records what that
+   * is worth (one rule naming a class the markup does not have left twenty-two controls live on a
+   * screen that looked refused), and the keyboard has no attribute to be wrong about — ctrl+Z calls
+   * `undo()` directly.
+   */
+  test('🛑 no gesture reaches the wire after the relay says no', async () => {
+    const r = rig();
+    await r.ready;
+    r.session.send(paint(r.song, 1));
+    const before = r.sent.length;
+    expect(before, 'the rig sent nothing at all, so nothing below is a refusal').toBeGreaterThan(0);
+
+    r.tell({ projectId: r.song.projectId, role: 'listener' });
+    expect(r.session.send(paint(r.song, 5)), 'a command was accepted after the demotion').toBe(false);
+    expect(r.sent.length, 'something left for the server anyway').toBe(before);
+    /**
+     * ❗**`undo` is the path with no control on it** — ctrl+Z reaches it directly (`Editor.tsx`) and
+     * a keyboard has no `disabled` attribute to be wrong about. It is refused *here* rather than at
+     * a second gate, because it goes out through `send` like everything else and puts its entry back
+     * when `send` declines. The stack is empty in this rig — the server never confirmed anything —
+     * so this is the shape of the claim, not its measurement.
+     */
+    expect(r.session.undo()).toBe(false);
+  });
+
+  test('the control: the same command is accepted while the role still edits', async () => {
+    // Or the test above passes for a session that has simply stopped sending anything.
+    const r = rig();
+    await r.ready;
+    r.session.send(paint(r.song, 1));
+    const before = r.sent.length;
+    r.tell({ projectId: r.song.projectId, role: 'visitor' });
+    expect(r.session.send(paint(r.song, 5))).toBe(true);
+    expect(r.sent.length).toBeGreaterThan(before);
+  });
+
   test('the control: an unchanged role does not churn every memo downstream', async () => {
     const r = rig();
     await r.ready;

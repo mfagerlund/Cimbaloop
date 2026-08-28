@@ -1066,3 +1066,23 @@ were silent — read the whole file before working in the area it covers.
   reset belongs on the identity of that thing — here, the server's URL — never on every dependency
   that happens to re-trigger the request. Re-asking with a new credential is a *refresh*; a refresh
   that blanks the screen is the flash the flag was invented to prevent, arriving from inside.
+
+- **A PANEL DRAWN BESIDE THE THING THAT IS `inert` IS NOT INSIDE IT.** Found 2026-08-28 while
+  auditing what a refused editor can still reach. `Grid` puts `inert` on its **root** rather than a
+  `disabled` on each control, deliberately — the list of controls is the thing that rots, and the
+  file says so. But the five popovers are rendered as *siblings* of that root, because they are
+  positioned against the viewport, so nothing about the grid's subtree reaches them: `SoundMenu` took
+  a `canEdit`, and `CellMenu`, `RowMenu`, `LengthMenu` and `SpreadMenu` took nothing at all. A step
+  panel or a row panel — `dice`, `clear`, **remove a track**, the per-section mix chips — open at the
+  moment the socket drops, the role is pushed down or the bell rings kept every control it had. The
+  cheap reading is *"the grid is inert, so they cannot be opened"*, and it is true and irrelevant: the
+  case is a panel that was **already open**. Nothing closes it, and `hover.current` is a ref cleared
+  by a `pointerleave` that an element which has just become inert will never fire.
+  The fix is not thirty `disabled` attributes — that is the enumeration `GridProps.held` refuses to
+  make. It is a rule with two sides: **a panel either answers the question or does not outlive it.**
+  `sound`, `browse` and `loop` take a `canEdit` and are deliberately live while held (auditioning is
+  not an edit; `download` and `export` are not edits); everything else is in `HOLD_CLOSES` and
+  `Editor` closes it. Guard: `held.test.ts`'s *a panel outside the grid is gated or gone*, which
+  reads the render blocks out of `Grid.tsx` and requires each kind to be in exactly one of the two
+  sets — so a sixth panel is gated or gone by construction, and its control is the source as it
+  shipped, with the one `canEdit` taken away.

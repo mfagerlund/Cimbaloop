@@ -1537,6 +1537,135 @@ async function main() {
       else ok('and asking for ten mints ten new ones rather than keeping the first ten');
     }
   }
+  /**
+   * 🛑 **A shelf row's writing controls, against what the relay will actually allow.**
+   *
+   * `rename` and `delete` were drawn on every row of every group for every role until 2026-08-28,
+   * because `GET /api/shelf` sent the role and no `can` — so `Library.tsx` had nothing to gate on.
+   * The commonest row on the live site is a `custodian` on a song somebody has edited, and
+   * `custodian.delete` is narrowed by whether the project has ever been edited, so the commonest
+   * press there is spent the app's only confirmation and was then answered `403`.
+   *
+   * ❗**Both directions, on ONE song, in one run** — a disabled delete is also what a shelf that
+   * refuses everybody everything looks like. The same row is read before and after an edit, so the
+   * measure is the *flip*: the control it draws changes because the song changed, which is a fact no
+   * vitest file can see (`can` crosses a route, an adapter and a component to get here).
+   */
+  console.log('\n13 · the shelf offers delete only where the relay would allow it');
+  const shelf = await (async () => {
+    await cdp.send('Page.navigate', { url });
+    await until(cdp, `document.querySelector('.page') !== null`, 'the collection');
+    /**
+     * 🛑 **Put the slip down first, and press the real control to do it.** Step 8 took a resume
+     * code, so this browser is a *durable* actor — and ownership is claimed at creation (D27), so
+     * every song made from here on is **owned**, and an owner may delete their own song however
+     * edited it is. The narrowing under test is `custodian`'s, which only exists on a song nobody
+     * owns; without this the step measures the owner row and reports the feature broken. `.keep__drop`
+     * is `stopResume` — the button the panel offers for exactly this — rather than reaching into
+     * storage, which would be the harness inventing a state instead of reaching one.
+     */
+    await evaluate(
+      cdp,
+      `(document.querySelector('.keep__open') ?? document.querySelector('.account__in'))?.click();
+       return true;`,
+    );
+    if (await reached(cdp, `document.querySelector('.keep__drop') !== null`, 10_000)) {
+      await evaluate(cdp, `document.querySelector('.keep__drop').click(); return true;`);
+      await reached(cdp, `document.querySelector('.keep__get') !== null`, 10_000);
+    }
+    await key(cdp, { key: 'Escape' });
+    await cdp.send('Page.navigate', { url });
+    await until(cdp, `document.querySelector('.page') !== null`, 'the collection');
+    const pressed = await evaluate(
+      cdp,
+      `const b = [...document.querySelectorAll('button')].find((x) => /new song/i.test(x.textContent ?? ''));
+       if (b === undefined) return false;
+       b.click();
+       return true;`,
+    );
+    if (pressed !== true) return { made: false };
+    await until(cdp, `location.pathname.startsWith('/s/')`, 'the new song to open', 20_000);
+    const id = await evaluate(cdp, `return location.pathname.split('/')[2] ?? null;`);
+    if (id === null) return { made: false };
+
+    /** Open this song's row menu on the shelf and read what it offers. */
+    const rowMenu = async () => {
+      await cdp.send('Page.navigate', { url });
+      const there = await reached(cdp, `document.querySelector('a[href="/s/${id}"]') !== null`, 15_000);
+      if (!there) return null;
+      await evaluate(
+        cdp,
+        `const row = document.querySelector('a[href="/s/${id}"]').closest('.lib__row');
+         [...row.querySelectorAll('button')].find(b => (b.textContent ?? '').includes('\u22ef'))?.click();
+         return true;`,
+      );
+      if (!(await reached(cdp, `document.querySelector('.lib__menu') !== null`, 10_000))) return null;
+      return evaluate(
+        cdp,
+        `const menu = document.querySelector('.lib__menu');
+         const del = menu.querySelector('.lib__b--bad');
+         const ren = [...menu.querySelectorAll('button')].find(b => (b.textContent ?? '').trim() === 'rename');
+         return {
+           delDisabled: del?.disabled ?? null,
+           delTitle: del?.title ?? null,
+           renDisabled: ren?.disabled ?? null,
+         };`,
+      );
+    };
+
+    const fresh = await rowMenu();
+    if (fresh === null) return { made: true, read: false };
+
+    // Now edit it — one section added is one command, and one command is what `edited` counts.
+    await evaluate(cdp, `document.querySelector('a[href="/s/${id}"]').click(); return true;`);
+    await until(cdp, `document.querySelector('.transport') !== null`, 'the editor');
+    /**
+     * 🛑 **The same join barrier steps 5–9 need, and it is not optional here either.** Until the ack
+     * arrives `canEdit` is false, the arrangement strip is `inert`, and `+ section` does nothing —
+     * so a step that pressed straight away would report *"edited the song"* as the failure and blame
+     * the feature for the harness being early.
+     */
+    await evaluate(
+      cdp,
+      `const c = [...document.querySelectorAll('.transport__stats .chip')].find(x => x.querySelector('.chip__k')?.textContent === 'preset');
+       c?.click();
+       return true;`,
+    );
+    if (!(await reached(cdp, `document.querySelector('.pick--preset')?.disabled === false`, 30_000))) {
+      return { made: true, read: true, fresh, joined: false };
+    }
+    await key(cdp, { key: 'Escape' });
+    const sections = await evaluate(cdp, `return document.querySelectorAll('.sec').length;`);
+    await evaluate(cdp, `document.querySelector('.arr__add')?.click(); return true;`);
+    const grew = await reached(cdp, `document.querySelectorAll('.sec').length > ${sections}`, 15_000);
+    if (!grew) return { made: true, read: true, fresh, edited: false };
+
+    const worked = await rowMenu();
+    return { made: true, read: true, fresh, edited: true, worked };
+  })();
+
+  if (shelf.made !== true) no('made a song to read the shelf against');
+  else if (shelf.read !== true) no('opened the row menu on the shelf');
+  else if (shelf.joined === false) no('the room never went live, so nothing here is about the shelf');
+  else if (shelf.edited !== true) no('edited the song, so the relay would narrow the delete');
+  else if (shelf.worked === null) no('re-opened the row menu after the edit');
+  else if (shelf.fresh.delDisabled !== false) {
+    no('a song nobody has touched offers delete', `disabled=${shelf.fresh.delDisabled}`);
+  } else {
+    ok('a fresh song offers delete');
+    if (shelf.worked.delDisabled !== true) {
+      no('the same row refuses delete once the song is edited', `disabled=${shelf.worked.delDisabled}`);
+    } else if (!/cannot delete/i.test(shelf.worked.delTitle ?? '')) {
+      no('the refused control says so in words', JSON.stringify(shelf.worked.delTitle));
+    } else {
+      ok('and once it has been edited the same row refuses it, in words');
+    }
+    // ❗`rename` is the other door and it is `write`, which a custodian keeps — so it must NOT flip.
+    // Without this the step passes for a client that disables the whole menu after any edit.
+    if (shelf.worked.renDisabled === false) ok('rename is untouched, because write is a different permission');
+    else no('rename was disabled too, so this is a blanket rather than an answer', `disabled=${shelf.worked.renDisabled}`);
+  }
+
   console.log(`\n${passed} passed, ${failed} failed`);
   cdp.close();
   cleanup();

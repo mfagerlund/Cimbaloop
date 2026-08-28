@@ -275,6 +275,26 @@ export type Menu =
   | { kind: 'loop'; anchor: Anchor };
 
 /**
+ * 🛑 **Which open panel does not survive editing being refused.**
+ *
+ * The grid itself goes `inert` when `held` — root, not per-control, for the reason `GridProps.held`
+ * gives — but these panels are rendered as **siblings of it**, outside that subtree, and four of
+ * them were handed no `canEdit` at all. So a step panel or a row panel open at the moment the socket
+ * drops (or a role is pushed down, or the bell rings) kept every control it had: dice, clear, remove
+ * a track, the whole step editor. Since `CollabSession.send` learned to refuse, pressing one of them
+ * does nothing whatever — which is *renders, looks right, does nothing*, the exact shape
+ * `smoke.mjs` exists for, arriving through a panel that was already open.
+ *
+ * ❗**Closed rather than disabled, and the membership is the rule rather than a list.** A panel that
+ * takes a `canEdit` has answered the question — `sound` and `browse` audition, `loop` carries
+ * `download` and `export`, and all three are deliberately live while held (`menus.tsx`). A panel
+ * that takes none has *not* answered it, and enumerating its controls here is the enumeration
+ * `GridProps.held` refuses to make. `held.test.ts` holds the two sets against the markup, so a new
+ * panel is in one of them by construction: gated, or gone when the editor is.
+ */
+export const HOLD_CLOSES: ReadonlySet<Menu['kind']> = new Set<Menu['kind']>(['cell', 'row', 'length', 'spread']);
+
+/**
  * What a drag is currently doing.
  *
  * ❗It carries the **degree**, not just the on/off, and that is what makes a pitched drag useful:
