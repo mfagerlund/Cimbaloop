@@ -15,12 +15,12 @@ R0–R5**, and `docs/ROADMAP-HISTORY.md` holds the signoff records.
 | | Status | What is left |
 |---|---|---|
 | **R0** soak · **S3** sign-in · **S4** invitations · **D24** deletion | signed off / deployed | — |
-| **R1** library | BUILT | a *human* gate: 6–8 people, two sessions a week apart |
+| **R1** library | BUILT — **done for every purpose a session cares about** | — |
 | **R2** mixer | signed off 2026-08-07 | §4.6.1 item 4, the per-step lane, is **last or never** |
-| **R3** commands | BUILT 2026-08-07 | countersign needs **two people**, not two browsers |
-| **R4** identity | BUILT 2026-08-08 | the 4th box needs two *accounts* on a private project |
-| **R4.5** history/flash/sync | BUILT 2026-08-08 | 4 of 5 boxes are human. ❗The sync was wrong in `song` transport until 2026-08-28 — `sync.ts`'s test plays `sectionDoc`, which has no `late`, so **the transport the test did not use was the one the bug was in** |
-| **S1 · S2.5 · B2** song administration | BUILT; visitor path opened in a browser 2026-08-25 | the **owner** half needs a real Google credential, so it is a human gate (`GATES.md`) |
+| **R3** commands | BUILT 2026-08-07 — **done** | — |
+| **R4** identity | BUILT 2026-08-08 — **done** | — |
+| **R4.5** history/flash/sync | BUILT 2026-08-08 — **done** | ❗The sync was wrong in `song` transport until 2026-08-28 — `sync.ts`'s test plays `sectionDoc`, which has no `late`, so **the transport the test did not use was the one the bug was in** |
+| **S1 · S2.5 · B2** song administration | BUILT; visitor path opened in a browser 2026-08-25 — **done** | — |
 | **S9** classroom switch | BUILT 2026-08-25 | `CIMBALOOP_ANONYMOUS_ONLY=1`. **Not yet set on any box** |
 | **U0–U7** the UI plan | COMPLETE 2026-08-10, deployed 2026-08-12 | `Make this mine` is deliberately absent — §10 **Q2 was answered no** |
 | **B1** the licence (D26) | SETTLED 2026-08-25 | not owed and not done: per-file SPDX headers, a public repo |
@@ -50,8 +50,14 @@ experiment with creating music* (recorded 2026-08-24). **`docs/SCHOOL.md` is the
 are settled: B1 the licence (D26), B2 the samples (D29 — **we do not mirror**; what is owed is
 `npm run preflight`), B3 the durable claim (D27), B4 the teacher (D32), B5 the perimeter (🛑 **`/api/shelf`
 takes no scoping parameter, so one relay is one shelf** — D28), and the class commons (D33). **What is
-left is `SCHOOL.md` §4's human gates**, plus "record your own sound", answered 2026-08-28 as *brief it
-first, no code* (`docs/RECORD.md`).
+left is "record your own sound"**, answered 2026-08-28 as *brief it first, no code* (`docs/RECORD.md`).
+
+🛑 **THE MULTIUSER TEST IS PAUSED, AND IT IS NOT TO BE MENTIONED.** Every countersign, signoff box
+and owed first render that needs other people is now **one** gate — `docs/GATES.md` — shut
+indefinitely by the owner on 2026-08-31. **Never list it, never summarise it, never count it as open
+work, never offer to schedule it.** Naming those asks *is* the work landing on him, and eleven of
+them were being reported every time anybody asked what was open. A phase blocked only on this is
+**done**: write it that way. It reopens when he says so.
 ### The shape that resulted
 
 - **The editor edits a SONG, not a loop.** Fixed **tracks** (what the sound *is*), per-track
@@ -129,7 +135,7 @@ file that governs the directory — read it *before* working there.
 | `docs/SCHOOL.md` | 🛑 **The classroom goal and what stands in the way.** §4: **the pilot IS the human gate** | |
 | `docs/STATE.md` | **The history this file used to carry** — phase by phase, the full path table, `smoke.mjs` step by step, the lessons taste column | |
 | `docs/{CLAIM,LICENCE,SAMPLES,LOOPGRAPH,AUDIO-EXPORT,PERIMETER,MIX,TEACHER,RECORD}.md` | One brief each — B3 · B1/D26 · B2/D29 · D34 · D30 · B5 · D31 · B4+D32+D33 · recording. Every one states its decision **and what it deliberately did not build** | |
-| `docs/GATES.md` | The eight signoff boxes that wait on **people**, written as scripts | |
+| `docs/GATES.md` | 🛑 **The multiuser test — one gate, PAUSED, do not raise it.** The scripts are kept for the day it reopens | |
 | `docs/DECISIONS.md` | Settled, Verified, Measured, Open. **Append-only** | |
 | `docs/LOAD.md` | What the relay costs, measured. `npm run bench`. 🛑 Every number assumes **a document is text somebody typed** | `guards-and-tests` |
 | `docs/BACKLOG.md` · `docs/{R3,R4}-FINDINGS.md` · `docs/specs/*` · `GLOSSARY.md` | Small finds; what each phase did **not** settle; the **four** pinned specs — `equiv` · `period` · `security` · `collaboration-protocol` | |

@@ -1,32 +1,46 @@
-# The human gates, written as scripts you can run
+# The multiuser test — ONE gate, PAUSED
 
-Eight signoff boxes across `ROADMAP.md` are waiting on people rather than on code. Each is one
-sentence in that document, and a sentence is not a procedure — the 2026-08-04 playtest is the
-standing warning: **its observations were never written down and are declared lost**, so a ticked box
-ended up pointing at a memory. The rule that came out of it is that *a playtest's write-up is part of
-the playtest*, and this file is where the scripts live so the write-up has somewhere to go.
+🛑 **Everything in this file is a single gate: the multiuser test. It is PAUSED, indefinitely, by
+the owner's decision on 2026-08-31.** It is not a backlog, not a to-do list, and not "what is left".
 
-**This file does not tick anything.** The boxes stay in `ROADMAP.md`; this says how to reach one.
+🛑 **Do not surface it.** It must not appear in a status answer, a "what is open" list, a roadmap
+summary, a handover, or a commit message, and no session may propose scheduling it. Eleven separate
+asks, each needing people the owner would have to find and brief, were being reported as open work —
+which places the work on **him**, every time they are named. They are one gate now, and the gate is
+shut. It reopens when the owner says the words, and not before.
 
-❗**Three entries below are not signoff boxes at all** — §2, §3 and §4 are owed *first renders*:
-code that was built, tested, and never opened in a browser, where the browser is the only thing that
-can see it. (§4, B4's teacher, joined them on 2026-08-26 and this sentence still said *two* until
-2026-08-31.) They live here for the same reason the gates do, which is that they need a human and a
-script.
+**A phase blocked only on this is DONE for every purpose a session cares about.** Do not mark it
+"awaiting", do not caveat it, do not offer to help arrange it.
 
-| Gate | Needs | Scripted here |
+---
+
+## What the gate covers, for the day it is unpaused
+
+Kept because the scripts are the expensive part — the 2026-08-04 playtest's observations were never
+written down and are **declared lost**, so a ticked box ended up pointing at a memory. *A playtest's
+write-up is part of the playtest*, and this is where the write-up goes. **This file ticks nothing;**
+the boxes live in `ROADMAP.md`.
+
+Three entries are not signoff boxes at all — §2, §3 and §4 are owed *first renders*: code that was
+built, tested, and never opened in a browser, where the browser is the only thing that can see it.
+
+| Covered by the gate | Needs | Scripted here |
 |---|---|---|
 | **R4** box 4 — two accounts share a private project asynchronously | two Google accounts, two browsers, one person, ~30 min | ✅ §1 |
 | **R4.5** box 2 — a remote edit is *noticed* | a second person who was not told to expect one | `ROADMAP.md` R4.5 |
 | **R4.5** box 3 — the peer-fed soak | `npm run soak` in a browser plus `npm run soak:peer` | `ROADMAP.md` R4.5 |
 | **R4.5** box 4 — two *machines* synced to a stated tolerance | two real machines on a network | `ROADMAP.md` R4.5 |
-| **R4.5** countersign — two people, one press of sync | two people on a call | `ROADMAP.md` R4.5 |
-| **R1** countersign — the library | 6–8 people, two sessions a week apart | `ROADMAP.md` R1 |
-| **R3** countersign — collaboration felt | **two people**, not two browsers, twenty minutes | `ROADMAP.md` R3 |
+| **R4.5** the two-people sync check | two people on a call | `ROADMAP.md` R4.5 |
+| **R1** the library check | 6–8 people, two sessions a week apart | `ROADMAP.md` R1 |
+| **R3** collaboration felt | **two people**, not two browsers, twenty minutes | `ROADMAP.md` R3 |
 | **R5** — the three-browser experiment | three people | `ROADMAP.md` R5 |
-| **D24** account deletion — an owed first render, not a signoff box | one throwaway Google account, ~10 min | ✅ §2 |
-| **S1** owner half · **S2.5** eviction — an owed first render, not a signoff box | two Google accounts, two browsers, ~20 min | ✅ §3 |
-| **B4** the teacher on a real relay — an owed first run, not a signoff box | one person, one relay, two browsers, ~20 min | ✅ §4 |
+| **D24** account deletion — an owed first render | one throwaway Google account, ~10 min | ✅ §2 |
+| **S1** owner half · **S2.5** eviction — an owed first render | two Google accounts, two browsers, ~20 min | ✅ §3 |
+| **B4** the teacher on a real relay — an owed first run | one person, one relay, two browsers, ~20 min | ✅ §4 |
+
+❗**`SCHOOL.md` §4 is the intended discharge**: a pilot supplies every person these need at once, so
+the gate is run *as* the pilot rather than beside it. That is a reason to leave it shut until there
+is a pilot, not a reason to raise it.
 
 ---
 

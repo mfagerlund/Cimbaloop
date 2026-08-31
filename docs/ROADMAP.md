@@ -334,6 +334,10 @@ Costs are **provisional estimates**, marked as such per house style. Nothing her
 countersigned — are in [`ROADMAP-HISTORY.md`](ROADMAP-HISTORY.md), and the full checklists are in
 git. What is repeated below is only what still constrains work that has not happened yet.
 
+🛑 **Every remaining human box in this section belongs to the multiuser test, which is PAUSED
+(2026-08-31) — `docs/GATES.md`.** It is not open work, it is not to be listed in a status answer,
+and a phase blocked only on it reads as **done**. The prose below is kept for the day it reopens.
+
 ### R0 — Close the gate that is already owed ✅ SIGNED OFF 2026-08-05
 
 `npm run soak` is the browser soak and it is still the instrument. **Two things it established that
@@ -346,10 +350,10 @@ against a predicted 5), not by having come back clean.
 
 ---
 
-### R1 — The local library ▸ BUILT 2026-08-05, awaiting countersign
+### R1 — The local library ▸ BUILT 2026-08-05 — done
 
 `ProjectStore` (D14) is the interface the server implemented again at R4, which is what it was for.
-The technical boxes are ticked; the one that is not is a human gate, and it is still owed.
+The technical boxes are ticked; the remaining one belongs to the paused multiuser test.
 
 - [ ] **Countersigned:** put in front of 6–8 people for two sessions a week apart. Success is at
       least five creating a second song, reopening the intended one, and recovering after a reload
@@ -450,9 +454,8 @@ identity, ownership, the permission matrix, export and the restore drill. Both h
 below rather than one being folded into the other, because the order they arrived in is the reason
 the authorisation model spent a day being a shared token.
 
-▸ **What is left is accounts and one countersign.** Three of the four signoff boxes are ticked; the
-fourth asks two *accounts* to share a private project, so it is blocked on the named half of
-identity and on nothing else.
+▸ **Accounts landed (S3, 2026-08-15).** Three of the four signoff boxes are ticked; the fourth asks
+two *accounts* to share a private project and belongs to the paused multiuser test.
 
 The order was inverted deliberately and on a stated reason: **R3's countersign is blocked on a
 transport and on nothing else**, so building the relay unblocks a gate that has been waiting since
@@ -489,8 +492,8 @@ restore drill, and the writer lock. Each is recorded against the work item it di
 moving. That is the whole argument for this order.
 
 R4 was entered on R3's *technical* work, recorded rather than waived, exactly as R2 was entered on
-R1's. ▸ The relay has since crossed the wire, so what is left of R3's countersign is two people and
-twenty minutes rather than a missing transport. If it comes back badly the protocol moves, and
+R1's. ▸ The relay has since crossed the wire, so nothing technical is owed here; the remaining box is the
+paused multiuser test's. If it comes back badly the protocol moves, and
 everything built here sits on it.
 
 **Work**

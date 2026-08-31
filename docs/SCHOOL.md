@@ -23,7 +23,7 @@ argument from the code*, and is labelled as such. Do not let it harden into evid
 | ~~**B2**~~ | ~~Every sound is a file on `raw.githubusercontent.com`, fetched per play~~ | ✅ **SETTLED 2026-08-26 — `docs/SAMPLES.md`, D29: we do NOT mirror.** Asked in public whether Dirt-Samples may be redistributed, Tidal's maintainer answered *"the provenance of the contents of Dirt-Samples is largely unknown"* — so hosting it is off the table, and **linking is not that act**. What is owed instead is a check, and a bound that is only stated is not a bound: **`npm run preflight`** fetches the manifest, the canary and the first variant of all 42 offered sounds, and times each against `COLD_LEAD` **read out of `audio.ts`** — 350 ms is the *discard* threshold, so the verdict is *inside the lead*, not *reachable*. Step 1 is a URL that must 404, because a captive portal answers everything. ❗**One machine is not twenty-five**, and the second run is the warm CDN; both are printed. ⬜ Option C, a hybrid CC0 mirror, is the shape to take **if a booked pilot fails the preflight** |
 | ~~**B3**~~ | ~~Nobody's work is *theirs*~~ | ✅ **BUILT 2026-08-25 — `docs/CLAIM.md`.** A **resume code**: eighty bits on a slip of paper, typed in on whatever machine the pupil sits at next. Durability moved out of the browser and into the person, so `privacy.html`'s published sentence — the identity is gone when you close the tab — stays true word for word. **`isDurableActor` is S0.5's rule written as itself**: ownership belongs to a credential that can come back, and a slip in a pocket comes back. No table and no mint route — the id is a pure function of the code. Rendered in a real browser, `smoke.mjs` step 8, against a live relay. ❗**What it does not give is a teacher**: no listing slips, no expiring one, no revoking a lost one — all three are B4 |
 | ~~**B4**~~ | ~~There is no teacher~~ | ✅ **BUILT 2026-08-26 — `docs/TEACHER.md`, D32.** ❗**Three of the four needs were already built and nobody had said so**: a song's URL *is* a room, `/api/shelf` on a class's own relay (D28) *is* the class list, and `GET /api/export` — *"everything you can see, as one file"* — *is* the copy for marking. What was missing was the fourth, **end the session**, and a **principal**: S9 turns sign-in off by design, so `isNamedActor` is false for everybody and no sequence of gestures inside the app can produce a teacher. So the relay declares one — `CIMBALOOP_TEACHER`, a seventh matrix row, and the credential is B3's resume slip unchanged (no table, D27 intact). `CIMBALOOP_FROZEN=1` is the bell, and it binds the teacher too. ~~🛑 What this did NOT fix is §2's finding~~ ✅ **closed 2026-08-28, D33** — `CIMBALOOP_LINK=listen`, §3.1 below and `TEACHER.md` §10 |
-| **B5** | **`VITE_CIMBALOOP_TOKEN` ships inside the client bundle** — measured, `DEPLOY.md` §9.1. Anyone who loads the site can read it out in about fifteen seconds. It is a perimeter token, not an auth system, and that is fine right up until the perimeter is a school | **ANSWERED 2026-08-26 — `docs/PERIMETER.md`: yes, acceptable, and the question points at the wrong thing.** Extracting the token grants nothing that loading the page does not, every pupil holds it legitimately, and §9.1's one caveat — *`private` does not mean much until S3* — is discharged, because S3 landed 2026-08-15 and B3 2026-08-25. 🛑 **What does bite is that `/api/shelf` is a property of the RELAY and takes no scoping parameter**, so a class sharing a relay with the public site shares a shelf with it, `visitor.write` included. The mitigation is a deployment shape: **a classroom gets its own relay, its own database and its own token**. Two conditions, neither a build; ⬜ awaiting a countersign |
+| **B5** | **`VITE_CIMBALOOP_TOKEN` ships inside the client bundle** — measured, `DEPLOY.md` §9.1. Anyone who loads the site can read it out in about fifteen seconds. It is a perimeter token, not an auth system, and that is fine right up until the perimeter is a school | **ANSWERED 2026-08-26 — `docs/PERIMETER.md`: yes, acceptable, and the question points at the wrong thing.** Extracting the token grants nothing that loading the page does not, every pupil holds it legitimately, and §9.1's one caveat — *`private` does not mean much until S3* — is discharged, because S3 landed 2026-08-15 and B3 2026-08-25. 🛑 **What does bite is that `/api/shelf` is a property of the RELAY and takes no scoping parameter**, so a class sharing a relay with the public site shares a shelf with it, `visitor.write` included. The mitigation is a deployment shape: **a classroom gets its own relay, its own database and its own token**. Two conditions, neither a build |
 | ~~**B6**~~ | ~~Under-13s plus Google sign-in is a data-protection conversation~~ | ✅ **DONE 2026-08-25.** `CIMBALOOP_ANONYMOUS_ONLY=1` declares a deployment with no accounts and *enforces* it — the client id is collapsed in `httpApi`, so a stray `CIMBALOOP_GOOGLE_CLIENT_ID` cannot re-open sign-in. Exercised against a real relay process with **both** variables set: the banner says the switch wins, `/api/me` carries `anonymous: true`, `/api/signin` answers 501 |
 | ~~**B7**~~ | ~~S1 · S2.5 · B2 song administration had never been opened in a browser~~ | ✅ **PART DONE 2026-08-25.** `smoke.mjs` step 6 renders the access panel and the shelf's role groups. **Visitor path only** — the owner half and S2.5's eviction are a human gate, §4 below |
 
@@ -81,8 +81,8 @@ assigned nicknames, sounds audition on pick. Three specific absences:
 
 ### What else would I want?
 
-~~A **teacher** (B4)~~ ✅ built 2026-08-26, and the human gates run (§4) — which are about people
-rather than code, and are now the only thing on this list that is.
+~~A **teacher** (B4)~~ ✅ built 2026-08-26. §4's multiuser test is about people rather than code, and
+it is **paused** — see §4.
 
 ### Could someone make REAL music with it?
 
@@ -126,7 +126,8 @@ Blockers first, because they gate a pilot rather than improve it.
       runs **its own relay** (own process, own SQLite file, own token, `CIMBALOOP_ANONYMOUS_ONLY=1`),
       and that relay's token is not `cimbaloop.com`'s. ❗The finding that earned the doc is not about
       the token at all — **one relay means one shelf**, and `/api/shelf` has no scoping parameter
-- [ ] **§4's human gates**, which the pilot itself can discharge
+- [x] **§4's multiuser test** — 🛑 **PAUSED 2026-08-31 and closed as a work item.** Not open, not
+      pending, not to be raised. It reopens only if the owner says so
 - [x] **WAV capture** — ✅ **2026-08-26**, the other half of "it can leave". `docs/AUDIO-EXPORT.md`,
       option A: the engine's own offline renderer, ~100× realtime, measured by Spike E
       (`spikes/e-render/`). Its three obligations — hush before, recover after, re-warm the samples —
@@ -200,11 +201,15 @@ one that is about somebody else's child losing their work.
 
 ---
 
-## 4 · The pilot IS the human gate, and that is the point
+## 4 · The multiuser test — PAUSED, and not to be raised
 
-Eight signoff boxes in this repo have been waiting on people since August (`GATES.md`,
-`ROADMAP-HISTORY.md`). An organisation with a class supplies exactly what they need, so the pilot
-should be *run as* those gates rather than beside them:
+🛑 **PAUSED 2026-08-31 by the owner.** Eleven asks that each need other people were being reported
+as open work, and reporting them *is* the work landing on him. They are now **one** gate,
+`GATES.md`, and it is shut. **Do not list it, summarise it, count it, or offer to arrange it.**
+Anything blocked only on this is **done**.
+
+For the day it reopens: an organisation with a class supplies every person these need at once, so
+the gate should be run *as* the pilot rather than beside it —
 
 - **R1** library — 6–8 people, two sessions a week apart
 - **R3** commands — **two people, not two browsers**: one person driving both sides cannot falsify
@@ -213,6 +218,7 @@ should be *run as* those gates rather than beside them:
   *machines* synced
 - **S1 owner path · S2.5 eviction** — `GATES.md` §3, two accounts and two browsers
 
-🛑 **Pre-register the write-up.** The 2026-08-04 observations are declared lost, and the rule that
-came out of it is that **a playtest's write-up is part of the playtest** — otherwise a signoff box
-ends up pointing at a memory. Decide before the session what will be recorded and where.
+🛑 **Pre-register the write-up** — *then*, not now. The 2026-08-04 observations are declared lost,
+and the rule that came out of it is that **a playtest's write-up is part of the playtest**,
+otherwise a signoff box ends up pointing at a memory. Decide before that session what will be
+recorded and where.
