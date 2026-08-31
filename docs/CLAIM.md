@@ -6,7 +6,8 @@ a pupil do on Monday?
 
 This file is the design, and it was put up **before any code was written**, because the answer
 touches **S0.5** — the rule that ownership belongs only to a credential that can come back — and that
-was a deliberate closure rather than an oversight (`access.ts`, `SONG-MANAGEMENT.md` §595).
+was a deliberate closure rather than an oversight (`access.ts`, `SONG-MANAGEMENT.md` §9's **S0.5**
+row — this said *§595*, which is that row's line number, not a section).
 
 ✅ **Answered yes and built, 2026-08-25.** §5 is the decision, §6 is what it turned out to be. §1–§4
 are left exactly as they were written, before the answer was known — including §3.2b's cost estimate,

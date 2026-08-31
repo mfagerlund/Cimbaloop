@@ -5,7 +5,10 @@ rationale; this is the pinned, implementable form and settles what §3.5 left op
 appear to disagree, §3.5 is the intent and this is the reading of it — readings are flagged
 inline. Terms are [`GLOSSARY.md`](../GLOSSARY.md)'s.
 
-Target file `packages/loopgraph/equiv.ts`. The period algorithm is **not** here — it is
+Target file ~~`packages/loopgraph/equiv.ts`~~ — **it landed as a directory,
+`packages/loopgraph/src/equiv/`** (`index.ts` · `canon.ts` · `controls.ts` · `notes.ts` ·
+`observe.ts`), which D34 records as one of loopgraph's three things and `disposition.test.ts` bars
+from the deployed path. The period algorithm is **not** here — it is
 `period.ts` (§3.5 decision 5, a separate Phase 0 deliverable). `equiv` consumes a period, never
 computes one.
 

@@ -1,6 +1,6 @@
 # Lessons
 
-255 observed failures, counted 2026-08-31. The first 95 were moved verbatim out of `CLAUDE.md` on
+258 observed failures, counted 2026-08-31. The first 95 were moved verbatim out of `CLAUDE.md` on
 2026-08-08 — where they had grown to 123 KB and were being re-sent on every turn of every session,
 mostly to answer questions about something else. Everything since was written here.
 
@@ -15,7 +15,7 @@ and the recorded symptom is what makes it recognisable the second time.
 | `editor-ui.md` | `apps/prototype/src/loop/*.tsx`, `loop.css`, the hooks, `src/soak/` | 83 |
 | `song-model.md` | `packages/sequencer-model/src/` | 33 |
 | `server-collab.md` | `apps/server/`, `session.ts` and its neighbours | 53 |
-| `guards-and-tests.md` | any source scan, benchmark, or periodicity fixture | 48 |
+| `guards-and-tests.md` | any source scan, benchmark, or periodicity fixture | 51 |
 
 Counts are entry bullets, `grep -c '^- \*\*' docs/lessons/<file>.md`, taken 2026-08-31. They go up;
 re-measure rather than quoting this table.

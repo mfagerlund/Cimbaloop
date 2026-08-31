@@ -8,9 +8,11 @@ the playtest*, and this file is where the scripts live so the write-up has somew
 
 **This file does not tick anything.** The boxes stay in `ROADMAP.md`; this says how to reach one.
 
-❗**Two entries below are not signoff boxes at all** — §2 and §3 are owed *first renders*: code that
-was built, tested, and never opened in a browser, where the browser is the only thing that can see
-it. They live here for the same reason the gates do, which is that they need a human and a script.
+❗**Three entries below are not signoff boxes at all** — §2, §3 and §4 are owed *first renders*:
+code that was built, tested, and never opened in a browser, where the browser is the only thing that
+can see it. (§4, B4's teacher, joined them on 2026-08-26 and this sentence still said *two* until
+2026-08-31.) They live here for the same reason the gates do, which is that they need a human and a
+script.
 
 | Gate | Needs | Scripted here |
 |---|---|---|

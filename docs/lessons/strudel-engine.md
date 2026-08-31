@@ -1,6 +1,6 @@
 # Strudel & superdough — engine facts
 
-What the engine actually does, as measured against the installed packages rather than assumed. `apps/prototype/src/loop/runtime.ts`, `audio.ts`, anything emitting a chain.
+What the engine actually does, as measured against the installed packages rather than assumed. `apps/prototype/src/runtime.ts`, `audio.ts` -- both in the **parent**, not `loop/` -- and anything emitting a chain.
 
 Moved verbatim out of `CLAUDE.md` on 2026-08-08, where they were costing ~38k tokens a turn.
 **Nothing here is a preference.** Every entry is a failure that was observed, and most of them

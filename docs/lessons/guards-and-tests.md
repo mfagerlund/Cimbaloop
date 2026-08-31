@@ -634,3 +634,35 @@ were silent — read the whole file before working in the area it covers.
   that counts *what it found* needs the same line as the ones that count *what it missed*. Fixed
   2026-08-28 with a `void` branch on `ticks === 0 || no attempts`; the run that exposed it is
   `docs/artifacts/soak-2026-08-28.md`, and `docs/lessons/editor-ui.md` has why the editor was absent.
+
+- **A doc that cites a path or a `§` is making a checkable claim, and for 25 files nothing was
+  checking it.** Written 2026-08-31, after `check-doc-paths.py` and `check-doc-sections.py` were
+  built to answer *are the docs up to date*. Between them they found five errors that had survived
+  every read: `strudel-engine.md` — the lessons file that **governs** `runtime.ts` — placed it at
+  ~~`apps/prototype/src/loop/runtime.ts`~~, when the one thing CLAUDE.md emphasises about that file is
+  that it lives in the **parent**; `UI-PLAN.md` made the mirror error with `Grid.tsx`; `equiv.md`
+  still named the single `equiv.ts` it was specified against, which landed as a **directory**;
+  `CLAIM.md` cited ~~`SONG-MANAGEMENT.md` "§595"~~, which is a **line number** wearing a section's
+  clothes; and `DECISIONS.md` pointed at ~~`equiv.md` §4.1 and §4.3~~ for two Verified facts that
+  renumbering had moved to **§7.2** and **§2.4**. The generalisation: **prose that names a location is
+  data, and data rots.** Nothing here needed judgement to find — only something that looked.
+
+- **❗Three drafts of those two scans were wrong in the direction that reports healthy docs as
+  broken, and each wrong draft looked exactly as authoritative as the right one.** (a) The section
+  scan anchored on `#` headings, but `equiv.md` numbers its subsections as **bold paragraphs**
+  (`**5.8 Note names.**`), so five live references read as broken. (b) A `§` near a filename does
+  not always belong to that file — `UI-PLAN.md`'s ~~*"measured with `LOAD.md`'s rig (§9 U6)"*~~ means
+  **UI-PLAN's own** §9 — so proximity was read as reference and two more were falsely accused.
+  (c) Both scans read **struck-through** text, and this repo annotates a correction by striking the
+  old value rather than deleting it, so `~~§4.3~~ **§2.4**` was reported as the very defect it
+  documents — **a guard that cannot read the house style flags every fix as a fault.** The rule
+  the three share: **a scan's false-positive rate is a property of how well it models the thing it
+  reads**, and the first draft always models the author's assumptions rather than the corpus.
+  Each was caught only by opening the flagged line and finding the doc was right.
+
+- **`$?` after a pipe is the exit code of the last stage, not of the thing being tested.** The first
+  negative-control run of both doc guards printed `EXIT=0` for a deliberately broken input, because
+  it was `python … | tail -3; echo $?` and `tail` always succeeds. The control appeared to prove the
+  guard was blind when the guard was working. Redirect to a file and check `$?` directly, or read
+  `${PIPESTATUS[0]}`. Same family as the rest of this file: **a control that fails for the wrong
+  reason is not evidence, and one that passes for the wrong reason is worse.**

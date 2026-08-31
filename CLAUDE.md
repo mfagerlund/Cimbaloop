@@ -82,7 +82,7 @@ vendored `corpus/` makes it load-bearing.
 
 ```
 npm install                          # npm workspaces: packages/*, apps/*, spikes
-npm test                             # vitest, whole workspace (2 501 as of 2026-08-28)
+npm test                             # vitest, whole workspace (2 510 as of 2026-08-31)
 npm run typecheck                    # tsc --noEmit over everything
 npm run check                        # typecheck + test + BUILD — `vite build` of the prototype runs
                                      # too, so `check` is slower than a test run and catches what
@@ -131,7 +131,7 @@ file that governs the directory — read it *before* working there.
 | `docs/GATES.md` | The eight signoff boxes that wait on **people**, written as scripts | |
 | `docs/DECISIONS.md` | Settled, Verified, Measured, Open. **Append-only** | |
 | `docs/LOAD.md` | What the relay costs, measured. `npm run bench`. 🛑 Every number assumes **a document is text somebody typed** | `guards-and-tests` |
-| `docs/BACKLOG.md` · `docs/{R3,R4}-FINDINGS.md` · `docs/specs/*` · `GLOSSARY.md` | Small finds; what each phase did **not** settle; the three pinned specs | |
+| `docs/BACKLOG.md` · `docs/{R3,R4}-FINDINGS.md` · `docs/specs/*` · `GLOSSARY.md` | Small finds; what each phase did **not** settle; the **four** pinned specs — `equiv` · `period` · `security` · `collaboration-protocol` | |
 | `docs/{PLAN,COLLABORATIVE-SEQUENCER,SONG-MODEL}.md` | History and direction. `PLAN.md` §2 is the invariants' full text | |
 | `packages/loopgraph/src/` | **Three things, one of them the product's (D34).** The **spine** is D12's execution format and runs whenever anybody presses play; **`equiv/`** is `equiv.md` §8's obligation, **barred from the deployed path**; **`sandbox/`** is an archive. `disposition.test.ts` holds them apart | **`loopgraph-equiv`** |
 | `packages/sequencer-model/src/` | **The edit core (D21)** — what a song is, what an edit means, how two people's edits reconcile. No audio, React, browser or network. ❗**Every test of it lives in `apps/prototype` except `boundary.test.ts`** | **`song-model`** |
@@ -142,7 +142,7 @@ file that governs the directory — read it *before* working there.
 | `apps/server/` | The relay. `access.ts` is the **permission matrix**, a literal table both doors call. `db.ts` schema · `room.ts` one authority per open project · `core.ts` the only file naming the model package | **`server-collab`** |
 | `apps/prototype/src/soak/` | R0's browser soak, `npm run soak` — mounts the **real editor**. 🛑 **It could not run at all for 18 days and said PASS** | `editor-ui`, `guards-and-tests` |
 | `apps/prototype/` (rest) | Phase 0's prototype. `tiles.ts` is the board's model, every edit a pure `Chain → Chain`; `level.test.ts` runs P3's gate headlessly | `loopgraph-equiv` |
-| `scripts/` | `deploy.sh` + `deploy-drill.sh` · `preflight.mjs` · `soak-headless.mjs` · **`smoke.mjs`** · `firstboot.mjs`. ❗**The only things here that render `App`** | `guards-and-tests` |
+| `scripts/` | `deploy.sh` + `deploy-drill.sh` · `preflight.mjs` · `soak-headless.mjs` · **`smoke.mjs`** · `firstboot.mjs`. ❗**The only things here that render `App`**. Also the two doc guards, `check-doc-paths.py` and `check-doc-sections.py` — a doc citing a path or a `§` is making a checkable claim, and nothing was checking it until 2026-08-31 | `guards-and-tests` |
 | `corpus/` · `tools/ingest/` | The vendored Strudel corpus and its generators. **Generated — never hand-edit** | `loopgraph-equiv` |
 | `spikes/` | A and C headless · B/D/S1 in a browser, answered 2026-08-03 · **E** the render probe, the only one that is not a listening test | `loopgraph-equiv` |
 | `assets/` | The hand-made source images. `cimbaloop-mark.png` exists because **a generator whose input is one of its outputs** degrades silently | |
@@ -259,7 +259,7 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
 
 ## Things that bite
 
-**255 observed failures are written up in `docs/lessons/`, and they are the most expensive thing in
+**258 observed failures are written up in `docs/lessons/`, and they are the most expensive thing in
 this repo.** (Counted 2026-08-31, `grep -c '^- \*\*'` per file; the table below sums to the same
 number, and it is the sum that goes stale first.) Nearly all of them were *silent* — green suite,
 plausible readout, wrong music — so they are not rediscoverable by trying. They were moved out of this file on 2026-08-08 because loading
@@ -277,7 +277,7 @@ is `docs/STATE.md` §5**, and the files themselves are the point.
 | `editor-ui.md` (83) | `apps/prototype/src/loop/*.tsx`, `loop.css`, the hooks, `src/soak/` | the scheduler shares the main thread and losing that race stops the music · **a class name is a claim about what a thing is** · **a rule that must hold across many surfaces is a named thing, never a property of where a control is drawn** — permission was a descendant selector, and ten writing controls never heard it |
 | `song-model.md` (33) | `packages/sequencer-model/src/` | a command is untrusted input, and checking its targets is not checking its **result** · a pure function that mints an id is not deterministic · **"there is exactly one merge" is a claim about call sites**, and a helper that rebuilds the same thing by hand is not one of them |
 | `server-collab.md` (53) | `apps/server/`, `session.ts` and its neighbours | two tabs is not two browsers · **a migration is only executed by a database that predates it, so the test suite proves nothing about it** · **a permission the client never asks about is one it will draw as granted** |
-| `guards-and-tests.md` (48) | any source scan, benchmark, or periodicity fixture | a source scan goes green when the files move out from under it · **run the negative control** — it is what caught five of these · **a harness that fails for the wrong reason is not a red test, it is a blind one** |
+| `guards-and-tests.md` (51) | any source scan, benchmark, or periodicity fixture | a source scan goes green when the files move out from under it · **run the negative control** — it is what caught five of these · **a harness that fails for the wrong reason is not a red test, it is a blind one** |
 
 ### The few that must fire without opening a file
 

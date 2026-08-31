@@ -363,13 +363,13 @@ than reading the source twice.
 | Previously recorded | Measured |
 |---|---|
 | `@kabelsalat/web@0.4.1` "does not export `SalatRepl`" | **It does**, from `dist/index.mjs`. The package declares `"type": "module"` and points `main` at `dist/index.js`, an IIFE with no ESM exports. Bundlers read `module` and work; Node reads `main` and dies. Node-only, three lines of config, nothing patched. An npm `overrides` shim does **not** work — npm drops the package from the tree |
-| `Fraction`'s `n`/`d` are integers (`equiv.md` §4.3) | **BigInt**, with the sign in a third BigInt field `s`. `n` is unsigned, so `` `${n}/${d}` `` collides for ±; `toFraction()` is sign-safe |
+| `Fraction`'s `n`/`d` are integers (`equiv.md` ~~§4.3~~ **§2.4**, renumbered; corrected 2026-08-31) | **BigInt**, with the sign in a third BigInt field `s`. `n` is unsigned, so `` `${n}/${d}` `` collides for ±; `toFraction()` is sign-safe |
 | — | **`Fraction(n, d)` silently ignores `d`.** Strudel's memoising wrapper takes one value, so `Fraction(1, 96)` is `1`. Use `Fraction('1/96')` |
 | — | **`queryArc` returns structural, not chronological, order.** `s("bd sn").fast(2)` → bd@0, bd@1/2, sn@1/4, sn@3/4 |
 | `.scale()` writes `note` (`equiv.md` §5.6) | True — **but `note` values are strings**. `note("c e g")` → `"c"`; `.scale()` → `"C3"`; `note(60)` → `60`. Three spellings, three keys. The normaliser must convert note names to MIDI (`c` = `c3` = 48, `c4` = 60, `cs3` = `c#3` = `db3` = 49) |
 | `lpf(x)` may write `cutoff` + `resonance` + `lpenv` (`equiv.md` §5.5) | ~~**No control writes more than one key.** 483 controls, 151 aliases, zero multi-key. §5.5 collapses to a flat rename. The colon expansion `s("bd:3:0.8")` → `{s, n, gain}` is mini-notation, not a control~~ ❗**RETRACTED 2026-08-03 — see the correction below. The original claim was right and this row was wrong.** |
 | — | **Continuous signals sample at `span.begin`**, not the midpoint (`signal.mjs:19`), and receive `state.controls` — which is how a `ref()` signal reaches live state |
-| `queryArc` swallows exceptions | Confirmed, and `Pattern.query(state)` **is** reachable and does propagate. The empty-vs-threw distinction works exactly as `equiv.md` §4.1 designed it |
+| `queryArc` swallows exceptions | Confirmed, and `Pattern.query(state)` **is** reachable and does propagate. The empty-vs-threw distinction works exactly as `equiv.md` ~~§4.1~~ **§7.2** (renumbered; corrected 2026-08-31) designed it |
 | D11 reason 4: the transpiler "silently drops template-literal interpolations" | **Wrong — it throws.** `` s(`bd*${n} sn`) `` raises `[mini] parse error` and takes the whole file with it, same failure mode as reason 3. The correction strengthens D11; the wording described a bug that does not exist |
 | D11 reasons 1–3 | All three confirmed by running the transpiler |
 

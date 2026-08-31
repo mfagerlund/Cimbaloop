@@ -1087,7 +1087,7 @@ rationale at the top) · `apps/prototype/src/loop/httpStore.ts` (`:12-22` the ca
 into a decision) · `apps/prototype/src/loop/config.ts` (`:4` the doctrine being rewritten) ·
 `apps/prototype/src/loop/identity.ts` (`:30-43` why the anonymous secret is per tab) ·
 `apps/prototype/src/loop/transport.ts` (`:171` the only `socket.on`, and the missing `connect_error`) ·
-`apps/prototype/src/Grid.tsx` (`:279` `expanded`) · `apps/prototype/src/engine.ts` (`:137-143` —
+`apps/prototype/src/loop/Grid.tsx` (`:279` `expanded`) · `apps/prototype/src/engine.ts` (`:137-143` —
 cps **is** carried by the hot swap; a reviewed draft claimed otherwise) ·
 `apps/server/src/access.ts` (`:111-124` the arguments this plan declines to reverse, `:140` the
 commons row) · `apps/server/src/http.ts` (`:592-630` the two listing doors, `:824` the ownership

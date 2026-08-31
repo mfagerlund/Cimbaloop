@@ -604,7 +604,7 @@ one lasted. Annotated 2026-08-31, against the source rather than against the roa
    this phase was decided against a document, never against a transport position, so the question is
    still open and still reachable.
    ▸ Still open, re-checked 2026-08-31. `SONG-MODEL.md` §11 item 3 is un-struck where 5 and 6 beside
-   it were answered on 2026-08-28, and `ROADMAP.md` §7.2 says "3, 7 and 8 remain open". The
+   it were answered on 2026-08-28, and `ROADMAP.md` §7 says "3, 7 and 8 remain open" (this said §7.2; §7 has no numbered subsections). The
    mechanism is unchanged: `Editor.tsx` sets `origin` only on an explicit press of **song** and
    `songDoc` emits `late(originShift(song, origin))`, so lengthening an earlier section still re-maps
    every absolute cycle after it. ❗R4.5's sync did not decide it, but it did make it **visible**:
