@@ -293,6 +293,46 @@ runtime schemas for `CommandEnvelope` and `EventEnvelope` — the `readSong` dis
 trust boundary does not weaken because the bytes came from us. Recorded in the spec's §3.3 rather
 than left as a gap somebody notices later.
 
+▸ **Half closed 2026-08-07. The other half was BUILT AND REVERTED on 2026-08-31, and the reason is
+worth more than the code was.** `CommandEnvelope` got its schema with R4: `apps/server/src/wire.ts`'s
+`checkEnvelope` judges `kind`, `seed` and `baseSequence` at the socket before anything reaches
+`decide` — shape only, and its docblock says in as many words that it must not become a second
+opinion about semantics — held by `protocol.test.ts`'s *a malformed command is refused and the room
+keeps working*. **`EventEnvelope` still has none.** `transport.ts:324` casts what the server sent —
+`reply['events'] as EventEnvelope[]` — so a client evolves its document from bytes it did not check,
+which is the exact half of this row that was owed. ⏳ **Still open, and now open with a map.**
+
+🛑 **The client half was written, reviewed, repaired and reverted in one session, and every round
+was green.** Shaping the inbound batch is four lines; what it costs is that **a refused message is a
+hole, and a hole in a sequence is a request loop**. Measured against a real `CollabSession`: refuse
+batch *n*, and the next *readable* batch gaps, calls `rejoin`, gets a catch-up tail that re-delivers
+the same unreadable batch, and `drain`/`absorb` re-arm each other at **67–71 joins per second,
+for ever**. The repair — drain only on a successful join, plus a bounded recovery budget — then
+produced **three new HIGH defects of its own**: an already-applied batch (a replay, or a relay whose
+head went backwards) resets the budget, restoring the loop at 62 joins where the bound claims 4;
+`waiting` grows unbounded once the budget is spent (1 → 501 over 500 batches, ~5 400 in a 90-minute
+lesson) while the room still reports `live` and editable; and the tail-fallback re-join *clobbers*
+the staleness latch, so the terminal state comes back up as a healthy green room that is
+permanently deaf. The lesson entries are in `docs/lessons/server-collab.md`.
+
+❗**The `checkSong` half was a correction that made things worse, and that is the sharper half.**
+The first review argued that refusing a snapshot on a `checkSong` *throw* re-creates the
+forward-compat lockout (an older validator meeting a newer document throws), so the walk was removed.
+Measured afterwards: a genuinely **additive** document — the case the removal was for — passes the
+*old* `checkSong` with zero complaints, so the gate would never have fired for it; and `room.ts`'s
+`materialise` already runs `readSong` + `checkSong` on the head *and* on the replayed tail, so a
+same-version relay cannot serve an unrenderable snapshot at all. What the removal actually bought was
+that five structurally-broken documents now reach `resolve()`/`songDoc()` — `useMemo`s in `Editor`'s
+render body — where `main.tsx` wraps `<App/>` rather than the outlet, so **the whole application is
+replaced by an error page** instead of the join being refused. A contained refusal was traded for a
+white screen. **Whoever picks this up should start from the failure modes above, not from the diff.**
+
+❗**And the 36 has moved, which the row above must not be edited to hide.** `commands-cover.test.ts:172`
+asserts the union is **39** kinds today and `wire.ts`'s `KINDS` lists the same 39; the three that
+arrived after this phase are `row.dice`, `section.mix` and `section.mixOff`, all 2026-08-26. The
+measurement was 36 when it was taken and stays 36. What it covers is larger, and the property is
+re-run over all of it on every suite.
+
 ### 5.9 ❗The fingerprint read a field name that does not exist, and its own control did not notice
 
 `music()` compared `Layer['mute']`. The IR field is **`muted`** (`ir.ts:37`), so that quarter of the
@@ -518,16 +558,63 @@ fixes' own guards was inert on its first run and only the control said so.
 
 ## 7. What R3 did not settle
 
+*Written 2026-08-07. Three of the five closed — two of them the same day, when R4 gave the protocol a
+socket, and the third the day after — and are annotated in place rather than deleted, the rule
+`R4-FINDINGS.md` §6 follows: what a phase left open is part of its record, and so is how long each
+one lasted. Annotated 2026-08-31, against the source rather than against the roadmap.*
+
 1. **The package boundary** (§6, last item). R4's first question.
+   ▸ ✅ **Closed 2026-08-08 as D21**, and the part §6 said "deserves an answer" got one:
+   **the vocabulary belongs to the host**, so `runtime.ts` stayed in the app and
+   `packages/sequencer-model/` took everything that decides what an edit *means*.
+   `boundary.test.ts` is what holds it, and it **lists** the directory rather than walking a closure
+   from roots — a traversal is how `euclid.ts` hid two hops down. `apps/server/src/core.ts` is still
+   the one file naming the package, as §6 predicted it would be.
 2. **The editor still undoes by snapshot.** `history.ts` is a bounded stack of whole `Song`s, which
    the brief explicitly sanctions before live collaboration and which is wrong the moment somebody
    else's edits are in the stack. The protocol half is built and tested; the wiring is R5's.
+   ▸ ✅ **Closed 2026-08-07, and by a seam rather than by rewriting `history.ts`.** `useSong.ts`
+   picks the mechanism once: offline the document is `useHistory` and undo is the snapshot ring;
+   online it is `replica.visible` and undo is `CollabSession.undo()`, a forward edit carrying
+   `expect` and `inverse`. Nothing downstream knows which. `history.ts` is unchanged and still
+   right for one editor, so this closed without the rewrite the item implied. `collab.test.ts`'s
+   *undo is a new forward edit, not a rewind* pins the protocol half — including the control that an
+   empty `expect` silently reverts the other peer's edit — and `access.test.ts` pins the half with no
+   control on it: ctrl+Z reaches `undo()` directly from `Editor.tsx`, so `session.undo()` has to
+   return false by itself when the role may not write. ❗**Redo is offline-only**, and that is a
+   consequence rather than a leftover: an undo that is itself a forward edit has nothing to redo to.
+   ❗`collab.test.ts`'s docblock over that suite still says the wiring "is R5's job" — stale since
+   the day after it was written.
 3. **Convergence is proved against an in-memory authority, not a socket.** Everything about ordering,
    idempotence and rebase holds; nothing about real network reordering, partial writes or reconnect
    timing has been exercised.
+   ▸ ✅ **Closed 2026-08-07 by `apps/server/src/protocol.test.ts`**, which drives `socketTransport`
+   and `CollabSession` — the code the browser ships — against a real server, on the stated ground
+   that a harness reimplementing the client would only prove the server talks to the harness. The
+   three things a function call does not have are each a test: two sockets' simultaneous edits both
+   land, in one order, on both replicas; a duplicate command id is answered once and with the
+   *recorded* answer; a client disconnected while the other edited comes back with the edit, by tail
+   when the server can and by snapshot when it cannot, asserted both ways. A restart continues the
+   sequence and the rejoining client lands on the tail.
+   ❗**Still a loopback physically.** Both sockets are localhost, so loss, latency and a torn write
+   are not in it, and the only thing that has met real timing is two Chrome tabs on one machine
+   (`R4-FINDINGS.md` §2.1) — which `GATES.md` is explicit is not two browsers.
 4. **`SONG-MODEL.md` §11 decision 3** — structural edits mid-play re-mapping absolute time — was
    named in `ROADMAP.md` §7 as the one R3 was most likely to force. **It did not.** Every command in
    this phase was decided against a document, never against a transport position, so the question is
    still open and still reachable.
+   ▸ Still open, re-checked 2026-08-31. `SONG-MODEL.md` §11 item 3 is un-struck where 5 and 6 beside
+   it were answered on 2026-08-28, and `ROADMAP.md` §7.2 says "3, 7 and 8 remain open". The
+   mechanism is unchanged: `Editor.tsx` sets `origin` only on an explicit press of **song** and
+   `songDoc` emits `late(originShift(song, origin))`, so lengthening an earlier section still re-maps
+   every absolute cycle after it. ❗R4.5's sync did not decide it, but it did make it **visible**:
+   `originShift` is `origin mod songLength`, `syncStale` compares it, and a structural edit that
+   moves it now marks the sync stale instead of quietly moving one listener.
 5. **The countersign.** Two people, two browsers, one hacked relay, twenty minutes — the gate no test
    substitutes for, and the reason R3 exists as a phase rather than a refactor.
+   ▸ Still open, and it is a **human** gate rather than an unfinished one: `GATES.md` lists it as
+   *two people, not two browsers, twenty minutes*. Everything a machine can say has been said —
+   `collab.test.ts` settles 40 seeded interleavings, `protocol.test.ts` lands two sockets'
+   simultaneous edits in one order on both replicas, and §2.1 of `R4-FINDINGS.md` watched two Chrome
+   tabs against a local relay. None of that is a person watching
+   their own note move under them, which is the whole of what the box asks.

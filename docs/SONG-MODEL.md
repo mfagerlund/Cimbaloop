@@ -776,8 +776,25 @@ Two things that are not obvious from the plan:
 
 ❗**The exit is not met and cannot be met by this session** — it is "a person builds a two-minute
 arrangement from four sections without opening the source panel, and no `skip query: too late`
-appears in the console". That is a playtest and a soak, and the soak is §7.1's browser half, which
-is still owed with its uncached control run.
+appears in the console". That is a playtest and a soak, and the soak is §7.1's browser half, ~~which
+is still owed with its uncached control run~~ — **the soak half was run 2026-08-28 and the result is
+`docs/artifacts/soak-2026-08-28.md`**: four runs of headless Chrome over CDP on a six-section
+document, cached, stalled, uncached (`soak-headless.mjs --no-cache`) and peer-fed, with zero dropped
+ticks on every run that was not deliberately stalled.
+
+Two things that annotation must not overstate:
+
+- ❗**The uncached control ran and did not fail, and §7.1 said it would.** A tick is dropped only by
+  a single synchronous block longer than the scheduler's 200 ms lookahead, so a parse count several
+  times the cached one, spread over hundreds of separate commits, drops nothing. It is a control for
+  the *cache* — read as a parse count — and never was one for the instrument; a **positive** control
+  that stalls the thread past the lookahead stands in that place. R0 hit the same wall on 2026-08-05
+  and `ROADMAP-HISTORY.md` records the correction there first.
+- 🛑 **The soak closing does not close the exit.** The harness that produced those four runs had been
+  dead since 2026-08-10 while printing PASS (`CLAUDE.md`, and the artifact's own first section), so
+  what 2026-08-28 settles is that the instrument works and what it reads on one machine. **The person
+  half of this exit — a playtest — is still owed**, and so is `ROADMAP.md` R4.5 box 3, which asks for
+  somebody watching the screen.
 
 ### Stage 3 — as originally written
 

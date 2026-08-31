@@ -365,6 +365,74 @@ order is musical information.
 name, a number rendering as its `bigint` `q` with a quantum tag (`gain=Q500000`). Numbers are
 never printed as floats — float printing is exactly the ambiguity quantisation removed.
 
+**5.8 Note names.** ✅ **IMPLEMENTED** — `equiv/notes.ts` (`noteToMidi`, `isNoteName`), applied by
+`canon.ts`'s `canonNoteValue`. This is the subsection §6.2 demands and §10 pointed at.
+
+❗**`note` values are strings, and three spellings of one pitch produce three different hashable
+keys.** Measured at `@strudel/core@1.2.6`:
+
+```
+note("c e g")               -> {note: "c"},  {note: "e"},  {note: "g"}
+n("0 2 4").scale("C:major") -> {note: "C3"}, {note: "E3"}, {note: "G3"}
+note(60)                    -> {note: 60}
+```
+
+All three are the same three pitches. Without this pass V34 differs at tier 2 and any authored
+level whose notes are spelled differently from its target scores **zero** on tiers 2–4 while
+sounding identical.
+
+**The rule applies to `note` and to no other key.** A `note` value is resolved in this order, and
+the order is not arbitrary — `"e3"` and `"b"` are notes, `"3"` is not:
+
+1. a **number** — §5.3 unchanged.
+2. a **string parsing as a finite decimal** under §5.1 — that number. So `note("3")` is 3, not a
+   parse failure.
+3. a **string matching the note grammar** — its MIDI number, then §5.3 as if it had arrived as
+   that number.
+4. **anything else** — kept as `{t:"str"}`, raising `unscorableValue`.
+
+Cases 2 and 3 produce a `num`, so a note quantises at `note`'s 1e-6 and renders `note=Q48000000`
+(§5.7) — never a string, so `"c"`, `"C3"` and `48` are one key. The pass runs **before** §5.3, and
+§5.6 recurses through it: `{note: ["c","e"]}` canonicalises to `[Q48000000, Q52000000]`.
+
+**The grammar is `/^([a-gA-G])([#bsf]*)(-?[0-9]*)$/`**, transcribed from `@strudel/core`'s
+`noteToMidi` (`util.mjs:10-38`). Measured over `equiv/notes.ts`, every row:
+
+| Spelling | MIDI | |
+|---|---|---|
+| `c` | 48 | a bare name defaults to **octave 3**, not 4 |
+| `c3` | 48 | |
+| `c4` | 60 | so the arithmetic is `(oct + 1) * 12`, which reads wrong and is right |
+| `C3` | 48 | the pitch class is case-insensitive |
+| `cs3` `c#3` `db3` | 49 | `#` and `s` sharpen, `b` and `f` flatten |
+| `b3` / `bb3` | 59 / 58 | **`b` is both a pitch class and a flat.** The first character is always the class, so the ambiguity is resolved by position, not by lookahead |
+| `c##3` | 50 | accidentals accumulate; no cap, no ordering rule, and `c#b3` is 48 |
+| `c-1` | 0 | a leading `-` on the octave is legal |
+| `kick` `bd` `""` | — | not a note: case 4 |
+
+**Case 4 reports rather than refuses, and that is the deliberate part.** D12 and P7 refuse at
+`import.ts`/`validate.ts`, upstream; `equiv` is handed a `Pattern` and has nothing left to refuse,
+and §4's rule stands — an erroring oracle is an unused oracle. So an unparseable `note` keeps its
+string, compares by spelling, and raises `unscorableValue`. The honest limit that buys: `note("kick")`
+against `note("kick")` is **equal**, and it differs from `note("c")` only because a `str` never
+equals a `num`. A target carrying one is a curation problem, thrown out by Phase 4's candidate
+filter, not by this pass. ❗Strudel's own `noteToMidi` **throws** on `"kick"`; this one
+returns `undefined` so the diagnostic can exist at all.
+
+**Agreement with Strudel is not asserted, it is tested differentially** — 819 spellings
+(13 names × 9 accidentals × 7 octaves) against the engine's own `noteToMidi` in
+[`spikes/a-headless/08-equiv-vectors.test.ts`](../../spikes/a-headless/08-equiv-vectors.test.ts).
+`packages/loopgraph` does not import Strudel (D20), so this is a transcription, and a transcription
+is exactly where `rational.ts`'s `fromNumber` went wrong once: a *defensible* reading is not the
+*same* reading, and a disagreement here mis-scores silently rather than failing.
+
+❗**The named hole: `n` is not run through the grammar, even where §6.2 makes it the pitch.**
+Measured: `n("c3")` yields `{n: "c3"}` — no `s`, no `note`, so §6.2 calls that `n` the pitch — and
+canonicalisation keeps `"c3"` as a string under §5.1's `num`-key rule, raising `unscorableValue`.
+Two identical spellings still match; two spellings of one pitch do not, and an `n("c3")` player
+against a `note("c3")` target misses at tier 2. Same shape as §6.2's `s("superpiano").n("0 2 4")`
+and the same fix — a later version, not a source check.
+
 ---
 
 ## 6. Scoring tiers
@@ -411,7 +479,8 @@ different hashable keys. **The normaliser must convert note names to MIDI number
 is built**, or V34 fails and any authored level whose notes are spelled differently from its
 target scores zero on tiers 2–4. Measured grammar: a bare name defaults to octave 3 (`c` = `c3` =
 48), `c4` = 60, names are case-insensitive, and `cs3` = `c#3` = `db3` = 49. This is a new
-requirement on §5, not a clarification of one.
+requirement on §5, not a clarification of one. ✅ **Written up as §5.8**, which carries the full
+grammar and states what happens to a `note` that is neither a number nor a name.
 
 **6.3 F1 over the multiset.** For tier `i`, with `A`/`B` the multisets `{Kᵢ(h)}` over player and
 target: `matched = Σ_k min(A(k), B(k))`, `precision = matched/|A|`, `recall = matched/|B|`,
@@ -532,8 +601,8 @@ The game refuses a level whose recorded major differs from the running one until
 Phase 1's suite, directly. Grid 1/16 where relevant; both sides over the same window.
 ⚠ rows depended on a Spike A confirmation. **It landed on 2026-08-03**: V14 and V15 hold as
 written, and V34 holds *only after note-name normalisation* — see §6.2 (§5.6 is list-valued
-controls; the normalisation rule itself is still owed a §5 subsection). Without that step the two
-sides of V34 carry `"c"` and `"C3"` and differ at tier 2.
+controls; ✅ the normalisation rule itself is **§5.8**, written 2026-08-31). Without that step the
+two sides of V34 carry `"c"` and `"C3"` and differ at tier 2.
 
 | # | Left / player | Right / target | Rel. | Expected |
 |---|---|---|---|---|

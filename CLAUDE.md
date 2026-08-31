@@ -84,7 +84,9 @@ vendored `corpus/` makes it load-bearing.
 npm install                          # npm workspaces: packages/*, apps/*, spikes
 npm test                             # vitest, whole workspace (2 501 as of 2026-08-28)
 npm run typecheck                    # tsc --noEmit over everything
-npm run check                        # typecheck + test
+npm run check                        # typecheck + test + BUILD — `vite build` of the prototype runs
+                                     # too, so `check` is slower than a test run and catches what
+                                     # only a bundle catches
 npx vitest run packages/loopgraph    # one package
 npx vitest run spikes/a-headless/04-period-semantics.test.ts   # one file
 npx vitest run -t 'slowcat'          # one test by name
@@ -134,7 +136,7 @@ file that governs the directory — read it *before* working there.
 | `packages/loopgraph/src/` | **Three things, one of them the product's (D34).** The **spine** is D12's execution format and runs whenever anybody presses play; **`equiv/`** is `equiv.md` §8's obligation, **barred from the deployed path**; **`sandbox/`** is an archive. `disposition.test.ts` holds them apart | **`loopgraph-equiv`** |
 | `packages/sequencer-model/src/` | **The edit core (D21)** — what a song is, what an edit means, how two people's edits reconcile. No audio, React, browser or network. ❗**Every test of it lives in `apps/prototype` except `boundary.test.ts`** | **`song-model`** |
 | `…/boundary.test.ts` | The one rule: **it links no audio engine** (AGPL §13), proven by spawning a real `node` | `song-model` |
-| `apps/prototype/src/loop/` | The editor and, since D21, the **host**. ❗The three files that speak to the engine live in the **parent**: `runtime.ts` (only Strudel importer, and **is** the vocabulary), `engine.ts`, `audio.ts` | **`editor-ui`**, `strudel-engine` |
+| `apps/prototype/src/loop/` | The editor and, since D21, the **host**. `runtime.ts` in the **parent** **is** the vocabulary. ❗It is **not** the only Strudel importer, though it said so until 2026-08-31: measured, four files under `apps/` and `packages/` import the engine — `runtime.ts` (`core`, `mini`, `tonal`), `audio.ts` (`webaudio`, dynamic), and `loop/midi.ts` plus its test (`noteToMidi`, D25 — nothing between the hap and the file reinterprets a note). `engine.ts` imports no `@strudel` package at all; it reaches the engine through those two. The set is pinned both ways by a scan in `runtime.test.ts` | **`editor-ui`**, `strudel-engine` |
 | `…/loop/{wav,midi}.ts` | The two exits. `wav.ts` owns only the **order** — hush, render, recover, unhush; `midi.ts` renders the **hap list**, never a second walk over the model (D25) | **`strudel-engine`**, `guards-and-tests` |
 | `…/loop/session.ts` + neighbours | R4's client: transport (**joining recurs** on reconnection), replica driver, React seam, identity, sign-in, resume slips, invites, `/roster`, `Access.tsx`. **No second copy of the permission matrix** — the server sends `can` | **`server-collab`** |
 | `apps/server/` | The relay. `access.ts` is the **permission matrix**, a literal table both doors call. `db.ts` schema · `room.ts` one authority per open project · `core.ts` the only file naming the model package | **`server-collab`** |
@@ -170,10 +172,12 @@ why the check is the one it is, is `docs/STATE.md` §3** — nearly every step m
 parsed artefact rather than a click, because a click succeeding is not the claim.
 
 
-❗**`jsdom` exists and is opted into per file** (`// @vitest-environment jsdom`, see
-`route.dom.test.ts`) — every other test runs with **no DOM**. It covers the History API and the two
-hooks that must mount for real, and nothing else: mounting **`App`** would still fail on Strudel and
-`AudioContext`, so **no vitest file renders the editor**. Injectable dependencies remain the rule.
+❗**`jsdom` exists and is opted into per file** (`// @vitest-environment jsdom`, first line of the
+file) — every other test runs with **no DOM**. **Four files use it**: `route.dom.test.ts`
+(the History API, no React), `adopt.dom.test.ts` (`useLibrary`), `keep.dom.test.ts` (`useAccount`) and
+`frozen.dom.test.ts` (`useAccount`, plus `Chrome.tsx`'s `Page` frame). Nothing else: mounting **`App`**
+would still fail on Strudel and `AudioContext`, so **no vitest file renders the editor**. Injectable
+dependencies remain the rule.
 
 **Decisions a new session should not relitigate** (full text in `docs/STATE.md` §4 and
 `docs/DECISIONS.md`): **D7** toolchain · **D8** Cimbaloop is the settled name · **D9** levels are
@@ -255,9 +259,10 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
 
 ## Things that bite
 
-**244 observed failures are written up in `docs/lessons/`, and they are the most expensive thing in
-this repo.** Nearly all of them were *silent* — green suite, plausible readout, wrong music — so they
-are not rediscoverable by trying. They were moved out of this file on 2026-08-08 because loading
+**255 observed failures are written up in `docs/lessons/`, and they are the most expensive thing in
+this repo.** (Counted 2026-08-31, `grep -c '^- \*\*'` per file; the table below sums to the same
+number, and it is the sum that goes stale first.) Nearly all of them were *silent* — green suite,
+plausible readout, wrong music — so they are not rediscoverable by trying. They were moved out of this file on 2026-08-08 because loading
 123 KB of them on every turn cost ~30k tokens a turn to answer questions that were mostly about
 something else.
 
@@ -271,7 +276,7 @@ is `docs/STATE.md` §5**, and the files themselves are the point.
 | `loopgraph-equiv.md` (18) | `packages/loopgraph/`, `spikes/`, `tools/ingest/`, `docs/specs/` | D12's four escapes, all *"the whitelist was consulted, and then something else decided what ran"* · `period()` errs upward or it is worthless, and has failed that twice · `queryArc` swallowing exceptions reports the **best possible** answer |
 | `editor-ui.md` (83) | `apps/prototype/src/loop/*.tsx`, `loop.css`, the hooks, `src/soak/` | the scheduler shares the main thread and losing that race stops the music · **a class name is a claim about what a thing is** · **a rule that must hold across many surfaces is a named thing, never a property of where a control is drawn** — permission was a descendant selector, and ten writing controls never heard it |
 | `song-model.md` (33) | `packages/sequencer-model/src/` | a command is untrusted input, and checking its targets is not checking its **result** · a pure function that mints an id is not deterministic · **"there is exactly one merge" is a claim about call sites**, and a helper that rebuilds the same thing by hand is not one of them |
-| `server-collab.md` (48) | `apps/server/`, `session.ts` and its neighbours | two tabs is not two browsers · **a migration is only executed by a database that predates it, so the test suite proves nothing about it** · **a permission the client never asks about is one it will draw as granted** |
+| `server-collab.md` (53) | `apps/server/`, `session.ts` and its neighbours | two tabs is not two browsers · **a migration is only executed by a database that predates it, so the test suite proves nothing about it** · **a permission the client never asks about is one it will draw as granted** |
 | `guards-and-tests.md` (48) | any source scan, benchmark, or periodicity fixture | a source scan goes green when the files move out from under it · **run the negative control** — it is what caught five of these · **a harness that fails for the wrong reason is not a red test, it is a blind one** |
 
 ### The few that must fire without opening a file

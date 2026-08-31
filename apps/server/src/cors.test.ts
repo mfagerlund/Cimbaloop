@@ -23,7 +23,7 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { ACTOR_HEADER as CLIENT_HEADER } from '../../prototype/src/loop/httpStore.ts';
 import { type Cimbaloop, createCimbaloop } from './app.ts';
-import { ACTOR_HEADER, corsHeaders } from './http.ts';
+import { ACTOR_HEADER, ALLOWED_METHODS, corsHeaders } from './http.ts';
 
 const running: Cimbaloop[] = [];
 
@@ -39,18 +39,66 @@ async function serve(origins: readonly string[] | '*' = '*'): Promise<string> {
 }
 
 /** What a browser puts on the wire before a preflighted request. */
-const preflight = async (url: string, origin: string, asking: string): Promise<Response> =>
+const preflight = async (url: string, origin: string, asking: string, method = 'GET'): Promise<Response> =>
   fetch(`${url}/api/projects`, {
     method: 'OPTIONS',
     headers: {
       origin,
-      'access-control-request-method': 'GET',
+      'access-control-request-method': method,
       'access-control-request-headers': asking,
     },
   });
 
 const allowed = (res: Response): string[] =>
   (res.headers.get('access-control-allow-headers') ?? '').split(',').map((h) => h.trim().toLowerCase());
+
+const allowedMethods = (res: Response): string[] =>
+  (res.headers.get('access-control-allow-methods') ?? '')
+    .split(',')
+    .map((m) => m.trim().toUpperCase())
+    .filter((m) => m !== '');
+
+const read = (rel: string): Promise<string> =>
+  import('node:fs/promises').then((fs) => fs.readFile(new URL(rel, import.meta.url), 'utf8'));
+
+/**
+ * 🛑 **Every file that builds request headers for this API, and there is more than one.** The first
+ * version of the guard below scanned `httpStore.ts` alone, because that is where the bug it was
+ * written for lived. `signin.ts` has its own `const headers = (…)` — `/api/me`, `/api/signin`,
+ * `/api/signout` and `/api/me?songs=` all go through it, none of them through `httpStore` — so a
+ * header added there was invisible to a scan that claimed to cover "every header the client sends".
+ * A guard that names one file is a guard whose coverage is a fact about where somebody was looking.
+ */
+const HEADER_BUILDERS = [
+  '../../prototype/src/loop/httpStore.ts',
+  '../../prototype/src/loop/signin.ts',
+] as const;
+
+/**
+ * The `const headers = (…)` builder, as text.
+ *
+ * ❗The terminator is `\n<any indent>});` rather than `\n  });`: `httpStore`'s builder sits inside
+ * `requester` and `signin.ts`'s is at the top level, and a pattern pinned to two spaces silently
+ * matched only the first of them.
+ */
+const headerBlock = (src: string): string | undefined => /const headers = \([\s\S]*?\n\s*\}\);/.exec(src)?.[0];
+
+/**
+ * The header names a builder writes literally. Quoted keys (`'content-type':`) and the unquoted
+ * `authorization: \`Bearer …\`` both appear; the computed `[ACTOR_HEADER]` cannot be read this way and
+ * is resolved by the caller.
+ */
+const headerNames = (block: string): string[] =>
+  [...block.matchAll(/(?:^|[{,\s])([a-z][a-z0-9-]*)\s*:\s*`?Bearer|(?:^|[{,\s])'([a-z][a-z0-9-]*)'\s*:/gi)]
+    .flatMap((m) => [m[1], m[2]])
+    .filter((h): h is string => h !== undefined)
+    .map((h) => h.toLowerCase());
+
+/** Every method `handle` compares `req.method` against — i.e. every method this API actually routes. */
+const routedMethods = (src: string): { methods: Set<string>; sites: number } => {
+  const hits = [...src.matchAll(/req\.method\s*[!=]==\s*'([A-Z]+)'/g)];
+  return { methods: new Set(hits.map((m) => m[1]!)), sites: hits.length };
+};
 
 describe('the preflight allows what the client actually sends', () => {
   test('🛑 the actor header survives a preflight', async () => {
@@ -71,32 +119,113 @@ describe('the preflight allows what the client actually sends', () => {
 
   /**
    * ❗**The guard that outlives this bug.** The specific header is already fixed; what repeats is
-   * *adding the next one*. This reads the headers `httpStore` builds straight out of its source and
-   * requires the allow list to cover every one, so a new request header fails here by name instead of
-   * in somebody's browser as "the server is not answering".
+   * *adding the next one*. This reads the headers the client builds straight out of the source of
+   * **every** file that builds them — see `HEADER_BUILDERS` — and requires the allow list to cover
+   * every one, so a new request header fails here by name instead of in somebody's browser as "the
+   * server is not answering".
    */
-  test('🛑 every header httpStore sends is allowed', async () => {
-    const src = await import('node:fs/promises').then((fs) =>
-      fs.readFile(new URL('../../prototype/src/loop/httpStore.ts', import.meta.url), 'utf8'),
-    );
-    // The `headers()` builder is the one place request headers are named. Quoted keys and the
-    // computed `[ACTOR_HEADER]` both appear there; take the literals and resolve the computed one.
-    const block = /const headers = \([\s\S]*?\n  \}\);/.exec(src)?.[0];
-    expect(block, 'httpStore no longer builds its headers in a `const headers = (...)` block').not.toBeUndefined();
+  test('🛑 every header a client sends is allowed, in both files that build them', async () => {
+    const scanned: { file: string; names: string[] }[] = [];
+    for (const file of HEADER_BUILDERS) {
+      const block = headerBlock(await read(file));
+      expect(block, `${file} no longer builds its headers in a \`const headers = (...)\` block`).not.toBeUndefined();
+      const names = headerNames(block!);
+      // What this looked at, per file — a scan that found the block and read nothing out of it is
+      // the shape six guards in this repo passed in.
+      expect(names.length, `nothing was scanned in ${file} — the block was found but named no headers`).toBeGreaterThan(0);
+      scanned.push({ file, names });
+    }
+    expect(scanned.map((s) => s.file), 'a header builder went unscanned').toEqual([...HEADER_BUILDERS]);
 
-    const literals = [...block!.matchAll(/(?:^|[{,\s])([a-z][a-z0-9-]*)\s*:\s*`?Bearer|(?:^|[{,\s])'([a-z][a-z0-9-]*)'\s*:/gi)]
-      .flatMap((m) => [m[1], m[2]])
-      .filter((h): h is string => h !== undefined);
-    const sends = new Set([...literals.map((h) => h.toLowerCase()), ACTOR_HEADER]);
-    // `content-type` is set per-request by `write`, not in the shared builder.
+    // ❗The negative control: the extractor must actually *find* a new header rather than return a
+    // fixed list. Six guards here passed while covering nothing, and this is what says otherwise.
+    const control = headerNames(headerBlock("const headers = () => ({\n  'x-invented': '1',\n});")!);
+    expect(control, 'the header extractor no longer sees a header that is there').toEqual(['x-invented']);
+
+    const sends = new Set(scanned.flatMap((s) => s.names));
+    // The computed `[ACTOR_HEADER]` key cannot be read out of the source, and `content-type` is also
+    // set per-request by `httpStore.write`; both are resolved here rather than scanned.
+    sends.add(ACTOR_HEADER);
     sends.add('content-type');
-    expect(sends.size, 'nothing was scanned — the header block was found but yielded no names').toBeGreaterThan(2);
+    expect(sends.size, 'the two builders together named nothing').toBeGreaterThan(2);
 
     const url = await serve();
     const res = await preflight(url, 'http://localhost:5173', [...sends].join(', '));
     const ok = allowed(res);
     const missing = [...sends].filter((h) => !ok.includes(h));
     expect(missing, 'add these to `ALLOWED_HEADERS` in http.ts').toEqual([]);
+  });
+});
+
+/**
+ * 🛑 **The same guard on the other axis, and what it removes is a second source of truth rather than a
+ * bug.** The allow-methods list was a bare literal reading `GET, PUT, DELETE, OPTIONS`, born in
+ * `10c2cd8` beside a `handle` that routed no `POST` at all, and it stayed that way for six commits.
+ * `SONG-MANAGEMENT.md` §10.2a predicted the mismatch in review while the list still read that way;
+ * `8ebf144` then added the first `POST` routes and `POST` to the literal in one commit, so **no
+ * commit ever routed a `POST` this list withheld**. It was correct because somebody remembered — and
+ * that is the property worth replacing with a derivation.
+ *
+ * ❗**Had the hand slipped, nothing here would have said so.** Every request in the development
+ * configuration is preflighted because of the actor header, and Node's `fetch` implements no CORS at
+ * all, so the whole server suite stays green whatever this list says. A browser is the only thing
+ * that reads it, and no automated test in this repo is a browser.
+ *
+ * ❗**Equality, not containment, and both directions are defects.** A routed-but-unadvertised method
+ * is refused by the browser before it is sent. An advertised-but-unrouted one is this server telling
+ * a browser that a verb works, so what should have been one preflight failure becomes a `405` at
+ * every call site instead.
+ */
+describe('the preflight advertises exactly the methods this API routes', () => {
+  test('🛑 what `handle` routes and what the preflight answers are the same set', async () => {
+    const { methods, sites } = routedMethods(await read('./http.ts'));
+    // What this looked at. 18 comparison sites on 2026-08-31; the floor is low so that adding a
+    // route does not churn it, and a regex that has stopped matching still fails here.
+    expect(sites, 'nothing was scanned — no `req.method === ...` comparison was found in http.ts').toBeGreaterThan(5);
+    expect(methods.size, 'http.ts appears to route no methods at all').toBeGreaterThan(1);
+
+    // ❗The negative control: the scan has to see a verb that is there, or "the sets are equal" is
+    // a statement about two lists that were both built from the same guess.
+    const control = routedMethods("if (req.method === 'TRACE') return true;");
+    expect([...control.methods], 'the method extractor no longer sees a routed method').toEqual(['TRACE']);
+
+    const url = await serve();
+    const res = await preflight(url, 'http://localhost:5173', ACTOR_HEADER);
+    const advertised = allowedMethods(res);
+    expect(advertised, 'the preflight no longer answers `ALLOWED_METHODS`, so this is two sources again').toEqual([
+      ...ALLOWED_METHODS,
+    ]);
+
+    const unadvertised = [...methods].filter((m) => !advertised.includes(m)).sort();
+    expect(unadvertised, 'http.ts routes these and a browser will refuse them — add them to `ALLOWED_METHODS`').toEqual([]);
+    const unrouted = advertised.filter((m) => !methods.has(m)).sort();
+    expect(unrouted, 'the preflight promises these and no route answers them — drop them from `ALLOWED_METHODS`').toEqual([]);
+  });
+
+  test('a browser asking for each routed method by name is told yes', async () => {
+    const { methods } = routedMethods(await read('./http.ts'));
+    // ❗Without this the loop below is vacuous when the scan stops matching, which is a test that
+    // passes by looking at nothing — the failure six guards in this repo shipped in.
+    expect(methods.size, 'no method was scanned, so the loop below asked nothing').toBeGreaterThan(1);
+    const url = await serve();
+    for (const method of methods) {
+      const res = await preflight(url, 'http://localhost:5173', ACTOR_HEADER, method);
+      expect(res.status, `the preflight for ${method} did not answer 204`).toBe(204);
+      expect(
+        allowedMethods(res),
+        `a browser will refuse every ${method} request before sending it, and httpStore reports that as ` +
+          'the server being unreachable',
+      ).toContain(method);
+    }
+  });
+
+  test('a method nothing routes is not advertised', async () => {
+    // ❗The control for the equality above: `PATCH` is a real HTTP method this API deliberately does
+    // not answer, so an allow list that contained it would be advertising a promise nothing keeps.
+    expect(routedMethods(await read('./http.ts')).methods.has('PATCH')).toBe(false);
+    const url = await serve();
+    const res = await preflight(url, 'http://localhost:5173', ACTOR_HEADER, 'PATCH');
+    expect(allowedMethods(res)).not.toContain('PATCH');
   });
 });
 

@@ -761,3 +761,58 @@ were silent — read the whole file before working in the area it covers.
   ❗The step had to put the resume slip down first, with the panel's own `stop` button: step 8 makes
   the browser a durable actor, ownership is claimed at creation, and an owner may delete an edited
   song — so without that the step measures the owner row and blames the feature.
+
+- **A guard that refuses a message leaves a HOLE, and a hole in a sequence is a REQUEST LOOP.**
+  Reported as *add the runtime schema the protocol spec has owed since R3* — four lines shaping the
+  inbound batch, 41 tests, green suite, and a measured **67–71 joins per second against the relay,
+  for ever**. The mechanism is that refusal is not the end of the story: `incoming` refused batch
+  *n* loudly and correctly, left `confirmedSequence` where it was, and did **not** push *n* to
+  `waiting` — so *n* became a gap nothing would ever fill. The next *readable* batch then gapped,
+  called `rejoin`, and the relay answered with a contiguous catch-up tail **beginning at the
+  unreadable batch**, so the join threw, `rejoin`'s `finally` ran `drain()`, `drain` re-absorbed the
+  held batch, and `absorb` called `rejoin` again. Two correct-looking functions re-arming each other.
+  ❗**No test could have hung**: the cycle is entirely microtasks, so vitest's timeout never fires
+  and a runaway looks like a fast green run. The assertion has to be the *list of `afterSequence`
+  values asked for* — one gap costs exactly one join — because "it terminated" is not observable.
+  The generalisation: **when you add a check to a stream, the question is not what it refuses but
+  what the refusal leaves behind.** A validator on a sequenced channel needs an answer to *and then
+  what occupies that slot* before it is safe to refuse anything.
+
+- **Bounding a retry is not bounding it if success resets the bound — and "success" is not the same
+  as "progress".** The repair for the loop above added `MAX_RECOVERY_JOINS = 4`, reset by an accepted
+  batch, by `onOpen`, and by `retry()`. All three resets are wrong in the same way. `replica.accept`
+  returns `gap: false` for any batch whose sequence is **≤** `confirmedSequence`, so a *replay* — or
+  a batch from a relay whose head went backwards after a restore — counts as an acceptance and
+  restores the entire budget: measured **62 joins where the bound claims 4**, by interleaving one
+  stale batch between failures. `onOpen` resets it too, and socket.io-client's `Manager.onreconnect`
+  calls `backoff.reset()` on every successful connect, so a relay that accepts the socket and then
+  drops it yields **5 joins per reconnection at ~2.7 reconnections/second** with no decay. The
+  generalisation: **a budget must be reset by evidence of PROGRESS, never by evidence of activity.**
+  A batch that changed nothing, and a connection that opened and died, are both activity.
+
+- **A fail-closed client check that sets an error but not a STATUS leaves the tab looking usable, and
+  that is worse than the gap it closed.** A `protocolVersion` mismatch refused every inbound batch,
+  set `this.error`, and never touched `status` — so the room stayed `live`, `mayEdit` stayed true and
+  the grid stayed interactive, while the document was frozen for ever. Because the batch never
+  reached `accept`, **no gap was ever observed, so nothing rejoined and the tab could not self-heal**.
+  The user keeps editing a song nobody else can see. Two further teeth found in the repair: the
+  tail-fallback re-join's success path sets `status = 'live'; error = null` with no check of the
+  staleness latch, so the *terminal* state comes back up green and silent; and `raw['protocolVersion']
+  !== PROTOCOL_VERSION` is satisfied by `undefined`, so **one junk `{}` payload is diagnosed as a
+  version bump** and permanently evicts a tab that a single malformed message should not have cost.
+  The generalisation: **a refusal the UI does not render is a lie the UI tells**, and a latch is only
+  as terminal as the last line that writes the field it latched.
+
+- **Removing a validator to cure a forward-compatibility lockout can buy nothing and cost a white
+  screen — check whether the gate would ever have FIRED for the case you removed it for.** Refusing
+  a snapshot on a `checkSong` *throw* looks like the kind-allowlist hazard (an older validator meeting
+  a newer document throws), so the walk was removed. Measured afterwards, both halves of the argument
+  were false: a genuinely **additive** document passes the *old* `checkSong` with zero complaints, so
+  the gate was never the thing locking anyone out; and `room.ts`'s `materialise` already runs
+  `readSong` + `checkSong` on the head **and** on the replayed tail, so a same-version relay cannot
+  serve an unrenderable snapshot at all. What the removal did buy: five structurally-broken documents
+  now reach `resolve()`/`songDoc()`, which are `useMemo`s in `Editor`'s **render body**, and
+  `main.tsx` wraps `<App/>` rather than the outlet — so the entire application is replaced by an error
+  page, header and "go to your songs" escape included. **A contained refusal was traded for a white
+  screen.** The generalisation: before deleting a check because it might refuse a valid future input,
+  construct that input and confirm the check actually refuses it.

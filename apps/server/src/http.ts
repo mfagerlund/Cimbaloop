@@ -236,6 +236,33 @@ const sendText = (res: ServerResponse, status: number, text: string, filename: s
  */
 const ALLOWED_HEADERS = ['authorization', 'content-type', ACTOR_HEADER].join(', ');
 
+/**
+ * Every method `handle` routes, and the only place the preflight's answer comes from.
+ *
+ * ❗**This list had already drifted once and was put back by hand, which is the reason it is derived
+ * now.** It was born a bare literal reading `GET, PUT, DELETE, OPTIONS` in `10c2cd8`, when `handle`
+ * compared `req.method` against exactly those four and routed no `POST` at all. It stayed that way
+ * for six commits, and `SONG-MANAGEMENT.md` §10.2a predicted the mismatch in review while it still
+ * read that way. `8ebf144` then added the first two `POST` routes and `POST` to the literal **in the
+ * same commit**, so no commit in this repo's history ever routed a `POST` this list withheld —
+ * `/api/projects/:id/invites` and `/api/invites/:code` arrived later against a list that already said
+ * `POST`. What is removed here is the second source of truth, not an outage: the literal was right
+ * because somebody remembered a prediction, and remembering is not a mechanism.
+ *
+ * ❗**Had the hand slipped, nothing would have said so.** A browser refuses a preflighted request
+ * whose method is not on this list *before sending it*, so `fetch` rejects with a bare `TypeError`
+ * that `httpStore` classifies as `OFFLINE` — the server reads as down while answering every one of
+ * those calls with a 200 to anything that is not a browser. Every server test drives the API with
+ * Node's `fetch`, which implements no CORS, so the suite is green whatever this list says.
+ *
+ * ❗**Advertising more than is routed is the other direction of the same drift** and is not harmless:
+ * it is this file telling a browser that a method will work, so the refusal moves from the preflight
+ * (where it is one clear failure) to a `405` per call site. `cors.test.ts` reads the methods `handle`
+ * actually compares `req.method` against, out of this file's source, and requires the two sets to be
+ * **equal** — so a route added with a new verb, or a verb deleted, fails there by name.
+ */
+export const ALLOWED_METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'] as const;
+
 export function corsHeaders(origin: string | undefined, allowed: readonly string[] | '*'): Record<string, string> {
   const ok = allowed === '*' ? origin !== undefined : origin !== undefined && allowed.includes(origin);
   if (!ok || origin === undefined) return {};
@@ -245,7 +272,7 @@ export function corsHeaders(origin: string | undefined, allowed: readonly string
     // allowance to another.
     'access-control-allow-origin': origin,
     'access-control-allow-headers': ALLOWED_HEADERS,
-    'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS',
+    'access-control-allow-methods': ALLOWED_METHODS.join(', '),
     'access-control-max-age': '600',
     vary: 'Origin',
   };

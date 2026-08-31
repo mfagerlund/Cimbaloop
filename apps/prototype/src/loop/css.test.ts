@@ -100,6 +100,46 @@ describe('loop.css custom properties', () => {
     expect([...used].filter((n) => !declared.has(n))).toEqual([]);
   });
 
+  /** Every `.tsx` beside this test, as `[name, source]`. The listing is an input. */
+  const editorSources = (): [string, string][] =>
+    readdirSync(fileURLToPath(HERE))
+      .filter((f) => f.endsWith('.tsx'))
+      .map((f) => [f, readFileSync(fileURLToPath(new URL(f, HERE)), 'utf8')]);
+
+  /** The custom properties React writes as inline styles, and what had to be read to find them. */
+  const writtenFromReact = (
+    sources: [string, string][],
+  ): { names: Set<string>; sites: number; writers: string[] } => {
+    const names = new Set<string>();
+    let sites = 0;
+    const writers: string[] = [];
+    for (const [file, src] of sources) {
+      const found = [...src.matchAll(/'(--[\w-]+)'\s*:/g)];
+      if (found.length > 0) writers.push(file);
+      sites += found.length;
+      for (const m of found) names.add(m[1]!);
+    }
+    return { names, sites, writers };
+  };
+
+  /**
+   * ❗**What the scan looked at, because the assertion below is satisfied by looking at nothing.**
+   * Measured 2026-08-31: **27 `.tsx` files, 19 `'--name':` sites across 8 of them, 9 distinct
+   * names**. Each floor sits under the measurement so ordinary editing does not move it, and far
+   * enough over zero that a scan reading nothing cannot clear it.
+   */
+  const FLOOR = { files: 20, sites: 14, writers: 6 };
+
+  /** Every way the scan can have covered too little, labelled. Empty means it read enough. */
+  const shortfalls = (sources: [string, string][]): string[] => {
+    const { sites, writers } = writtenFromReact(sources);
+    const out: string[] = [];
+    if (sources.length < FLOOR.files) out.push(`files: read ${sources.length}, floor ${FLOOR.files}`);
+    if (sites < FLOOR.sites) out.push(`sites: found ${sites}, floor ${FLOOR.sites}`);
+    if (writers.length < FLOOR.writers) out.push(`writers: ${writers.length}, floor ${FLOOR.writers}`);
+    return out;
+  };
+
   /**
    * ❗The same check across the seam, which is where it actually bites.
    *
@@ -111,18 +151,48 @@ describe('loop.css custom properties', () => {
    */
   test('every custom property set from React is declared in the stylesheet', () => {
     const declared = new Set(declarations().map((d) => d.name));
-    const written = new Set(
-      readdirSync(fileURLToPath(HERE))
-        .filter((f) => f.endsWith('.tsx'))
-        .flatMap((f) => [
-          ...readFileSync(fileURLToPath(new URL(f, HERE)), 'utf8').matchAll(/'(--[\w-]+)'\s*:/g),
-        ])
-        .map((m) => m[1]!),
-    );
+    const sources = editorSources();
+    // The floor first: the only assertion below is a filter being empty, which is also exactly what
+    // a scan that read no files, or read them and matched nothing, produces.
+    expect(shortfalls(sources), 'the scan covered too little for an empty result to mean anything').toEqual([]);
+
+    const { names } = writtenFromReact(sources);
+    // Two canaries beside the counts, because a count can be met by the wrong files. `--steps` is
+    // the per-row length `Grid.tsx` writes and `.row` re-derives `--strip` from; `--actor-hue` is
+    // written from five different files, so it is the one that goes missing if the scan narrows to
+    // whichever file happens to be biggest.
+    for (const canary of ['--steps', '--actor-hue']) {
+      expect(names, `${canary} is no longer being read — the scan has narrowed`).toContain(canary);
+    }
+
     expect(
-      [...written].filter((n) => !declared.has(n)),
+      [...names].filter((n) => !declared.has(n)),
       'React writes it, the stylesheet never declares it — every calc() reading it is dropped whole',
     ).toEqual([]);
+  });
+
+  /**
+   * ❗**The control, in the two shapes the harvest can silently empty.** A directory the files have
+   * moved out of, and a directory full of files the `'--name':` regex cannot read — an inline style
+   * spelled `{[key]: v}`, or built somewhere that is not a `.tsx`. Both leave the real assertion
+   * green, because an empty set has no member the stylesheet fails to declare.
+   */
+  test('the control: a scan that read nothing is red, not green', () => {
+    const declared = new Set(declarations().map((d) => d.name));
+    const nothing = writtenFromReact([]);
+    expect(
+      [...nothing.names].filter((n) => !declared.has(n)),
+      'the real assertion is satisfied by a scan that read nothing, which is why the floor exists',
+    ).toEqual([]);
+    expect(shortfalls([]).map((s) => s.split(':')[0])).toEqual(['files', 'sites', 'writers']);
+
+    // Every file still there, none of them legible to the regex: the listing floor passes and the
+    // other two are what catch it.
+    const blind = editorSources().map(([f]): [string, string] => [f, 'export const x = <b className="row" />;']);
+    expect(blind.length, 'the listing is not full, so this control is testing the wrong half').toBeGreaterThanOrEqual(
+      FLOOR.files,
+    );
+    expect(shortfalls(blind).map((s) => s.split(':')[0])).toEqual(['sites', 'writers']);
   });
 });
 

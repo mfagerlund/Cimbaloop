@@ -345,6 +345,45 @@ describe('layers, orbits and mute', () => {
     expect(out).not.toContain('s=bd');
   });
 
+  /**
+   * D13/O8 owed this one: `withOrbit` PINS P9 by *appending* `{fn:'orbit'}` to the layer's chain,
+   * so the pin only holds if the last `.orbit(n)` in a chain is the one that wins. If an earlier
+   * `.orbit(m)` took precedence, a layer would silently land on someone else's bus — which is O8,
+   * measured audibly on 2026-08-03 (a `gain(0)` layer moved the audible kick into a different
+   * reverb).
+   *
+   * ❗Scope, honestly: nothing today hands `evalLayer` a chain that already sets an orbit. There
+   * is no importer and no orbit tile, and D13 bars one from the palette precisely so a player
+   * cannot undo the isolation. So this does not cover a live path — it protects the *assumption*
+   * the rewrite is built on, for the day an authored or imported chain does carry `.orbit(m)`.
+   */
+  test('❗a trailing .orbit(n) overrides an earlier one — what the P9 rewrite relies on (D13)', () => {
+    const already = doc([layer(ctl('s', 'bd', op('orbit', lit(5))), { orbit: 1 })]);
+    const out = haps(evalDoc(already, RUNTIME).pattern);
+    expect(out).toContain('orbit=1.000000000');
+    expect(out).not.toContain('orbit=5.000000000');
+
+    // The negative control: without the leading `orbit(5)` the same chain still reads orbit=1, so
+    // the assertion above is reading the APPENDED op winning, not an artefact of the fixture.
+    const plain = doc([layer(ctl('s', 'bd'), { orbit: 1 })]);
+    expect(haps(evalDoc(plain, RUNTIME).pattern)).toContain('orbit=1.000000000');
+
+    // And the control on the control: an unpinned 5 really would show up if it survived, so the
+    // `not.toContain` above is capable of failing.
+    const only5 = doc([layer(ctl('s', 'bd'), { orbit: 5 })]);
+    expect(haps(evalDoc(only5, RUNTIME).pattern)).toContain('orbit=5.000000000');
+  });
+
+  test('❗and last-write-wins is the ENGINE behaviour, not only our evaluator agreeing with itself', async () => {
+    // The differential form, because the claim is about what `.orbit()` does when applied twice.
+    // Agreement with our own evaluator would only prove we are consistent with ourselves.
+    const fromSource = await viaEval('s("bd").orbit(5).orbit(1)');
+    const fromIR = evalDoc(doc([layer(ctl('s', 'bd', op('orbit', lit(5))), { orbit: 1 })]), RUNTIME).pattern;
+    expect(haps(fromIR)).not.toBe('');
+    expect(haps(fromIR)).toBe(haps(fromSource));
+    expect(haps(fromSource)).toContain('orbit=1.000000000');
+  });
+
   test('tempo is carried beside the pattern, because haps cannot express it', () => {
     expect(evalDoc(doc([layer(ctl('s', 'bd'))], [{ kind: 'setcpm', value: 120 }]), RUNTIME).cps).toBe(2);
     expect(evalDoc(doc([layer(ctl('s', 'bd'))]), RUNTIME).cps).toBeUndefined();

@@ -692,14 +692,45 @@ keys are on. §8 now matches it. The draft's "presumably already has this questi
 error worth remembering — **a guess where a `grep` settles it**, left standing next to two new tables
 that were missing the very constraint the guess was about.
 
-### 10.2a ❗The first `POST` route needs `POST` in the CORS allow-list, and there is no test that would say so
+### 10.2a ▸ CLOSED — the allow-list is one exported constant, and the preflight is asked per method
 
-`http.ts` answers `access-control-allow-methods: GET, PUT, DELETE, OPTIONS`. Both new routes
-(`/api/invites/:code`, `/api/projects/:id/copy`) are `POST`, every request in the development
-configuration is preflighted because of the actor header, and **Node's `fetch` does not implement
-CORS** — so the entire server suite would stay green while the browser refused every call and
-`httpStore` reported *"the server is not answering"*. That is the exact defect fixed this morning,
-re-arriving through the method axis instead of the header axis.
+**Discharged 2026-08-31, in two steps three weeks apart.** The header itself was fixed on 2026-08-09
+by `8ebf144`, which added `POST` to a bare literal; `http.ts` has answered
+`access-control-allow-methods: GET, POST, PUT, DELETE, OPTIONS` ever since. What was still owed on
+2026-08-31 was the *guard* — a fix inside a literal is one edit away from silently coming undone —
+and both halves of the ask below are now built:
+
+- **One place.** `apps/server/src/http.ts` exports `ALLOWED_METHODS`, and `corsHeaders` builds the
+  header as `ALLOWED_METHODS.join(', ')` — so the advertised value cannot drift from the constant.
+- **Asked per method.** `apps/server/src/cors.test.ts` `describe('the preflight advertises exactly
+  the methods this API routes')` reads every `req.method === '…'` comparison out of `http.ts`'s
+  source — 18 sites on 2026-08-31 — and requires **set equality in both directions** against a live
+  preflight: routed-but-unadvertised is a browser refusing before it sends, advertised-but-unrouted
+  is the server promising a verb that answers `405`. A second test runs a real preflight **per routed
+  method by name**, a third pins `PATCH` as neither routed nor advertised, and both scans carry a
+  negative control, so a regex that has stopped matching fails rather than passing vacuously. Nine
+  tests, green on 2026-08-31.
+
+❗**One of the two routes named below was never built, so the allow-list was never at risk from it.**
+There is no `POST /api/projects/:id/copy` in `http.ts`: `handle`'s project matcher is
+`/^\/api\/projects\/([^/]+)(\/history|\/access|\/invites(?:\/[^/]+)?)?$/`, with no `/copy` arm.
+That is §5 working as written — *"keep the route, drop the urgency"* — and the `/copy` that does
+exist is a **client** address, `/s/:id/copy`, whose button calls `duplicateProject` in the browser
+and writes the result as an ordinary new project over the same `PUT`. The mechanism is worth naming:
+this paragraph treated a route the same document had deliberately deferred as a route about to ship,
+because the two claims sit in different sections and only one of them was ever checked against
+`http.ts`. The four `POST`s the server does answer are `/api/signin`, `/api/signout`,
+`/api/projects/:id/invites` and `/api/invites/:code`.
+
+The original question, with the header corrected to the value that ships:
+
+`http.ts` answers `access-control-allow-methods: GET, POST, PUT, DELETE, OPTIONS` — the value as
+first written here was ~~`GET, PUT, DELETE, OPTIONS`~~, and that was true until `8ebf144`. Both new
+routes (`/api/invites/:code`, ~~`/api/projects/:id/copy`~~) are `POST`, every request in the
+development configuration is preflighted because of the actor header, and
+**Node's `fetch` does not implement CORS** — so the entire server suite would stay green while the
+browser refused every call and `httpStore` reported *"the server is not answering"*. That is the
+exact defect fixed this morning, re-arriving through the method axis instead of the header axis.
 
 `cors.test.ts` already asks the preflight question per **header**; it must be extended to ask per
 **method**, and the allow-list built from one place, so the next route added fails by name.

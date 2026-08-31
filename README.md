@@ -66,7 +66,7 @@ npm workspaces: `packages/*`, `apps/*`, `spikes`.
 |---|---|
 | `docs/ROADMAP.md` | **The build order, R0–R5, with a signoff per phase. Start here.** |
 | `docs/ROADMAP-HISTORY.md` | The signoff records for the phases that are closed. |
-| `docs/DECISIONS.md` | Settled decisions (D1–D21), verified facts, measurements, and what is still open. Append-only. |
+| `docs/DECISIONS.md` | Settled decisions (D1–D34), verified facts, measurements, and what is still open. Append-only. |
 | `docs/specs/` | Pinned specifications: `equiv.md` (scoring + the correctness oracle), `period.md`, `security.md`, `collaboration-protocol.md`. |
 | `docs/SONG-MODEL.md` | What a song *is* — tracks, parts, sections, occurrences. |
 | `docs/{R3,R4}-FINDINGS.md`, `docs/LOAD.md` | What each phase cost, and what the relay costs measured. |
@@ -77,14 +77,19 @@ npm workspaces: `packages/*`, `apps/*`, `spikes`.
 | `apps/server/` | The relay. One process, one SQLite file, the HTTP library API and the Socket.IO room. |
 | `corpus/` | The vendored Strudel corpus — 649 patterns with provenance, plus the filter, period and sound reports. Generated; see `corpus/README.md`. |
 | `tools/ingest/` | Corpus extraction and analysis. |
-| `spikes/` | The five spikes, each with its `FINDINGS.md`. History, and the corrections they forced are cited from the specs. |
+| `spikes/` | The six spikes — A headless, B, C, D, E the render probe, S1. Their findings are three files, not six: `a-headless/FINDINGS.md`, `c-parsing/FINDINGS.md`, and `BROWSER-FINDINGS.md` for B, D and S1 together. History, and the corrections they forced are cited from the specs. |
 
 ```
 npm install
 npm run check          # typecheck + test + build
 npm run prototype      # the editor — needs a human with headphones
-npm start -w @cimbaloop/server
+pwsh scripts/dev-relay.ps1   # the relay, on 8787, with sign-in
 ```
+
+Start the relay with the script, not by hand. The server reads its configuration from the
+environment only, so a bare shell starts it with `CIMBALOOP_GOOGLE_CLIENT_ID` unset — which is not
+an error but the classroom mode, so sign-in goes missing silently and the app truthfully reports
+there is none.
 
 ## Status
 
@@ -97,7 +102,7 @@ verdict was that it works. The build order since is `docs/ROADMAP.md`:
 | **R1** | a library of songs rather than one song | ▸ built, awaiting countersign |
 | **R2** | the mixer, narrowly — one filter authority per track | ✅ signed off |
 | **R3** | the collaboration spike, with no network | ▸ built, awaiting countersign |
-| **R4** | a thin server | ▸ built except accounts |
+| **R4** | a thin server | ▸ built, awaiting countersign |
 | **R4.5** | playing together, before accounts | ▸ built, awaiting countersigns |
 | **R5** | collaboration for real | not started |
 
@@ -112,10 +117,12 @@ enforces that rather than a `package.json`.
 The repository stays private and unadvertised, which the licence does not forbid: the obligation runs
 to the people who received a copy, and the app serves them the Corresponding Source directly.
 
-**What is left is mostly not code.** Accounts (Google sign-in over the same `actor_id` key) is the
-one substantial build; everything else open is a human gate — two people in two browsers for
-twenty minutes, a soak run with a peer feeding it, two machines synced on a call. A signoff box is
-countersigned by a person or it is not signed.
+**What is left is not code.** Accounts shipped: sign-in (S3) was exercised against real Google on
+2026-08-15, invitations (S4) met their gate in four browsers, and account deletion (D24) is built.
+What is open is [`docs/SCHOOL.md`](docs/SCHOOL.md) §4's human gates — R1's two sessions a week
+apart with 6–8 people, R3's **two people rather than two browsers**, R4.5's remote edit noticed and
+its peer-fed soak run, and the owner path on two real accounts. A signoff box is countersigned by a
+person or it is not signed.
 
 ### How it got here
 
