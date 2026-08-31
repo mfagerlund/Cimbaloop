@@ -136,7 +136,19 @@ trip is broken in the way that only appears at R4, under two browsers, where it 
 validate every network payload; TypeScript types do not validate JSON, and `decide` currently trusts
 the shape of what it is handed. `readSong` is the model to follow — it validates a file and a server
 response identically, because the trust boundary does not weaken because the bytes came from us. R4
-owes the same for `CommandEnvelope` and `EventEnvelope`. Protocol and document schema versions are
+owes the same for `CommandEnvelope` and `EventEnvelope`.
+
+🛑 **BEFORE YOU BUILD THE CLIENT HALF, READ `docs/R3-FINDINGS.md` §5.8.** It was built, reviewed,
+repaired, re-reviewed and **reverted** on 2026-08-31, and every round was green. Shaping the inbound
+batch is four lines; what it costs is that **a refused message is a hole, and a hole in a sequence is
+a request loop** — measured at **67–71 joins per second against the relay, for ever**, because
+`drain` and `absorb` re-arm each other and the catch-up tail re-delivers the batch that started it.
+No test hangs, because the cycle is entirely microtasks, so a runaway looks like a fast green run:
+the assertion has to be *the list of `afterSequence` values asked for*. The repair then produced
+three further HIGH defects, and removing the `checkSong` walk to cure a forward-compat lockout
+measurement showed it never caused traded a contained refusal for a whole-app error page. §5.8 is
+the map; `docs/lessons/server-collab.md` holds the four entries. **The server half (`wire.ts`) is
+done and is not what this warns about.** Protocol and document schema versions are
 explicit and independently migratable: `protocolVersion` is checked and rejected by name;
 `SCHEMA_VERSION` is the document's and is untouched by R3 (D16 left it at 2).
 

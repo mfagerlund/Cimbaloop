@@ -30,6 +30,29 @@ out to need a human to judge it graduates to `GATES.md`.
   — **Vite's HMR client**, and only in development. The production build has no HMR socket. It means
   the tab was restored from the back/forward cache, which is a browser optimisation working.
 
+### 2. `transport.ts:116`'s docblock describes an escape that U4 removed
+
+**Observed** 2026-08-31, while adversarially reviewing the client wire work. The `onUnreachable`
+docblock says the way out of an unreachable relay is gated on `failed`/`removed` at `Room.tsx:214`.
+**There is no `work offline` any more** — U4 cut it (`Room.tsx:245` is where it was), and the
+download in the bpm panel replaced it. The comment asserts a *present* gate that is gone, which is
+the same class as the CORS docblock corrected the same day: prose that reads as current and is
+history. Small, and nobody is blocked; it is here so that the next reader of that file does not
+trust it.
+
+### 3. `docs/specs/period.md` §5 demands a completeness test that does not exist, and names a file that never did
+
+**Observed** 2026-08-31 by a sweep for open items. `period.md` §5 ends *"A test must assert that
+every `vocab.ts` row has a rule."* No such test exists — and **`vocab.ts` never existed**, which
+D34 states in as many words: the vocabulary is `eval.ts`'s `vocabulary()`, a `Map` with no prototype
+chain to walk into. So the obligation cannot be discharged as written; it needs a judgement about
+what the spec *meant* by a row before any code is worth writing. Deliberately not guessed at.
+
+❗Noted while filing this: the heading above first read *"§159"*, which is the **line number** of
+that sentence, not a section — the identical error this session corrected in `CLAIM.md`. It was
+caught by `scripts/check-doc-sections.py` within a minute of being written, which is the argument
+for the guard existing.
+
 ---
 
 ## Closed

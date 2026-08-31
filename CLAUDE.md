@@ -30,6 +30,7 @@ R0–R5**, and `docs/ROADMAP-HISTORY.md` holds the signoff records.
 | **Per-section mix** (D31) | BUILT 2026-08-26 | per-section **tempo** and **key** stay open, by choice |
 | **B4** the teacher (D32) | BUILT 2026-08-26 | ❗The freeze needs a restart and is the **only** lever — no account to suspend, no slip to revoke, no report button. **No feature here may assume a moderation layer exists** |
 | **D33** the commons | BUILT 2026-08-28 | 🛑 It narrows an **owned** song and deliberately cannot narrow an unowned one |
+| **Client wire validation** (the spec's §3.3 debt) | **ATTEMPTED AND REVERTED 2026-08-31** | 🛑 **Do not rebuild it from the spec alone.** Four lines to shape an inbound batch, green every round, and **67–71 joins/second at the relay, for ever** — a refused message is a hole, and a hole in a sequence is a request loop. Read `R3-FINDINGS.md` §5.8 first; `server-collab.md` has the four entries. The **server** half (`wire.ts`) is done and is not this |
 
 ✅ **Deployed 2026-08-19, `de42cd9`, `v3.8`**, with `npm run check` and `scripts/smoke.mjs` green first.
 
