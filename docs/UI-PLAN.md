@@ -1,8 +1,16 @@
 # UI-PLAN — the collection is a place, the session is not a page
 
-**Status: planning only.** No application code is changed by this document. Every claim about current
-behaviour was read from source on 2026-08-10 and is cited `file:line`. Numbers are marked **measured**
-or **provisional**; nothing here quietly adjusts a target to match a result.
+**Status: ~~planning only~~ BUILT — U0–U7 completed 2026-08-10, deployed 2026-08-12.** Every claim
+about current behaviour was read from source on 2026-08-10 and is cited `file:line`. Numbers are
+marked **measured** or **provisional**; nothing here quietly adjusts a target to match a result.
+
+🛑 **Every `file:line` below is a PRE-U0 line number and most of them no longer resolve.** This plan
+was carried out by `a627cbe` (2026-08-11, *"The whole UI plan"*), which split `loop/App.tsx` from
+**1 970 lines to 550** — so `App.tsx:1699`, `:1521`, `:1314` and the rest point past the end of a
+file a third their size. They are kept as **evidence of where each defect sat when it was found**,
+which is what a plan's inventory is for; re-resolving them would be guesswork about a structure that
+no longer exists. Read them as history, not as directions. `scripts/check-doc-paths.py` is told this
+once, in `HISTORICAL_LINES`, and still requires every *path* here to resolve.
 
 This plan answers the owner's verdict — *"it seems like it was evolved rather than planned from
 scratch… it still feels bolted together from found parts"* — and the four concrete complaints under
