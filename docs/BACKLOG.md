@@ -55,59 +55,44 @@ for the guard existing.
 
 ---
 
-### 4. Six findings on the relay that an external review made and this loop did not take
-
-**Observed** 2026-09-01 by three independent Codex reviews of `apps/server/` (the nitpick loop; four
-other findings from the same round were fixed and are in the log). Each of these is real and
-verified against the code — none is a hypothesis — and each was deferred because the fix is a
-**decision**, not a repair. Most share one shape — *a limit that bounds the request
-rather than the thing that grows* — and the last is its own. (Two more were listed here and have since
-been fixed; see `Closed`.)
-
-- **🛑 The writer fence is process-local, so a takeover has a window.** `db.ts`'s `run` checks a
-  local `fenced` flag that only `app.ts`'s one-second heartbeat sets. A process that stalls past
-  `LOCK_STALE_MS` loses the lock to a successor and can still serve a queued request before its own
-  overdue beat notices — two authorities writing at once, and the loser's accepted events can be
-  replayed away on restart. The obvious fix — make every mutation conditional on `server_lock.holder`
-  inside the statement — puts a second write on `decide → persist → broadcast`, the synchronous path
-  the entire one-process design exists to keep uninterruptible. **That trade is the decision, and it
-  needs measuring against `LOAD.md` rather than guessing.**
-- **`project_event` grows for ever.** `db.ts` says so in a comment (*"nothing trims the log yet"*),
-  which is why this is a bound and not a bug: at the client's own ceiling of ~10 commands/second a
-  busy project adds ~36 000 JSON-bearing rows an hour, indefinitely. Pruning below the checkpoint is
-  the answer, and the window has to be argued against three things at once — the idempotence replay
-  the room needs, the history panel, and the restore drill.
-- **A session that expires does not close the socket it authorised.** Identity is pinned at the
-  handshake, deliberately (`server-collab.md`), and the case that lesson was written for — *sign out
-  everywhere*, the stolen-device action — **is** handled: `dropActor` closes the connection. Natural
-  expiry is not. Whether a pupil should be cut off mid-lesson at the stroke of a 30-day expiry is a
-  product question, not an oversight to patch.
-- **Grants and invitations are bounded per request, not per project.** `MAX_GRANTS` limits one patch
-  and `MAX_LIVE_INVITES` counts only live rows — so an owner submitting batches of invented actor
-  ids, or minting and revoking in a loop, grows `project_grant` and `project_invite` without limit,
-  and both are serialised whole into responses that other paths read. A ceiling on the **total** is
-  the fix; what to prune, and whether a revoked invitation is evidence somebody may want later, is
-  the decision.
-- **One replayed Google token mints unbounded 30-day sessions.** `/api/signin` inserts a fresh
-  session row per exchange with no per-actor ceiling. Bounding it means deciding how many devices one
-  account may hold at once — and a ceiling silently evicting somebody's other tab is a product
-  behaviour, not a cleanup.
-
-One smaller one from the same round, same reason:
-
-- **A `PUT` for a project that did not exist when the body started can resurrect one deleted while it
-  was in flight.** The recheck distinguishes *existed and is now gone* (409) but cannot see *never
-  existed, then created and deleted*. Reproduced by the reviewer against a real server. The fix wants
-  a per-project generation, which is a **schema column** — the highest-hazard change in this repo
-  (`migrate.test.ts` exists because one took the API down), and not worth a migration for a race that
-  needs a 64-bit id known in advance.
-
 ## Closed
 
 An entry leaves `Open` when it is fixed or decided against, and the decision is written where the
 thing lives rather than here — this section is only the pointer, so that "it is not in the list any
 more" and "somebody dealt with it" are the same fact.
 
+- **Six bounds and races on the relay that an external review found** — ✅ **all fixed 2026-09-01.**
+  Six entries, one round of review, and four of them were one mistake: *a limit on the request is not
+  a limit on the table*. In order:
+  - **The writer fence was process-local.** `fenced` was set only by `app.ts`'s once-a-second beat,
+    while the lock goes stale after `LOCK_STALE_MS` — so a stalled process could wake and write
+    before its own overdue beat noticed. `stillMine` reads `server_lock.holder` before every write
+    and fences on discovery. The entry said this needed **measuring** rather than guessing, so it was:
+    **4.95 µs** for the read against **45.44 µs** for the append it guards, which is what ruled out
+    the suggested conditional *write* on `decide → persist → broadcast`. `LOAD.md` §7 has the method
+    and the residue — the window closes to one statement pair, not to zero. `bench.mts` now takes the
+    lock, so its numbers include the cost; it did not before.
+  - **`project_event` grew for ever.** `KEEP_EVENTS = 2048`, dropped from `Rooms.left` and the sweep.
+    Two floors, both in the statement: at or below the head's checkpoint, **and** outside the newest
+    2 048 — four times the larger of `RELEARN` (512) and `MAX_HISTORY` (500), with a test that reads
+    both constants. `LOAD.md` §6's entry is struck.
+  - **A session that expired did not close its socket.** `dropLapsed` on the sweep. The stolen-device
+    case had `dropActor`; the calendar had nothing. The bound it accepts is one sweep interval, which
+    is the trade handshake-pinning exists for.
+  - **No per-actor session ceiling.** Ten, enforced inside `openSession`'s transaction, evicting the
+    oldest — so being wrong about the number costs somebody the tab they abandoned in March.
+  - **Grants and invitations bounded per request.** 256 names per song, counted as the set a patch
+    would *leave behind* so a revoke is never refused; 200 invitation rows, reclaiming the oldest
+    **dead** ones rather than refusing the mint, because nothing anywhere clears spent invitations.
+  - **A `PUT` could resurrect a song deleted while it was in flight.** The entry judged this not worth
+    a schema column, and it was right about the column: `project_grave` is a **new table** created by
+    `CREATE TABLE IF NOT EXISTS`, not an `ALTER` on a live one. A song id and a clock reading, written
+    in the same transaction as the delete, read back as a *window* rather than a history — re-creating
+    a long-dead id stays ordinary — and swept after an hour. ❗The privacy guard caught it: the page's
+    sentence is *"that is the whole database"*, so `privacy.html` gained a row **before**
+    `privacy.test.ts`'s allow-list did.
+
+  The lessons are `server-collab.md`'s last four and `guards-and-tests.md`'s last one.
 - **Creating a project and claiming it are two commits** — ✅ **fixed 2026-09-01.** The claim moved
   inside `store.ts`'s `put`, which was already running in `db.transact`, so the head write and
   `db.claim` commit together or neither does; `http.ts` hands the owner down as an argument instead

@@ -254,6 +254,17 @@ describe('what it claims about the database is what the schema holds', () => {
     'project_invite.uses',
     'project_invite.revoked_at',
     'project_invite.label',
+    /**
+     * 2026-09-01, the deletion window. ❗**Nothing here is about a person and it still had to be
+     * declared**, which is the point of the allow-list rather than a formality: the page's sentence
+     * is *"that is the whole database"*, so a sixth table makes it false whatever the table holds.
+     * A row is a song id and a clock reading, written when the song is deleted and dropped an hour
+     * later — the window in which a `PUT` already in flight could otherwise re-create what somebody
+     * had just removed. The policy row was written **before** these two names were allowed through
+     * here, which is the order this guard exists to force.
+     */
+    'project_grave.project_id',
+    'project_grave.at_ms',
   ]);
 
   it('parsed a real schema, not an empty match', () => {

@@ -176,6 +176,7 @@ describe('the fence', () => {
     'account',
     'ownedBy',
     'sessionActor',
+    'buriedSince',
     'takeLock',
     'beatLock',
     'releaseLock',
@@ -256,6 +257,8 @@ describe('the fence', () => {
     // would leave the transaction open on the connection.
     dropInvites: (db) => db.dropInvites('g1', ['k']),
     trimEvents: (db) => db.trimEvents('g1', 10),
+    buriedSince: (db) => db.buriedSince('g1', 0),
+    forgetGraves: (db) => db.forgetGraves(0),
     transact: (db) => db.transact(() => 0),
     fence: (db) => db.fence('again'),
     close: () => undefined, // exercised by every other test; calling it here would end the fixture

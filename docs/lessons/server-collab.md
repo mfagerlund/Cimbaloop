@@ -863,3 +863,69 @@ were silent — read the whole file before working in the area it covers.
   than the handler's `db.access` from before the body was parsed. The generalisation: **the question
   is not "can these two writes fail independently" but "if the second one does, what says so"** —
   and where the answer is *nothing*, the invariant is only being stated.
+
+- **A limit on the REQUEST is not a limit on the TABLE, and this relay had four of them.** Found in
+  one external review on 2026-09-01, and they are one entry because they are one mistake: `MAX_GRANTS`
+  bounded a patch while `project_grant` grew across patches; `MAX_LIVE_INVITES` counted *live* rows
+  while mint-and-revoke grew `project_invite` for ever; `/api/signin` inserted a session per exchange
+  with no per-actor ceiling, so one replayed Google token was thirty days of rows at a time; and
+  `project_event` was never trimmed at all — ~36 000 JSON-bearing rows an hour at the client's own
+  ceiling, with a comment in `db.ts` saying so since R0. Every one of them reads as a bound when you
+  are looking at the handler, because there *is* a number there. The generalisation: **ask what the
+  limit is denominated in.** A ceiling per request, per patch or per *live* row bounds a moment; the
+  thing that costs money is the row count, and only a limit denominated in rows bounds that. The
+  second half is where to put it — `openSession` enforces its own ceiling in the same transaction as
+  the insert, because a limit checked by a caller is a limit the next caller does not have.
+
+- **A heartbeat that REPORTS a fence is not a guard, and the window is the interval plus the
+  staleness.** `db.ts`'s `run` refused every write once `fenced` was set — and `fenced` was set only
+  by `app.ts`'s once-a-second beat noticing that `beatLock` had stopped succeeding. But the lock goes
+  stale after `LOCK_STALE_MS`, so a process stalled past that (a long GC pause, a suspended VM, a
+  closed laptop lid) could wake, serve a queued request and **write**, before its own overdue beat
+  told it anything: two authorities on one database, and the loser's accepted events replayed away on
+  the next restart. The fix is a `SELECT holder` before each write — measured at 4.95 µs against
+  45.44 µs for the append it guards, which is what made it preferable to the obvious repair of a
+  conditional *write* on `decide → persist → broadcast`. ❗**It closes the window to one statement
+  pair, not to zero, and that is written down** rather than claimed away. The generalisation: **a
+  guard whose state is refreshed on a timer is only as current as the timer**, and the honest
+  question is not "is this flag checked" but "how old is the flag allowed to be when it is".
+
+- **The security action reached the socket and the CLOCK did not.** Identity is pinned at the
+  handshake — `db.sessionActor` is read once, in the middleware — and `server-collab.md` already
+  records the *stolen-device* half: `endSessions` deleted rows and touched no socket, so the tab on
+  the lost laptop kept editing until the connection happened to drop, and `dropActor` was written to
+  close it. Natural expiry was never joined to it. A tab open across the thirty-day boundary went on
+  writing as the named actor while `/api/me` said signed out and a fresh handshake would have been
+  refused — the same divergence, arrived at by the calendar instead of by theft, and invisible
+  because the *deliberate* path had a test and the *passive* one had nobody to write it. The
+  generalisation: **when a rule is enforced at a moment, enumerate every way that moment can be
+  reached** — an action somebody takes is the one that gets built, and the one that simply arrives is
+  the one that does not.
+
+- **Two reads that both answer "absent" cannot tell NEVER EXISTED from CREATED AND DELETED.** `PUT
+  /api/projects/:id` re-reads `db.access` after the body arrives, precisely to catch a deletion in
+  flight — and it works for a project that *existed* at the start, because the two reads differ. For
+  one that did not exist, both answer `null` whatever happened in between, so a body uploading
+  against an unused id could land on a song somebody had created and deliberately deleted while it
+  was talking, and be treated as an ordinary creation: claimed, mint-limited, `200`. Reproduced
+  against a real server. The fix is the only one available — *memory of the deletion*, an hour-wide
+  `project_grave` written in the same transaction as the delete — and it went in as a **new table**
+  rather than a generation column, because `migrate` adding a column to a live table is what took the
+  API down on 2026-08-12 and `CREATE TABLE IF NOT EXISTS` is not that. The generalisation: **a
+  before-and-after comparison detects change, not events**, and any state that returns to where it
+  started is invisible to one.
+
+- **A cleanup listener on an event nobody emits, kept invisible by `unref` and by two `catch`
+  blocks.** `attachIo` ended with `io.on('close', () => { clearInterval(sweep); clearInterval(
+  checkpoint); })`, which reads exactly like the intervals being tidied up — and `socket.io`'s
+  `Server` has no `close` event, so it never ran. Nothing noticed for three reasons at once: both
+  intervals are `unref`'d, so a *process* could still exit; the sweep's database work was
+  `Rooms.flush` and `Rooms.trim`, which catch by design because they run on lifecycle paths; and a
+  test process is the only place a server outlives its own shutdown by long enough to tick again.
+  It surfaced the day a job was added to that interval that did **not** swallow its exceptions —
+  `Error: statement has been finalized`, from a `DELETE` running against a `DatabaseSync` its server
+  had closed. The fix is an explicit `stop()` called by `app.close()` **before** the database goes,
+  because the ordering is the whole content of it. The generalisation: **a listener is a claim that
+  something emits that event**, and it is a claim nothing type-checks — `on('close')` compiles
+  against an emitter with no such event. Where the listener's job is cleanup, prove it ran: the
+  symptom of one that never fires is *nothing*, until something downstream stops being forgiving.

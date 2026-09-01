@@ -44,7 +44,7 @@ import { type Action, OPEN_ACCESS, OPEN_RELAY, type Relay, may, roleOf } from '.
 import { isNamedActor, sameActor, sameSecret } from './actor.ts';
 import { actorFrom, isSessionSecret, sessionKey } from './session.ts';
 import type { ProjectId } from './core.ts';
-import type { Db } from './db.ts';
+import { GRAVE_MS, type Db } from './db.ts';
 import { REMEMBER_MS, RoomFailed, type Rooms } from './room.ts';
 import { checkEnvelope, isProjectId } from './wire.ts';
 
@@ -147,6 +147,11 @@ export interface Attached {
    * removed, which is the number the caller can report and a test can assert.
    */
   reappraise: (projectId: string) => number;
+  /**
+   * Stop the sweep and checkpoint intervals. **Call before closing the database** — both touch it,
+   * and neither is stopped by `io.close()`. See the definition.
+   */
+  stop: () => void;
   /**
    * Disconnect every live socket holding this identity. Returns how many.
    *
@@ -728,6 +733,10 @@ export function attachIo(http: HttpServer, opts: IoOptions): Attached {
     rooms.prune(now, retainMs);
     rooms.trimLogs();
     dropLapsed(nowMs());
+    // ❗The graves `db.removeHead` writes. They answer one question — "was this id deleted while the
+    // caller's body was in flight" — so nothing needs one once no request can still have started
+    // before it. See `GRAVE_MS`.
+    db.forgetGraves(nowMs() - GRAVE_MS);
   }, opts.sweepMs ?? 60_000);
   // ❗`unref`, or the interval alone keeps the process alive and every test that starts a server
   // hangs on exit rather than failing.
@@ -747,10 +756,25 @@ export function attachIo(http: HttpServer, opts: IoOptions): Attached {
   const checkpoint = setInterval(() => rooms.checkpointAll(), opts.checkpointMs ?? 1_000);
   checkpoint.unref();
 
-  io.on('close', () => {
+  /**
+   * 🛑 **Stop the intervals. Called by `app.close()` BEFORE the database is closed.**
+   *
+   * There was an `io.on('close', …)` here doing this, and it does not fire — `socket.io`'s `Server`
+   * has no such event, so the two intervals were only ever stopped by `unref` letting the process
+   * exit. Inside one long-lived process (which is every test file) they went on ticking against a
+   * closed `DatabaseSync`, and the failure surfaced the day a job on that interval stopped
+   * swallowing its exceptions: `Error: statement has been finalized`, from `forgetGraves`, after the
+   * server it belonged to had shut down. `Rooms.flush` and `trim` catch, which is why nobody had
+   * seen it.
+   *
+   * ❗**Explicit rather than another listener**, because the ordering is the whole content of the
+   * fix: the sweep touches the database, so it has to be stopped by something that runs before
+   * `db.close()`, and an event nobody emits is not that.
+   */
+  const stop = (): void => {
     clearInterval(sweep);
     clearInterval(checkpoint);
-  });
+  };
 
   /** See `Attached.dropActor`. Closes the connection, because identity is pinned to it. */
   const dropActor = (actorId: string): number => {
@@ -784,5 +808,5 @@ export function attachIo(http: HttpServer, opts: IoOptions): Attached {
    */
   const here = (projectId: string): number => io.sockets.adapter.rooms.get(projectId)?.size ?? 0;
 
-  return { io, reappraise, dropActor, here };
+  return { io, reappraise, dropActor, here, stop };
 }

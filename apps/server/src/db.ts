@@ -294,6 +294,24 @@ const SCHEMA = `
   );
 
   CREATE INDEX IF NOT EXISTS project_invite_project ON project_invite (project_id);
+
+  /**
+   * When a project id was last deleted. **Not history — a window**, and \`GRAVE_MS\` is how wide.
+   *
+   * ❗Deleting the head takes everything else with it by cascade, which is exactly the property that
+   * left \`PUT\` unable to tell *never existed* from *created and deleted while your body was in
+   * flight*. Both read as an absent row, and the second is a request that resurrects an id somebody
+   * deliberately removed. This is the one fact the cascade must not take: it is a separate table
+   * rather than a column so that \`migrate\` never has to \`ALTER\` a live one — the change this repo
+   * treats as its highest-hazard, since one of them took the API down on 2026-08-12.
+   *
+   * ❗**Bounded, or the thing that fixes a hole is a leak.** \`forgetGraves\` drops rows older than the
+   * window on the sweep; nothing needs a grave once no request can still have started before it.
+   */
+  CREATE TABLE IF NOT EXISTS project_grave (
+    project_id TEXT PRIMARY KEY,
+    at_ms      INTEGER NOT NULL
+  );
 `;
 
 /**
@@ -307,6 +325,21 @@ const SCHEMA = `
  * the lock outright, so the wait is paid only after an actual crash.
  */
 export const LOCK_STALE_MS = 15_000;
+
+/**
+ * How long a deleted project id is remembered as deleted — `project_grave`.
+ *
+ * 🛑 **It only has to outlast a request.** The grave answers one question: *was this id deleted
+ * while the body I am reading was in flight?* So the window needs to exceed the longest a `PUT` can
+ * plausibly take and nothing more — an hour is that with room to spare, against a `MAX_BODY` of two
+ * megabytes. Longer would not buy accuracy; it would only keep rows for a question nobody can still
+ * be asking.
+ *
+ * ❗**Not "has this id ever been deleted".** Re-creating a long-dead id is ordinary and allowed: a
+ * project id is a capability, and whoever holds the link may write to it. Refusing for ever would
+ * turn one deletion into a permanently poisoned address.
+ */
+export const GRAVE_MS = 60 * 60 * 1000;
 
 /** How often the holder says it is still here. See `beatLock`. */
 export const LOCK_BEAT_MS = 1_000;
@@ -360,7 +393,26 @@ export interface Db {
    * would then be replayed on top of it.
    */
   putHead(row: Omit<HeadRow, 'sequence'> & { sequence?: number }): void;
-  removeHead(projectId: string): void;
+  /**
+   * Delete a project. Everything else goes with it by cascade — events, grants, invitations.
+   *
+   * ❗**It also records a grave, in the same transaction**, and the atomicity is the point: a crash
+   * between the delete and the grave would leave exactly the hole the grave exists to close. See
+   * `project_grave`, and `buriedSince` for the one reader.
+   */
+  removeHead(projectId: string, atMs?: number): void;
+  /**
+   * Was this project id deleted at or after `sinceMs`? The whole of the resurrection check.
+   *
+   * ❗**A reader, and it answers about a WINDOW rather than about all of history.** "This id has
+   * ever been deleted" is not the question — re-creating a long-dead id is ordinary, and a project
+   * id is a capability, so whoever holds the link may do it. The question is whether the deletion
+   * happened *while the caller's request was in flight*, which is the only case the caller could not
+   * have seen.
+   */
+  buriedSince(projectId: string, sinceMs: number): boolean;
+  /** Drop graves older than `beforeMs`. Returns how many. Called on the sweep — see `GRAVE_MS`. */
+  forgetGraves(beforeMs: number): number;
   /**
    * The batch alone, leaving the head where it is.
    *
@@ -889,6 +941,9 @@ export function openDb(path: string, opts: { defer?: boolean } = {}): Db {
        AND sequence <= (SELECT sequence FROM project_head WHERE project_id = ?)
        AND sequence <= (SELECT MAX(sequence) - ? FROM project_event WHERE project_id = ?)
   `);
+  const buryProject = db.prepare('INSERT OR REPLACE INTO project_grave (project_id, at_ms) VALUES (?, ?)');
+  const selectGrave = db.prepare('SELECT 1 FROM project_grave WHERE project_id = ? AND at_ms >= ?');
+  const deleteGraves = db.prepare('DELETE FROM project_grave WHERE at_ms < ?');
   const dropInviteRow = db.prepare('DELETE FROM project_invite WHERE code = ? AND project_id = ?');
   const revokeInviteRow = db.prepare(
     'UPDATE project_invite SET revoked_at = ? WHERE code = ? AND project_id = ? AND revoked_at IS NULL',
@@ -1139,8 +1194,20 @@ export function openDb(path: string, opts: { defer?: boolean } = {}): Db {
         row.document,
       );
     },
-    removeHead(projectId) {
-      run(deleteHead, projectId);
+    removeHead(projectId, atMs = Date.now()) {
+      // ❗**One transaction, and the grave goes in first.** A crash between the two would leave
+      // exactly the state the grave exists to rule out — an id that is gone with nothing saying
+      // when — so the ordering is the readable half and the transaction is the load-bearing one.
+      transact(() => {
+        run(buryProject, projectId, atMs);
+        run(deleteHead, projectId);
+      });
+    },
+    buriedSince(projectId, sinceMs) {
+      return selectGrave.get(projectId, sinceMs) !== undefined;
+    },
+    forgetGraves(beforeMs) {
+      return Number(run(deleteGraves, beforeMs).changes);
     },
     appendEvent(projectId, event) {
       run(

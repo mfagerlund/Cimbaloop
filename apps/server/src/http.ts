@@ -1292,6 +1292,9 @@ export function httpApi(opts: HttpOptions) {
 
     if (req.method === 'PUT') {
       if (refuse('write')) return true;
+      // ❗**Stamped before the body is read**, because it is the start of the window every check
+      // below is about. See the grave check further down.
+      const startedMs = nowMs();
       const text = await readBody(req);
       if (text === null) {
         send(res, 413, { error: `a song may not exceed ${MAX_BODY} bytes` });
@@ -1325,6 +1328,29 @@ export function httpApi(opts: HttpOptions) {
       }
       const nowAccess = db.access(projectId);
       if (access !== null && nowAccess === null) {
+        send(res, 409, { error: 'this song was deleted while your upload was in flight' });
+        return true;
+      }
+      /**
+       * 🛑 **The half the line above cannot see: *never existed, then created and deleted*.**
+       *
+       * That recheck distinguishes *existed and is now gone* by comparing two reads — and both of
+       * them answer `null` when the id was created and deleted **inside** this request. So a body
+       * that started against a project that did not exist could land at an id somebody had
+       * deliberately removed while it was uploading, and be treated as an ordinary creation:
+       * claimed, mint-limited and answered `200`. Reproduced by an external review against a real
+       * server on 2026-09-01.
+       *
+       * ❗**A window, not a history.** `buriedSince` asks whether the deletion happened at or after
+       * `startedMs`, which is the only case the caller could not have observed for itself.
+       * Re-creating a long-dead id stays ordinary — a project id is a capability, and refusing for
+       * ever would turn one deletion into a permanently poisoned address.
+       *
+       * ❗**The same sentence as the sibling case above**, deliberately: from the caller's side the
+       * two are the same event, and telling them apart would only describe a race they cannot act
+       * on differently.
+       */
+      if (nowAccess === null && db.buriedSince(projectId, startedMs)) {
         send(res, 409, { error: 'this song was deleted while your upload was in flight' });
         return true;
       }

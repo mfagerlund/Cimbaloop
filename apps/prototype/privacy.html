@@ -248,6 +248,16 @@
             </tr>
             <tr>
               <td>
+                For a song that has been deleted: its id and the time it went, kept for an hour
+              </td>
+              <td>
+                So that a save which was already on its way cannot quietly re-create a song somebody
+                has just deleted. It holds nothing but the song’s id and a clock reading — no
+                content, no name, nobody’s identifier — and it is thrown away an hour later.
+              </td>
+            </tr>
+            <tr>
+              <td>
                 <strong>Only if you sign in:</strong> an account row holding your account
                 identifier, your name, your email address and a link to your Google profile picture
               </td>
@@ -271,7 +281,8 @@
         </table>
       </div>
       <p>
-        That is the whole database: songs, edits, ids, invitations — and, for a person who has chosen
+        That is the whole database: songs, edits, ids, invitations, an hour’s note of what was
+        deleted — and, for a person who has chosen
         to sign in, one account row holding the four fields named above plus a row for each device
         they are signed in on. Using Cimbaloop without signing in puts nothing there at all.
       </p>

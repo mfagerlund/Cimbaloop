@@ -188,6 +188,9 @@ export function createCimbaloop(opts: ServerOptions): Cimbaloop {
   // ❗Same knot as `dropActor`: the HTTP door needs the room registry and the socket layer needs the
   // HTTP door. `0` until `attach` runs, which is the honest answer for "there are no rooms yet".
   let peersHere: (projectId: string) => number = () => 0;
+  // ❗Not the same knot as the three above — this one is bound at `attachIo` and read only by
+  // `close`. Defaulted so a `close()` after a failed `listen` has something to call.
+  let stopTimers: () => void = () => {};
 
   const api = httpApi({
     store,
@@ -252,6 +255,7 @@ export function createCimbaloop(opts: ServerOptions): Cimbaloop {
     relay,
   });
   const io = attached.io;
+  stopTimers = attached.stop;
   reappraise = attached.reappraise;
   dropActor = attached.dropActor;
   peersHere = attached.here;
@@ -376,6 +380,10 @@ export function createCimbaloop(opts: ServerOptions): Cimbaloop {
       });
     },
     async close() {
+      // 🛑 **First, and before anything touches the database.** The sweep and checkpoint intervals
+      // read and write it, and nothing else stops them — `io.close()` emits no event they listen to.
+      // See `attachIo`'s `stop`.
+      stopTimers();
       await io.close();
       // ❗**Between the sockets closing and the database, and in that order.** A shutdown is the one
       // moment the head row can be brought exactly level with its tail, and it is worth doing: without

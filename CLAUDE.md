@@ -89,7 +89,7 @@ vendored `corpus/` makes it load-bearing.
 
 ```
 npm install                          # npm workspaces: packages/*, apps/*, spikes
-npm test                             # vitest, whole workspace (2 530 as of 2026-09-01)
+npm test                             # vitest, whole workspace (2 547 as of 2026-09-01)
 npm run typecheck                    # tsc --noEmit over everything
 npm run check                        # typecheck + test + BUILD — `vite build` of the prototype runs
                                      # too, so `check` is slower than a test run and catches what
@@ -266,7 +266,7 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
 
 ## Things that bite
 
-**261 observed failures are written up in `docs/lessons/`, and they are the most expensive thing in
+**267 observed failures are written up in `docs/lessons/`, and they are the most expensive thing in
 this repo.** (Counted 2026-09-01, `grep -c '^- \*\*'` per file; the table below sums to the same
 number, and it is the sum that goes stale first.) Nearly all of them were *silent* — green suite,
 plausible readout, wrong music — so they are not rediscoverable by trying. They were moved out of this file on 2026-08-08 because loading
@@ -283,8 +283,8 @@ is `docs/STATE.md` §5**, and the files themselves are the point.
 | `loopgraph-equiv.md` (18) | `packages/loopgraph/`, `spikes/`, `tools/ingest/`, `docs/specs/` | D12's four escapes, all *"the whitelist was consulted, and then something else decided what ran"* · `period()` errs upward or it is worthless, and has failed that twice · `queryArc` swallowing exceptions reports the **best possible** answer |
 | `editor-ui.md` (83) | `apps/prototype/src/loop/*.tsx`, `loop.css`, the hooks, `src/soak/` | the scheduler shares the main thread and losing that race stops the music · **a class name is a claim about what a thing is** · **a rule that must hold across many surfaces is a named thing, never a property of where a control is drawn** — permission was a descendant selector, and ten writing controls never heard it |
 | `song-model.md` (33) | `packages/sequencer-model/src/` | a command is untrusted input, and checking its targets is not checking its **result** · a pure function that mints an id is not deterministic · **"there is exactly one merge" is a claim about call sites**, and a helper that rebuilds the same thing by hand is not one of them |
-| `server-collab.md` (56) | `apps/server/`, `session.ts` and its neighbours | two tabs is not two browsers · **a migration is only executed by a database that predates it, so the test suite proves nothing about it** · **a permission the client never asks about is one it will draw as granted** |
-| `guards-and-tests.md` (51) | any source scan, benchmark, or periodicity fixture | a source scan goes green when the files move out from under it · **run the negative control** — it is what caught five of these · **a harness that fails for the wrong reason is not a red test, it is a blind one** |
+| `server-collab.md` (61) | `apps/server/`, `session.ts` and its neighbours | two tabs is not two browsers · **a migration is only executed by a database that predates it, so the test suite proves nothing about it** · **a permission the client never asks about is one it will draw as granted** |
+| `guards-and-tests.md` (52) | any source scan, benchmark, or periodicity fixture | a source scan goes green when the files move out from under it · **run the negative control** — it is what caught five of these · **a harness that fails for the wrong reason is not a red test, it is a blind one** |
 
 ### The few that must fire without opening a file
 

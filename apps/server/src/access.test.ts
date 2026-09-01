@@ -800,3 +800,81 @@ describe('how many people one song may name', () => {
     expect(Object.keys(seen.grants).sort()).toEqual([anon(2), anon(3)].sort());
   });
 });
+
+// ── the race a body in flight can lose ──────────────────────────────────────────────────────────
+
+describe('a PUT cannot resurrect a song deleted while it was uploading', () => {
+  /**
+   * A `PUT` whose body arrives in two pieces, with a gate between them — which is what a real slow
+   * upload is, and the only way to hold a request open long enough to race it.
+   */
+  const trickle = (url: string, path: string, body: string, secret: string, gate: Promise<void>): Promise<Response> =>
+    fetch(`${url}${path}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', [ACTOR_HEADER]: secret },
+      body: new ReadableStream({
+        async start(c) {
+          const bytes = new TextEncoder().encode(body);
+          c.enqueue(bytes.slice(0, 16));
+          await gate;
+          c.enqueue(bytes.slice(16));
+          c.close();
+        },
+      }),
+      // Node needs this to send a stream body at all; it is not a Cimbaloop concern.
+      duplex: 'half',
+    } as RequestInit & { duplex: 'half' });
+
+  test('🛑 created and deleted inside the request is refused, not treated as a creation', async () => {
+    const { url } = await start();
+    const alice = caller(url);
+    const bob = caller(url);
+    const song = { ...starterSong(), name: 'in flight', createdAt: AT, updatedAt: AT };
+    const path = `/api/projects/${song.projectId}`;
+
+    let open!: () => void;
+    const gate = new Promise<void>((r) => (open = r));
+    const slow = trickle(url, path, serialiseSong(song, AT), alice.secret, gate);
+
+    // 🛑 Somebody else uses the id and then removes it — **entirely inside** Alice's upload. The
+    // handler's two reads both answer `null`, before and after, so nothing in the recheck can see
+    // this: "never existed" and "created and deleted while you were talking" are the same absence.
+    const theirs = { ...song, name: 'briefly theirs' };
+    expect((await bob.put(path, serialiseSong(theirs, AT))).status, 'created').toBe(200);
+    expect((await bob.del(path)).status, 'and deleted again').toBe(200);
+
+    open();
+    const out = await slow;
+    expect(out.status, 'the upload landed on a grave').toBe(409);
+    expect(((await out.json()) as { error: string }).error).toContain('deleted while your upload');
+    // ❗The song must not be there. A 409 with the row written would be the same defect wearing a
+    // different status code.
+    expect((await nobody(url).get(path)).status, 'and nothing was resurrected').toBe(404);
+  });
+
+  test('the same slow upload succeeds when nobody touches the id — the control', async () => {
+    const { url } = await start();
+    const alice = caller(url);
+    const song = { ...starterSong(), name: 'unhurried', createdAt: AT, updatedAt: AT };
+    const path = `/api/projects/${song.projectId}`;
+
+    let open!: () => void;
+    const gate = new Promise<void>((r) => (open = r));
+    const slow = trickle(url, path, serialiseSong(song, AT), alice.secret, gate);
+    open();
+    expect((await slow).status, 'a split body is not itself a refusal').toBe(200);
+  });
+
+  test('an id deleted long before the request is ordinary to re-create — the second control', async () => {
+    const { url } = await start();
+    const alice = caller(url);
+    const song = { ...starterSong(), name: 'again', createdAt: AT, updatedAt: AT };
+    const path = `/api/projects/${song.projectId}`;
+    // ❗A project id is a capability, and re-creating a dead one is allowed. A grave that refused for
+    // ever would turn one deletion into a permanently poisoned address — so the check is a *window*,
+    // and this is the assertion that says so.
+    expect((await alice.put(path, serialiseSong(song, AT))).status).toBe(200);
+    expect((await alice.del(path)).status).toBe(200);
+    expect((await alice.put(path, serialiseSong(song, AT))).status, 'the id is reusable').toBe(200);
+  });
+});

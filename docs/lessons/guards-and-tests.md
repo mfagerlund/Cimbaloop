@@ -666,3 +666,16 @@ were silent — read the whole file before working in the area it covers.
   guard was blind when the guard was working. Redirect to a file and check `$?` directly, or read
   `${PIPESTATUS[0]}`. Same family as the rest of this file: **a control that fails for the wrong
   reason is not evidence, and one that passes for the wrong reason is worse.**
+
+- **`ON DELETE CASCADE` emptied the table the test was about, so the assertion measured the foreign
+  key and reported the guard.** Written to prove that trimming a project's event log leaves the tail
+  alone when there is no head row to measure against — `db.removeHead(id)` then
+  `expect(rooms.trimLogs(1)).toBe(0)`. It passed on the first run and the zero was meaningless:
+  `project_event.project_id REFERENCES project_head(project_id) ON DELETE CASCADE` with
+  `foreign_keys = ON` had taken every row with the head, so there was nothing left for the floor to
+  spare. Worse than a test that proves nothing: it left a docblock claiming the `NULL` arm protected
+  "a project mid-creation, or one whose head write failed", when the schema makes that state
+  unreachable. Rewritten to assert what is true — the rows go by cascade, so the arm is belt and
+  braces — and the docblock corrected to say so. The generalisation: **when a setup step and the
+  thing under test would produce the same observation, the test has no signal**, and the cheap check
+  is to assert the intermediate state (`eight rows before`) so the two are told apart by name.
