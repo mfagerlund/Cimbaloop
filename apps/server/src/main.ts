@@ -14,6 +14,7 @@
  */
 import { DatabaseBusy, createCimbaloop } from './app.ts';
 import { teacherList } from './actor.ts';
+import { MINTS_DEFAULT, readMintsPerHour } from './mint.ts';
 
 const port = Number(process.env['PORT'] ?? 8787);
 const database = process.env['CIMBALOOP_DB'] ?? 'cimbaloop.sqlite';
@@ -49,7 +50,6 @@ const anonymousOnly = process.env['CIMBALOOP_ANONYMOUS_ONLY'] === '1';
  * `/new` link posted somewhere public.
  */
 const mintsSaid = process.env['CIMBALOOP_MINTS_PER_HOUR'];
-const mintsAsked = mintsSaid === undefined ? 120 : Number(mintsSaid);
 /**
  * 🛑 **A typo here used to switch the flood stop OFF, silently.** `Number('abc')` is `NaN`, and
  * `held.used >= NaN` is `false` for every value of `used` — so `CIMBALOOP_MINTS_PER_HOUR=abc`
@@ -58,14 +58,15 @@ const mintsAsked = mintsSaid === undefined ? 120 : Number(mintsSaid);
  * number. Same family as `x-forwarded-for` and as `CIMBALOOP_LINK` below: **a broken configuration
  * and a supported one looked identical.**
  *
- * ❗**Fallback and a warning rather than a refused boot**, which is this file's rule for every
- * other malformed setting — a classroom relay that will not start because somebody fat-fingered a
- * rate limit takes the lesson out on the pupils. A negative or fractional value is refused for the
- * same reason it is a mistake: `-1` would refuse every creation and `2.5` would round somewhere
- * nobody chose.
+ * ❗**Fallback and a warning rather than a refused boot**, which is this file's rule for every other
+ * malformed setting — a classroom relay that will not start because somebody fat-fingered a rate
+ * limit takes the lesson out on the pupils.
+ *
+ * ❗**The rule itself lives in `mint.ts`** as a pure function, because this file starts a server at
+ * import and therefore cannot be asked what it made of a setting. A rule written here is a rule
+ * nothing can test.
  */
-const mintsReadable = Number.isInteger(mintsAsked) && mintsAsked >= 0;
-const mintsPerHour = mintsReadable ? mintsAsked : 120;
+const { perWindow: mintsPerHour, readable: mintsReadable } = readMintsPerHour(mintsSaid);
 const trustProxy = process.env['CIMBALOOP_TRUST_PROXY'] === '1';
 
 /**
@@ -214,8 +215,9 @@ if (!linkEdits) {
 }
 if (!mintsReadable) {
   console.warn(`  ⚠ CIMBALOOP_MINTS_PER_HOUR is ${JSON.stringify(mintsSaid)}, which is not a whole number of songs.`);
-  console.warn(`    Running at the default of 120/hour. A value that is not a number does not mean "no limit" —`);
-  console.warn('    it used to mean no limit, silently, which is why this line exists.');
+  console.warn(`    Running at the default of ${MINTS_DEFAULT}/hour. A value that is not a number does not mean`);
+  console.warn('    "no limit" — it used to mean no limit, silently, and an EMPTY value does not mean 0,');
+  console.warn('    which used to refuse every new song. Write the number, or unset it.');
 }
 if (linkUnreadable) {
   console.warn(`  ⚠ CIMBALOOP_LINK is ${JSON.stringify(linkSaid)}, which is neither "edit" nor "listen".`);

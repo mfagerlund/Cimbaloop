@@ -8,7 +8,7 @@
  */
 import { afterEach, describe, expect, test } from 'vitest';
 import { createCimbaloop } from './app.ts';
-import { mintLimit, sourceOf } from './mint.ts';
+import { MINTS_DEFAULT, mintLimit, readMintsPerHour, sourceOf } from './mint.ts';
 import { serialiseSong } from '@cimbaloop/sequencer-model/storage';
 import { starterSong } from '@cimbaloop/sequencer-model/song';
 import { ACTOR_HEADER } from './http.ts';
@@ -143,6 +143,36 @@ describe('a bound that is not a number', () => {
   test('is refused at construction rather than admitting everything', () => {
     for (const bad of [Number('abc'), Infinity, -1, 2.5]) {
       expect(() => mintLimit({ perWindow: bad, nowMs: () => 0 }), String(bad)).toThrow(RangeError);
+    }
+  });
+
+  /**
+   * 🛑 **An EMPTY value is not zero, and reading it as zero refused every new song.**
+   * `Number('')` is `0` and so is `Number('   ')`, which passes every numeric check there is — so
+   * `CIMBALOOP_MINTS_PER_HOUR=` out of an unset systemd substitution configured a relay that
+   * answered 429 to the first song anybody tried to make, silently, because nothing about `0` looks
+   * malformed. It is the same failure as `abc` in the other direction, and the round that fixed
+   * `abc` walked straight past it.
+   *
+   * ❗**The rule is tested here because `main.ts` cannot be**: it starts a server at import, so
+   * nothing can ask it what it made of a setting. Moving the rule into `mint.ts` is what makes these
+   * assertions possible at all.
+   */
+  test('what the environment variable means, including the two that look like numbers', () => {
+    expect(readMintsPerHour(undefined), 'unset is the default, not a complaint').toEqual({
+      perWindow: MINTS_DEFAULT,
+      readable: true,
+    });
+    expect(readMintsPerHour('7')).toEqual({ perWindow: 7, readable: true });
+    expect(readMintsPerHour('  7  '), 'a padded value is still a number').toEqual({ perWindow: 7, readable: true });
+    // 🛑 Written on purpose, and honoured: the question is whether somebody typed a number.
+    expect(readMintsPerHour('0'), '"0" is a choice and must be kept').toEqual({ perWindow: 0, readable: true });
+
+    for (const empty of ['', '   ']) {
+      expect(readMintsPerHour(empty), JSON.stringify(empty)).toEqual({ perWindow: MINTS_DEFAULT, readable: false });
+    }
+    for (const bad of ['abc', '-1', '2.5', 'Infinity']) {
+      expect(readMintsPerHour(bad), bad).toEqual({ perWindow: MINTS_DEFAULT, readable: false });
     }
   });
 

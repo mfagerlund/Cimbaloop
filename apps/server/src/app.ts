@@ -16,6 +16,7 @@ import type { Relay } from './access.ts';
 import { type Db, LOCK_BEAT_MS, LOCK_STALE_MS, openDb } from './db.ts';
 import type { JwkSet } from './google.ts';
 import { httpApi } from './http.ts';
+import { isMintBound } from './mint.ts';
 import { attachIo } from './io.ts';
 import { Rooms } from './room.ts';
 import { type ServerStore, sqliteStore } from './store.ts';
@@ -109,6 +110,18 @@ export interface Cimbaloop {
 }
 
 export function createCimbaloop(opts: ServerOptions): Cimbaloop {
+  /**
+   * ❗**Before `openDb` and before the lock, because a refusal after them leaves a warm one.**
+   * `mintLimit` throws for a bound that is not a whole number — which is the right answer, and it is
+   * constructed deep inside `httpApi`, well past `takeLock`. So a caller passing `NaN` got the
+   * intended `RangeError` *and* a `server_lock` row nobody released, and the corrected retry against
+   * the same file was then refused as `DatabaseBusy` for `LOCK_STALE_MS` with a message about a
+   * database. The same predicate, asked early enough that failing costs nothing.
+   */
+  if (opts.mintsPerHour !== undefined && !isMintBound(opts.mintsPerHour)) {
+    throw new RangeError(`mintsPerHour must be a whole number of songs, not ${String(opts.mintsPerHour)}`);
+  }
+
   // ❗**Deferred, so nothing writes before the lock is held.** `openDb` used to run `migrate`
   // and the anonymous-owner repair on the way in, which is before `takeLock` below has said
   // whether this process may write at all — so a second server started against a database a
@@ -266,6 +279,8 @@ export function createCimbaloop(opts: ServerOptions): Cimbaloop {
    * twice, but `db.close()` is not, and the list of places that stop this server is a list somebody
    * can add to.
    */
+  /** Whether `listen` has been called. See the one-shot guard inside it. */
+  let bound = false;
   let releasedDb = false;
   const giveItBack = (): void => {
     if (releasedDb) return;
@@ -283,6 +298,23 @@ export function createCimbaloop(opts: ServerOptions): Cimbaloop {
     rooms,
     listen(port, host = '127.0.0.1') {
       return new Promise((resolve, reject) => {
+        /**
+         * 🛑 **One-shot, because `listen` cannot tell "this port is bad" from "you already
+         * called me".** `http.listen` on a listening server throws `ERR_SERVER_ALREADY_LISTEN`
+         * *synchronously* — the same shape as the invalid port the `catch` below exists for — so a
+         * second call ran the failed-start cleanup and released the lock and closed SQLite
+         * **underneath the first, still-serving listener**. Health 200, every database route 500, and
+         * a successor free to take the lock of a server that is still accepting requests.
+         *
+         * ❗It also stops `listen → close → listen`, which reopened Node's server against a database
+         * this object had already closed and stacked a second permanent error listener on it.
+         * Rejecting without cleanup is the whole fix: a call that did nothing must undo nothing.
+         */
+        if (bound) {
+          reject(new Error('this server has already been listened on; build another with createCimbaloop'));
+          return;
+        }
+        bound = true;
         /**
          * ❗**Armed only while binding, and disarmed the moment the bind succeeds.** A `once('error')`
          * left in place outlives the promise it was written for: the server is listening, the promise

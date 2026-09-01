@@ -67,6 +67,42 @@ export interface MintLimit {
 
 const HOUR = 3_600_000;
 
+/** What a relay allows when nothing says otherwise — see `readMintsPerHour`. */
+export const MINTS_DEFAULT = 120;
+
+/**
+ * Whether a number is a usable bound for `mintLimit`.
+ *
+ * ❗**Exported so there is exactly one predicate**, called by `mintLimit` itself, by `app.ts` before
+ * it takes the writer lock, and by `readMintsPerHour` below. Three sites deciding separately what a
+ * valid limit is would be this repo's oldest failure shape, and the one that matters most here is
+ * the boot: a bound rejected *after* `takeLock` leaves a warm lock, so the corrected restart is
+ * refused for `LOCK_STALE_MS` with a message about a database.
+ */
+export const isMintBound = (n: number): boolean => Number.isInteger(n) && n >= 0;
+
+/**
+ * What one environment variable means — `CIMBALOOP_MINTS_PER_HOUR`, read by `main.ts`.
+ *
+ * ❗**A pure function rather than four lines in the entry point, because the entry point cannot be
+ * tested.** `main.ts` starts a server at import, so nothing can ask it what it made of a setting;
+ * every rule that lived there was therefore unasserted. This is the rule, and `mint.test.ts` walks
+ * it.
+ *
+ * 🛑 **An EMPTY value is not zero, and reading it as zero refused every creation.**
+ * `Number('')` and `Number('   ')` are both `0`, which passes every numeric check there is — so
+ * `CIMBALOOP_MINTS_PER_HOUR=` out of an unset systemd substitution configured a relay that answered
+ * 429 to the first song anybody tried to make, with no warning, because nothing about `0` looks
+ * malformed. **`"0"` written on purpose is still honoured**: the difference is whether somebody
+ * typed a number, and that is a question about the text rather than about its value.
+ */
+export function readMintsPerHour(said: string | undefined): { perWindow: number; readable: boolean } {
+  if (said === undefined) return { perWindow: MINTS_DEFAULT, readable: true };
+  const text = said.trim();
+  const asked = text === '' ? Number.NaN : Number(text);
+  return isMintBound(asked) ? { perWindow: asked, readable: true } : { perWindow: MINTS_DEFAULT, readable: false };
+}
+
 /**
  * A fixed window per key, not a token bucket.
  *
@@ -95,7 +131,7 @@ export function mintLimit({
    * this is the guard for every *other* caller, which is where a hand-passed `NaN` would otherwise
    * mean the same silent nothing.
    */
-  if (!Number.isInteger(perWindow) || perWindow < 0) {
+  if (!isMintBound(perWindow)) {
     throw new RangeError(`mintLimit needs a whole number of mints per window, not ${String(perWindow)}`);
   }
   /** key → [windowStartedAt, usedInThisWindow]. Insertion-ordered, which is what the prune relies on. */

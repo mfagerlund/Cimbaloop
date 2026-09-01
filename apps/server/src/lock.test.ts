@@ -56,6 +56,13 @@ function boot(database: string, onFenced?: (reason: string) => void): Cimbaloop 
   return server;
 }
 
+/** `boot`, plus a mint limit — the one option that is refused before the lock is taken. */
+function boot2(database: string, mintsPerHour: number): Cimbaloop {
+  const server = createCimbaloop({ database, token: null, origins: '*', idleMs: 60_000, mintsPerHour });
+  servers.push(server);
+  return server;
+}
+
 const open = (path: string): Db => {
   const db = openDb(path);
   dbs.push(db);
@@ -362,12 +369,52 @@ describe('a failed listen gives the lock back', () => {
     expect(() => server.db.head('nothing-here')).not.toThrow();
   });
 
+  test('🛑 a SECOND listen does not tear down the first one', async () => {
+    // 🛑 **`listen` cannot tell a bad port from a second call.** `http.listen` on a listening
+    // server throws `ERR_SERVER_ALREADY_LISTEN` synchronously — exactly the shape the `catch` was
+    // added for — so the second call ran the failed-start cleanup and released the lock and closed
+    // SQLite underneath the first, still-serving listener. That is the round-2 fix's own failure
+    // mode, one call further on.
+    const path = file();
+    const server = boot(path);
+    await server.listen(0);
+
+    // ❗The rejection is asserted without matching its text, deliberately: Node's own
+    // `ERR_SERVER_ALREADY_LISTEN` also rejects, and a message assertion would stop the test here —
+    // on the one build where the lines below are the whole point.
+    await expect(server.listen(0)).rejects.toThrow();
+
+    // The lock is still ours, and the database is still open: the rejected call undid nothing.
+    expect(() => boot(path), 'a refused second listen released the running server’s lock').toThrow(DatabaseBusy);
+    expect(() => server.db.head('nothing-here')).not.toThrow();
+  });
+
   test('the control: a listen that never happened still holds it', async () => {
     // ❗Or the test above passes on a build where booting simply never took the lock. The same two
     // lines, minus the failure, must be refused.
     const path = file();
     boot(path);
     expect(() => boot(path)).toThrow(DatabaseBusy);
+  });
+});
+
+describe('a bound refused before the lock is taken', () => {
+  test('🛑 an impossible mint limit does not leave a warm lock behind', () => {
+    // 🛑 **The round-2 guard threw in the right place and at the wrong time.** `mintLimit`
+    // refuses a bound that is not a whole number, which is correct — but it is constructed inside
+    // `httpApi`, well past `takeLock`. So the caller got the intended `RangeError` *and* a
+    // `server_lock` row nobody released, and the corrected retry was refused as `DatabaseBusy` for
+    // fifteen seconds with a message about a database.
+    const path = file();
+    expect(() => boot2(path, Number('abc'))).toThrow(RangeError);
+    // The property: the very next start, corrected, works. Refused here is the defect.
+    expect(() => boot(path), 'the refused boot kept the lock').not.toThrow();
+  });
+
+  test('the control: a good bound still boots and still takes the lock', () => {
+    const path = file();
+    expect(() => boot2(path, 7)).not.toThrow();
+    expect(() => boot(path), 'the lock was never taken').toThrow(DatabaseBusy);
   });
 });
 
