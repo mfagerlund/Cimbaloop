@@ -192,8 +192,21 @@ export function sqliteStore(db: Db, rooms: Rooms): ServerStore {
       return put(song, at);
     },
 
+    /**
+     * 🛑 **Two questions, and asking only the first reopened this door under connected clients.**
+     * `peek` is *"is there an authority"*; `occupied` is *"is anybody here"*. They come apart in
+     * both directions, and each direction is a way for a whole document to be lost:
+     *
+     * - A failed checkpoint or commit **discards the authority while the people stay** — see
+     *   `Rooms.occupied`. `peek` alone then said "nobody is here" about a room being edited.
+     * - An idle room **keeps its authority after the last person leaves**, until the sweep. A write
+     *   accepted then lands on the head row, and the next join finds the cached authority and never
+     *   re-reads it, so the document is silently discarded.
+     *
+     * Refusing on either is the only answer that is safe in both.
+     */
     async writeUnlessLive(song, at) {
-      if (rooms.peek(song.projectId) !== null) return { ok: false, live: true };
+      if (rooms.peek(song.projectId) !== null || rooms.occupied(song.projectId)) return { ok: false, live: true };
       return put(song, at);
     },
 
@@ -221,7 +234,9 @@ export function sqliteStore(db: Db, rooms: Rooms): ServerStore {
 
     async remove(projectId): Promise<Outcome<void>> {
       try {
-        rooms.discard(projectId);
+        // ❗**`forget`, not `discard`** — the id stops naming a project, so the count of who was in
+        // it stops meaning anything. `discard` deliberately keeps occupancy; see `Rooms.occupied`.
+        rooms.forget(projectId);
         db.removeHead(projectId);
         return { ok: true, value: undefined };
       } catch (e) {

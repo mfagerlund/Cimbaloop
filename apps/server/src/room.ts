@@ -467,11 +467,48 @@ export class Rooms {
     return room === undefined || room.failed ? null : room;
   }
 
-  /** Drop a room whose commit failed, so the next join rebuilds it from what is actually on disk. */
+  /**
+   * Is anybody sitting in this project right now?
+   *
+   * 🛑 **A different question from `peek`, and answering the first with the second reopened the
+   * whole-document `PUT` under connected clients.** The authority is a cache — it is dropped by
+   * `discard` whenever a commit or a checkpoint fails, and rebuilt on the next join — while
+   * occupancy is a fact about **sockets**, which a failed write does not disconnect. `store`'s
+   * `writeUnlessLive` was asking `peek`, so one transient `putHead` failure made the server answer
+   * *"nobody is here"* about a room people were editing, and a whole document could land at the
+   * sequence their replicas held with nothing broadcast. Replaying the tail over that head
+   * afterwards is the divergence `server-collab.md` records.
+   *
+   * ❗**It does not replace the `peek` arm of that guard, it is added to it.** An idle room is the
+   * other way round — everybody has left but the authority is still in `live` until the sweep
+   * evicts it, and a `PUT` accepted then would be silently discarded by the next join, which finds
+   * the cached authority and never re-reads the head. Neither question alone is the guard.
+   */
+  occupied(projectId: string): boolean {
+    return (this.members.get(projectId) ?? 0) > 0;
+  }
+
+  /**
+   * Drop a room whose commit failed, so the next join rebuilds it from what is actually on disk.
+   *
+   * ❗**The authority goes and the occupancy stays.** Nobody left; a write failed. See `occupied`.
+   */
   discard(projectId: string): void {
     this.live.delete(projectId);
-    this.members.delete(projectId);
     this.idleSince.delete(projectId);
+  }
+
+  /**
+   * The **project** is gone, not merely its authority — `store.remove`, and the only caller.
+   *
+   * ❗Occupancy goes with it, because the id no longer names anything to be in. Left behind, a
+   * count from before the deletion would refuse the `PUT` that recreates the same id until every
+   * one of those sockets happened to disconnect. `left` already treats a missing count as one, so
+   * the sockets still in the Socket.IO room unwind exactly as they do today.
+   */
+  forget(projectId: string): void {
+    this.discard(projectId);
+    this.members.delete(projectId);
   }
 
   joined(projectId: string): void {

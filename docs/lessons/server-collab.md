@@ -816,3 +816,21 @@ were silent — read the whole file before working in the area it covers.
   page, header and "go to your songs" escape included. **A contained refusal was traded for a white
   screen.** The generalisation: before deleting a check because it might refuse a valid future input,
   construct that input and confirm the check actually refuses it.
+
+- **A guard that asks a question the state cannot answer will answer the other one, and a CACHE
+  answering for a FACT is how it happens.** `writeUnlessLive` had to know *"is anybody sitting in
+  this song"* before letting a whole document replace it, and it asked `Rooms.peek` — which answers
+  *"is there an in-memory authority"*. Those come apart in both directions, and each direction loses
+  a document. A transient `putHead` failure marks the room broken and `Rooms.flush` discards it,
+  which is correct and argued for in place — but nobody disconnected, so `peek` then reported an
+  empty room that four people were editing, and a `PUT` could land at the sequence their replicas
+  held with nothing broadcast; replaying the tail over that head afterwards is the divergence two
+  entries above. The other way round, a room everybody has *left* keeps its authority until the
+  sweep, so a write accepted on occupancy alone is silently discarded by the next join, which finds
+  the cached authority and never re-reads the head. The fix is one predicate — `occupied()`, reading
+  the `members` count that already existed — **added to** the `peek` arm rather than replacing it,
+  and `discard` no longer clearing `members`, because occupancy is a fact about sockets and a failed
+  write does not disconnect anybody. Found by an external review, reproduced against a real server.
+  The generalisation: when a guard's sentence and its implementation name different nouns, the two
+  will diverge under exactly the failure the guard exists for — **write the question down, then
+  check that the thing you called can answer it.**

@@ -161,6 +161,53 @@ describe('the gap costs nothing', () => {
   });
 });
 
+describe('a failed checkpoint drops the room, not the people in it', () => {
+  /**
+   * Seed a project, put one member in it, edit it, then make the head write fail **once**.
+   *
+   * ❗The failure is undone before returning, because it is the *aftermath* that is under test: a
+   * disk that goes on throwing would refuse the repairing write for a reason that has nothing to do
+   * with the guard, and the control below would then pass without the guard existing.
+   */
+  const afterAFailedCheckpoint = (): { song: Song; rooms: Rooms; db: Db } => {
+    const held = rig();
+    held.rooms.joined(held.song.projectId);
+    run(held.rooms, held.song.projectId, rename('typed while the disk was fine'));
+    // The transient failure. `Rooms.flush` catches it and discards the room — which is correct, and
+    // is the state the guard below has to survive rather than the thing being tested.
+    const write = held.db.putHead.bind(held.db);
+    held.db.putHead = () => {
+      throw new Error('the disk said no');
+    };
+    expect(held.rooms.checkpointAll(), 'the failed room is not counted as written').toBe(0);
+    expect(held.rooms.peek(held.song.projectId), 'and the authority is gone').toBe(null);
+    held.db.putHead = write;
+    return held;
+  };
+
+  test('the whole-document PUT stays shut while somebody is still connected', async () => {
+    const { song, rooms, db } = afterAFailedCheckpoint();
+    // 🛑 The finding. `writeUnlessLive` asked `peek`, `peek` answers about the authority, and the
+    // authority had just been discarded out from under a member who never went anywhere — so a
+    // whole document could land at the sequence that member's replica was holding, with nothing
+    // broadcast and no way for either side to know they had diverged.
+    expect(await sqliteStore(db, rooms).writeUnlessLive({ ...song, name: 'clobbered' }, AT)).toEqual({
+      ok: false,
+      live: true,
+    });
+  });
+
+  test('and opens again once that person leaves — the control on the line above', async () => {
+    const { song, rooms, db } = afterAFailedCheckpoint();
+    // ❗Without this the test above passes for the wrong reason: a guard that refused every write
+    // after any failure would satisfy it, and would have broken the one door left for repairing a
+    // song whose room will not commit. `left` is the only thing that changes between the two.
+    rooms.left(song.projectId, 1_000);
+    const out = await sqliteStore(db, rooms).writeUnlessLive({ ...song, name: 'repaired' }, AT);
+    expect(out.ok, `refused: ${JSON.stringify(out)}`).toBe(true);
+  });
+});
+
 describe('a replayed tail is checked, not trusted', () => {
   test('an event that would produce an illegal song refuses the room instead of serving it', () => {
     const path = tempFile();

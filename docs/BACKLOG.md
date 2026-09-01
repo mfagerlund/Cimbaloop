@@ -55,13 +55,13 @@ for the guard existing.
 
 ---
 
-### 4. Five bounds on the relay that an external review found and this loop did not take
+### 4. Eight findings on the relay that an external review made and this loop did not take
 
 **Observed** 2026-09-01 by three independent Codex reviews of `apps/server/` (the nitpick loop; four
 other findings from the same round were fixed and are in the log). Each of these is real and
 verified against the code — none is a hypothesis — and each was deferred because the fix is a
-**decision**, not a repair. They are recorded together because they share one shape: *a limit that
-bounds the request rather than the thing that grows.*
+**decision**, not a repair. Most share one shape — *a limit that bounds the request
+rather than the thing that grows* — and the last three are each their own.
 
 - **🛑 The writer fence is process-local, so a takeover has a window.** `db.ts`'s `run` checks a
   local `fenced` flag that only `app.ts`'s one-second heartbeat sets. A process that stalls past
@@ -112,38 +112,22 @@ Two smaller ones from the same round, same reason:
   command id, so asking per command would be an allocation proportional to history), and putting it
   there properly means changing `execute`'s signature on the hot path.
 
-### 5. 🛑 A checkpoint failure reopens the whole-document `PUT` under connected clients
-
-**Observed** 2026-09-01, Codex round 2 of the nitpick loop, **reproduced against a real server**:
-after an injected checkpoint failure `rooms.peek` returned `null` and `writeUnlessLive` returned
-success while a member was still recorded as joined.
-
-**The mechanism.** `Rooms.flush` discards a room whose `checkpoint()` threw — which is correct and
-argued for in place: *"the tail is intact and the head is behind, which is the exact state `open`
-reconstructs from."* But `discard` removes the **occupancy** record with the authority, and
-`peek` answers `null` for a room that is discarded *or* merely `failed`. The write guard is one
-line — `if (rooms.peek(song.projectId) !== null) return { ok: false, live: true }` — so a transient
-`putHead` failure silently reopens `PUT /api/projects/:id` for a project people are **sitting in**.
-The whole document lands at the same sequence the connected replicas hold, nothing is broadcast, and
-the server and those browsers now differ at a sequence neither can tell is contested. Replaying the
-tail over the replaced head afterwards is the failure `server-collab.md` already records as *a
-whole-document write over a stale checkpoint is undone by replaying the tail, and nothing reports a
-conflict.*
-
-**Why it was not fixed in the loop.** The guard is asking *"is anybody connected"* and `peek` answers
-*"is there an authority"*, and those are two different facts that this file deliberately keeps apart
-— the `peek`-versus-`open` docblock is an argument about exactly that distinction, and `left()`
-already treats a missing count as one. Separating occupancy from the replaceable authority is a
-change to room lifecycle, eviction and idle-flush together, and the right semantics for *"a member of
-a room that no longer exists"* is a decision rather than a repair. **This is the one finding from two
-review rounds that a reader should look at first.**
-
 ## Closed
 
 An entry leaves `Open` when it is fixed or decided against, and the decision is written where the
 thing lives rather than here — this section is only the pointer, so that "it is not in the list any
 more" and "somebody dealt with it" are the same fact.
 
+- **A checkpoint failure reopens the whole-document `PUT` under connected clients** — ✅
+  **fixed 2026-09-01.** `Rooms.occupied()` reads the `members` count that already existed and is
+  **added to** the `peek` arm of `writeUnlessLive` rather than replacing it — the two guard
+  opposite failures, and the idle-room half (everybody left, the authority is still cached, so an
+  accepted write is discarded by the next join) is why the obvious swap would have been a trade
+  rather than a fix. `discard` no longer clears `members`, because occupancy is a fact about sockets
+  and a failed write disconnects nobody; `store.remove` calls the new `forget` instead, since a
+  deleted id stops naming anything to be in. `checkpoint.test.ts` holds the pair — the refusal
+  after an injected `putHead` failure, and the control that the same write is accepted once that
+  member leaves. The lesson is `server-collab.md`'s last entry.
 - **`board.html` and `soak.html` ship to production** — ✅ **fixed 2026-08-28.** Dropped from
   `rollupOptions.input`; the build now emits three html files. `DEPLOY.md` §9.2 carries what was
   done and why the dev server is deliberately unaffected, and `pages.test.ts` is the guard that a
