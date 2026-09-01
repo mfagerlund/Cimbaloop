@@ -679,3 +679,16 @@ were silent — read the whole file before working in the area it covers.
   braces — and the docblock corrected to say so. The generalisation: **when a setup step and the
   thing under test would produce the same observation, the test has no signal**, and the cheap check
   is to assert the intermediate state (`eight rows before`) so the two are told apart by name.
+
+- **A retention test that polled the deleting function passed against the unfixed server.** The claim
+  was "the sweep now removes expired session rows"; the test polled `db.pruneSessions(now)` until it
+  reported nothing left, then asserted the row was gone. It went green on the first run — against a
+  build with no sweep change at all — because `pruneSessions` *deletes*, so the poll was itself the
+  thing removing the row and then agreeing with itself that the row had gone. Same family as the
+  cascade entry above and worse in one way: there the setup masked the result, here the *observation*
+  was the result. The fix is a barrier made of something the sweep does that can be read without
+  being changed — a grave, dropped by the same tick, read by `buriedSince` — so the single
+  `pruneSessions` call afterwards is asking about a sweep that has definitely completed. The
+  generalisation: **an assertion must not be able to cause the state it asserts.** Before writing a
+  poll, ask what the polling call does besides answer; if the only way to see a thing is to consume
+  it, the test needs a different observable, not a longer timeout.

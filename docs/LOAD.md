@@ -160,7 +160,15 @@ These are the ones likely to bite first in production.
   Both columns are **flat in the size of the song**, and that is the point: an event is priced by
   the **entity it carries** (D18), never by the change or by the document. A paint carries a `Part`;
   a mix carries the whole `Track`. So the mix column is exactly what any field added to `Track` is
-  multiplied by, on **every** gesture, for ever — this tail is append-only and nothing trims it.
+  multiplied by, on **every** gesture — this tail is append-only.
+
+  ❗**"and nothing trims it" was true when this was measured and is not now.** `KEEP_EVENTS`
+  (2 048 rows per project, `room.ts`) landed 2026-09-01 and `Db.trimAllEvents` at boot followed the
+  same day, so the tail is bounded in *rows*. **It does not soften this paragraph**, and the reason
+  is the unit: the trim keeps a fixed number of the newest rows, so a field added to `Track` still
+  multiplies by every gesture for as long as those rows live, and it multiplies the *write* — which
+  is what this section prices — unchanged. What the bound removed is unbounded growth on disk, not
+  the cost per gesture.
 
   ❗**A mix event is currently *smaller* than a paint event** (257 B against 309 B), which is why
   nobody has had reason to notice that one of them is priced by an entity that could grow and the

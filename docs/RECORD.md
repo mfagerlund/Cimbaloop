@@ -14,7 +14,9 @@ must not harden into one.
 
 ❗**Three findings were added on 2026-08-28 after the first draft, and two of them moved §5's
 recommendation.** §2.1.1 — `MAX_BODY` is the wrong ceiling, and an event carrying a whole `Track`
-writes the audio again on every gesture into a table nothing trims. §3.4 — the relay does not limit
+writes the audio again on every gesture into a table whose bound is a **row count** and not a byte
+budget (`KEEP_EVENTS`, 2 048 per project since 2026-09-01), so 2 048 copies of a recording is the
+ceiling rather than infinity — which is not the reassurance it sounds like. §3.4 — the relay does not limit
 writes, deliberately and correctly, for a reason a recording removes. 🛑 §4.1 — **a microphone is a
 messaging feature**, and `About.tsx` already promises every visitor there is none. Read §5 rather
 than any earlier summary of it.

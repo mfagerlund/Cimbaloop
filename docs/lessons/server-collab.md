@@ -929,3 +929,31 @@ were silent — read the whole file before working in the area it covers.
   something emits that event**, and it is a claim nothing type-checks — `on('close')` compiles
   against an emitter with no such event. Where the listener's job is cleanup, prove it ran: the
   symptom of one that never fires is *nothing*, until something downstream stops being forgiving.
+
+- **`KEEP_EVENTS` read as the bound on the event log and was a bound on live rooms, so a crash
+  removed it.** Two things trimmed the log and both needed a room: `Rooms.left`, when the last person
+  leaves, and `Rooms.trimLogs` on the sweep, which walks `live`. A process that stopped without
+  reaching either — `kill -9`, a power cut, a backup restored from mid-session — left a project whose
+  checkpoint-covered tail nothing would ever revisit, because it is not live so the sweep cannot see
+  it and nobody left it so `left` never ran. It stays that way until somebody reopens that song,
+  which for an abandoned project is never. Invisible in every test and in ordinary running, because
+  a clean shutdown reaches `close` and a clean disconnect reaches `left`: the bound had silently
+  become *"if the server exits cleanly"*, which is the one condition under which nothing needed
+  bounding. The fix is `Db.trimAllEvents` at boot, and **boot is the right period rather than the
+  sweep** — the state can only be created by a process ending, and a process ending is followed by
+  exactly one start. The generalisation: **a sweep that iterates the live set bounds the live set,
+  not the store.** Whenever the collection being walked is "the things currently in memory", ask what
+  happens to an entry that leaves it without being tidied — and remember that the *only* way to leave
+  without being tidied is the way no test takes.
+
+- **A shelf read loaded every song document in the database, under a comment saying it did not.**
+  `store.list` maps five scalar fields off the denormalised head row and its comment said so — "off
+  the **columns**, not by parsing 60 documents to read four fields from each" — which was true of the
+  *mapping* and false of the `SELECT`. `selectHeads` used `HEAD_COLUMNS`, which ends in `document`,
+  so every `/api/projects`, every `/api/shelf` and every export pre-list read and allocated every
+  song as a JS string and then discarded them all: ~7 MB of garbage per request at sixty songs,
+  synchronously, on the one event loop the relay has. Nothing was wrong with the code the comment
+  described; the comment was about the wrong half. The generalisation: **"we do not parse it" is not
+  "we do not read it", and a column list is the only place the difference is written down.** A
+  `SELECT *` or a shared column constant will quietly attach a blob to every query that reuses it, and
+  the cost appears nowhere in the mapping code anybody reviews.

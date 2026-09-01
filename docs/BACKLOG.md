@@ -16,10 +16,47 @@ out to need a human to judge it graduates to `GATES.md`.
 
 ## Open
 
-**Empty, 2026-09-01.** The three entries that stood here are below, and the middle one is the reason
-to say so out loud: a list nothing ever leaves is a list nobody reads, and a list that is *empty*
-because nothing was ever filed would be the same failure wearing better clothes. Things get found by
-using it; when one is, it goes here.
+*(It was empty on 2026-09-01, and the two below were filed the same day by an external review of the
+relay's storage and perimeter. Both are real, both were verified against the code, and neither was
+fixed in the round that found them — each needs a decision that is not a reviewer's to make. The
+three fixes from that same round are in `Closed`.)*
+
+### A whole-document `PUT` leaves a song any link-holder may delete
+
+**Observed** — a project created or replaced through the library's `write` door keeps
+`project_head.sequence` at `0` and has no event rows, so `access.ts`'s `edited` is false. Every
+link-holder is then a `custodian`, and `may(…, 'delete', …)` allows it. `/api/shelf` lists the
+project, so nothing has to be guessed. `httpStore.write` is a shipped client path, so the song can
+hold real work.
+
+`access.ts:370` already writes this down as a Known gap, and its stated mitigation does not hold:
+it says a *replacement* is covered "which `store.put` now advances the head sequence for", but `put`
+advances only as far as the last event **after** the existing head, so a project that has never had
+an event stays at `0` however many times it is rewritten.
+
+🛑 **Not fixed with the finding, because every available fix is a decision.** Overloading `sequence`
+is actively unsafe — set a head to `1` with no event `1` and the next `Rooms.open` numbers its first
+event `1`, which `materialise` (strictly *after* the head) then never replays, so the edit is
+silently lost. A real fix is either a new `edited` marker column, which is an `ALTER` on a live table
+and this repo's highest-hazard change, or a ruling that a whole-document write counts as an edit —
+which narrows `7239d8e`'s "a song nobody could delete" a second time, and that trade was the owner's
+to make the first time.
+
+### The socket command path has no throughput bound
+
+**Observed** — `maxHttpBufferSize` caps one message; nothing caps how many. Nothing limits commands
+per second, outstanding commands, sockets per actor, or joins. Every command synchronously decides,
+inserts two JSON blobs and broadcasts, on a relay that is single-threaded **by design** (D-level: the
+synchronicity is what keeps `decide → persist → broadcast` uninterruptible), so a fast sender
+monopolises every room on the box and grows the event table until the sweep.
+
+🛑 **Not fixed with the finding, because the central question is one this repo has already paid
+for.** What does the relay do when it refuses a command? `CLAUDE.md` records client wire validation
+as attempted and **reverted** on 2026-08-31 — *a refused message is a hole, and a hole in a sequence
+is a request loop*, measured at 67–71 joins/second at the relay, for ever. A drop-on-budget
+reproduces exactly that shape from the other end. What already bounds the realistic case:
+`CIMBALOOP_TOKEN` at the perimeter, `mint.ts`'s per-hour creation cap, `maxHttpBufferSize`, and D28 —
+a classroom gets its own relay, so the population is a known class rather than the internet.
 
 ---
 
@@ -28,6 +65,17 @@ using it; when one is, it goes here.
 An entry leaves `Open` when it is fixed or decided against, and the decision is written where the
 thing lives rather than here — this section is only the pointer, so that "it is not in the list any
 more" and "somebody dealt with it" are the same fact.
+
+- **A shelf read loaded every song document in the database** — ✅ fixed 2026-09-01, `c1d2952`.
+  `selectHeads` selected `document`, which `store.list` then discarded; `store.ts` had claimed the
+  listing was "off the columns, not by parsing 60 documents", true of the mapping and false of the
+  `SELECT`. `HeadSummary` and a summary query. See `db.ts`.
+- **`KEEP_EVENTS` bounded a live room, not the log** — ✅ fixed 2026-09-01, `8c7a485`. Both trims
+  need a room, so a process that stopped without reaching `Rooms.left` or `close` left a tail nothing
+  would ever revisit. `Db.trimAllEvents`, called once at boot. See `db.ts` and `retention.test.ts`.
+- **An expired session row was deleted only by the next sign-in** — ✅ fixed 2026-09-01, `c9cd49d`.
+  Which S9 (`CIMBALOOP_ANONYMOUS_ONLY=1`) makes never. Added to the 60-second sweep beside the socket
+  half of the same expiry. See `io.ts`.
 
 - **`period.md` §5 demanded a completeness test that did not exist, and named a file that never
   did** — ✅ **judged and built 2026-09-01, and it found a defect on its first run.** The judgement
