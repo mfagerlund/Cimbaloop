@@ -568,3 +568,86 @@ describe('a sign-in that runs out', () => {
     expect(anonymous.connected, 'and the anonymous connection beside it was not touched').toBe(true);
   });
 });
+
+/**
+ * 🛑 **An expired session row was deleted only by the next sign-in, so a relay where nobody signs in
+ * kept them for ever.**
+ *
+ * The placement was deliberate and its reason has stopped being true. `http.ts` argued *"swept here
+ * rather than on a timer: sign-in is the one moment that is both bounded and certain to happen while
+ * sessions exist, and a timer is a second lifetime to keep in step"* — but the sweep already runs
+ * `forgetGraves` on exactly this schedule, so there is no second lifetime to add, only one to join.
+ *
+ * ❗**And "certain to happen" is what S9 falsified.** `CIMBALOOP_ANONYMOUS_ONLY=1` is the classroom
+ * switch: a relay with no accounts, where a sign-in *cannot* occur. Every row written before the
+ * switch was thrown then has nothing left that will ever remove it. Lookups reject them correctly —
+ * this is retention, not authorisation, which is why it is a small finding and still a real one.
+ */
+/**
+ * 🛑 **An expired session row was deleted only by the next sign-in, so a relay where nobody signs in
+ * kept them for ever.**
+ *
+ * The placement was deliberate and its reason has stopped being true. `http.ts` argued *"swept here
+ * rather than on a timer: sign-in is the one moment that is both bounded and certain to happen while
+ * sessions exist, and a timer is a second lifetime to keep in step"* — but the sweep already runs
+ * `forgetGraves` on exactly this schedule, so there is no second lifetime to add, only one to join.
+ *
+ * ❗**And "certain to happen" is what S9 falsified.** `CIMBALOOP_ANONYMOUS_ONLY=1` is the classroom
+ * switch: a relay with no accounts, where a sign-in *cannot* occur. Every row written before the
+ * switch was thrown then has nothing left that will ever remove it. Lookups reject them correctly —
+ * this is retention, not authorisation, which is why it is a small finding and still a real one.
+ *
+ * ## The barrier, and why the obvious test was blind
+ *
+ * 🛑 **Written first as "poll `pruneSessions` until it reports nothing left", and it passed against
+ * the unfixed server.** `pruneSessions` *deletes* — so the poll was the thing removing the row, and
+ * then agreeing with itself that the row was gone. It is the `guards-and-tests` lesson exactly: a
+ * harness that succeeds for the wrong reason is not a green test, it is a blind one.
+ *
+ * The barrier is a **grave**, because it is read by `buriedSince` without being changed and it is
+ * dropped by the same sweep tick. Once the grave has gone, that tick has run to completion, so the
+ * single `pruneSessions` call afterwards is asking about a sweep that has definitely happened.
+ */
+describe('an expired sign-in stops being stored, not merely stops working', () => {
+  /** Block until a sweep tick has run to completion, by watching something else it does. */
+  async function sweptOnce(server: Cimbaloop, clock: { ms: number }): Promise<boolean> {
+    // A grave older than `GRAVE_MS` at the clock the sweep reads, so the next tick must drop it.
+    server.db.removeHead('gbarrier', clock.ms - 24 * 60 * 60 * 1000);
+    for (let tries = 0; tries < 200; tries += 1) {
+      if (!server.db.buriedSince('gbarrier', 0)) return true;
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    return false;
+  }
+
+  test('the sweep deletes the row, on a relay where nobody will ever sign in again', async () => {
+    const { url, server, clock } = await start({ sweepMs: 20 });
+    await signIn(url);
+    clock.ms += SESSION_MS + 1;
+
+    expect(await sweptOnce(server, clock), 'no sweep ever completed, so this proves nothing').toBe(true);
+    // ❗**One call, after the barrier, and it is the first thing to touch the row.** A non-zero here
+    // is the finding: the sweep left a lapsed session on disk for the next sign-in to deal with, and
+    // on an anonymous-only relay there is no next sign-in.
+    expect(server.db.pruneSessions(clock.ms), 'the lapsed row outlived the sweep').toBe(0);
+  });
+
+  test('the control: the row really is observable this way when nothing sweeps it', async () => {
+    // ❗Without this, the test above passes for a rig whose sign-in never wrote a session at all —
+    // `pruneSessions` would report `0` for an empty table just as happily. An hour-long sweep cannot
+    // fire during the test, so the only thing that could have taken the row is the assertion itself.
+    const { url, server, clock } = await start({ sweepMs: 60 * 60 * 1000 });
+    await signIn(url);
+    clock.ms += SESSION_MS + 1;
+    expect(server.db.pruneSessions(clock.ms), 'there was never a row to sweep').toBe(1);
+  });
+
+  test('the control: a live sign-in is not swept', async () => {
+    const { url, server, clock } = await start({ sweepMs: 20 });
+    const me = await signIn(url);
+    // ❗And this one stops the fix being "delete every session row once a minute", which would sign
+    // the whole class out while they were using it.
+    expect(await sweptOnce(server, clock), 'no sweep ever completed').toBe(true);
+    expect(server.db.sessionActor(sessionKey(me.secret), clock.ms), 'signed out by the sweep').not.toBeNull();
+  });
+});

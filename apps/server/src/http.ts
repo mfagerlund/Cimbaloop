@@ -405,8 +405,15 @@ export function httpApi(opts: HttpOptions) {
     const at = now();
     db.rememberAccount(actorId, checked.identity.email, checked.identity.name, at, checked.identity.picture);
 
-    // ❗Swept here rather than on a timer: sign-in is the one moment that is both bounded and
-    // certain to happen while sessions exist, and a timer is a second lifetime to keep in step.
+    // ❗Swept here because sign-in is a bounded moment at which sessions certainly exist — it is the
+    // cheapest possible time to do it, and it is kept.
+    //
+    // 🛑 **It is no longer the only place, and as the only place it was wrong.** The argument used to
+    // end "and a timer is a second lifetime to keep in step", which was already false: the sweep in
+    // `io.ts` has run `forgetGraves` on a retention deadline all along, so there was one lifetime to
+    // *join*. What broke it is **S9** — `CIMBALOOP_ANONYMOUS_ONLY=1` is a relay on which a sign-in
+    // cannot happen, so "certain to happen while sessions exist" is false for exactly the deployment
+    // the school case is built on, and every row written before the switch was thrown stayed for ever.
     db.pruneSessions(nowMs());
 
     const secret = mintSessionSecret();

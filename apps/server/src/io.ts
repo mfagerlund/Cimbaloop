@@ -733,6 +733,15 @@ export function attachIo(http: HttpServer, opts: IoOptions): Attached {
     rooms.prune(now, retainMs);
     rooms.trimLogs();
     dropLapsed(nowMs());
+    // ❗**`dropLapsed` closes the socket; this forgets the row.** The two are the same expiry seen
+    // from either side, and only the first of them existed here: session rows were deleted solely by
+    // the next sign-in (`http.ts`), which argued that sign-in is "certain to happen while sessions
+    // exist". **S9 is the deployment where it cannot** — `CIMBALOOP_ANONYMOUS_ONLY=1` is a relay with
+    // no accounts, so every row predating the switch had nothing left that would ever remove it.
+    //
+    // ❗Joining this interval rather than adding one, which is the whole of the original objection:
+    // `forgetGraves` below is already a retention deadline on exactly this schedule.
+    db.pruneSessions(nowMs());
     // ❗The graves `db.removeHead` writes. They answer one question — "was this id deleted while the
     // caller's body was in flight" — so nothing needs one once no request can still have started
     // before it. See `GRAVE_MS`.
