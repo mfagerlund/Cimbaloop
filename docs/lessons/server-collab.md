@@ -834,3 +834,32 @@ were silent — read the whole file before working in the area it covers.
   The generalisation: when a guard's sentence and its implementation name different nouns, the two
   will diverge under exactly the failure the guard exists for — **write the question down, then
   check that the thing you called can answer it.**
+
+- **A function that answers a duplicate with the RECORDED result must be asked WHETHER it did, or
+  the caller decorates an old batch with the new request's data.** `Room.execute` honours invariant 4
+  by returning the stored envelope for a command id it has already answered — old sequence, old
+  actor, old events — and `io.ts` broadcast `{...result, command: checked.value.command}`, pasting
+  the *retry's* intent onto it. The room bar's ticker could therefore be shown "Ada renamed the
+  song" beside a batch Ada never sent, resolved from a command nothing ever applied. The document is
+  untouched, which is why it survived review rounds: **the defect is in the sentence, and only a
+  reader sees it.** The discriminator looked expensive — `snapshot()` copies every seen command id,
+  so asking per command is an allocation proportional to history — but the number was already there:
+  reading `persisted` **before** the call and comparing it with `result.sequence` is the same
+  comparison `execute` makes internally, for one integer. Omitted rather than replaced with the
+  recorded command, because `command` is optional on the wire and `describeCommand` already renders
+  an absent one as *silence*. The generalisation: **when a function has two return modes and only
+  one is a fresh answer, the caller needs to know which** — and before reaching for a signature
+  change, check whether the state it is about to be told is already readable next to it.
+
+- **The third "two writes that had to be one" in this repo, and the tell was the same each time: the
+  SECOND write's failure leaves no evidence.** Creating a project and claiming it were
+  `store.writeUnlessLive` then `db.claim` from the handler, so a crash or a disk error between them
+  left an **unowned link project** — and ownership is deliberately never claimed after creation
+  (`access.ts`), because a later writer taking it would let anybody holding the link lock everybody
+  else out. So nothing repairs it: the creator can never make that song private and can never grant
+  on it, and all anybody can see is a song that belongs to nobody. Moving the claim inside `put`'s
+  existing `transact` was the fix, and it bought a second thing that was not the point — `existing
+  === null`, read *inside* the transaction, is a stricter answer to "did this call create the row"
+  than the handler's `db.access` from before the body was parsed. The generalisation: **the question
+  is not "can these two writes fail independently" but "if the second one does, what says so"** —
+  and where the answer is *nothing*, the invariant is only being stated.

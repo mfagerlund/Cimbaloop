@@ -55,13 +55,14 @@ for the guard existing.
 
 ---
 
-### 4. Eight findings on the relay that an external review made and this loop did not take
+### 4. Six findings on the relay that an external review made and this loop did not take
 
 **Observed** 2026-09-01 by three independent Codex reviews of `apps/server/` (the nitpick loop; four
 other findings from the same round were fixed and are in the log). Each of these is real and
 verified against the code — none is a hypothesis — and each was deferred because the fix is a
 **decision**, not a repair. Most share one shape — *a limit that bounds the request
-rather than the thing that grows* — and the last three are each their own.
+rather than the thing that grows* — and the last is its own. (Two more were listed here and have since
+been fixed; see `Closed`.)
 
 - **🛑 The writer fence is process-local, so a takeover has a window.** `db.ts`'s `run` checks a
   local `fenced` flag that only `app.ts`'s one-second heartbeat sets. A process that stalls past
@@ -92,7 +93,7 @@ rather than the thing that grows* — and the last three are each their own.
   account may hold at once — and a ceiling silently evicting somebody's other tab is a product
   behaviour, not a cleanup.
 
-Two smaller ones from the same round, same reason:
+One smaller one from the same round, same reason:
 
 - **A `PUT` for a project that did not exist when the body started can resurrect one deleted while it
   was in flight.** The recheck distinguishes *existed and is now gone* (409) but cannot see *never
@@ -100,17 +101,6 @@ Two smaller ones from the same round, same reason:
   a per-project generation, which is a **schema column** — the highest-hazard change in this repo
   (`migrate.test.ts` exists because one took the API down), and not worth a migration for a race that
   needs a 64-bit id known in advance.
-- **Creating a project and claiming it are two commits.** `store.writeUnlessLive` then `db.claim`: a
-  crash between them leaves an unowned link project the creator can never make private or grant on,
-  and ownership is deliberately never claimed after creation (`access.ts`), so nothing repairs it.
-  One transaction is the fix and it crosses the store/db seam.
-- **A replayed duplicate command is broadcast with the NEW request's command attached.**
-  `Room.execute` returns the *recorded* envelope for a known command id; `io.ts` then emits
-  `{...result, command: checked.value.command}`, so the room bar's ticker can be shown an old
-  sequence and actor beside an intent that was never applied. Cosmetic — the document is untouched —
-  but the discriminator is not cheaply available at the call site (`snapshot()` copies every seen
-  command id, so asking per command would be an allocation proportional to history), and putting it
-  there properly means changing `execute`'s signature on the hot path.
 
 ## Closed
 
@@ -118,6 +108,22 @@ An entry leaves `Open` when it is fixed or decided against, and the decision is 
 thing lives rather than here — this section is only the pointer, so that "it is not in the list any
 more" and "somebody dealt with it" are the same fact.
 
+- **Creating a project and claiming it are two commits** — ✅ **fixed 2026-09-01.** The claim moved
+  inside `store.ts`'s `put`, which was already running in `db.transact`, so the head write and
+  `db.claim` commit together or neither does; `http.ts` hands the owner down as an argument instead
+  of calling `db.claim` after the fact. It bought a second thing that was not the point: `existing
+  === null`, read inside the transaction, is a stricter answer to *"did this call create the row"*
+  than the handler's `db.access` from before the body was parsed. `store.test.ts` holds the pair —
+  a claim made to throw leaves **no head row at all**, and the control that the ordinary path leaves
+  the project created *and* owned.
+- **A replayed duplicate command is broadcast with the new request's command attached** — ✅
+  **fixed 2026-09-01.** The discriminator the entry called expensive was already next to the call
+  site: `Room.sequence` reads the `persisted` integer, and a result at or below what the room had
+  answered through is a replay. `io.ts` then omits `command` rather than pasting on an intent that
+  was never applied — the field is optional on the wire and `describeCommand` renders an absent one
+  as silence, which is what `session.ts` already does for a command it cannot word. Nothing on the
+  hot path changed shape. `protocol.test.ts` sends one command id twice with *different* intents
+  over a raw socket, which is a message the shipping client cannot produce.
 - **A checkpoint failure reopens the whole-document `PUT` under connected clients** — ✅
   **fixed 2026-09-01.** `Rooms.occupied()` reads the `members` count that already existed and is
   **added to** the `peek` arm of `writeUnlessLive` rather than replacing it — the two guard
