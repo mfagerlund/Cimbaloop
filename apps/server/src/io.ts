@@ -478,8 +478,20 @@ export function attachIo(http: HttpServer, opts: IoOptions): Attached {
        * door with a different answer, and a `listener` on a class relay is refused at both.
        */
       const mayEdit = may(role, 'edit', joinAccess, relay);
-      const tail = after === 0 ? [] : opened.room.eventsAfter(after);
+      /**
+       * ❗**The head first, and the tail only if the tail could be the answer.** The predecessor
+       * read the log and *then* asked whether it was short enough to send — so a client asking from
+       * sequence 1 on a long project loaded and `JSON.parse`d every row and threw all of it away.
+       * `DatabaseSync` is synchronous and this is the main thread, so that read stalls every other
+       * room on the relay, and a peer can ask for it as often as it likes.
+       *
+       * ❗The bound is `head - after`, which is how many events a tail would have to carry, and it
+       * is known before anything is read. Past the limit the answer is a snapshot whatever the log
+       * says, so the log is not consulted.
+       */
       const head = opened.room.snapshot().sequence;
+      const couldTail = after > 0 && after <= head && head - after <= tailLimit;
+      const tail = couldTail ? opened.room.eventsAfter(after) : null;
       /**
        * ❗**An empty tail is not proof of being up to date; it is only the absence of events after a
        * number.** The predecessor read `tail.length === 0` as contiguous on its own, which is true
@@ -494,12 +506,26 @@ export function attachIo(http: HttpServer, opts: IoOptions): Attached {
        * `null` is the other new answer: the log will not parse (`room.ts`), and a snapshot is always
        * correct where a gappy tail would be a lie the client cannot detect.
        */
+      /**
+       * 🛑 **Contiguity is a claim about EVERY row, and this checked the first one.** A log
+       * missing an interior row — a partial restore, a hand-edited database — starts at `after + 1`
+       * like any other, so it passed and was sent: the client applied 6 and then met 8. That is the
+       * lie `room.ts` refuses to serve a *filtered* tail for, arriving through the gap it did not
+       * filter. Same shape as `materialise`'s lesson — every row was validated except that it
+       * follows the one before it.
+       *
+       * ❗Three equalities rather than a walk, and they are exhaustive: sequences are unique and
+       * ascending, so a run whose first is `after + 1`, whose last is `head`, and whose length is
+       * `head - after` has no room for a hole.
+       */
       const contiguous =
         tail !== null &&
-        after > 0 &&
-        after <= head &&
-        (tail.length === 0 ? after === head : tail[0]!.sequence === after + 1);
-      if (contiguous && tail !== null && tail.length <= tailLimit) {
+        (tail.length === 0
+          ? after === head
+          : tail.length === head - after &&
+            tail[0]!.sequence === after + 1 &&
+            tail.at(-1)!.sequence === head);
+      if (contiguous && tail !== null) {
         reply({ ok: true, actorId, role, mayEdit, kind: 'tail', sequence: head, events: tail });
       } else {
         reply({ ok: true, actorId, role, mayEdit, kind: 'snapshot', snapshot: opened.room.snapshot() });

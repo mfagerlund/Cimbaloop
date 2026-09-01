@@ -337,6 +337,78 @@ describe('catching up', () => {
     probe.close();
   });
 
+  test('🛑 a join past the limit does not READ the history it is not going to send', async () => {
+    // 🛑 **The decision was made after the work rather than before it.** `eventsAfter` ran first and
+    // `tail.length <= tailLimit` was consulted afterwards, so a client asking from sequence 1 on a
+    // long project loaded and `JSON.parse`d every row in the log and then threw all of it away for a
+    // snapshot. `DatabaseSync` is synchronous and this is the main thread, so that read is not slow
+    // for the asker — it is slow for **everybody**, and a peer can ask for it as often as it likes.
+    //
+    // ❗Counted rather than timed. A duration is a flaky assertion about a fast machine; "was the
+    // log read at all" is the property, and it is exact.
+    const rig = await start({ tailLimit: 2 });
+    const song = await seed(rig, 'unread');
+    const a = open(rig, song.projectId);
+    await live(a);
+    const sectionId = song.sections[0]!.id;
+    const trackId = song.tracks[0]!.id;
+    for (const step of [0, 1, 2, 3]) a.send({ kind: 'cell.paint', sectionId, trackId, step, on: true });
+    await settled(a);
+
+    // The room holds this very object, so replacing the method is seen by the code under test.
+    const real = rig.server.db.eventsAfter.bind(rig.server.db);
+    const asked: number[] = [];
+    rig.server.db.eventsAfter = (projectId: string, sequence: number) => {
+      asked.push(sequence);
+      return real(projectId, sequence);
+    };
+
+    const probe = socketTransport({ url: rig.url, actor: newSecret(), timeoutMs: 4_000 });
+    await new Promise<void>((resolve) => probe.onOpen(() => resolve()));
+
+    expect((await probe.join(song.projectId, 1)).kind, 'past the limit is a snapshot').toBe('snapshot');
+    expect(asked, 'the log was read for an answer that could not use it').toEqual([]);
+
+    // The control: a join the tail CAN serve still reads it, or this passes on a build where
+    // catch-up stopped working altogether.
+    expect((await probe.join(song.projectId, 3)).kind).toBe('tail');
+    expect(asked).toEqual([3]);
+    probe.close();
+  });
+
+  test('🛑 a GAPPY log is a snapshot, and the old check only looked at the first row', async () => {
+    // 🛑 **`contiguous` asserted that the tail *starts* where the client is, and nothing more.** A
+    // log missing an interior row — a partial restore, a hand-edited database — passed that check
+    // and was sent as a tail, so the client applied sequence 6 and then met 8. That is the exact
+    // failure `room.ts` refuses to serve a filtered tail for: *"an empty or gappy tail is a lie the
+    // client cannot detect"*. It was guarded against unparseable rows and not against missing ones.
+    //
+    // ❗Same shape as this repo's `materialise` lesson — *replay validated everything about a row
+    // except that it follows the one before it.*
+    const rig = await start({ tailLimit: 50 });
+    const song = await seed(rig, 'gappy');
+    const a = open(rig, song.projectId);
+    await live(a);
+    const sectionId = song.sections[0]!.id;
+    const trackId = song.tracks[0]!.id;
+    for (const step of [0, 1, 2, 3]) a.send({ kind: 'cell.paint', sectionId, trackId, step, on: true });
+    await settled(a);
+    a.close();
+
+    // Punch a hole in the middle of the log, which is what a partial restore leaves behind.
+    const real = rig.server.db.eventsAfter.bind(rig.server.db);
+    rig.server.db.eventsAfter = (projectId: string, sequence: number) =>
+      real(projectId, sequence).filter((row) => row.sequence !== 3);
+
+    const probe = socketTransport({ url: rig.url, actor: newSecret(), timeoutMs: 4_000 });
+    await new Promise<void>((resolve) => probe.onOpen(() => resolve()));
+    expect((await probe.join(song.projectId, 1)).kind, 'a gap was sent as a tail').toBe('snapshot');
+
+    // The control: with the hole punched *below* what is being asked for, the same log is a tail.
+    expect((await probe.join(song.projectId, 3)).kind).toBe('tail');
+    probe.close();
+  });
+
   test('a client that was disconnected while the other edited comes back with the edit', async () => {
     const rig = await start();
     const song = await seed(rig, 'interrupted');
