@@ -263,6 +263,24 @@ export function createCimbaloop(opts: ServerOptions): Cimbaloop {
     rooms,
     listen(port, host = '127.0.0.1') {
       return new Promise((resolve, reject) => {
+        /**
+         * ❗**Both exits, because `listen` has two and the comment below only covered one.** An
+         * invalid port — `PORT=abc`, so `Number(...)` is `NaN` — throws `ERR_SOCKET_BAD_PORT`
+         * synchronously out of `http.listen` rather than emitting `error`, so the listener beneath
+         * never ran and the lock stayed warm exactly as it had before that listener was written.
+         *
+         * ❗Once, guarded by the flag: a release scoped to the holder is harmless twice but
+         * `db.close()` is not, and a teardown that throws would replace the failure it was supposed
+         * to report.
+         */
+        let released = false;
+        const giveItBack = (): void => {
+          if (released) return;
+          released = true;
+          clearInterval(beat);
+          db.releaseLock(holder);
+          db.close();
+        };
         http.once('error', (e) => {
           // 🛑 **A FAILED LISTEN GIVES THE LOCK BACK.** The lock is taken in `createCimbaloop`,
           // before anything binds a port — so a start that lost the race for the port (`EADDRINUSE`
@@ -272,15 +290,18 @@ export function createCimbaloop(opts: ServerOptions): Cimbaloop {
           // refused as `DatabaseBusy` until `LOCK_STALE_MS` expires — a delay whose cause is a port
           // and whose message is about a database. The staleness window is the *crash* path; a
           // failure this process saw happen is not a crash.
-          clearInterval(beat);
-          db.releaseLock(holder);
-          db.close();
+          giveItBack();
           reject(e);
         });
-        http.listen(port, host, () => {
-          const address = http.address();
-          resolve(typeof address === 'object' && address !== null ? address.port : port);
-        });
+        try {
+          http.listen(port, host, () => {
+            const address = http.address();
+            resolve(typeof address === 'object' && address !== null ? address.port : port);
+          });
+        } catch (e) {
+          giveItBack();
+          reject(e);
+        }
       });
     },
     async close() {

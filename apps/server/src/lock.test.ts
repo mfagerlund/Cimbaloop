@@ -305,6 +305,40 @@ describe('the fence', () => {
   });
 });
 
+describe('a failed listen gives the lock back', () => {
+  /**
+   * 🛑 **The cleanup lived only on the `error` event, and not every `listen` failure emits one.**
+   * `app.ts` releases the lock from `http.once('error')` — which covers `EADDRINUSE`, the case it
+   * was written for. An invalid port throws **synchronously** out of `http.listen`, so the promise
+   * rejected and the listener never ran: the process exited with `server_lock` warm and the
+   * corrected restart was refused as `DatabaseBusy` for `LOCK_STALE_MS`, naming a database when the
+   * cause was a typo in a port.
+   *
+   * ❗The generalisation is the one the comment beside the fix already makes and stopped one path
+   * short: **the staleness window is the crash path, and a failure this process watched happen is
+   * not a crash.** Both exits from `listen` are that.
+   */
+  test('🛑 a synchronous listen failure releases it, not just an asynchronous one', async () => {
+    const path = file();
+    const server = boot(path);
+
+    // NaN is `ERR_SOCKET_BAD_PORT`, thrown rather than emitted — `PORT=abc` in a unit file.
+    await expect(server.listen(Number('abc'))).rejects.toThrow();
+
+    // The lock is the property, and the next start is what proves it: refused here would be the
+    // defect, one restart after a typo.
+    expect(() => boot(path)).not.toThrow();
+  });
+
+  test('the control: a listen that never happened still holds it', async () => {
+    // ❗Or the test above passes on a build where booting simply never took the lock. The same two
+    // lines, minus the failure, must be refused.
+    const path = file();
+    boot(path);
+    expect(() => boot(path)).toThrow(DatabaseBusy);
+  });
+});
+
 describe('a backup does not carry the lock', () => {
   test('🛑 a copy of a live server restores and boots at once', () => {
     // ❗The trap this is here for, found while writing the lock rather than after deploying it:
