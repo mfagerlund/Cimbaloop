@@ -445,3 +445,66 @@ describe('a backup does not carry the lock', () => {
     expect(() => boot(source)).toThrow(DatabaseBusy);
   });
 });
+
+describe('the fence is checked, not merely reported', () => {
+  const head = (name: string) => ({
+    projectId: 'g1',
+    schemaVersion: 2,
+    name,
+    createdAt: 'a',
+    updatedAt: 'a',
+    bytes: 1,
+    document: '{}',
+  });
+
+  /**
+   * 🛑 **The fifteen-second window an external review found on 2026-09-01.**
+   *
+   * `fenced` was set only by `app.ts`'s once-a-second heartbeat, while the lock goes stale after
+   * `LOCK_STALE_MS` — so a process stalled past that (a long GC pause, a suspended VM, a closed lid)
+   * could wake, serve a queued request and **write**, before its own overdue beat noticed. Two
+   * authorities on one database, and the loser's accepted events replayed away on the next restart.
+   *
+   * ❗**No heartbeat runs in this test and nothing calls `fence`.** That is the point: the first
+   * process is told nothing, exactly as a stalled one would not be, and has to find out by looking.
+   */
+  test('🛑 a write refuses as soon as the lock has moved, with nobody having said so', () => {
+    const path = file();
+    const first = open(path);
+    expect(first.takeLock('first', 'a', 1_000, LOCK_STALE_MS)).toEqual({ ok: true });
+    // ❗The control, and it comes first: this same call must work while the lock is genuinely ours,
+    // or the assertion below is satisfied by a database that simply refuses everything.
+    expect(() => first.putHead(head('mine'))).not.toThrow();
+
+    const second = open(path);
+    const later = 1_000 + LOCK_STALE_MS + 1;
+    expect(second.takeLock('second', 'a', later, LOCK_STALE_MS).ok, 'the successor takes a stale lock').toBe(true);
+
+    expect(() => first.putHead(head('after the takeover'))).toThrow(Fenced);
+    expect(first.head('g1')!.name, 'and the write did not land').toBe('mine');
+    // ❗The successor is unaffected — a check that fenced *both* processes would pass the line above.
+    expect(() => second.putHead(head('theirs'))).not.toThrow();
+  });
+
+  test('a database that never took the lock is not fenced by one — the second control', () => {
+    // ❗`openDb` is used directly by most of this suite and by `backup.ts`, neither of which takes a
+    // lock. Requiring one to write would fence every test in the repo, so "never asked" means "not
+    // playing" and the check is skipped. A deployed relay always goes through `app.ts`.
+    const path = file();
+    const holder = open(path);
+    expect(holder.takeLock('somebody else', 'a', 1_000, LOCK_STALE_MS).ok).toBe(true);
+    const bystander = open(path);
+    expect(() => bystander.putHead(head('written anyway'))).not.toThrow();
+  });
+
+  test('releasing the lock does not fence the process that released it', () => {
+    // ❗`releaseLock` is deliberately outside the fence — it is how a fenced process tidies — so the
+    // remembered holder has to be cleared with it. Left set, every write afterwards would fence
+    // itself against a row that is now nobody's.
+    const path = file();
+    const db = open(path);
+    expect(db.takeLock('mine', 'a', 1_000, LOCK_STALE_MS).ok).toBe(true);
+    db.releaseLock('mine');
+    expect(() => db.putHead(head('after release'))).not.toThrow();
+  });
+});

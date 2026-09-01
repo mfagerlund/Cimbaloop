@@ -134,9 +134,18 @@ These are the ones likely to bite first in production.
   a filter through, which is least protection exactly when there is most traffic to be cut off by.
   ❗Contrast `RELEARN`, the sibling constant, which is still a count and correctly so: it bounds the
   *read* a reopening room does against the tail, and a read is priced in rows.
-- **The event tail is never trimmed.** ~0.6 kB per command, so ~4 MB per editor-hour at 1 command/s.
-  Fine for months, not for ever, and `db.ts` notes that a historical snapshot table only earns its
-  keep once trimming exists.
+- ~~**The event tail is never trimmed.**~~ **Fixed 2026-09-01, `KEEP_EVENTS = 2048`.** ~0.6 kB per
+  command, so ~4 MB per editor-hour at 1 command/s — fine for months, not for ever, and it was
+  never for ever. `db.trimEvents` drops rows that are **both** at or below the head's checkpoint and
+  outside the newest 2 048, from `Rooms.left` and from the sweep. The first floor is what makes it
+  safe: the head *is* a checkpoint at its own sequence and `materialise` replays strictly what
+  follows, so a row below it is information the head already holds. The window is four times the
+  larger of the two things that read below a checkpoint — `RELEARN` (512) and `MAX_HISTORY` (500) —
+  and `retention.test.ts` reads both constants rather than restating them.
+
+  ❗**What this does not do is make a snapshot table earn its keep.** `db.ts`'s argument was that one
+  is worth having *once old sequences must still be reachable after trimming*; they need not be. The
+  trim never crosses the checkpoint, so every sequence a room or a restore can ask for is present.
 - 🛑 **"Flat" is a property of the gesture that was measured, not of the tail.** Measured
   2026-08-28, `npm run bench`, the `tail` phase — the **events column alone**, where the 0.6 kB above
   is the whole row:
@@ -168,7 +177,35 @@ These are the ones likely to bite first in production.
   sequence. The unique index on `(project_id, sequence)` turns that from silent divergence into a
   crash, which is the right failure but is still a failure.
 
-## 7. Peer-to-peer, since it comes up
+## 7. What the writer fence costs
+
+Measured 2026-09-01, directly rather than through `npm run bench` — whose run-to-run spread on
+`defer` is ±35%, an order of magnitude wider than the thing being measured. `node:sqlite`,
+WAL + `synchronous = NORMAL`, best of 5 × 200 000 for the read and best of 3 × 200 000 for the write,
+on the same connection:
+
+```
+SELECT holder FROM server_lock WHERE id = 1     4.95 us
+INSERT one event row (~300 B payload)          45.44 us
+```
+
+🛑 **This is the number that decided `stillMine`.** The fence used to be *process-local* — a flag set
+by `app.ts`'s once-a-second heartbeat — so a process stalled past `LOCK_STALE_MS` could lose the lock
+to a successor and still serve a queued write before its own overdue beat noticed. The obvious repair
+was to make every mutation conditional on `server_lock.holder` **inside its own statement**, which
+puts a second *write* on `decide → persist → broadcast`. At 45 µs a write against 4.95 µs a read, the
+read is about a **ninth** of that, and 1–7% of a whole command depending on song size (§4's `defer`
+column runs 69–434 µs). The single-process path stays one statement long.
+
+❗**It closes the window to the width of one synchronous statement pair, not to zero**, and the
+difference from fifteen seconds is the whole of the available improvement at this price. A takeover
+landing between the read and the write it guards is the residue, and it is stated rather than
+claimed away.
+
+❗**`bench.mts` now takes the lock**, so every number on this page includes this cost. It did not
+before, which meant the bench was pricing a path the deployed relay never runs.
+
+## 8. Peer-to-peer, since it comes up
 
 WebRTC data channels between browsers are possible, but they would offload the cheapest part. Fan-out
 is ~5% of a command; `decide` plus persistence is authority work and cannot move without either
@@ -177,7 +214,7 @@ symmetric NAT all keep a server in the picture regardless. The one shape that wo
 durability — edits through the server because they need ordering and persistence, ephemeral
 high-rate traffic (playhead, cursors, clock sync) peer to peer.
 
-## 8. Not measured
+## 9. Not measured
 
 - Anything on the actual VPS. Every number here is `asus2024`, a laptop, and the absolutes move by
   2× between runs on it.

@@ -971,6 +971,9 @@ export function openDb(path: string, opts: { defer?: boolean } = {}): Db {
   const beatLock = db.prepare('UPDATE server_lock SET beat_at = ? WHERE id = 1 AND holder = ?');
   const dropLock = db.prepare('DELETE FROM server_lock WHERE id = 1 AND holder = ?');
   const selectLock = db.prepare('SELECT holder, acquired_at FROM server_lock WHERE id = 1');
+  // ❗Its own statement, selecting one column. This one runs before **every** write — see
+  // `stillMine` — so it does not carry `acquired_at` along for a caller that never reads it.
+  const selectHolder = db.prepare('SELECT holder FROM server_lock WHERE id = 1');
 
   /**
    * The fence, and the one place every mutation passes.
@@ -982,8 +985,58 @@ export function openDb(path: string, opts: { defer?: boolean } = {}): Db {
    */
   type Bind = null | number | bigint | string | Uint8Array;
   let fenced: string | null = null;
+
+  /**
+   * Who this process claimed to be when `takeLock` said yes, or `null` if it never asked.
+   *
+   * ❗**`null` means "not playing", and it has to.** `openDb` is used directly by most of the suite
+   * and by `backup.ts`, neither of which takes a lock; requiring one to write would fence every
+   * test. A deployed relay always goes through `app.ts`, which takes the lock before it serves
+   * anything — so in production this is never `null` past boot.
+   */
+  let mine: string | null = null;
+
+  /**
+   * 🛑 **The fence was PROCESS-LOCAL, so a takeover had a fifteen-second window.**
+   *
+   * `fenced` is set by `app.ts`'s heartbeat, once a second, when `beatLock` reports the lock is no
+   * longer ours. But the lock goes stale after `LOCK_STALE_MS` and a successor may take it the
+   * moment it does — so a process stalled past that (a long GC pause, a suspended VM, a laptop lid)
+   * could wake up, serve a queued request and *write*, before its own overdue beat noticed. Two
+   * authorities writing at once, and the loser's accepted events replayed away on the next restart.
+   * The heartbeat was reporting the fence; nothing was *checking* it.
+   *
+   * ❗**A read, not a conditional write, and that is the whole cost argument.** The suggested fix was
+   * to make every mutation conditional on `server_lock.holder` inside its own statement, which puts
+   * a second *write* on `decide → persist → broadcast` — the synchronous path the one-process design
+   * exists to keep uninterruptible. One prepared `SELECT` against a one-row table by primary key is
+   * a different order of magnitude, and the numbers are `LOAD.md` §7: **4.95 µs**, against **45.4
+   * µs** for the single `INSERT` it is guarding — so the read costs about a ninth of the write that
+   * was proposed instead, and 1–7% of a whole command depending on song size. Measured directly
+   * rather than off `npm run bench`, whose run-to-run spread is ±35% and therefore cannot see it.
+   *
+   * ❗**It closes the window to the width of one synchronous block rather than to zero**, and that is
+   * stated rather than glossed: another process could take the lock between this read and the write
+   * below. Going from fifteen seconds to microseconds is the whole of the available improvement
+   * without paying for a conditional write, and the residue needs a takeover landing inside a single
+   * uninterrupted statement pair.
+   *
+   * ❗**It fences on discovery.** Finding somebody else's name here is not a reason to refuse one
+   * write; it is the fact `app.ts`'s heartbeat would have found a second later, so it is recorded in
+   * the same place, and every later call fails without paying for the read.
+   */
+  const stillMine = (): void => {
+    if (mine === null) return;
+    const row = selectHolder.get() as Record<string, unknown> | undefined;
+    const holder = row === undefined ? null : String(row['holder']);
+    if (holder === mine) return;
+    fenced = holder === null ? 'the writer lock was released from under this process' : `the writer lock was taken by ${holder}`;
+    throw new Fenced(fenced);
+  };
+
   const run = (stmt: { run: (...a: Bind[]) => { changes: number | bigint } }, ...args: Bind[]) => {
     if (fenced !== null) throw new Fenced(fenced);
+    stillMine();
     return stmt.run(...args);
   };
 
@@ -1001,6 +1054,9 @@ export function openDb(path: string, opts: { defer?: boolean } = {}): Db {
    */
   const transact = <T>(fn: () => T): T => {
     if (fenced !== null) throw new Fenced(fenced);
+    // ❗Before `BEGIN`, for the same reason the flag is: opening a transaction on a database this
+    // process no longer owns is the thing that must not happen, and `stillMine` throws.
+    stillMine();
     db.exec('BEGIN');
     try {
       const out = fn();
@@ -1270,7 +1326,12 @@ export function openDb(path: string, opts: { defer?: boolean } = {}): Db {
     },
     takeLock(holder, at, nowMs, staleMs) {
       const changed = Number(takeLock.run(holder, at, nowMs, nowMs - staleMs).changes) > 0;
-      if (changed) return { ok: true };
+      if (changed) {
+        // ❗**Remembered here and nowhere else**, because this is the only moment the answer is
+        // authoritative. Every write from now on checks the row against it — see `stillMine`.
+        mine = holder;
+        return { ok: true };
+      }
       // ❗Read *after* the failed attempt rather than before it: the row we want to report is the one
       // that refused us, and reading first would name whoever held it a moment earlier.
       const held = heldBy();
@@ -1282,6 +1343,10 @@ export function openDb(path: string, opts: { defer?: boolean } = {}): Db {
       return Number(beatLock.run(nowMs, holder).changes) > 0;
     },
     releaseLock(holder) {
+      // ❗Cleared first: `dropLock` is deliberately outside the fence (a fenced process must still be
+      // able to tidy), and leaving `mine` set after giving the lock up would make every later write
+      // fence itself on a row that is now somebody else's business.
+      if (mine === holder) mine = null;
       dropLock.run(holder);
     },
     lockHolder() {

@@ -223,6 +223,10 @@ if (process.argv[2] === 'measure') {
       const eager = phase === 'eager';
       const path = join(dir, `run-${r}.sqlite`);
       const db = openDb(path);
+      // ❗**The lock is taken, because the deployed relay always holds one.** Every write then pays
+      // the fence check `db.ts`'s `stillMine` does — one prepared `SELECT` against a one-row table
+      // — and without this line the bench priced a path production never runs.
+      db.takeLock('bench', AT, Date.now(), 15_000);
       db.putHead({
         projectId: song.projectId,
         schemaVersion: song.schemaVersion,
