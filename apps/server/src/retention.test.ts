@@ -501,3 +501,88 @@ describe('and starting a server is what runs it', () => {
     }
   });
 });
+
+/**
+ * 🛑 **Two statements that decide what is safe to delete, so they are pinned to each other.**
+ *
+ * `trimEventsRow` takes its project id as a parameter; `trimAllEventsRows` correlates the same two
+ * floors to the row being considered. That is a second spelling of the only rule in this repo that
+ * forgets committed history, and a second spelling is a thing that can drift — the failure would be
+ * silent in exactly the direction that matters, since a trim that deletes one row too many takes a
+ * batch `materialise` was going to replay.
+ *
+ * ❗**Differentially rather than by reading.** Both are run over the same shapes and the survivors
+ * compared, so the assertion is about behaviour and not about whether two pieces of SQL look alike.
+ */
+describe('the two trims are the same trim', () => {
+  /** `events` rows, with the head checkpointed at `head` (0 meaning never). */
+  function shaped(shapes: { events: number; head: number }[]): { db: Db; ids: string[] } {
+    const db = openDb(':memory:');
+    const ids: string[] = [];
+    for (const shape of shapes) {
+      const song = seed(db, `shape-${ids.length}`);
+      for (let s = 1; s <= shape.events; s += 1) {
+        db.appendEvent(song.projectId, {
+          sequence: s,
+          commandId: `k-${song.projectId}-${s}`,
+          actorId: 'a',
+          events: '[]',
+          command: null,
+          committedAt: AT,
+        });
+      }
+      const document = serialiseSong(song, AT);
+      if (shape.head > 0) {
+        db.putHead({
+          projectId: song.projectId,
+          sequence: shape.head,
+          schemaVersion: song.schemaVersion,
+          name: song.name,
+          createdAt: AT,
+          updatedAt: AT,
+          bytes: document.length,
+          document,
+        });
+      }
+      ids.push(song.projectId);
+    }
+    return { db, ids };
+  }
+
+  test('they leave the same rows, on every shape including the awkward ones', () => {
+    const shapes = [
+      // ❗The head at 0 is the one that matters most: it is a project written only through the
+      // whole-document door, and `sequence <= 0` must spare its whole tail.
+      { events: 0, head: 0 },
+      { events: 1, head: 0 },
+      { events: 1, head: 1 },
+      { events: 5, head: 0 },
+      { events: 5, head: 1 },
+      { events: 5, head: 3 },
+      { events: 5, head: 5 },
+      { events: 20, head: 20 },
+      { events: 20, head: 7 },
+      { events: 50, head: 49 },
+    ];
+    const survivors = (r: { db: Db; ids: string[] }): number[][] =>
+      r.ids.map((id) => r.db.eventsAfter(id, 0).map((e) => e.sequence));
+
+    for (const keep of [0, 1, 2, 5, 10, 100]) {
+      const one = shaped(shapes);
+      const all = shaped(shapes);
+      for (const id of one.ids) one.db.trimEvents(id, keep);
+      all.db.trimAllEvents(keep);
+      expect(survivors(all), `keep=${keep}`).toEqual(survivors(one));
+
+      if (keep === 0) {
+        // ❗The control. Without it this passes for two statements that both delete nothing, which
+        // is precisely the way a trim fails without anybody noticing.
+        const written = shapes.reduce((n, s) => n + s.events, 0);
+        const left = survivors(all).reduce((n, rows) => n + rows.length, 0);
+        expect(written - left, 'neither trim deleted anything, so nothing was compared').toBeGreaterThan(50);
+      }
+      one.db.close();
+      all.db.close();
+    }
+  });
+});
