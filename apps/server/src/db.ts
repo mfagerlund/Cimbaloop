@@ -52,6 +52,9 @@
 import { DatabaseSync } from 'node:sqlite';
 import type { Grant, ProjectAccess } from './access.ts';
 import type { InviteRow } from './invites.ts';
+// ❗A value import, and it does not make a cycle: `session.ts` declares the one `Db` method it needs
+// as its own `SessionLookup` interface rather than importing this file. See its docblock.
+import { MAX_SESSIONS_PER_ACTOR } from './session.ts';
 
 export interface HeadRow {
   projectId: string;
@@ -451,6 +454,17 @@ export interface Db {
    */
   revokeInvite(projectId: string, key: string, at: string): boolean;
   /**
+   * Delete invitation rows outright — the bound on the table, and the only thing here that forgets
+   * an invitation rather than revoking one.
+   *
+   * 🛑 **Which keys is the caller's decision and deliberately not this layer's.** "Dead" is
+   * `inviteState`'s word, computed from `revoked_at`, `expires_at` and `uses` together; expressing
+   * it a second time as a `WHERE` would put two definitions of *live* in the repo, and the listing
+   * and the ceiling would then be able to disagree about the same row. `http.ts` picks the keys from
+   * the same rows the panel is drawn from. See `MAX_INVITES_KEPT`.
+   */
+  dropInvites(projectId: string, keys: readonly string[]): number;
+  /**
    * Spend one use and write the grant, **as one transaction** — §A1's third owed thing.
    *
    * 🛑 **The conditions live in the `UPDATE`'s `WHERE`, not in a read above it.** A check-then-write
@@ -499,8 +513,16 @@ export interface Db {
    * call site that can forget it.
    */
   sessionActor(key: string, nowMs: number): string | null;
-  /** Begin a session. `key` is `sessionKey(secret)`; the secret itself never reaches this layer. */
-  openSession(key: string, actorId: string, at: string, expiresAtMs: number): void;
+  /**
+   * Begin a session. `key` is `sessionKey(secret)`; the secret itself never reaches this layer.
+   *
+   * ❗**It also enforces the per-actor ceiling**, dropping this actor's oldest sessions past
+   * `keepAtMost` in the same transaction and returning how many went. Bounding it here rather than
+   * at the route is the rule this repo keeps repeating: a limit checked by a caller is a limit the
+   * next caller does not have. `session.ts`'s `MAX_SESSIONS_PER_ACTOR` is the number and the
+   * argument for it.
+   */
+  openSession(key: string, actorId: string, at: string, expiresAtMs: number, keepAtMost?: number): number;
   /** End one session — signing out on this device. Unknown keys are a no-op, not an error. */
   endSession(key: string): void;
   /**
@@ -836,6 +858,9 @@ export function openDb(path: string, opts: { defer?: boolean } = {}): Db {
   // ❗`revoked_at IS NULL` in the `WHERE`, so revoking twice reports `false` rather than moving the
   // timestamp — the second press did nothing and should say so, and the first revocation's instant is
   // the one the list is about.
+  // ❗The column is `code` and `InviteRow`'s field is `key` — the row stores the **hash**, and the
+  // two names are the two halves of that. Same spelling as `revokeInviteRow` right below.
+  const dropInviteRow = db.prepare('DELETE FROM project_invite WHERE code = ? AND project_id = ?');
   const revokeInviteRow = db.prepare(
     'UPDATE project_invite SET revoked_at = ? WHERE code = ? AND project_id = ? AND revoked_at IS NULL',
   );
@@ -891,6 +916,16 @@ export function openDb(path: string, opts: { defer?: boolean } = {}): Db {
   const insertSession = db.prepare(
     'INSERT OR REPLACE INTO session (key, actor_id, created_at, expires_at) VALUES (?, ?, ?, ?)',
   );
+  // ❗**Keeps the newest `?`, drops the rest of one actor's** — `MAX_SESSIONS_PER_ACTOR`. Ordered by
+  // `expires_at` rather than `created_at` so the row kept is the one that will live longest, which
+  // is the same thing while `SESSION_MS` is fixed and stays right if it ever is not. `created_at`
+  // breaks the tie, because two sessions minted in the same millisecond are otherwise unordered and
+  // "which one went" would depend on the page order of a b-tree.
+  const trimSessionsOf = db.prepare(`
+    DELETE FROM session WHERE actor_id = ? AND key NOT IN (
+      SELECT key FROM session WHERE actor_id = ? ORDER BY expires_at DESC, created_at DESC LIMIT ?
+    )
+  `);
   const deleteSession = db.prepare('DELETE FROM session WHERE key = ?');
   const deleteSessionsOf = db.prepare('DELETE FROM session WHERE actor_id = ?');
   const deleteExpired = db.prepare('DELETE FROM session WHERE expires_at <= ?');
@@ -1106,6 +1141,17 @@ export function openDb(path: string, opts: { defer?: boolean } = {}): Db {
     revokeInvite(projectId, key, at) {
       return Number(run(revokeInviteRow, at, key, projectId).changes) > 0;
     },
+    dropInvites(projectId, keys) {
+      // ❗**`project_id` in the `WHERE` beside the key**, though the key is the primary one. It costs
+      // nothing and it means a key from another project — however it got here — deletes nothing
+      // rather than deleting somebody else's invitation.
+      if (keys.length === 0) return 0;
+      return transact(() => {
+        let gone = 0;
+        for (const key of keys) gone += Number(run(dropInviteRow, key, projectId).changes);
+        return gone;
+      });
+    },
     redeemInvite(key, actorId, at, nowMs) {
       // ❗The fence is checked by `run` inside, but `transact` checks it first and before `BEGIN` —
       // opening a transaction on a database this process no longer owns is the thing that must not
@@ -1148,8 +1194,15 @@ export function openDb(path: string, opts: { defer?: boolean } = {}): Db {
       const row = selectSession.get(key, nowMs) as Record<string, unknown> | undefined;
       return row === undefined ? null : String(row['actor_id']);
     },
-    openSession(key, actorId, at, expiresAtMs) {
-      run(insertSession, key, actorId, at, expiresAtMs);
+    openSession(key, actorId, at, expiresAtMs, keepAtMost = MAX_SESSIONS_PER_ACTOR) {
+      // ❗**Insert then trim, as one transaction, and in that order.** Trimming first would count
+      // the row about to be added as absent and settle at `keepAtMost + 1`; doing it in two commits
+      // would leave a window in which the ceiling is not the number it claims. The row just written
+      // has the newest `expires_at`, so it cannot be the one dropped.
+      return transact(() => {
+        run(insertSession, key, actorId, at, expiresAtMs);
+        return Number(run(trimSessionsOf, actorId, actorId, keepAtMost).changes);
+      });
     },
     endSession(key) {
       run(deleteSession, key);

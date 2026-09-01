@@ -254,6 +254,7 @@ describe('the fence', () => {
     // ❗A writer, and fenced *before* `BEGIN` rather than by the statements inside it. Opening a
     // transaction on a database this process no longer owns and then having the first write throw
     // would leave the transaction open on the connection.
+    dropInvites: (db) => db.dropInvites('g1', ['k']),
     transact: (db) => db.transact(() => 0),
     fence: (db) => db.fence('again'),
     close: () => undefined, // exercised by every other test; calling it here would end the fixture

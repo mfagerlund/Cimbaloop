@@ -99,6 +99,26 @@ export const isSessionSecret = (v: unknown): v is string =>
  */
 export const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 
+/**
+ * How many live sessions one account may hold at once — the devices somebody is signed in on.
+ *
+ * 🛑 **Without a ceiling, `/api/signin` was an unbounded writer holding one credential.** The route
+ * inserts a fresh row per exchange and nothing counted them, so replaying a single Google token — or
+ * simply a client in a reconnect loop — grew `session` for thirty days at a time, keyed by an actor
+ * the attacker only had to be able to authenticate as *once*. It is the shape `mint.ts` describes:
+ * a limit on the request rather than on the thing that grows.
+ *
+ * ❗**Ten, and the number is a statement about people rather than about storage.** A phone, a
+ * laptop, a school machine, a browser reinstalled a few times: ten is comfortably past what somebody
+ * signs in from and far short of a loop. Evicting the **oldest** is what makes it safe to be wrong
+ * about the number — the device being signed in on right now is never the one that goes, so the
+ * failure mode is "the tab you abandoned in March asks you to sign in again".
+ *
+ * ❗Sessions are already dropped on expiry (`pruneSessions`) and on sign-out; this is the bound for
+ * the case where neither happens because nobody ever comes back to that device.
+ */
+export const MAX_SESSIONS_PER_ACTOR = 10;
+
 /** 128 bits from the CSPRNG, prefixed. The whole unforgeability of a session lives in this line. */
 export const mintSessionSecret = (): string => `${SESSION_PREFIX}${randomBytes(16).toString('hex')}`;
 

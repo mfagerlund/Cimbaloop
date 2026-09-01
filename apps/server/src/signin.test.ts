@@ -28,7 +28,7 @@ import { type Cimbaloop, createCimbaloop } from './app.ts';
 import { type Song, serialiseSong, starterSong } from './core.ts';
 import { type JwkSet, deriveNamedActor } from './google.ts';
 import { ACTOR_HEADER } from './http.ts';
-import { SESSION_MS, isSessionSecret, sessionKey } from './session.ts';
+import { MAX_SESSIONS_PER_ACTOR, SESSION_MS, isSessionSecret, sessionKey } from './session.ts';
 
 const CLIENT_ID = '782654775927-j075u8v25i2mgk8j8n2dr9279h8m1dss.apps.googleusercontent.com';
 const KID = 'test-key-1';
@@ -338,6 +338,36 @@ describe('a session ends', () => {
     const said = (await (await get(url, '/api/me', me.secret)).json()) as { actorId: string | null };
     expect(said.actorId).toBeNull();
     expect(await handshake(url, me.secret)).toBe('that sign-in has expired');
+  });
+
+  test('when the account has too many, oldest first', async () => {
+    const { url, clock } = await start();
+    const who = async (secret: string): Promise<string | null> =>
+      ((await (await get(url, '/api/me', secret)).json()) as { actorId: string | null }).actorId;
+
+    // ❗**Another account first, and it is checked last** — the ceiling is per actor, and a `DELETE`
+    // that forgot its `WHERE actor_id` would pass every assertion below while signing out the school.
+    const bystander = await signIn(url, mint({ payload: { sub: '99887766554433221100' } }));
+
+    const devices: SignedIn[] = [];
+    for (let i = 0; i < MAX_SESSIONS_PER_ACTOR + 2; i += 1) {
+      // ❗Distinct expiries, so *which* session is the oldest is a fact rather than whichever row a
+      // b-tree happened to offer first. The clock is injected; `SESSION_MS` is measured from it.
+      clock.ms += 1_000;
+      devices.push(await signIn(url));
+    }
+    // The case this bounds: one credential, replayed. Every exchange minted a row and nothing
+    // counted them, so a loop grew `session` thirty days at a time under an actor it only had to be
+    // able to authenticate as once.
+    expect(new Set(devices.map((d) => d.actorId)).size, 'one account throughout').toBe(1);
+
+    for (const gone of devices.slice(0, 2)) expect(await who(gone.secret), 'the two oldest went').toBeNull();
+    // ❗The control on the line above: a trim that dropped everything, or a ceiling of one, satisfies
+    // "the oldest are gone" perfectly well.
+    for (const kept of devices.slice(2)) {
+      expect(await who(kept.secret), 'and the ten newest stayed').toBe(devices[0]!.actorId);
+    }
+    expect(await who(bystander.secret), 'and somebody else is still signed in').toBe(bystander.actorId);
   });
 
   test('when it is signed out, on this device only', async () => {
