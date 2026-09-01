@@ -81,27 +81,33 @@ describe('which source a request is from', () => {
    */
   /**
    * 🛑 **The LAST entry, and the predecessor took the first — which is the header the client wrote.**
-   * A reverse proxy does not *replace* `x-forwarded-for`, it **appends** to whatever arrived: Caddy's
-   * `reverse_proxy` and nginx's `$proxy_add_x_forwarded_for` both do. So a caller sending
-   * `x-forwarded-for: invented-7` reaches the relay as `invented-7, <their real address>` and the
+   * A proxy either **appends** its observation to whatever arrived (nginx's
+   * `$proxy_add_x_forwarded_for`) or **replaces** the header outright (Caddy's `reverse_proxy`, for
+   * an untrusted source). The appending shape is the one that bites: a caller sending
+   * `x-forwarded-for: invented-7` reaches the relay as `invented-7, <their real address>`, and the
    * leftmost entry is the part they made up — a fresh bucket per request, chosen by the person being
-   * limited.
+   * limited. The rightmost is correct under **both** shapes, which is why it is not a bet on which
+   * proxy is deployed.
    *
-   * ❗**And the old test asserted it**, which is this repo's ownership defect in another file: the
-   * assertion was the bug, written approvingly. `DEPLOY.md` argued it was safe because 8787 binds to
-   * `127.0.0.1` so "nothing can set its own `x-forwarded-for`" — true of the *connection* and false
-   * of the *header*, which travels through the proxy untouched.
+   * ❗**And the old test asserted the leftmost**, which is this repo's ownership defect in another
+   * file: the assertion was the bug, written approvingly. `DEPLOY.md` argued it was safe because
+   * 8787 binds to `127.0.0.1` so "nothing can set its own `x-forwarded-for`" — true of the
+   * *connection* and no argument at all about the *header*.
    *
-   * With exactly one trusted proxy — which is what `DEPLOY.md` deploys and what `trustProxy` means —
-   * the rightmost entry is the only one the deployment vouches for: it is the address the proxy
-   * itself observed, and it is the one thing in the list no client can write.
+   * ❗**One trusted proxy is the assumption**, which is what `trustProxy` means here: the rightmost
+   * entry is the one that proxy vouches for. Behind two chained proxies it names the inner one and
+   * the limit goes global — the same degradation as leaving `trustProxy` off, rather than a hole.
    */
-  test('the LAST forwarded entry, because a proxy appends and a client can write the rest', () => {
+  test('the LAST forwarded entry, because that is the one the proxy vouches for', () => {
     expect(sourceOf(req('1.2.3.4, 10.9.9.9'), true)).toBe('10.9.9.9');
     expect(sourceOf(req('  1.2.3.4  '), true)).toBe('1.2.3.4');
   });
 
   test('🛑 a spoofed prefix does not buy a fresh bucket, which is the whole limit', () => {
+    // ❗This is the **appending** proxy's header shape, which is nginx's rather than the Caddy in
+    // `DEPLOY.md` — a replacing proxy never presents the lie at all. It is tested because it is the
+    // shape that was exploitable, and because which proxy is in front is a deployment fact this
+    // file must not depend on.
     // The negative control for the limiter: every one of these is the same visitor behind the
     // proxy, inventing a different prefix each time. If any two answer differently, the cap is a
     // formality — and under the old spelling all three did.
@@ -122,6 +128,31 @@ describe('which source a request is from', () => {
     expect(sourceOf(req(''), true)).toBe('10.0.0.1');
     expect(sourceOf(req(undefined), true)).toBe('10.0.0.1');
     expect(sourceOf({ headers: {} }, true)).toBe('unknown');
+  });
+});
+
+describe('a bound that is not a number', () => {
+  /**
+   * 🛑 **`NaN` did not mean "no limit" — it *was* no limit, and nothing said so.**
+   * `CIMBALOOP_MINTS_PER_HOUR=abc` becomes `NaN` through `Number(...)`, and `used >= NaN` is `false`
+   * for every `used`, so every creation was admitted for ever. The boot banner reported a limit
+   * because there was a limiter; what it compared against was not a number. Same family as the
+   * `x-forwarded-for` defect above and as `CIMBALOOP_LINK`: **a broken configuration and a supported
+   * one looked identical.**
+   */
+  test('is refused at construction rather than admitting everything', () => {
+    for (const bad of [Number('abc'), Infinity, -1, 2.5]) {
+      expect(() => mintLimit({ perWindow: bad, nowMs: () => 0 }), String(bad)).toThrow(RangeError);
+    }
+  });
+
+  test('the control: the old spelling would have let every one of them through', () => {
+    // ❗What the guard is *for*, stated as the comparison it replaced. Without the throw, this is
+    // what `take` did with a non-number bound — and `0` is here to show the guard is not simply
+    // refusing everything it is handed.
+    expect(Number('abc') > 0, 'NaN compared as a real bound').toBe(false);
+    const none = mintLimit({ perWindow: 0, nowMs: () => 0 });
+    expect(none.take('a'), 'a limit of zero admitted a creation').toBe(false);
   });
 });
 

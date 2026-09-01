@@ -82,6 +82,22 @@ export function mintLimit({
   nowMs = () => Date.now(),
   maxKeys = 10_000,
 }: MintLimitOptions): MintLimit {
+  /**
+   * 🛑 **A bound that is not a number is not "no limit", and it used to be exactly that.**
+   * `CIMBALOOP_MINTS_PER_HOUR=abc` reaches here as `NaN` through `Number(...)`, and `used >= NaN` is
+   * `false` for every `used` — so the limiter admitted every creation for ever while the boot banner
+   * reported a limit, because there *was* a limiter; the number it compared against was not a
+   * number. The flood stop this exists to be was off, silently, from one typo.
+   *
+   * ❗**Thrown at construction rather than clamped**, because the caller is a boot and a boot is
+   * where a configuration mistake is cheap. `main.ts` never gets here — it validates the environment
+   * and falls back to the default with a warning, which is the right answer for an operator — so
+   * this is the guard for every *other* caller, which is where a hand-passed `NaN` would otherwise
+   * mean the same silent nothing.
+   */
+  if (!Number.isInteger(perWindow) || perWindow < 0) {
+    throw new RangeError(`mintLimit needs a whole number of mints per window, not ${String(perWindow)}`);
+  }
   /** key → [windowStartedAt, usedInThisWindow]. Insertion-ordered, which is what the prune relies on. */
   const seen = new Map<string, { at: number; used: number }>();
 
@@ -138,13 +154,19 @@ export function mintLimit({
  * bucket, which is a rate limit that limits nobody.
  *
  * 🛑 **With it on, the LAST entry is taken, and taking the first was a bypass of this whole limit.**
- * A reverse proxy **appends** to `x-forwarded-for` rather than replacing it — Caddy's
- * `reverse_proxy` and nginx's `$proxy_add_x_forwarded_for` both do — so a request arriving as
- * `x-forwarded-for: invented-7` leaves the proxy as `invented-7, <the address the proxy saw>`. The
- * leftmost entry is therefore *the part the client wrote*, and reading it let anybody mint under a
- * new bucket per request by changing one header. `DEPLOY.md` argued the opposite from 8787 being
- * bound to `127.0.0.1`, which is true of the **connection** and says nothing about a **header** that
- * travels through the proxy untouched.
+ * A proxy does one of two things with an `x-forwarded-for` that arrives from the client, and only
+ * one of them is safe to read from the left: nginx's `$proxy_add_x_forwarded_for` **appends** its
+ * observation to whatever was there, while Caddy's `reverse_proxy` **replaces** the header from an
+ * untrusted source. Under the appending shape a request arriving as `x-forwarded-for: invented-7`
+ * leaves the proxy as `invented-7, <the address the proxy saw>` — so the leftmost entry is *the part
+ * the client wrote*, and reading it let anybody mint under a new bucket per request by changing one
+ * header.
+ *
+ * ❗**The rightmost entry is correct under both**, which is why it is what this reads rather than a
+ * bet on which proxy is in front: appended, the last entry is the proxy's own observation; replaced,
+ * it is the only entry there is. `DEPLOY.md` argued the leftmost was safe from 8787 being bound to
+ * `127.0.0.1` — true of the **connection**, and no argument at all about a **header**, which a
+ * client can always send and an appending proxy will always carry.
  *
  * ❗**This assumes exactly one trusted proxy, which is what `trustProxy` means here** — `DEPLOY.md`
  * deploys one Caddy in front of a loopback port. The rightmost entry is then the only one the

@@ -48,7 +48,24 @@ const anonymousOnly = process.env['CIMBALOOP_ANONYMOUS_ONLY'] === '1';
  * arriving at once through one proxy is the case this must not break, and the case it must stop is a
  * `/new` link posted somewhere public.
  */
-const mintsPerHour = Number(process.env['CIMBALOOP_MINTS_PER_HOUR'] ?? 120);
+const mintsSaid = process.env['CIMBALOOP_MINTS_PER_HOUR'];
+const mintsAsked = mintsSaid === undefined ? 120 : Number(mintsSaid);
+/**
+ * 🛑 **A typo here used to switch the flood stop OFF, silently.** `Number('abc')` is `NaN`, and
+ * `held.used >= NaN` is `false` for every value of `used` — so `CIMBALOOP_MINTS_PER_HOUR=abc`
+ * admitted every creation for ever, which is the one thing this setting exists to prevent. The
+ * banner said the limit was on, because the limit *was* on; the number it compared against was not a
+ * number. Same family as `x-forwarded-for` and as `CIMBALOOP_LINK` below: **a broken configuration
+ * and a supported one looked identical.**
+ *
+ * ❗**Fallback and a warning rather than a refused boot**, which is this file's rule for every
+ * other malformed setting — a classroom relay that will not start because somebody fat-fingered a
+ * rate limit takes the lesson out on the pupils. A negative or fractional value is refused for the
+ * same reason it is a mistake: `-1` would refuse every creation and `2.5` would round somewhere
+ * nobody chose.
+ */
+const mintsReadable = Number.isInteger(mintsAsked) && mintsAsked >= 0;
+const mintsPerHour = mintsReadable ? mintsAsked : 120;
 const trustProxy = process.env['CIMBALOOP_TRUST_PROXY'] === '1';
 
 /**
@@ -194,6 +211,11 @@ if (!linkEdits) {
   console.log('  link      CIMBALOOP_LINK=listen — a link to a song somebody owns opens and plays it');
   console.log('            and does not change it. Editing together is an invitation the owner mints;');
   console.log('            a song nobody owns is still everybody’s, because nobody is there to own it.');
+}
+if (!mintsReadable) {
+  console.warn(`  ⚠ CIMBALOOP_MINTS_PER_HOUR is ${JSON.stringify(mintsSaid)}, which is not a whole number of songs.`);
+  console.warn(`    Running at the default of 120/hour. A value that is not a number does not mean "no limit" —`);
+  console.warn('    it used to mean no limit, silently, which is why this line exists.');
 }
 if (linkUnreadable) {
   console.warn(`  ⚠ CIMBALOOP_LINK is ${JSON.stringify(linkSaid)}, which is neither "edit" nor "listen".`);
