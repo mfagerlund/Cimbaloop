@@ -39,6 +39,7 @@ import { isActorId, isDurableActor, isNamedActor, sameSecret } from './actor.ts'
 import { MINT_LIMITED, mintLimit, sourceOf } from './mint.ts';
 import {
   INVITE_CODE,
+  MAX_INVITES_KEPT,
   MAX_LIVE_INVITES,
   NO_SUCH_INVITE,
   inviteKey,
@@ -73,6 +74,23 @@ export const DEFAULT_HISTORY = 100;
  * not for a platform: a room this server can carry is a handful of people.
  */
 export const MAX_GRANTS = 64;
+
+/**
+ * How many people one song may name at once, across every request that ever touched it.
+ *
+ * 🛑 **`MAX_GRANTS` bounds a request and the table grows across requests**, which is the shape an
+ * external review named on 2026-09-01 and the same one `mint.ts` opens with: an owner posting
+ * batches of sixty-four invented actor ids grows `project_grant` without limit, and every row is
+ * serialised whole into the access response that the panel — and `allAccess` — read.
+ *
+ * ❗**Two hundred and fifty-six, sized for the school this is for.** A class is thirty and a year
+ * group is a couple of hundred; a song with more names on it than that is not a song being shared,
+ * and the honest answer to "share it wider" is the link, which is what `visibility` is.
+ *
+ * ❗**A patch that only revokes is never refused**, whatever the count is. A ceiling that could
+ * block the way back down is a ceiling that turns a full list into a permanent one.
+ */
+export const MAX_PROJECT_GRANTS = 256;
 
 export interface HttpOptions {
   store: ServerStore;
@@ -740,6 +758,25 @@ export function httpApi(opts: HttpOptions) {
           return true;
         }
       }
+      /**
+       * 🛑 **The bound on the table, as opposed to the bound on this request** — `MAX_PROJECT_GRANTS`.
+       *
+       * ❗**Computed as the set this patch would leave behind**, not as `existing + added`. A patch
+       * that revokes six and adds six is not growth, and a patch that only revokes must go through
+       * at any size — see the constant. Counting the request instead would refuse the way back down
+       * from a list that is already full, which is the one direction that must always work.
+       */
+      const after = new Set(Object.keys(stillThere.grants));
+      for (const [actorId, role_] of grants) {
+        if (role_ === null) after.delete(actorId);
+        else after.add(actorId);
+      }
+      if (after.size > MAX_PROJECT_GRANTS) {
+        send(res, 400, {
+          error: `a song may name at most ${MAX_PROJECT_GRANTS} people — remove somebody first, or share it by link`,
+        });
+        return true;
+      }
     }
 
     // ── from here nothing can answer 400, so the writes commit together ──────────────────────
@@ -906,12 +943,30 @@ export function httpApi(opts: HttpOptions) {
 
     // ❗**A bound that is enforced rather than stated**, and counted from the same `inviteState` the
     // listing draws — not from a second `WHERE` that could disagree with it about what "live" means.
-    const live = db.invites(projectId).filter((row) => inviteState(row, nowMs()) === 'live').length;
+    const held = db.invites(projectId);
+    const live = held.filter((row) => inviteState(row, nowMs()) === 'live').length;
     if (live >= MAX_LIVE_INVITES) {
       send(res, 409, {
         error: `this song already has ${MAX_LIVE_INVITES} live invitations — revoke one first`,
       });
       return true;
+    }
+    /**
+     * 🛑 **The bound on the rows, which the one above is not** — `MAX_INVITES_KEPT`. Minting and
+     * revoking in a loop left twenty live and a table with no ceiling on it.
+     *
+     * ❗**The keys are chosen from `held`, the same rows the listing draws**, and by the same
+     * `inviteState` — so "live" cannot mean one thing to the panel and another to the ceiling. That
+     * is why this is not a `DELETE ... WHERE revoked_at IS NOT NULL OR …`; see `db.dropInvites`.
+     */
+    const spare = held.length + 1 - MAX_INVITES_KEPT;
+    if (spare > 0) {
+      const dead = held
+        .filter((row) => inviteState(row, nowMs()) !== 'live')
+        .sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0))
+        .slice(0, spare)
+        .map((row) => row.key);
+      db.dropInvites(projectId, dead);
     }
 
     const code = newInviteCode();

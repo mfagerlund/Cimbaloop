@@ -62,6 +62,26 @@ export const inviteKey = (code: string): string =>
  */
 export const MAX_LIVE_INVITES = 20;
 
+/**
+ * How many invitation rows one project keeps in total, live and dead together.
+ *
+ * 🛑 **`MAX_LIVE_INVITES` counts only what is live, so mint-and-revoke in a loop was unbounded.**
+ * Twenty live at a time is a bound on the *panel*; the table underneath grew by a row per mint for
+ * ever, and every one of them is read whole by the listing and by the ceiling above. Found by an
+ * external review on 2026-09-01 — the same shape as `MAX_GRANTS`, one door along.
+ *
+ * ❗**Dead rows are dropped oldest-first when a mint would cross this, rather than the mint being
+ * refused.** Refusing would be the tidier rule and it is the wrong one: there is no affordance
+ * anywhere for clearing spent invitations, so an owner who hit the ceiling could never mint again on
+ * that song. What is lost is the *oldest* evidence, and what is kept is the ten-to-one majority of
+ * it — a revoked code is a thing somebody may want to look up, which is why the number is far above
+ * `MAX_LIVE_INVITES` rather than just over it.
+ *
+ * ❗**Live rows are never dropped by this**, whatever the count: `MAX_LIVE_INVITES` is a tenth of it,
+ * so there is always enough dead to reclaim, and the two bounds cannot fight.
+ */
+export const MAX_INVITES_KEPT = 200;
+
 /** Default and ceiling for `max_uses`. One, because the code travels in a URL. */
 export const DEFAULT_USES = 1;
 export const MAX_USES = 200;

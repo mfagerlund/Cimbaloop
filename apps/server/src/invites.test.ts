@@ -21,6 +21,7 @@ import { deriveActor } from './actor.ts';
 import { SESSION_MS, mintSessionSecret, sessionKey } from './session.ts';
 import {
   INVITE_CODE,
+  MAX_INVITES_KEPT,
   MAX_LIVE_INVITES,
   NO_SUCH_INVITE,
   type InviteRow,
@@ -467,5 +468,77 @@ describe('what an invitation may ask for', () => {
       r.server.db.invites(r.song.projectId).map((row) => inviteState(row, nowMs)),
     );
     expect(states.size, 'every fixture landed in the same state').toBeGreaterThan(2);
+  });
+});
+
+// ── the bound on the table, as opposed to the bound on the panel ────────────────────────────────
+
+describe('a song keeps only so many invitations', () => {
+  /**
+   * 🛑 **`MAX_LIVE_INVITES` counts what is live, so minting and revoking in a loop was unbounded.**
+   * Twenty at a time is a bound on what the panel draws; the rows underneath grew by one per mint
+   * for ever, and both the listing and that very ceiling read all of them.
+   *
+   * ❗**Seeded through `db.mintInvite` rather than through two hundred round trips.** What is under
+   * test is the reclaim, which is one mint — driving the setup through the door would be four
+   * hundred requests to reach the same first line of it.
+   */
+  const fill = (r: Rig, dead: number, live: number): { oldestLive: string; oldestDead: string } => {
+    let nth = 0;
+    // ❗**Dead by EXPIRY, not by `revokedAt`.** `mintInvite` does not insert `revoked_at` — a fresh
+    // invitation is never born revoked, and the field is only ever written by `revokeInvite` — so
+    // passing one here seeds two hundred rows that are all still live, and the mint is refused by
+    // `MAX_LIVE_INVITES` before it ever reaches the thing under test. Measured while writing this.
+    const seed = (alive: boolean): string => {
+      nth += 1;
+      const key = inviteKey(newInviteCode());
+      r.server.db.mintInvite({
+        key,
+        projectId: r.song.projectId,
+        role: 'viewer',
+        createdBy: r.owner.actorId,
+        // ❗Ordered timestamps, or "the oldest" is whichever row the b-tree offered first.
+        createdAt: `2026-01-01T00:${String(nth).padStart(2, '0')}:00.000Z`,
+        expiresAt: new Date(Date.now() + (alive ? 86_400_000 : -86_400_000)).toISOString(),
+        maxUses: 1,
+        uses: 0,
+        revokedAt: null,
+        label: null,
+      });
+      return key;
+    };
+    // 🛑 The live one is minted **first**, so it is the oldest row on the song. A reclaim that
+    // sorted by age without asking what a row *is* would take it, and the owner would watch a code
+    // they had just handed out stop working.
+    const oldestLive = seed(true);
+    for (let i = 1; i < live; i += 1) seed(true);
+    const oldestDead = seed(false);
+    for (let i = 1; i < dead; i += 1) seed(false);
+    return { oldestLive, oldestDead };
+  };
+
+  test('a mint past the ceiling reclaims the oldest DEAD row, never a live one', async () => {
+    const r = await rig();
+    const { oldestLive, oldestDead } = fill(r, MAX_INVITES_KEPT - 1, 1);
+    expect(r.server.db.invites(r.song.projectId), 'seeded to the ceiling').toHaveLength(MAX_INVITES_KEPT);
+
+    const made = await mint(r);
+    const after = r.server.db.invites(r.song.projectId);
+
+    expect(after.length, 'the table did not grow').toBe(MAX_INVITES_KEPT);
+    expect(after.some((row) => row.key === oldestDead), 'the oldest dead row was reclaimed').toBe(false);
+    // ❗The two controls, and they fail in opposite directions: the first catches a reclaim that
+    // takes whatever is oldest, the second catches one that drops the row it just wrote.
+    expect(after.some((row) => row.key === oldestLive), 'the oldest LIVE row survived').toBe(true);
+    expect(after.some((row) => row.key === inviteKey(made.code)), 'and the new one is there').toBe(true);
+  });
+
+  test('under the ceiling nothing is reclaimed — the control on the whole mechanism', async () => {
+    const r = await rig();
+    const { oldestDead } = fill(r, 5, 1);
+    await mint(r);
+    const after = r.server.db.invites(r.song.projectId);
+    expect(after.length, 'a mint below the ceiling only adds').toBe(7);
+    expect(after.some((row) => row.key === oldestDead), 'and forgets nothing').toBe(true);
   });
 });

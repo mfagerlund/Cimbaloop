@@ -30,7 +30,7 @@ import {
 import { deriveActor, deriveResumed, isResumeSecret } from './actor.ts';
 import { type Cimbaloop, createCimbaloop } from './app.ts';
 import { type Song, serialiseSong, starterSong } from './core.ts';
-import { ACTOR_HEADER } from './http.ts';
+import { ACTOR_HEADER, MAX_GRANTS, MAX_PROJECT_GRANTS } from './http.ts';
 
 const AT = '2026-08-07T10:00:00.000Z';
 
@@ -752,5 +752,51 @@ describe('the HTTP door, deleting unowned songs', () => {
     // ❗The negative control: it is still readable and still editable. This narrows one action, and a
     // song that had become unreachable would be a worse bug than the one being fixed.
     expect((await stranger.get(`/api/projects/${song.projectId}`)).status).toBe(200);
+  });
+});
+
+// ── the bound on the table, as opposed to the bound on one request ──────────────────────────────
+
+describe('how many people one song may name', () => {
+  /** Distinct, well-formed anonymous ids. `isActorId` is an allow-list, so these have to be real. */
+  const anon = (n: number): string => `a${n.toString(16).padStart(16, '0')}`;
+
+  test('🛑 the ceiling is on the TABLE, and revoking is never refused by it', async () => {
+    const { server, url } = await start();
+    const alice = caller(url);
+    const song = await own(server, alice, 'crowded');
+    const at = `/api/projects/${song.projectId}/access`;
+
+    // 🛑 `MAX_GRANTS` bounds one request; nothing bounded the rows across requests, so an owner
+    // posting batches of invented actor ids grew `project_grant` without limit — and every row of it
+    // is serialised into the access response the panel reads.
+    for (let made = 0; made < MAX_PROJECT_GRANTS; made += MAX_GRANTS) {
+      const batch: Record<string, string> = {};
+      for (let i = 0; i < MAX_GRANTS; i += 1) batch[anon(made + i)] = 'viewer';
+      expect((await alice.put(at, { grants: batch })).status, `filling at ${made}`).toBe(200);
+    }
+
+    const over = await alice.put(at, { grants: { [anon(9000)]: 'viewer' } });
+    expect(over.status, 'one past the ceiling').toBe(400);
+    expect(((await over.json()) as { error: string }).error).toContain(String(MAX_PROJECT_GRANTS));
+
+    // ❗**The control, and it is the property the ceiling is shaped around.** The count is of the set
+    // the patch would *leave behind*, not of what it adds — so the way back down works at the
+    // ceiling. A limit that could refuse a revoke would turn a full list into a permanent one.
+    expect((await alice.put(at, { grants: { [anon(0)]: null } })).status, 'a revoke at the ceiling').toBe(200);
+    expect((await alice.put(at, { grants: { [anon(9000)]: 'viewer' } })).status, 'and there is room again').toBe(200);
+  });
+
+  test('a patch that swaps names is not growth — the second control', async () => {
+    const { server, url } = await start();
+    const alice = caller(url);
+    const song = await own(server, alice, 'swapped');
+    const at = `/api/projects/${song.projectId}/access`;
+    // Counting `existing + added` rather than the resulting set would refuse this, and it is an
+    // ordinary thing to do: one person off the song, another on, in one change.
+    expect((await alice.put(at, { grants: { [anon(1)]: 'viewer', [anon(2)]: 'editor' } })).status).toBe(200);
+    expect((await alice.put(at, { grants: { [anon(1)]: null, [anon(3)]: 'viewer' } })).status).toBe(200);
+    const seen = (await (await alice.get(at)).json()) as { grants: Record<string, string> };
+    expect(Object.keys(seen.grants).sort()).toEqual([anon(2), anon(3)].sort());
   });
 });
