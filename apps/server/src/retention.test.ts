@@ -17,7 +17,8 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { type ProjectId, type Song, type SongCommand, envelope, newSeed, serialiseSong, starterSong } from './core.ts';
 import { type Db, openDb } from './db.ts';
-import { type Room, Rooms } from './room.ts';
+import { KEEP_EVENTS, RELEARN, type Room, Rooms } from './room.ts';
+import { MAX_HISTORY } from './store.ts';
 
 const AT = '2026-08-07T10:00:00.000Z';
 
@@ -278,5 +279,88 @@ describe('a room that reopens relearns a window it can still replay', () => {
     );
     expect('sequence' in again && again.sequence).toBe(1);
     db.close();
+  });
+});
+
+// ── the disk half of the same bound ─────────────────────────────────────────────────────────────
+
+describe('the event log is bounded too', () => {
+  /**
+   * 🛑 **`db.ts` said "nothing trims the log yet" and that was true from R0 to B4.** The bound above
+   * is on a room's *memory*; the rows it writes were kept for ever, and the only thing that ever
+   * removed one was deleting the song. ~36 000 JSON-bearing rows an hour at the client's own ceiling.
+   */
+  test('rows below the checkpoint go, and the newest survivors are kept', () => {
+    const { song, rooms, room, db } = rig();
+    for (let i = 0; i < 20; i += 1) edit(room, `edit ${i}`);
+    expect(room.checkpoint(), 'the head must be level for anything to be eligible').toBe(true);
+    expect(db.eventsAfter(song.projectId, 0)).toHaveLength(20);
+
+    expect(rooms.trimLogs(5), 'fifteen were below the checkpoint and outside the window').toBe(15);
+    const left = db.eventsAfter(song.projectId, 0).map((r) => r.sequence);
+    expect(left, 'the newest five, contiguous, ending at the head').toEqual([16, 17, 18, 19, 20]);
+  });
+
+  test('🛑 nothing above the checkpoint is ever taken, whatever the window says', () => {
+    const { song, rooms, room, db } = rig();
+    for (let i = 0; i < 10; i += 1) edit(room, `before ${i}`);
+    expect(room.checkpoint()).toBe(true);
+    // ❗Six more with **no** checkpoint after them — the ordinary state of a live room, since the
+    // head is written about once a second and commands arrive faster than that.
+    for (let i = 0; i < 6; i += 1) edit(room, `after ${i}`);
+
+    // A window of one asks for everything to go. The head's sequence is the floor that refuses.
+    rooms.trimLogs(1);
+    const left = db.eventsAfter(song.projectId, 0).map((r) => r.sequence);
+    expect(left, 'the uncheckpointed tail is untouched').toEqual([11, 12, 13, 14, 15, 16]);
+  });
+
+  test('a trimmed project reopens as the same song — the property that would actually hurt', () => {
+    const path = tempFile();
+    const { song, rooms, room, db } = rig(path);
+    for (let i = 0; i < 30; i += 1) edit(room, `edit ${i}`);
+    expect(room.checkpoint()).toBe(true);
+    rooms.trimLogs(2);
+    // The head is a checkpoint at sequence 30, so what was deleted is information it already holds.
+    expect(db.eventsAfter(song.projectId, 0).length).toBe(2);
+    db.close();
+
+    const back = openDb(path);
+    const again = new Rooms(back).open(song.projectId);
+    expect(again.ok, 'a project whose log was trimmed must still open').toBe(true);
+    if (!again.ok) return;
+    const shown = again.room.snapshot();
+    expect(shown.song.name, 'and it is the song the last edit made').toBe('edit 29');
+    expect(shown.sequence, 'numbering resumes past the head, not past what is left of the tail').toBe(30);
+    back.close();
+  });
+
+  test('the window is above every reader of it — the guard on the number', () => {
+    // ❗**Read from the constants rather than written down again.** Two things read below the
+    // checkpoint: a reopened room relearning answered command ids, and the history panel. A window
+    // set to exactly what they need today breaks silently the day either number moves, and the
+    // failure is a re-decided retry or a short panel — neither of which announces itself.
+    expect(KEEP_EVENTS).toBeGreaterThan(RELEARN);
+    expect(KEEP_EVENTS).toBeGreaterThan(MAX_HISTORY);
+  });
+
+  test('a project with no head row has no events either — why the NULL floor is unreachable', () => {
+    /**
+     * 🛑 **Written first as "the whole tail survives", and it passed for the wrong reason.**
+     * `project_event.project_id` is `REFERENCES project_head(project_id) ON DELETE CASCADE` with
+     * `foreign_keys = ON`, so `removeHead` took every row with it and `trimLogs` then found nothing
+     * to delete — the `0` was the cascade, not the floor. The statement's `sequence <= (SELECT
+     * sequence FROM project_head …)` is `NULL` for a headless project and therefore never true, but
+     * **no database can be in that state**, so that arm is belt and braces and this test says so
+     * rather than pretending to exercise it.
+     */
+    const { song, rooms, room, db } = rig();
+    for (let i = 0; i < 8; i += 1) edit(room, `edit ${i}`);
+    expect(room.checkpoint()).toBe(true);
+    expect(db.eventsAfter(song.projectId, 0), 'eight rows before').toHaveLength(8);
+
+    db.removeHead(song.projectId);
+    expect(db.eventsAfter(song.projectId, 0), 'the foreign key took them, not the trim').toHaveLength(0);
+    expect(rooms.trimLogs(1), 'so there is nothing left for the floor to protect').toBe(0);
   });
 });

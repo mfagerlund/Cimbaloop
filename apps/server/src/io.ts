@@ -717,13 +717,16 @@ export function attachIo(http: HttpServer, opts: IoOptions): Attached {
     return dropped;
   };
 
-  // ❗**Three jobs, one interval, and they are the same job.** Eviction bounds the rooms nobody is
-  // in; pruning bounds the ones somebody is; `dropLapsed` bounds how long a sign-in outlives itself.
-  // Sweeping first so a room about to be evicted is not pruned on the way out.
+  // ❗**Four jobs, one interval, and they are the same job.** Eviction bounds the rooms nobody is
+  // in; pruning bounds the memory of the ones somebody is; `trimLogs` bounds what those rooms have
+  // been writing to disk; `dropLapsed` bounds how long a sign-in outlives itself.
+  // Sweeping first so a room about to be evicted is not pruned on the way out — and `trimLogs` after
+  // it, because `Rooms.left` already trimmed everything the sweep is about to evict.
   const sweep = setInterval(() => {
     const now = Date.now();
     rooms.sweep(now, idleMs);
     rooms.prune(now, retainMs);
+    rooms.trimLogs();
     dropLapsed(nowMs());
   }, opts.sweepMs ?? 60_000);
   // ❗`unref`, or the interval alone keeps the process alive and every test that starts a server

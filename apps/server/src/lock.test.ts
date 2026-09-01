@@ -255,6 +255,7 @@ describe('the fence', () => {
     // transaction on a database this process no longer owns and then having the first write throw
     // would leave the transaction open on the connection.
     dropInvites: (db) => db.dropInvites('g1', ['k']),
+    trimEvents: (db) => db.trimEvents('g1', 10),
     transact: (db) => db.transact(() => 0),
     fence: (db) => db.fence('again'),
     close: () => undefined, // exercised by every other test; calling it here would end the fixture

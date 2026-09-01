@@ -50,6 +50,33 @@ import type { Db, EventRow, HeadRow } from './db.ts';
 export const RELEARN = 512;
 
 /**
+ * How many event rows a project keeps behind its checkpoint. **The bound on the log.**
+ *
+ * 🛑 **`db.ts` said out loud that nothing trims the log, and that stayed true for R0 through B4.**
+ * At the client's own coalesced ceiling of ten commands a second, a busy project adds ~36 000
+ * JSON-bearing rows an hour, for ever, and the only thing that ever removed one was deleting the
+ * song. An external review named it on 2026-09-01.
+ *
+ * ❗**Only rows at or below the head's `sequence` are eligible, which is what makes this safe rather
+ * than a judgement.** The head row *is* a checkpoint of the document as of that sequence, and
+ * `materialise` replays strictly what comes **after** it — so a row below the checkpoint is
+ * information the head already contains. Nothing that reconstructs a song reads one.
+ *
+ * What does read below the checkpoint is two things, and the number is set by them:
+ *
+ *  - **`RELEARN`** (512) — the answered-command ids a reopened room re-learns, so a retry that
+ *    arrives after a restart is replayed rather than re-decided.
+ *  - **`MAX_HISTORY`** (500, `store.ts`) — the most the history panel may ever ask for.
+ *
+ * ❗**Two thousand and forty-eight: four times the larger, and the margin is the point.** A bound set
+ * to exactly what today's consumers need is a bound that silently breaks the day one of those
+ * numbers moves — and the failure would be a re-decided retry or a short history panel, neither of
+ * which announces itself. `retention.test.ts` reads both constants and asserts this is above them,
+ * so raising either one fails a test rather than a room.
+ */
+export const KEEP_EVENTS = 2048;
+
+/**
  * How long a live room remembers an answer before `ProjectAuthority.prune` drops it.
  *
  * ❗**A duration, because what it protects against is a duration.** The set exists so a client that
@@ -544,6 +571,37 @@ export class Rooms {
     // by default, and configurable upward — and for all of it `heads()` would be showing the shelf a
     // name and a timestamp from before the session's last edits.
     this.flush(projectId);
+    // ❗**After the flush, and this is the one place it must happen.** The checkpoint just moved, so
+    // this is the moment the most rows are eligible — and it is also the last moment this project is
+    // reachable: `sweep` deletes it from `live` afterwards, and `trimLogs` walks `live`. A room that
+    // was never trimmed here is a tail nothing revisits until somebody opens the song again.
+    this.trim(projectId);
+  }
+
+  /**
+   * Bound one project's event log — `KEEP_EVENTS`. **Never throws**, for the same reason `flush`
+   * does not: every caller is a lifecycle path where an exception takes something unrelated with it,
+   * and a log that failed to shrink is a disk bill rather than a correctness problem.
+   */
+  private trim(projectId: string, keepAtLeast = KEEP_EVENTS): number {
+    try {
+      return this.db.trimEvents(projectId, keepAtLeast);
+    } catch {
+      return 0;
+    }
+  }
+
+  /**
+   * Trim the log of every room somebody is in. Returns how many rows went.
+   *
+   * ❗**The disk half of `prune`, and it runs on the same interval for the same reason.** `prune`
+   * bounds an occupied room's *memory*; this bounds what that room has been writing. A project
+   * somebody keeps open all day is exactly the case neither eviction nor `left` ever reaches.
+   */
+  trimLogs(keepAtLeast = KEEP_EVENTS): number {
+    let gone = 0;
+    for (const projectId of [...this.live.keys()]) gone += this.trim(projectId, keepAtLeast);
+    return gone;
   }
 
   /**

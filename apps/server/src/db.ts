@@ -452,6 +452,16 @@ export interface Db {
    * listing hands out, so a caller who may `grant` on their own project must not be able to revoke
    * somebody else's invitation by pasting its id. Answers whether a live row changed.
    */
+  /**
+   * Drop event rows this project no longer needs, keeping at least the newest `keepAtLeast` and
+   * never anything above the head's checkpoint. Returns how many went. **The bound on the log** —
+   * `room.ts`'s `KEEP_EVENTS` is the number and the whole argument for it.
+   *
+   * 🛑 **The only thing in this file that forgets a committed event**, so the two floors are in the
+   * statement rather than in a caller. A trim that took its bound from an argument alone would be
+   * one mistyped call away from deleting the tail a room is about to replay.
+   */
+  trimEvents(projectId: string, keepAtLeast: number): number;
   revokeInvite(projectId: string, key: string, at: string): boolean;
   /**
    * Delete invitation rows outright — the bound on the table, and the only thing here that forgets
@@ -860,6 +870,25 @@ export function openDb(path: string, opts: { defer?: boolean } = {}): Db {
   // the one the list is about.
   // ❗The column is `code` and `InviteRow`'s field is `key` — the row stores the **hash**, and the
   // two names are the two halves of that. Same spelling as `revokeInviteRow` right below.
+  /**
+   * ❗**Two floors, and a row must be under both.** The head's `sequence` is the checkpoint, so
+   * anything at or below it is already in the document; `MAX(sequence) - ?` keeps the most recent
+   * `?` rows whatever the checkpoint says, which is what `RELEARN` and the history panel read.
+   *
+   * ❗**A missing head row deletes nothing rather than everything** — `SELECT sequence FROM
+   * project_head` is `NULL` for a project with no head, and `sequence <= NULL` is `NULL`, which is
+   * not true. **Belt and braces, and knowingly so**: `project_event` is `REFERENCES
+   * project_head(project_id) ON DELETE CASCADE` with `foreign_keys = ON`, so an event row cannot
+   * outlive its head and no database can reach that state. It is written this way because the
+   * alternative spelling — a `COALESCE(…, <max>)` — would delete everything if the schema ever
+   * stopped guaranteeing it, and this one fails in the direction the tail deserves.
+   */
+  const trimEventsRow = db.prepare(`
+    DELETE FROM project_event
+     WHERE project_id = ?
+       AND sequence <= (SELECT sequence FROM project_head WHERE project_id = ?)
+       AND sequence <= (SELECT MAX(sequence) - ? FROM project_event WHERE project_id = ?)
+  `);
   const dropInviteRow = db.prepare('DELETE FROM project_invite WHERE code = ? AND project_id = ?');
   const revokeInviteRow = db.prepare(
     'UPDATE project_invite SET revoked_at = ? WHERE code = ? AND project_id = ? AND revoked_at IS NULL',
@@ -1140,6 +1169,9 @@ export function openDb(path: string, opts: { defer?: boolean } = {}): Db {
     },
     revokeInvite(projectId, key, at) {
       return Number(run(revokeInviteRow, at, key, projectId).changes) > 0;
+    },
+    trimEvents(projectId, keepAtLeast) {
+      return Number(run(trimEventsRow, projectId, projectId, keepAtLeast, projectId).changes);
     },
     dropInvites(projectId, keys) {
       // ❗**`project_id` in the `WHERE` beside the key**, though the key is the primary one. It costs
