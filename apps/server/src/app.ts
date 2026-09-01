@@ -255,6 +255,26 @@ export function createCimbaloop(opts: ServerOptions): Cimbaloop {
   }, LOCK_BEAT_MS);
   beat.unref();
 
+  /**
+   * 🛑 **One teardown, shared by both exits, because "did we already close the database" is a
+   * fact about the SERVER and not about one call.** The release lived inside `listen`, so a failed
+   * bind closed SQLite and the ordinary `close()` afterwards closed it again — `close: statement has
+   * been finalized`, thrown from teardown, replacing the port error that was the thing worth
+   * reporting. Test suites hid it behind `.catch(() => {})`.
+   *
+   * ❗Idempotent rather than guarded at each call site: a release scoped to the holder is harmless
+   * twice, but `db.close()` is not, and the list of places that stop this server is a list somebody
+   * can add to.
+   */
+  let releasedDb = false;
+  const giveItBack = (): void => {
+    if (releasedDb) return;
+    releasedDb = true;
+    clearInterval(beat);
+    db.releaseLock(holder);
+    db.close();
+  };
+
   return {
     http,
     io,
@@ -264,24 +284,14 @@ export function createCimbaloop(opts: ServerOptions): Cimbaloop {
     listen(port, host = '127.0.0.1') {
       return new Promise((resolve, reject) => {
         /**
-         * ❗**Both exits, because `listen` has two and the comment below only covered one.** An
-         * invalid port — `PORT=abc`, so `Number(...)` is `NaN` — throws `ERR_SOCKET_BAD_PORT`
-         * synchronously out of `http.listen` rather than emitting `error`, so the listener beneath
-         * never ran and the lock stayed warm exactly as it had before that listener was written.
-         *
-         * ❗Once, guarded by the flag: a release scoped to the holder is harmless twice but
-         * `db.close()` is not, and a teardown that throws would replace the failure it was supposed
-         * to report.
+         * ❗**Armed only while binding, and disarmed the moment the bind succeeds.** A `once('error')`
+         * left in place outlives the promise it was written for: the server is listening, the promise
+         * has resolved, and an ordinary operational error an hour later would run the *failed-start*
+         * cleanup — heartbeat stopped, lock released, SQLite closed — while HTTP went on accepting
+         * requests. `/api/health` answers 200 and every route that touches the database answers 500,
+         * which is the shape of outage that reads as "the server is up" to everything watching it.
          */
-        let released = false;
-        const giveItBack = (): void => {
-          if (released) return;
-          released = true;
-          clearInterval(beat);
-          db.releaseLock(holder);
-          db.close();
-        };
-        http.once('error', (e) => {
+        const failedToBind = (e: Error): void => {
           // 🛑 **A FAILED LISTEN GIVES THE LOCK BACK.** The lock is taken in `createCimbaloop`,
           // before anything binds a port — so a start that lost the race for the port (`EADDRINUSE`
           // is the ordinary case: a supervisor restarting on top of itself) rejected here, the
@@ -292,13 +302,32 @@ export function createCimbaloop(opts: ServerOptions): Cimbaloop {
           // failure this process saw happen is not a crash.
           giveItBack();
           reject(e);
-        });
+        };
+        http.once('error', failedToBind);
         try {
           http.listen(port, host, () => {
+            http.removeListener('error', failedToBind);
+            /**
+             * ❗**Disarming the start listener must not leave the server with none.** An `error` on
+             * an `EventEmitter` with no listener is thrown, so removing the one above and stopping
+             * there converts a recoverable operational error into `uncaughtException` — every room
+             * on the relay gone, for something like a client resetting a connection.
+             *
+             * ❗It logs and does nothing else, deliberately. Whatever is wrong here, the database is
+             * still ours, the rooms are still live, and the one reaction that would be wrong is the
+             * one this listener replaced: releasing the lock and closing SQLite underneath a server
+             * that is still accepting requests.
+             */
+            http.on('error', (e) => console.error(`⚠ http error while serving: ${(e as Error).message}`));
             const address = http.address();
             resolve(typeof address === 'object' && address !== null ? address.port : port);
           });
         } catch (e) {
+          // ❗**Both exits, because `listen` has two.** An invalid port — `PORT=abc`, so `Number(...)`
+          // is `NaN` — throws `ERR_SOCKET_BAD_PORT` synchronously rather than emitting `error`, so
+          // the listener above never ran and the lock stayed warm exactly as it had before that
+          // listener was written.
+          http.removeListener('error', failedToBind);
           giveItBack();
           reject(e);
         }
@@ -311,13 +340,13 @@ export function createCimbaloop(opts: ServerOptions): Cimbaloop {
       // it every restart begins by replaying up to a second of edits into every project somebody had
       // open. Nothing would be *lost* either way — the tail is the durable record — but a clean stop
       // should leave a clean checkpoint. After `io.close()` so no command can land mid-write.
-      rooms.checkpointAll();
+      // ❗Only if the database is still ours to checkpoint. A `close()` after a failed `listen` has
+      // nothing to flush and a closed handle to flush it through.
+      if (!releasedDb) rooms.checkpointAll();
       // ❗**Released explicitly, so a restart does not wait out `LOCK_STALE_MS`.** The staleness
       // window is the crash path; a clean stop should cost nothing. Scoped to our holder string, so a
       // process that was already fenced cannot delete the lock its successor now holds.
-      clearInterval(beat);
-      db.releaseLock(holder);
-      db.close();
+      giveItBack();
     },
   };
 }

@@ -330,6 +330,38 @@ describe('a failed listen gives the lock back', () => {
     expect(() => boot(path)).not.toThrow();
   });
 
+  test('🛑 and closing afterwards does not close the database a second time', async () => {
+    // 🛑 **The first fix introduced this.** The release lived inside `listen`, so the failed bind
+    // closed SQLite and the ordinary `close()` afterwards closed it again — `close: statement has
+    // been finalized`, thrown out of teardown, replacing the port error that was the thing worth
+    // reporting. Every test suite here hides that behind `.catch(() => {})`, so it would have gone
+    // on being invisible.
+    const path = file();
+    const server = boot(path);
+    await expect(server.listen(Number('abc'))).rejects.toThrow();
+    await expect(server.close(), 'teardown threw over the failure it was reporting').resolves.toBeUndefined();
+  });
+
+  test('🛑 a later operational error does not run the failed-start cleanup', async () => {
+    // 🛑 **`once('error')` outlived the promise it was written for.** Armed for the bind and
+    // never disarmed, an ordinary error an hour into serving ran the *failed-start* path: heartbeat
+    // stopped, lock released, SQLite closed — while HTTP went on accepting requests. `/api/health`
+    // answers 200 and everything touching the database answers 500, which is the outage shape that
+    // reads as "the server is up" to everything watching it.
+    const path = file();
+    const server = boot(path);
+    await server.listen(0);
+
+    // ❗Not thrown: removing the start listener must leave a serving one behind, or an ordinary
+    // operational error becomes `uncaughtException` and takes every room on the relay with it.
+    expect(() => server.http.emit('error', new Error('something operational, an hour in'))).not.toThrow();
+
+    // The lock is the observable: released here would mean the cleanup ran.
+    expect(() => boot(path), 'the startup cleanup ran on a running server').toThrow(DatabaseBusy);
+    // And the database is still open, which is the half an operator would notice.
+    expect(() => server.db.head('nothing-here')).not.toThrow();
+  });
+
   test('the control: a listen that never happened still holds it', async () => {
     // ❗Or the test above passes on a build where booting simply never took the lock. The same two
     // lines, minus the failure, must be refused.
