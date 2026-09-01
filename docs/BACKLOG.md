@@ -55,6 +55,63 @@ for the guard existing.
 
 ---
 
+### 4. Five bounds on the relay that an external review found and this loop did not take
+
+**Observed** 2026-09-01 by three independent Codex reviews of `apps/server/` (the nitpick loop; four
+other findings from the same round were fixed and are in the log). Each of these is real and
+verified against the code — none is a hypothesis — and each was deferred because the fix is a
+**decision**, not a repair. They are recorded together because they share one shape: *a limit that
+bounds the request rather than the thing that grows.*
+
+- **🛑 The writer fence is process-local, so a takeover has a window.** `db.ts`'s `run` checks a
+  local `fenced` flag that only `app.ts`'s one-second heartbeat sets. A process that stalls past
+  `LOCK_STALE_MS` loses the lock to a successor and can still serve a queued request before its own
+  overdue beat notices — two authorities writing at once, and the loser's accepted events can be
+  replayed away on restart. The obvious fix — make every mutation conditional on `server_lock.holder`
+  inside the statement — puts a second write on `decide → persist → broadcast`, the synchronous path
+  the entire one-process design exists to keep uninterruptible. **That trade is the decision, and it
+  needs measuring against `LOAD.md` rather than guessing.**
+- **`project_event` grows for ever.** `db.ts` says so in a comment (*"nothing trims the log yet"*),
+  which is why this is a bound and not a bug: at the client's own ceiling of ~10 commands/second a
+  busy project adds ~36 000 JSON-bearing rows an hour, indefinitely. Pruning below the checkpoint is
+  the answer, and the window has to be argued against three things at once — the idempotence replay
+  the room needs, the history panel, and the restore drill.
+- **A session that expires does not close the socket it authorised.** Identity is pinned at the
+  handshake, deliberately (`server-collab.md`), and the case that lesson was written for — *sign out
+  everywhere*, the stolen-device action — **is** handled: `dropActor` closes the connection. Natural
+  expiry is not. Whether a pupil should be cut off mid-lesson at the stroke of a 30-day expiry is a
+  product question, not an oversight to patch.
+- **Grants and invitations are bounded per request, not per project.** `MAX_GRANTS` limits one patch
+  and `MAX_LIVE_INVITES` counts only live rows — so an owner submitting batches of invented actor
+  ids, or minting and revoking in a loop, grows `project_grant` and `project_invite` without limit,
+  and both are serialised whole into responses that other paths read. A ceiling on the **total** is
+  the fix; what to prune, and whether a revoked invitation is evidence somebody may want later, is
+  the decision.
+- **One replayed Google token mints unbounded 30-day sessions.** `/api/signin` inserts a fresh
+  session row per exchange with no per-actor ceiling. Bounding it means deciding how many devices one
+  account may hold at once — and a ceiling silently evicting somebody's other tab is a product
+  behaviour, not a cleanup.
+
+Two smaller ones from the same round, same reason:
+
+- **A `PUT` for a project that did not exist when the body started can resurrect one deleted while it
+  was in flight.** The recheck distinguishes *existed and is now gone* (409) but cannot see *never
+  existed, then created and deleted*. Reproduced by the reviewer against a real server. The fix wants
+  a per-project generation, which is a **schema column** — the highest-hazard change in this repo
+  (`migrate.test.ts` exists because one took the API down), and not worth a migration for a race that
+  needs a 64-bit id known in advance.
+- **Creating a project and claiming it are two commits.** `store.writeUnlessLive` then `db.claim`: a
+  crash between them leaves an unowned link project the creator can never make private or grant on,
+  and ownership is deliberately never claimed after creation (`access.ts`), so nothing repairs it.
+  One transaction is the fix and it crosses the store/db seam.
+- **A replayed duplicate command is broadcast with the NEW request's command attached.**
+  `Room.execute` returns the *recorded* envelope for a known command id; `io.ts` then emits
+  `{...result, command: checked.value.command}`, so the room bar's ticker can be shown an old
+  sequence and actor beside an intent that was never applied. Cosmetic — the document is untouched —
+  but the discriminator is not cheaply available at the call site (`snapshot()` copies every seen
+  command id, so asking per command would be an allocation proportional to history), and putting it
+  there properly means changing `execute`'s signature on the hot path.
+
 ## Closed
 
 An entry leaves `Open` when it is fixed or decided against, and the decision is written where the
