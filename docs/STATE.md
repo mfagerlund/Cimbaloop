@@ -54,12 +54,25 @@ nobody made. `npm run check` green (2 157) and `scripts/smoke.mjs` 25/25 first. 
 the relay up**, because `.env.development` points a dev build at `localhost:8787` — with no relay it
 fails at *"+ New song"* with a 20-second timeout that reads exactly like a regression in the app.
 
-🛑 **`privacy.html` carries a correction that is not deployed yet, 2026-08-28.** The live page
-promises a **published** visibility and *"a licence you choose"*; `access.ts` has
-`visibility: 'link' | 'private'` and there is no licence field anywhere. Found by sweeping
-`COLLABORATIVE-SEQUENCER.md` §14 — D24's shape again, a public page promising a feature with
-nothing behind it. Fixed on `main`, guarded by `privacy.test.ts` reading the union from the
-server, and **`DEPLOY.md` §7.6 puts the privacy page first**, so this ships with the next deploy.
+✅ **Deployed 2026-09-01, `d490a20`, deploy 6** — twenty-one commits, the longest gap this project
+has had. `npm run check` green (2 554, 110 files) and `scripts/smoke.mjs` 49/49 against a live relay
+first. What it carried: the six bounds and races an external review found on the relay
+(`BACKLOG.md`'s closed list), the two-commit ownership window, the checkpoint-failure `PUT` hole,
+and the `privacy.html` correction that had been waiting three days. Verified from outside the box
+afterwards rather than trusting the script's own `verify`: `protectedApi` **true**, `/privacy` 200
+and no longer promising a *published* visibility or *"a licence you choose"*, the deleted-song row
+present in the words the fix added, `source.tar.gz` 8.4 MB carrying the deployed commit's prefix,
+and all five neighbours answering as they did before — including the two healthy 404s, which is why
+"did I break it" is not answerable by counting 200s.
+
+~~🛑 **`privacy.html` carries a correction that is not deployed yet, 2026-08-28.**~~ ✅ **Shipped in
+deploy 6, above.** The live page had promised a **published** visibility and *"a licence you
+choose"*; `access.ts` has `visibility: 'link' | 'private'` and there is no licence field anywhere.
+Found by sweeping `COLLABORATIVE-SEQUENCER.md` §14 — D24's shape again, a public page promising a
+feature with nothing behind it. Guarded from here by `privacy.test.ts` reading the union from the
+server, so the page cannot drift from it again without a red test. ❗It sat undeployed for three
+days because **nothing about a correction on `main` reaches a visitor** — the guard proves the fix
+is right, not that anybody has been served it.
 
 ✅ **Deployed 2026-08-12, `0701fdd`, `v1.2`** — U0–U7, S4, the revised privacy page, and the fix for
 the songs nobody made. The privacy page went first, which is what `DEPLOY.md` §7.6 requires, so

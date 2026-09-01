@@ -32,7 +32,11 @@ R0–R5**, and `docs/ROADMAP-HISTORY.md` holds the signoff records.
 | **D33** the commons | BUILT 2026-08-28 | 🛑 It narrows an **owned** song and deliberately cannot narrow an unowned one |
 | **Client wire validation** (the spec's §3.3 debt) | **ATTEMPTED AND REVERTED 2026-08-31** | 🛑 **Do not rebuild it from the spec alone.** Four lines to shape an inbound batch, green every round, and **67–71 joins/second at the relay, for ever** — a refused message is a hole, and a hole in a sequence is a request loop. Read `R3-FINDINGS.md` §5.8 first; `server-collab.md` has the four entries. The **server** half (`wire.ts`) is done and is not this |
 
-✅ **Deployed 2026-08-19, `de42cd9`, `v3.8`**, with `npm run check` and `scripts/smoke.mjs` green first.
+✅ **Deployed 2026-09-01, `d490a20`, deploy 6** — 21 commits, with `npm run check` (2 554) and
+`scripts/smoke.mjs` (49/49, live relay) green first. It shipped the six relay bounds and races, and
+the `privacy.html` correction that had been waiting since 2026-08-28. Verified live: `protectedApi`
+true, `/privacy` 200 and no longer promising a *published* visibility or *"a licence you choose"*,
+`source.tar.gz` 8.4 MB at the deployed commit, all five neighbours unchanged.
 
 🛑 **THERE IS NO BUILD WORK OUTSTANDING, 2026-09-01, and this line exists because the question keeps
 being asked.** `docs/BACKLOG.md`'s `Open` is **empty**. What remains is not a task list and no
@@ -40,16 +44,11 @@ session should report it as one: **four decisions that are the owner's or the sc
 (`RECORD.md` §4 — and two of those are not ours to make), **three design questions left open on
 purpose** (`SONG-MODEL.md` §11 items 3, 7, 8), **two things nobody has built because nobody has
 asked** (project tags, and the user-content licence, which `ROADMAP.md` §7 item 3 notes is owed
-*before* publishing is), and **two deploy actions** — the `privacy.html` correction below, and
-`CIMBALOOP_ANONYMOUS_ONLY=1` on a box. Three more are decided-against and must not be relitigated:
+*before* publishing is), and **one deploy action** — `CIMBALOOP_ANONYMOUS_ONLY=1` on a box, which
+needs a box to be for a classroom first (D28). Three more are decided-against and must not be relitigated:
 the per-step lane (§4.6.1 item 4), `score()`'s retrospective deadline (§7 item 6), and client wire
 validation. **Do not go looking for more.** If nothing new has been found by using the app, the
 honest answer to *"is anything open?"* is **no**.
-
-🛑 **`privacy.html` carries a correction that is not deployed, 2026-08-28.** The live page promises a
-**published** visibility and *"a licence you choose"*; `access.ts` has `visibility: 'link' | 'private'`
-and there is no licence field anywhere. Fixed on `main`, guarded by `privacy.test.ts` reading the
-union from the server; **`DEPLOY.md` §7.6 puts the privacy page first**, so it ships with the next deploy.
 
 🛑 **The 2026-08-12 deploy took the API down and the front page did not show it.** `openDb` prepared a
 statement naming a column `migrate` had not yet added — reachable only on a database predating the
