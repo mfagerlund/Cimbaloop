@@ -75,6 +75,32 @@ describe('what only the server store can get wrong', () => {
     expect((back as { value: { name: string } }).value.name).toBe('occupied');
   });
 
+  test('creating a project and owning it commit together, or neither does', async () => {
+    const { db, rooms } = fresh();
+    const store = sqliteStore(db, rooms);
+    const song = named('atomic');
+    // 🛑 The failure between the two writes. It used to be two commits — `writeUnlessLive`, then
+    // `db.claim` from the handler — so this left an **unowned link project**, and ownership is
+    // deliberately never claimed after creation: the creator could never make it private or grant on
+    // it, for ever, with nothing anywhere reporting that half the operation had happened.
+    db.claim = () => {
+      throw new Error('the disk said no');
+    };
+    const out = await store.writeUnlessLive(song, AT, 'g0000000000000001');
+    expect(out.ok, 'the caller is told').toBe(false);
+    expect(db.head(song.projectId), 'and there is no song for nobody to own').toBe(null);
+  });
+
+  test('and the ordinary path leaves it created and owned — the control', async () => {
+    const { db, rooms } = fresh();
+    const store = sqliteStore(db, rooms);
+    const song = named('atomic');
+    // ❗Without this the test above passes for a store that never claims anything at all, which is
+    // the same song belonging to nobody by a quieter route.
+    expect((await store.writeUnlessLive(song, AT, 'g0000000000000001')).ok).toBe(true);
+    expect(db.access(song.projectId)).toMatchObject({ ownerId: 'g0000000000000001' });
+  });
+
   test('a corrupt document is a refusal with a reason, not an empty library', async () => {
     const { db, rooms } = fresh();
     const store = sqliteStore(db, rooms);

@@ -50,8 +50,13 @@ export interface HistoryEntry {
 export const MAX_HISTORY = 500;
 
 export type ServerStore = ProjectStore & {
-  /** Distinguishes "no such project" from "somebody is editing it" for the HTTP layer. */
-  writeUnlessLive(song: Song, at: string): Promise<Outcome<Song> | { ok: false; live: true }>;
+  /**
+   * Distinguishes "no such project" from "somebody is editing it" for the HTTP layer.
+   *
+   * `claimFor` is made owner **only if this write creates the project**, in the same transaction —
+   * see `put`. Omit it to write without claiming anything.
+   */
+  writeUnlessLive(song: Song, at: string, claimFor?: string): Promise<Outcome<Song> | { ok: false; live: true }>;
   /** The most recent `limit` batches, oldest first. Not part of `ProjectStore` — only a server has one. */
   history(projectId: ProjectId, limit: number): Promise<Outcome<HistoryEntry[]>>;
 };
@@ -74,7 +79,11 @@ export function sqliteStore(db: Db, rooms: Rooms): ServerStore {
     error: e instanceof Error ? e.message : String(e),
   });
 
-  const put = (song: Song, at: string): Outcome<Song> => {
+  /**
+   * `claimFor` is the actor to make owner **if this write creates the project** — see the claim
+   * inside. Absent means "write it and claim nothing", which is every other caller.
+   */
+  const put = (song: Song, at: string, claimFor?: string): Outcome<Song> => {
     try {
       return db.transact(() => {
         /**
@@ -123,6 +132,24 @@ export function sqliteStore(db: Db, rooms: Rooms): ServerStore {
           document,
           ...(last === null ? {} : { sequence: last.sequence }),
         });
+        /**
+         * 🛑 **Creating a project and owning it are one write, and as two they could come apart.**
+         * `http.ts` wrote the head through this function and then called `db.claim` separately, so a
+         * crash or a disk error in between left an **unowned link project** — and ownership is
+         * deliberately never claimed after creation (`access.ts`), because a later writer taking it
+         * would let anybody holding the link lock everybody else out. Nothing repairs that: the
+         * creator can never make it private and can never grant on it, for ever, and the only
+         * evidence anything went wrong is a song that quietly belongs to nobody.
+         *
+         * ❗**`existing === null` rather than the handler's earlier `db.access` read**, and this is
+         * the stronger half of moving it here. That read happened before the body was parsed; this
+         * one is inside the same transaction as the write, so "did this call create the project" is
+         * answered by the same snapshot that acted on it rather than by a query that was true a
+         * moment ago. `claim` stays conditional on `owner_id IS NULL` regardless — two named
+         * creators racing on one id is still decided by the database, and the loser still gets its
+         * 200, which asserts only that the document was written.
+         */
+        if (existing === null && claimFor !== undefined) db.claim(stored.projectId, claimFor);
         return { ok: true, value: stored };
       });
     } catch (e) {
@@ -205,9 +232,9 @@ export function sqliteStore(db: Db, rooms: Rooms): ServerStore {
      *
      * Refusing on either is the only answer that is safe in both.
      */
-    async writeUnlessLive(song, at) {
+    async writeUnlessLive(song, at, claimFor) {
       if (rooms.peek(song.projectId) !== null || rooms.occupied(song.projectId)) return { ok: false, live: true };
-      return put(song, at);
+      return put(song, at, claimFor);
     },
 
     async history(projectId, limit): Promise<Outcome<HistoryEntry[]>> {

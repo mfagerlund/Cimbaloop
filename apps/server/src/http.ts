@@ -1299,12 +1299,11 @@ export function httpApi(opts: HttpOptions) {
         });
         return true;
       }
-      const out = await store.writeUnlessLive({ ...found.song, projectId }, now());
-      // ❗**Ownership is claimed at creation and only then**, which is why this is inside the success
-      // arm and guarded on the project not having existed. `claim` refuses a project that already has
-      // an owner, so the guard is belt and braces — but the *reason* it is here rather than on every
-      // write is that a later writer taking ownership would let anybody holding a link lock out
-      // everybody else holding the same link. See `access.ts`.
+      // ❗**Ownership is claimed at creation and only then**, which is why the argument below is
+      // guarded on the project not having existed. `claim` refuses a project that already has an
+      // owner, so the guard is belt and braces — but the *reason* it is not on every write is that a
+      // later writer taking ownership would let anybody holding a link lock out everybody else
+      // holding the same link. See `access.ts`.
       //
       // 🛑 **A tier predicate, not `!== null`, and this was a live defect rather than a precaution.**
       // An anonymous secret derives a perfectly good asker, so every song created by an ordinary
@@ -1318,10 +1317,11 @@ export function httpApi(opts: HttpOptions) {
       // private toggle, so flipping it and closing the tab would have made the song a 404 for
       // everybody, for ever, with no owner left to undo it. Ownership therefore belongs only to a
       // credential that can come back.
-      // ❗`nowAccess`, not `access` — the same staleness as the permission above. Two named creators
-      // racing on one id both saw `null` at the top of the handler; `claim`'s statement is
-      // conditional so the database stays correct either way, and the loser's `false` is dropped
-      // deliberately: the 200 asserts only that the document was written, which is true for both.
+      // ❗`nowAccess`, not `access` — the same staleness as the permission above, and the store
+      // narrows it further by re-asking inside the transaction. Two named creators racing on one id
+      // both saw `null` at the top of the handler; `claim`'s statement is conditional so the
+      // database stays correct either way, and the loser's `false` is dropped deliberately: the 200
+      // asserts only that the document was written, which is true for both.
       //
       // ❗**`isDurableActor` since B3, and the widening is the rule finally written as itself.** The
       // paragraph above says ownership belongs to *a credential that can come back*; `isNamedActor`
@@ -1329,7 +1329,17 @@ export function httpApi(opts: HttpOptions) {
       // A resume code comes back because a person kept it (`actor.ts`), so a classroom gets
       // ownership without accounts — and the anonymous tier this defect was about is refused by
       // exactly the same line it always was.
-      if (nowAccess === null && isDurableActor(asker) && 'ok' in out && out.ok) db.claim(projectId, asker);
+      const out = await store.writeUnlessLive(
+        { ...found.song, projectId },
+        now(),
+        // ❗**Handed to the write rather than done after it**, so creating a project and owning it
+        // commit together — see `store.ts`'s `put`, which also re-asks *inside the transaction*
+        // whether this call is the one that created the row. `nowAccess === null` stays here
+        // because it is the *permission* question this handler already answered; the store's
+        // `existing === null` is the *atomicity* question, and they are checked in different
+        // places on purpose.
+        nowAccess === null && isDurableActor(asker) ? asker : undefined,
+      );
       if ('live' in out) {
         // ❗Not a lock and not a conflict to retry — a statement that this project is being edited
         // through the other door. See `store.ts`: a whole-document write and a live room are
