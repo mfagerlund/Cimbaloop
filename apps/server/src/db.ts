@@ -716,13 +716,23 @@ function freeAnonymouslyOwned(db: DatabaseSync): void {
   const orphaned = rows.filter((r) => ANONYMOUS_OWNER.test(String(r['owner_id'])));
   if (orphaned.length === 0) return;
 
-  const disown = db.prepare('UPDATE project_head SET owner_id = NULL WHERE project_id = ?');
-  const relink = db.prepare("UPDATE project_head SET visibility = 'link' WHERE project_id = ?");
-  for (const row of orphaned) {
-    const id = String(row['project_id']);
-    disown.run(id);
-    if (String(row['visibility']) === 'private') relink.run(id);
-  }
+  /**
+   * 🛑 **One statement, because two of them could stop half-way and the half is the unreachable
+   * state.** The predecessor disowned and then relinked, separately autocommitted and in that order,
+   * so a process killed between the two left `owner_id NULL` with `visibility private` — which
+   * `roleOf` answers `stranger` to for everybody, with no owner left to undo it. And the select
+   * above is `WHERE owner_id IS NOT NULL`, so the next boot does not look at that row again: the
+   * repair could permanently produce the one outcome its own docblock calls worse than the bug.
+   *
+   * ❗Reordering would only make the interruption *benign* — owner still set, link-visible, swept
+   * again next boot. Setting both columns at once removes the interruption instead, and
+   * `ownership.test.ts` watches the row with an `AFTER UPDATE` trigger to prove the intermediate
+   * state is not merely unlikely but unreachable.
+   */
+  const free = db.prepare(
+    "UPDATE project_head SET owner_id = NULL, visibility = CASE WHEN visibility = 'private' THEN 'link' ELSE visibility END WHERE project_id = ?",
+  );
+  for (const row of orphaned) free.run(String(row['project_id']));
   // Said out loud, because a migration that silently rewrites access is one nobody can audit after
   // the fact — and this one is running on somebody's live database.
   console.warn(

@@ -18,6 +18,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
   ACTOR_ID,
@@ -186,6 +187,56 @@ describe('freeing the projects an anonymous actor claimed', () => {
     const access = fresh.access(id)!;
     expect(access).toMatchObject({ ownerId: null, visibility: 'link' });
     expect(roleOf(null, access, OPEN_RELAY)).toBe('custodian');
+  });
+
+  test('🛑 the relink is not a SECOND write, so a crash cannot leave the state it exists to prevent', () => {
+    // 🛑 **The repair passed through the outcome it was written to avoid.** Disowning and relinking
+    // were two separately autocommitted statements, in that order — so a process killed between
+    // them left `owner_id NULL` with `visibility private`, which `roleOf` answers `stranger` to for
+    // everybody alive. And the sweep selects `WHERE owner_id IS NOT NULL`, so it never looks at that
+    // row again: the one state `access.ts` calls "not a mistake to paper over" was reachable by
+    // power loss, permanently, through the migration written to prevent it.
+    //
+    // ❗**Observed with a trigger rather than argued about**, because "is this atomic" is a claim
+    // about how many statements ran and nothing else can see that. An `AFTER UPDATE` trigger fires
+    // once per statement per row, so the probe table IS the list of states the row was visible in —
+    // the negative control being that the old two-statement spelling records `(NULL, 'private')`
+    // and the new one cannot.
+    const dir = mkdtempSync(join(tmpdir(), 'cimbaloop-own-'));
+    dirs.push(dir);
+    const path = join(dir, 'atomic.sqlite');
+
+    const first = openDb(path);
+    handles.push(first);
+    const id = seedProject(first, deriveActor(newSecret())!, 'private');
+    first.close();
+
+    const raw = new DatabaseSync(path);
+    raw.exec('CREATE TABLE repair_probe (project_id TEXT, owner_id TEXT, visibility TEXT)');
+    raw.exec(`
+      CREATE TRIGGER repair_watch AFTER UPDATE ON project_head BEGIN
+        INSERT INTO repair_probe (project_id, owner_id, visibility)
+        VALUES (new.project_id, new.owner_id, new.visibility);
+      END;
+    `);
+    raw.close();
+
+    const fresh = openDb(path);
+    handles.push(fresh);
+    expect(fresh.access(id)).toMatchObject({ ownerId: null, visibility: 'link' });
+
+    const probe = new DatabaseSync(path);
+    const seen = probe
+      .prepare('SELECT owner_id, visibility FROM repair_probe WHERE project_id = ?')
+      .all(id) as Record<string, unknown>[];
+    probe.close();
+
+    // Every state this row was ever visible in, and none of them is the unreachable one.
+    expect(seen.length).toBeGreaterThan(0);
+    for (const state of seen) {
+      expect([state['owner_id'], state['visibility']]).not.toEqual([null, 'private']);
+    }
+    expect(seen.at(-1)).toMatchObject({ owner_id: null, visibility: 'link' });
   });
 
   test('a NAMED owner survives, which is what stops this being data loss after S3', () => {
