@@ -28,6 +28,15 @@ export interface ServerOptions {
   origins: readonly string[] | '*';
   idleMs?: number;
   tailLimit?: number;
+  /**
+   * How often the relay evicts idle rooms, prunes answered commands and drops the sockets whose
+   * sign-in has lapsed — `io.ts`'s one interval. A minute by default.
+   *
+   * ❗**Exposed for the tests that measure `dropLapsed`.** A lapsed session keeps its socket for at
+   * most one of these, so a test asserting that it is dropped either waits a minute or turns the
+   * knob; the knob existed on `IoOptions` already and simply was not reachable from here.
+   */
+  sweepMs?: number;
   now?: () => string;
   /**
    * Our Google OAuth client id, or `null` for a server with no sign-in — `http.ts`'s `HttpOptions`
@@ -238,6 +247,7 @@ export function createCimbaloop(opts: ServerOptions): Cimbaloop {
     origins: opts.origins,
     ...(opts.idleMs === undefined ? {} : { idleMs: opts.idleMs }),
     ...(opts.tailLimit === undefined ? {} : { tailLimit: opts.tailLimit }),
+    ...(opts.sweepMs === undefined ? {} : { sweepMs: opts.sweepMs }),
     ...(opts.nowMs === undefined ? {} : { nowMs: opts.nowMs }),
     relay,
   });

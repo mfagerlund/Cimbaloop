@@ -42,7 +42,7 @@ import type { Server as HttpServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
 import { type Action, OPEN_ACCESS, OPEN_RELAY, type Relay, may, roleOf } from './access.ts';
 import { isNamedActor, sameActor, sameSecret } from './actor.ts';
-import { actorFrom, isSessionSecret } from './session.ts';
+import { actorFrom, isSessionSecret, sessionKey } from './session.ts';
 import type { ProjectId } from './core.ts';
 import type { Db } from './db.ts';
 import { REMEMBER_MS, RoomFailed, type Rooms } from './room.ts';
@@ -116,6 +116,15 @@ interface Joined {
  */
 interface Who {
   actorId: string;
+  /**
+   * The **session key** this connection was authorised with, when it was a sign-in rather than an
+   * anonymous or resume secret. Absent for every other tier, which is why the expiry pass skips
+   * them: nothing about an anonymous secret can lapse.
+   *
+   * ❗**The key, not the secret** — it is the digest already in the `session` table, so a socket's
+   * `data` never holds a credential anybody could present. `dropLapsed` is the only reader.
+   */
+  sessionKey?: string;
 }
 
 /**
@@ -218,6 +227,10 @@ export function attachIo(http: HttpServer, opts: IoOptions): Attached {
       return;
     }
     (socket.data as Who).actorId = actorId;
+    // ❗Remembered here because this is the only place the offered credential exists. Identity is
+    // read once and pinned; what this buys is the ability to ask *later* whether it is still good.
+    // See `dropLapsed`.
+    if (isSessionSecret(offered)) (socket.data as Who).sessionKey = sessionKey(offered);
     next();
   });
 
@@ -662,13 +675,56 @@ export function attachIo(http: HttpServer, opts: IoOptions): Attached {
     socket.on('disconnect', leaving('disconnect'));
   });
 
-  // ❗**Two jobs, one interval, and they are the same job.** Eviction bounds the rooms nobody is in;
-  // pruning bounds the ones somebody is. Sweeping first so a room about to be evicted is not pruned
-  // on the way out.
+  /**
+   * 🛑 **A sign-in that has run out stops being a sign-in, and until this the socket never heard.**
+   *
+   * Identity is pinned at the handshake and deliberately so — `db.sessionActor` is read once, in the
+   * middleware, and never again, because reading it per event would put identity behind the writer
+   * lock. The *stolen-device* case was already covered: `dropActor` closes the connection when
+   * somebody signs out everywhere. **Natural expiry was not.** A tab open across the thirty-day
+   * boundary went on editing as the named actor for as long as the connection survived, while
+   * `/api/me` said signed out and a fresh handshake would have been refused — the same split
+   * `server-collab.md` records for the stolen laptop, arrived at by the clock instead of by theft.
+   *
+   * ❗**On the sweep rather than per event.** The bound this accepts is the sweep's period: a lapsed
+   * sign-in keeps its socket for at most one interval, a minute by default. That is the trade the
+   * pinning is *for* — the alternative is a database read on the command path, which is the thing
+   * `session.ts` refuses in its first paragraph.
+   *
+   * ❗**`sessionActor` answers `null` for expired and for deleted alike**, and both mean the same
+   * thing here, so this is also a backstop for any future path that ends a session without going
+   * through `dropActor`.
+   */
+  const dropLapsed = (nowMs: number): number => {
+    let dropped = 0;
+    for (const socket of io.sockets.sockets.values()) {
+      const key = (socket.data as Partial<Who>).sessionKey;
+      // Anonymous and resume-code connections have no key and cannot lapse. Skipped by absence
+      // rather than by tier, so a fourth credential kind is covered the day it sets this field.
+      if (key === undefined || db.sessionActor(key, nowMs) !== null) continue;
+      // Told before it is closed, exactly as `dropActor` does: a tab in front of somebody says why
+      // rather than reconnecting silently into a refused handshake.
+      socket.emit('evicted', {
+        projectId: where.get(socket)?.projectId ?? null,
+        error: 'that sign-in has expired',
+      });
+      part(socket);
+      // ❗`true` — the underlying connection. A soft disconnect resumes without a handshake, and the
+      // handshake is the only place a lapsed session is noticed.
+      socket.disconnect(true);
+      dropped += 1;
+    }
+    return dropped;
+  };
+
+  // ❗**Three jobs, one interval, and they are the same job.** Eviction bounds the rooms nobody is
+  // in; pruning bounds the ones somebody is; `dropLapsed` bounds how long a sign-in outlives itself.
+  // Sweeping first so a room about to be evicted is not pruned on the way out.
   const sweep = setInterval(() => {
     const now = Date.now();
     rooms.sweep(now, idleMs);
     rooms.prune(now, retainMs);
+    dropLapsed(nowMs());
   }, opts.sweepMs ?? 60_000);
   // ❗`unref`, or the interval alone keeps the process alive and every test that starts a server
   // hangs on exit rather than failing.

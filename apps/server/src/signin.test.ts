@@ -79,7 +79,7 @@ interface Rig {
 }
 
 async function start(
-  opts: { googleClientId?: string | null; database?: string } = {},
+  opts: { googleClientId?: string | null; database?: string; sweepMs?: number } = {},
 ): Promise<Rig> {
   const clock = { ms: Date.now() };
   const server = createCimbaloop({
@@ -90,6 +90,7 @@ async function start(
     googleClientId: opts.googleClientId === undefined ? CLIENT_ID : opts.googleClientId,
     fetchJwks: () => Promise.resolve(jwks),
     nowMs: () => clock.ms,
+    ...(opts.sweepMs === undefined ? {} : { sweepMs: opts.sweepMs }),
   });
   servers.push(server);
   return { server, url: `http://127.0.0.1:${await server.listen(0)}`, clock };
@@ -523,4 +524,47 @@ test('🛑 a signed-in caller owns the song they create, and an anonymous one do
   });
   expect(access.status).toBe(200);
   expect(server.db.access(mine.projectId)?.visibility).toBe('private');
+});
+
+describe('a sign-in that runs out', () => {
+  const socketFor = async (url: string, actor: unknown): Promise<ReturnType<typeof connect>> => {
+    const socket = connect(url, { transports: ['websocket'], forceNew: true, reconnection: false, auth: { actor } });
+    sockets.push(socket);
+    await new Promise<void>((resolve, reject) => {
+      socket.on('connect', () => resolve());
+      socket.on('connect_error', (e) => reject(e));
+    });
+    return socket;
+  };
+
+  /**
+   * 🛑 **The stolen-device case was covered and the CLOCK was not.**
+   *
+   * Identity is pinned at the handshake, deliberately — `db.sessionActor` is read once, in the
+   * middleware, because reading it per event would put identity behind the writer lock.
+   * `endSessions` learned to reach the socket when S3's stolen-laptop test was written; natural
+   * expiry never did, so a tab open across the thirty-day boundary went on editing as the named
+   * actor while `/api/me` said signed out and a new handshake would have been refused.
+   */
+  test('🛑 closes the socket it authorised, not only the next handshake', async () => {
+    const { url, clock } = await start({ sweepMs: 20 });
+    const me = await signIn(url);
+    const live = await socketFor(url, me.secret);
+    // ❗The control, connected at the same moment through the same door. An anonymous secret cannot
+    // lapse, and a pass that swept the room rather than the lapsed would take it too.
+    const anonymous = await socketFor(url, newSecret());
+
+    const told: unknown[] = [];
+    live.on('evicted', (why: unknown) => told.push(why));
+    const closed = new Promise<void>((resolve) => live.on('disconnect', () => resolve()));
+
+    clock.ms += SESSION_MS + 1;
+    await closed;
+
+    expect(live.connected, 'the connection outlived the sign-in it was made with').toBe(false);
+    // Told before it was closed, exactly as signing out everywhere is: a tab in front of somebody
+    // says why rather than reconnecting silently into a refused handshake.
+    expect(told).toEqual([{ projectId: null, error: 'that sign-in has expired' }]);
+    expect(anonymous.connected, 'and the anonymous connection beside it was not touched').toBe(true);
+  });
 });
