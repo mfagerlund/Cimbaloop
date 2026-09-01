@@ -574,6 +574,9 @@ export function attachIo(http: HttpServer, opts: IoOptions): Attached {
         return;
       }
 
+      // ❗Read before the call, because after it the two cases are indistinguishable. See the
+      // broadcast below, and `Room.sequence` for why it is an integer rather than a return field.
+      const answeredThrough = opened.room.sequence;
       let result;
       try {
         result = opened.room.execute(checked.value);
@@ -606,7 +609,22 @@ export function attachIo(http: HttpServer, opts: IoOptions): Attached {
          * `Object.hasOwn` and a `typeof`, because the rows it was written for come off a disk this
          * same server wrote. That is the property being relied on here, not the sender's goodwill.
          */
-        io.to(at.projectId).emit('event', { ...result, command: checked.value.command });
+        /**
+         * 🛑 **Not on a replay, and attaching it there was a lie about which intent was applied.**
+         * `Room.execute` returns the **recorded** envelope for a command id it has already
+         * answered — an old sequence, an old actor, old events — and this line pasted the *new*
+         * request's command onto it, so the ticker could be shown "Ada renamed the song" beside a
+         * batch Ada never sent, resolved from an intent nothing ever applied. The document is
+         * untouched either way; what was wrong was the sentence.
+         *
+         * ❗**Omitted rather than replaced.** `command` is optional on the wire and
+         * `describeCommand` answers `absent` for anything that is not a record, which `session.ts`
+         * already renders as **silence** rather than as "an edit" — the exact degradation this
+         * wants. Fetching the row's own recorded command instead would be a database read on the
+         * command path to caption a batch every peer in the room was already told about.
+         */
+        const replayed = result.sequence <= answeredThrough;
+        io.to(at.projectId).emit('event', replayed ? result : { ...result, command: checked.value.command });
       } else socket.emit('rejected', result);
     }));
 

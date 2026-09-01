@@ -258,6 +258,51 @@ describe('what the transport can lose', () => {
     expect(rig.server.db.eventsAfter(song.projectId, 0)).toHaveLength(1);
   });
 
+  test('the replayed answer is broadcast without the retry’s intent attached', async () => {
+    const rig = await start();
+    const song = await seed(rig, 'ticker');
+    const sectionId = song.sections[0]!.id;
+    const trackId = song.tracks[0]!.id;
+
+    // ❗**A raw socket rather than `CollabSession`**, because the client cannot produce the message
+    // this is about: a retry carries the envelope it sent, so one command id can only ever arrive
+    // twice with the *same* intent. What the server has to be right about is the case where they
+    // differ — a hand-rolled retry, a second tab reusing an id, anything off the wire.
+    const secret = newSecret();
+    const socket = io(rig.url, { transports: ['websocket'], forceNew: true, reconnection: false, auth: { actor: secret } });
+    const heard: { sequence?: number; command?: unknown }[] = [];
+    socket.on('event', (e: { sequence?: number; command?: unknown }) => heard.push(e));
+    await new Promise<void>((resolve, reject) => {
+      socket.on('connect', () => resolve());
+      socket.on('connect_error', (e: Error) => reject(e));
+    });
+    await new Promise<void>((resolve) => socket.emit('join', { projectId: song.projectId }, () => resolve()));
+
+    const env = {
+      protocolVersion: 1 as const,
+      commandId: 'k-retried',
+      actorId: deriveActor(secret),
+      seed: 'abc123',
+      baseSequence: 0,
+      command: { kind: 'cell.paint' as const, sectionId, trackId, step: 2, on: true },
+    };
+    const send = (e: unknown): Promise<unknown> => new Promise((resolve) => socket.emit('command', e, resolve));
+    expect(await send(env)).toMatchObject({ ok: true });
+    // The same id, a different intent. `Room.execute` answers with the *recorded* batch — step 2 —
+    // and this used to be broadcast with step 9 pasted on beside it.
+    expect(await send({ ...env, command: { ...env.command, step: 9 } })).toMatchObject({ ok: true });
+    await new Promise<void>((resolve) => setTimeout(resolve, 100));
+    socket.close();
+
+    expect(heard).toHaveLength(2);
+    // ❗The control, and it is the first assertion for a reason: without it "no command on the
+    // replay" is satisfied by a server that stopped sending the field at all, which would take the
+    // ticker down for every ordinary edit and no test here would say so.
+    expect(heard[0]!.command, 'an ordinary batch still carries its intent').toMatchObject({ step: 2 });
+    expect(heard[1]!.sequence, 'the replay is the recorded batch').toBe(heard[0]!.sequence);
+    expect('command' in heard[1]!, 'and it carries no intent, rather than the wrong one').toBe(false);
+  });
+
   test('a malformed command is refused and the room keeps working', async () => {
     const rig = await start();
     const song = await seed(rig, 'garbage');

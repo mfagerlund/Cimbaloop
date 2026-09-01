@@ -185,6 +185,22 @@ export class Room {
     return result;
   }
 
+  /**
+   * The last sequence this room has on disk — read **before** `execute` to learn whether what came
+   * back was newly applied or a replay of one already answered.
+   *
+   * ❗**A getter rather than a field on `execute`'s return, and rather than `snapshot()`.** The
+   * discriminator is needed on the command path, which runs per keystroke-ish: `snapshot()` copies
+   * every command id the room has seen, so asking it per command would be an allocation
+   * proportional to history, and widening `execute`'s result would change the hot signature every
+   * caller destructures. Reading one integer before the call costs nothing and answers exactly the
+   * question, because `execute` returns the recorded envelope untouched when
+   * `result.sequence <= persisted` — the same comparison, made by the same number.
+   */
+  get sequence(): number {
+    return this.persisted;
+  }
+
   /** Is the head row behind the tail? */
   get dirty(): boolean {
     return !this.broken && this.checkpointed < this.persisted;
