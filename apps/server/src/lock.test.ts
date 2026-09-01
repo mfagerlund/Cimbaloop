@@ -257,6 +257,10 @@ describe('the fence', () => {
     // would leave the transaction open on the connection.
     dropInvites: (db) => db.dropInvites('g1', ['k']),
     trimEvents: (db) => db.trimEvents('g1', 10),
+    // ❗A writer like `trimEvents`, and it runs at **boot** — the one moment a second server is most
+    // likely to be starting against a database that is not free. Through `run`, so the fence answers
+    // before it deletes anything.
+    trimAllEvents: (db) => db.trimAllEvents(10),
     buriedSince: (db) => db.buriedSince('g1', 0),
     forgetGraves: (db) => db.forgetGraves(0),
     transact: (db) => db.transact(() => 0),

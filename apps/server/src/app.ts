@@ -18,7 +18,7 @@ import type { JwkSet } from './google.ts';
 import { httpApi } from './http.ts';
 import { isMintBound } from './mint.ts';
 import { attachIo } from './io.ts';
-import { Rooms } from './room.ts';
+import { KEEP_EVENTS, Rooms } from './room.ts';
 import { type ServerStore, sqliteStore } from './store.ts';
 
 export interface ServerOptions {
@@ -149,6 +149,20 @@ export function createCimbaloop(opts: ServerOptions): Cimbaloop {
 
   // Now, and not before: the schema change is a write like any other.
   db.migrate();
+
+  /**
+   * ❗**The one place a project nobody has open can be trimmed** — see `Db.trimAllEvents`.
+   *
+   * `KEEP_EVENTS` reads as a bound on the log and was a bound on *live rooms*: both trims need a
+   * room, so a process that stopped without reaching `left` or `close` left tails that nothing would
+   * revisit until somebody reopened that song. Here, because the condition is created by a process
+   * ending and every process ending is followed by one boot.
+   *
+   * ❗**After the lock and after `migrate`**, with the rest of the writes: it deletes rows, so it is
+   * not this process's to do until `takeLock` has said the database is.
+   */
+  const staleEvents = db.trimAllEvents(KEEP_EVENTS);
+  if (staleEvents > 0) console.log(`↺ trimmed ${staleEvents} event rows left behind by an unclean stop`);
 
   const onFenced =
     opts.onFenced ??

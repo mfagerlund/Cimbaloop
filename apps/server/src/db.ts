@@ -41,9 +41,14 @@
  *
  * §10 lists a third table, `ProjectSnapshot`. It is deliberately not created: `project_head` is a
  * snapshot at a known sequence, and the tail after it is short, so the recovery path reads the row and
- * replays the remainder. A historical snapshot table only earns its keep once the event log is trimmed
- * and old sequences must still be reachable, and nothing trims the log yet. Creating an empty table
- * now would be a promise the code does not keep.
+ * replays the remainder. A historical snapshot table only earns its keep once old sequences must still
+ * be reachable *after* being trimmed — and they never are, because both trims refuse anything above a
+ * head's checkpoint, so no sequence any reader needs can be deleted. Creating an empty table now would
+ * be a promise the code does not keep.
+ *
+ * ❗**This paragraph used to rest on "and nothing trims the log yet", which stopped being true when
+ * `trimEvents` landed.** The conclusion survived the change and the argument for it did not, which is
+ * the worse of the two ways for a docblock to be wrong: it reads as current.
  *
  * §10's single `commit` transaction is also gone, and its absence is the deferral. It existed so a head
  * could never claim a sequence whose batch was missing; a head that is *behind* claims nothing it
@@ -531,6 +536,27 @@ export interface Db {
    * one mistyped call away from deleting the tail a room is about to replay.
    */
   trimEvents(projectId: string, keepAtLeast: number): number;
+  /**
+   * The same trim, over **every** project. Returns how many rows went. Called once at boot.
+   *
+   * 🛑 **Because `KEEP_EVENTS` bounded a live room and not a database.** Rows are only ever appended
+   * by a room, and the two things that trim them both need one: `Rooms.left` when the last person
+   * leaves, and `Rooms.trimLogs` on the sweep, which walks `live`. A process that stops without
+   * reaching either — a crash, a `kill -9`, a restored mid-session backup — leaves a project whose
+   * covered tail nothing revisits, because it is not live so the sweep cannot see it and nobody left
+   * it so `left` never ran. It stays that way until somebody opens that song again, which for an
+   * abandoned project is never. The bound had quietly become *"if the server exits cleanly"*.
+   *
+   * ❗**Boot rather than the sweep, and that is the whole of the cost argument.** The state this
+   * repairs can only be *created* by a process ending, and a process ending is followed by exactly
+   * one boot. Putting it on the 60-second sweep would rescan every project in the database for ever
+   * to catch a condition that arises once per crash.
+   *
+   * ❗**The same two floors, correlated per row rather than restated** — see `trimEventsRow`. A
+   * second spelling of "what is safe to delete" is the shape this repo has been bitten by, and this
+   * one deletes committed history.
+   */
+  trimAllEvents(keepAtLeast: number): number;
   revokeInvite(projectId: string, key: string, at: string): boolean;
   /**
    * Delete invitation rows outright — the bound on the table, and the only thing here that forgets
@@ -971,6 +997,20 @@ export function openDb(path: string, opts: { defer?: boolean } = {}): Db {
        AND sequence <= (SELECT sequence FROM project_head WHERE project_id = ?)
        AND sequence <= (SELECT MAX(sequence) - ? FROM project_event WHERE project_id = ?)
   `);
+  /**
+   * ❗**`trimEventsRow`'s two floors, correlated to the row being considered instead of to a bound
+   * parameter.** Deliberately the same two conditions in the same order, so that a change to what is
+   * safe to delete is one edit and not two — this is the only pair of statements in the file that
+   * forget committed history, and they must not be able to disagree.
+   *
+   * ❗The `MAX(sequence)` subquery is per project, not global. A single `MAX` over the table would
+   * make the busiest project's sequence the window for every quiet one and delete their whole tails.
+   */
+  const trimAllEventsRows = db.prepare(`
+    DELETE FROM project_event
+     WHERE sequence <= (SELECT h.sequence FROM project_head h WHERE h.project_id = project_event.project_id)
+       AND sequence <= (SELECT MAX(e.sequence) - ? FROM project_event e WHERE e.project_id = project_event.project_id)
+  `);
   const buryProject = db.prepare('INSERT OR REPLACE INTO project_grave (project_id, at_ms) VALUES (?, ?)');
   const selectGrave = db.prepare('SELECT 1 FROM project_grave WHERE project_id = ? AND at_ms >= ?');
   const deleteGraves = db.prepare('DELETE FROM project_grave WHERE at_ms < ?');
@@ -1325,6 +1365,9 @@ export function openDb(path: string, opts: { defer?: boolean } = {}): Db {
     },
     trimEvents(projectId, keepAtLeast) {
       return Number(run(trimEventsRow, projectId, projectId, keepAtLeast, projectId).changes);
+    },
+    trimAllEvents(keepAtLeast) {
+      return Number(run(trimAllEventsRows, keepAtLeast).changes);
     },
     dropInvites(projectId, keys) {
       // ❗**`project_id` in the `WHERE` beside the key**, though the key is the primary one. It costs

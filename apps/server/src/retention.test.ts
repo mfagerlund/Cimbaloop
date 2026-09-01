@@ -15,6 +15,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
+import { createCimbaloop } from './app.ts';
 import { type ProjectId, type Song, type SongCommand, envelope, newSeed, serialiseSong, starterSong } from './core.ts';
 import { type Db, openDb } from './db.ts';
 import { KEEP_EVENTS, RELEARN, type Room, Rooms } from './room.ts';
@@ -362,5 +363,141 @@ describe('the event log is bounded too', () => {
     db.removeHead(song.projectId);
     expect(db.eventsAfter(song.projectId, 0), 'the foreign key took them, not the trim').toHaveLength(0);
     expect(rooms.trimLogs(1), 'so there is nothing left for the floor to protect').toBe(0);
+  });
+});
+
+/**
+ * 🛑 **`KEEP_EVENTS` bounded a live room, not a database, and the gap is exactly a crash.**
+ *
+ * Rows are only ever appended by a room, and two things trim them: `Rooms.left`, when the last
+ * person leaves, and `Rooms.trimLogs` on the sweep, which walks `live`. A process that stops without
+ * reaching either — a crash, a `kill -9`, a restored mid-session backup — leaves a project whose
+ * checkpoint-covered tail nothing revisits. It is not live, so the sweep never sees it; nobody left
+ * it, so `left` never ran; and it stays that way until somebody happens to open that song again,
+ * which for an abandoned project is never. The bound quietly became "if the server exits cleanly".
+ */
+describe('the log is bounded for a project nobody has open', () => {
+  /** The state a crash leaves: a level checkpoint, a long tail, and no room. */
+  function crashed(path: string, rows: number): ProjectId {
+    const db = openDb(path);
+    const song = seed(db, 'abandoned');
+    const rooms = new Rooms(db);
+    const opened = rooms.open(song.projectId);
+    if (!opened.ok) throw new Error('the rig could not open its own project');
+    for (let i = 0; i < rows; i += 1) edit(opened.room, `edit ${i}`);
+    expect(opened.room.checkpoint(), 'the head is level, so the whole tail is eligible').toBe(true);
+    // ❗No `left`, no `close`, no sweep — the room is simply abandoned, which is what a crash is.
+    db.close();
+    return song.projectId;
+  }
+
+  test('a cold project is trimmed at boot, and a live one is not what does it', () => {
+    const path = tempFile();
+    const projectId = crashed(path, 40);
+
+    const back = openDb(path);
+    expect(back.eventsAfter(projectId, 0), 'the crash left all forty').toHaveLength(40);
+    // ❗**The control, and it is the finding.** The sweep's trim walks `live`, and nothing is live in
+    // a process that has just started — so this is the path that was supposed to bound the log and
+    // could not reach this project at all.
+    expect(new Rooms(back).trimLogs(5), 'the sweep cannot see a project nobody has open').toBe(0);
+
+    expect(back.trimAllEvents(5), 'the boot trim can').toBe(35);
+    expect(
+      back.eventsAfter(projectId, 0).map((r) => r.sequence),
+      'the newest five, contiguous, ending at the head',
+    ).toEqual([36, 37, 38, 39, 40]);
+    back.close();
+  });
+
+  test('🛑 it still refuses everything above a checkpoint — the floors are the same floors', () => {
+    const path = tempFile();
+    const db = openDb(path);
+    const song = seed(db, 'half-checkpointed');
+    const rooms = new Rooms(db);
+    const opened = rooms.open(song.projectId);
+    if (!opened.ok) throw new Error('the rig could not open its own project');
+    for (let i = 0; i < 10; i += 1) edit(opened.room, `before ${i}`);
+    expect(opened.room.checkpoint()).toBe(true);
+    for (let i = 0; i < 6; i += 1) edit(opened.room, `after ${i}`);
+    db.close();
+
+    const back = openDb(path);
+    // A window of one asks for everything. The head's sequence refuses the six it does not cover —
+    // which is the state every crash actually leaves, since the head is written about once a second.
+    expect(back.trimAllEvents(1), 'the ten the head covers, and not one of the six above it').toBe(10);
+    expect(
+      back.eventsAfter(song.projectId, 0).map((r) => r.sequence),
+      'the uncheckpointed tail is untouched — the same six `trimLogs(1)` leaves, by the same floor',
+    ).toEqual([11, 12, 13, 14, 15, 16]);
+    back.close();
+  });
+
+  test('a boot-trimmed project reopens as the same song', () => {
+    const path = tempFile();
+    const projectId = crashed(path, 30);
+
+    const back = openDb(path);
+    expect(back.trimAllEvents(2)).toBe(28);
+    const again = new Rooms(back).open(projectId);
+    expect(again.ok, 'a project whose log was trimmed at boot must still open').toBe(true);
+    if (!again.ok) return;
+    expect(again.room.snapshot().song.name, 'and it is the song the last edit made').toBe('edit 29');
+    expect(again.room.snapshot().sequence, 'numbering resumes past the head').toBe(30);
+    back.close();
+  });
+
+  test('it touches every project, not merely the first one it finds', () => {
+    const path = tempFile();
+    const first = crashed(path, 20);
+    const db = openDb(path);
+    const second = seed(db, 'second');
+    const rooms = new Rooms(db);
+    const opened = rooms.open(second.projectId);
+    if (!opened.ok) throw new Error('the rig could not open its own project');
+    for (let i = 0; i < 20; i += 1) edit(opened.room, `edit ${i}`);
+    expect(opened.room.checkpoint()).toBe(true);
+    db.close();
+
+    const back = openDb(path);
+    expect(back.trimAllEvents(5), 'fifteen from each').toBe(30);
+    expect(back.eventsAfter(first, 0)).toHaveLength(5);
+    expect(back.eventsAfter(second.projectId, 0)).toHaveLength(5);
+    back.close();
+  });
+});
+
+/**
+ * ❗**The guard belongs on the path traffic takes, and boot is a path.** The tests above prove
+ * `trimAllEvents` deletes the right rows; this one proves anything ever calls it. A trim that is
+ * correct and unwired is the shape this repo has retired six times — a guard covering nothing.
+ */
+describe('and starting a server is what runs it', () => {
+  test('a crashed database is trimmed by the next boot, and a clean one is left alone', async () => {
+    const path = tempFile();
+    const db = openDb(path);
+    const song = seed(db, 'crashed');
+    const rooms = new Rooms(db);
+    const opened = rooms.open(song.projectId);
+    if (!opened.ok) throw new Error('the rig could not open its own project');
+    for (let i = 0; i < KEEP_EVENTS + 40; i += 1) edit(opened.room, `edit ${i}`);
+    expect(opened.room.checkpoint()).toBe(true);
+    db.close();
+
+    const server = createCimbaloop({ database: path, token: null, origins: '*' });
+    try {
+      expect(
+        server.db.eventsAfter(song.projectId, 0),
+        'the boot kept exactly KEEP_EVENTS and no more',
+      ).toHaveLength(KEEP_EVENTS);
+      // ❗The control. Booting again must find nothing to do — otherwise this test would pass for a
+      // trim that deletes something on every start, which is a different and worse bug.
+      expect(server.db.trimAllEvents(KEEP_EVENTS), 'the second boot has nothing left to take').toBe(0);
+    } finally {
+      // ❗`await`ed, and on Windows it has to be: `close()` is async and the temp directory cannot be
+      // removed while SQLite still holds the file, so a synchronous call fails the *cleanup* with an
+      // `EPERM` that reads as a failure of the test above it.
+      await server.close();
+    }
   });
 });
