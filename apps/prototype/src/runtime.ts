@@ -53,7 +53,7 @@ core.setStringParser(mini);
  * also exactly what lets a player chain their own `.orbit(…)` and undo P9's isolation. The
  * prototype does not expose it in any palette, which is a UI-level fix and therefore not a fix.
  */
-export const FULL_VOCABULARY = vocabulary({
+const FULL_VOCABULARY_ENTRIES = {
   // sources
   s: core.s,
   sound: core.sound,
@@ -164,7 +164,27 @@ export const FULL_VOCABULARY = vocabulary({
 
   // ❗see the note above — required by evalLayer, exposed in no palette
   orbit: core.orbit,
-});
+};
+
+export const FULL_VOCABULARY = vocabulary(FULL_VOCABULARY_ENTRIES);
+
+/**
+ * **The vocabulary's names, derived from the vocabulary rather than written beside it.**
+ *
+ * `vocabulary()` returns a `lookup`, deliberately — a `Map` closed over, with no prototype chain to
+ * walk into — so the names are not recoverable from it and every consumer that needs to *enumerate*
+ * the whitelist had no way to. That is why `period.ts`'s `setKnownControls` had no caller for the
+ * life of the project and `isKnownControl` answered `true` for everything: the lockstep
+ * `docs/specs/period.md` §5 requires was declared, and nothing could have kept it.
+ *
+ * ❗**Not a second list.** A hand-written array beside the object rots exactly as fast as the object
+ * it mirrors — `CLAUDE.md`'s rule about enumerating from the type at runtime. `Object.keys` of the
+ * literal is the same fact read twice, so a name added above appears here without anybody
+ * remembering to add it.
+ */
+export const FULL_VOCABULARY_NAMES: readonly string[] = Object.freeze(
+  Object.keys(FULL_VOCABULARY_ENTRIES),
+);
 
 /**
  * Narrow the vocabulary to a level's palette. **This is where P3 binds.** Anything outside the

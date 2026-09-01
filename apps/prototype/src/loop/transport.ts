@@ -104,8 +104,15 @@ export interface CollaborationTransport {
    * its initial `connecting` for ever.** `connect` never fires, so `onOpen` never runs; `disconnect`
    * never fires either, because socket.io only emits it for a connection that *was* established. So
    * the one state with no exit was the commonest failure in the system: relay down, wrong port,
-   * laptop asleep. The shell stayed at `opacity:.45; cursor:progress` (`loop.css:3679`) and `work
-   * offline` is gated on `failed`/`removed` (`Room.tsx:214`), so the escape was unreachable too.
+   * laptop asleep. The shell stayed at `opacity:.45; cursor:progress` (`loop.css:3679`) and the room
+   * chip read `joining…`, so nothing on screen ever said the relay was not there.
+   *
+   * ❗**This docblock claimed until 2026-09-01 that the escape was a `work offline` button gated on
+   * `failed`/`removed`. There is no such button** — U4 cut it (`Room.tsx`, the comment where it
+   * stood), because switching to a store D22 declares disposable is a silent work-loss path. What
+   * `failed` unlocks is the honest *sentence*, `no server`; what keeps a copy is `download` in the
+   * bpm panel. The correction matters because the removed button was the thing this state was
+   * argued to be worth reaching.
    *
    * ❗Named `onUnreachable` rather than `onError` on purpose: it is not a general error channel, it
    * is one fact — *we have never got through*. socket.io keeps retrying underneath it, so a session

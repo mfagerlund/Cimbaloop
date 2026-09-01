@@ -410,6 +410,18 @@ journalctl -u caddy -n 30
 Caddy obtains the certificate on first request. If it does not, the cause is nearly always §1 —
 check `dig` again.
 
+❗**One header is deliberately absent, and the console says so on every sign-in.** Google's
+`gsi/client` logs *"Cross-Origin-Opener-Policy policy would block the window.postMessage call"*
+during the popup flow. **We set no COOP header anywhere** — grepped across `apps/`, `scripts/`, the
+Vite config and this file — so the warning is about the browser's *default*, not about something we
+chose wrongly. Google's documented recommendation for a page hosting GIS is an explicit
+`header Cross-Origin-Opener-Policy same-origin-allow-popups` in the site block above, which silences
+it. It is not set, because **sign-in demonstrably works without it** and adding a cross-origin
+isolation header to the one page whose failure mode is *"signed in, and the app does not know"* is a
+change that has to be watched rather than assumed. Recorded here rather than in `BACKLOG.md` because
+it is a decision about this file, not a defect anybody can fix in the app: if the warning is met
+again, this paragraph is the answer.
+
 ---
 
 ## 5 · Prove it, in this order

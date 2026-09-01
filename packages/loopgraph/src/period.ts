@@ -474,9 +474,32 @@ function tCall(fn: string, args: Arg[], ctx: Ctx, path: NodePath): R {
       return guard(scale(joinAll(inner), rational(total), path), ctx, path);
     }
 
+    case 'polymeter':
+    case 'pm': {
+      // ❗**`{a b, c d e}` and `polymeter("a b", "c d e")` are the same pattern, and until
+      // 2026-09-01 only the first of them had a rule.** `tMini`'s `poly` arm does §5's per-branch
+      // scaling; the call form fell through to `default` below, which joins the branches' own
+      // periods and applies no scaling at all. Measured: `{bd sn, <a b> hh hh}` reports **3**
+      // written as mini and reported **2** written as a call — an under-estimate, and §1 says the
+      // analysis errs upward or it is worthless. Found by `vocabulary-period.test.ts`, which exists
+      // because `period.md` §5 asks for exactly this sweep.
+      //
+      // Only mini arguments can be counted: `countSteps` is a property of a written sequence, and
+      // `polymeter(s("bd sn").fast(2), …)` has no step count to read. Refusing those as
+      // `non-enumerable-arg` is the upward direction.
+      const trees: MiniTree[] = [];
+      for (const [i, a] of args.entries()) {
+        if (a.kind !== 'mini') return unk('non-enumerable-arg', sub(i));
+        trees.push(a.tree);
+      }
+      if (trees.length === 0) return unk('non-enumerable-arg', path);
+      return tMini({ kind: 'poly', children: trees }, ctx, path);
+    }
+
     default:
       // A control used as a source — `s("bd sn")`, `note("c e g")` — carries its argument's
-      // structure and nothing else. Unrecognised names must stay in lockstep with vocab.ts.
+      // structure and nothing else. Unrecognised names must stay in lockstep with the host's
+      // vocabulary (D21/D34 — there is no `vocab.ts`); `vocabulary-period.test.ts` is the sweep.
       if (args.length === 0) return unk('unsupported-op', path);
       return guard(joinAll(each()), ctx, path);
   }
@@ -640,6 +663,19 @@ function applyOp(op: Op, x: R, ctx: Ctx, path: NodePath): R {
  * built and will not be; the vocabulary is the **host's** (D21) and is `runtime.ts`, which is
  * precisely why this is an injected setter rather than an import — `packages/loopgraph` does not
  * link Strudel, and the vocabulary is the engine binding.
+ *
+ * ❗**Its only caller is `apps/prototype/src/vocabulary-period.test.ts`, and that is deliberate
+ * rather than an omission — but it was an omission until 2026-09-01.** Nothing called it at all, so
+ * `isKnownControl` answered `true` for every name ever asked, and the lockstep §5 requires was a
+ * sentence with no mechanism under it. The mechanism is now the sweep: injecting an **empty** set
+ * makes `default` report `unsupported-op`, which is what separates the names handled structurally
+ * from the names merely tolerated, and the test asserts that partition against the real vocabulary.
+ *
+ * The deployed path still leaves it unset, on purpose. `eval.ts`'s whitelist refuses to *execute* a
+ * name outside the vocabulary, so a document reaching `period()` cannot contain one; injecting here
+ * would only make the analyser refuse names that cannot arrive. What the permissive default costs
+ * is confined to analysis of *unvalidated* input, and it costs an over-acceptance — the safe
+ * direction is the other one, so the sweep is where this belongs.
  */
 let knownControls: ReadonlySet<string> | null = null;
 export function setKnownControls(names: Iterable<string>): void {

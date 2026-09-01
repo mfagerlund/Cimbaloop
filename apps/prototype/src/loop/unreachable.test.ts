@@ -5,8 +5,12 @@
  *
  * Stop the relay, reload a page built with `VITE_CIMBALOOP_SERVER` set, and the editor sat at
  * *joining…* for ever: the shell held at `opacity:.45; cursor:progress`, the shelf saying *"Nothing
- * saved yet"*, and the `work offline` escape — gated on `failed`/`removed` (`Room.tsx:214`) — never
- * offered. Reported by the owner from a browser, which is the only place it is visible.
+ * saved yet"*, and the room chip never saying otherwise. Reported by the owner from a browser, which
+ * is the only place it is visible.
+ *
+ * ❗**This block named a `work offline` escape until 2026-09-01, and that button no longer exists** —
+ * U4 cut it. The state the session must reach is still `failed`, because that is what renders
+ * `no server` instead of `joining…`; only the reward for reaching it changed.
  *
  * ## The mechanism
  *
@@ -130,11 +134,11 @@ describe('a server that is not there', () => {
     expect(latest(r.seen).status).toBe('failed');
   });
 
-  test('it lands on the status that both says a true sentence and unlocks `work offline`', () => {
+  test('it lands on one of the two statuses that say a true sentence rather than `joining…`', () => {
     const r = rig();
     r.fail();
 
-    // `Room.tsx` gates the escape on exactly these two, and renders `no server` for this one.
+    // `roomState` gives exactly these two a `chip--warn` sentence; this one renders `no server`.
     expect(['failed', 'removed']).toContain(latest(r.seen).status);
   });
 

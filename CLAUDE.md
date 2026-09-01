@@ -34,6 +34,18 @@ R0–R5**, and `docs/ROADMAP-HISTORY.md` holds the signoff records.
 
 ✅ **Deployed 2026-08-19, `de42cd9`, `v3.8`**, with `npm run check` and `scripts/smoke.mjs` green first.
 
+🛑 **THERE IS NO BUILD WORK OUTSTANDING, 2026-09-01, and this line exists because the question keeps
+being asked.** `docs/BACKLOG.md`'s `Open` is **empty**. What remains is not a task list and no
+session should report it as one: **four decisions that are the owner's or the school's**
+(`RECORD.md` §4 — and two of those are not ours to make), **three design questions left open on
+purpose** (`SONG-MODEL.md` §11 items 3, 7, 8), **two things nobody has built because nobody has
+asked** (project tags, and the user-content licence, which `ROADMAP.md` §7 item 3 notes is owed
+*before* publishing is), and **two deploy actions** — the `privacy.html` correction below, and
+`CIMBALOOP_ANONYMOUS_ONLY=1` on a box. Three more are decided-against and must not be relitigated:
+the per-step lane (§4.6.1 item 4), `score()`'s retrospective deadline (§7 item 6), and client wire
+validation. **Do not go looking for more.** If nothing new has been found by using the app, the
+honest answer to *"is anything open?"* is **no**.
+
 🛑 **`privacy.html` carries a correction that is not deployed, 2026-08-28.** The live page promises a
 **published** visibility and *"a licence you choose"*; `access.ts` has `visibility: 'link' | 'private'`
 and there is no licence field anywhere. Fixed on `main`, guarded by `privacy.test.ts` reading the
@@ -89,7 +101,7 @@ vendored `corpus/` makes it load-bearing.
 
 ```
 npm install                          # npm workspaces: packages/*, apps/*, spikes
-npm test                             # vitest, whole workspace (2 547 as of 2026-09-01)
+npm test                             # vitest, whole workspace (2 554 as of 2026-09-01)
 npm run typecheck                    # tsc --noEmit over everything
 npm run check                        # typecheck + test + BUILD — `vite build` of the prototype runs
                                      # too, so `check` is slower than a test run and catches what
@@ -266,7 +278,7 @@ Violating one of these is a re-plan, not a tweak. Full text in `docs/PLAN.md` §
 
 ## Things that bite
 
-**267 observed failures are written up in `docs/lessons/`, and they are the most expensive thing in
+**269 observed failures are written up in `docs/lessons/`, and they are the most expensive thing in
 this repo.** (Counted 2026-09-01, `grep -c '^- \*\*'` per file; the table below sums to the same
 number, and it is the sum that goes stale first.) Nearly all of them were *silent* — green suite,
 plausible readout, wrong music — so they are not rediscoverable by trying. They were moved out of this file on 2026-08-08 because loading
@@ -280,7 +292,7 @@ is `docs/STATE.md` §5**, and the files themselves are the point.
 | File | Governs | Three of them |
 |---|---|---|
 | `strudel-engine.md` (20) | `runtime.ts`, `audio.ts`, anything emitting a chain | `.scale()` consumes `n`, so `.s("moog:3")` before it plays the wrong note on the wrong voice · a cold sample's first hit is **discarded**, not delayed · **a running context, an advancing scheduler and a live master node are all satisfied by an engine that makes no sound** |
-| `loopgraph-equiv.md` (18) | `packages/loopgraph/`, `spikes/`, `tools/ingest/`, `docs/specs/` | D12's four escapes, all *"the whitelist was consulted, and then something else decided what ran"* · `period()` errs upward or it is worthless, and has failed that twice · `queryArc` swallowing exceptions reports the **best possible** answer |
+| `loopgraph-equiv.md` (20) | `packages/loopgraph/`, `spikes/`, `tools/ingest/`, `docs/specs/` | D12's four escapes, all *"the whitelist was consulted, and then something else decided what ran"* · `period()` errs upward or it is worthless, and has failed that **three** times — the newest is one spelling of a construct having a rule and the other not · `queryArc` swallowing exceptions reports the **best possible** answer |
 | `editor-ui.md` (83) | `apps/prototype/src/loop/*.tsx`, `loop.css`, the hooks, `src/soak/` | the scheduler shares the main thread and losing that race stops the music · **a class name is a claim about what a thing is** · **a rule that must hold across many surfaces is a named thing, never a property of where a control is drawn** — permission was a descendant selector, and ten writing controls never heard it |
 | `song-model.md` (33) | `packages/sequencer-model/src/` | a command is untrusted input, and checking its targets is not checking its **result** · a pure function that mints an id is not deterministic · **"there is exactly one merge" is a claim about call sites**, and a helper that rebuilds the same thing by hand is not one of them |
 | `server-collab.md` (61) | `apps/server/`, `session.ts` and its neighbours | two tabs is not two browsers · **a migration is only executed by a database that predates it, so the test suite proves nothing about it** · **a permission the client never asks about is one it will draw as granted** |

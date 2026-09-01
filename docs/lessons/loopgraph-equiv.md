@@ -249,3 +249,24 @@ were silent — read the whole file before working in the area it covers.
   which is the one part of a whitelist entry that is a judgement rather than a lookup. The re-run
   lives in `apps/prototype/src/revalidate.test.ts` as a **job**, since an obligation discharged by
   remembering to is precisely what §8 exists to prevent.
+
+- **The same pattern with two spellings is two code paths, and only one of them had a rule.**
+  `{bd sn, <a b> hh hh}` and `polymeter("bd sn", "<a b> hh hh")` are the same music. `tMini`'s
+  `poly` arm does `period.md` §5's per-branch scaling and reported **3**; the *call* spelling had no
+  `case` in `tCall` at all, fell through to the value-control default — join the arguments' own
+  periods, scale nothing — and reported **2**. An **under**-estimate, which §1 says makes the
+  analysis worthless rather than coarse, and the **third** time this package has erred downward
+  after the `every`/`chunk` family and `arrange`'s missing `gcd`. The generalisation is not about
+  polymeter: **a rule keyed on a syntactic form is a rule about one of the ways to write that form**,
+  and mini-notation exists precisely so that every construct has two. Ask which spellings reach the
+  rule, not whether the rule is right.
+- **An injected setter with no caller is a guard that has never run, and it reads exactly like one
+  that works.** `period.ts`'s `setKnownControls` exists so the analyser can stay in lockstep with the
+  host's vocabulary, which it cannot import (D21). Nothing called it — for the life of the project —
+  so `isKnownControl` returned `true` for every name ever asked, and `unsupported-op` was
+  unreachable from the `default` arm it guards. Nothing was red: the seam was designed, documented,
+  and cited by a spec. **Grep for the setter's callers, not for the setter** — the same shape as the
+  source scan that went green when the files moved out from under it, and as the six guards in this
+  repo that passed while covering nothing. What made it visible was being *forced* to call it:
+  `vocabulary-period.test.ts` injects an **empty** set precisely so the permissive default stops
+  answering, which is the negative control the guard never had.

@@ -16,42 +16,10 @@ out to need a human to judge it graduates to `GATES.md`.
 
 ## Open
 
-### 1. Two console warnings that are not ours, recorded so the next reader stops looking
-
-**Observed** 2026-08-21, same session. Neither is a defect and neither should be chased again.
-
-- `Cross-Origin-Opener-Policy policy would block the window.postMessage call.` — emitted by Google's
-  own `gsi/client` during the popup flow. **We set no COOP header anywhere** (grepped: nothing in
-  `apps/`, `scripts/`, the Vite config or the deploy). Google's documented recommendation for a page
-  hosting GIS is an explicit `Cross-Origin-Opener-Policy: same-origin-allow-popups`, which would
-  silence it — that is a change to the production nginx config plus a dev-server header, so it is a
-  decision about deployment rather than a bug fix. Sign-in demonstrably works without it.
-- `WebSocket connection to 'ws://localhost:5190/?token=…' failed: Page entered Back-Forward Cache.`
-  — **Vite's HMR client**, and only in development. The production build has no HMR socket. It means
-  the tab was restored from the back/forward cache, which is a browser optimisation working.
-
-### 2. `transport.ts:116`'s docblock describes an escape that U4 removed
-
-**Observed** 2026-08-31, while adversarially reviewing the client wire work. The `onUnreachable`
-docblock says the way out of an unreachable relay is gated on `failed`/`removed` at `Room.tsx:214`.
-**There is no `work offline` any more** — U4 cut it (`Room.tsx:245` is where it was), and the
-download in the bpm panel replaced it. The comment asserts a *present* gate that is gone, which is
-the same class as the CORS docblock corrected the same day: prose that reads as current and is
-history. Small, and nobody is blocked; it is here so that the next reader of that file does not
-trust it.
-
-### 3. `docs/specs/period.md` §5 demands a completeness test that does not exist, and names a file that never did
-
-**Observed** 2026-08-31 by a sweep for open items. `period.md` §5 ends *"A test must assert that
-every `vocab.ts` row has a rule."* No such test exists — and **`vocab.ts` never existed**, which
-D34 states in as many words: the vocabulary is `eval.ts`'s `vocabulary()`, a `Map` with no prototype
-chain to walk into. So the obligation cannot be discharged as written; it needs a judgement about
-what the spec *meant* by a row before any code is worth writing. Deliberately not guessed at.
-
-❗Noted while filing this: the heading above first read *"§159"*, which is the **line number** of
-that sentence, not a section — the identical error this session corrected in `CLAIM.md`. It was
-caught by `scripts/check-doc-sections.py` within a minute of being written, which is the argument
-for the guard existing.
+**Empty, 2026-09-01.** The three entries that stood here are below, and the middle one is the reason
+to say so out loud: a list nothing ever leaves is a list nobody reads, and a list that is *empty*
+because nothing was ever filed would be the same failure wearing better clothes. Things get found by
+using it; when one is, it goes here.
 
 ---
 
@@ -61,6 +29,38 @@ An entry leaves `Open` when it is fixed or decided against, and the decision is 
 thing lives rather than here — this section is only the pointer, so that "it is not in the list any
 more" and "somebody dealt with it" are the same fact.
 
+- **`period.md` §5 demanded a completeness test that did not exist, and named a file that never
+  did** — ✅ **judged and built 2026-09-01, and it found a defect on its first run.** The judgement
+  the entry refused to guess at: **a "row" is an entry in the host's vocabulary** (D21/D34), so the
+  test belongs beside `runtime.ts` and not in the package that cannot import it.
+  `apps/prototype/src/vocabulary-period.test.ts` is the sweep, and `FULL_VOCABULARY_NAMES` — 
+  `Object.keys` of the same object literal, derived rather than written beside it — is what made it
+  possible at all; `vocabulary()` returns a closed-over `Map` on purpose, so nothing could enumerate
+  the whitelist before.
+  ❗**Two things were found by writing it, and neither was the missing test.** First,
+  `setKnownControls` **had no caller anywhere**, so `isKnownControl` had answered `true` for every
+  name for the life of the project — the lockstep the spec requires was declared and could not have
+  been kept. Second, and the one that matters: 🛑 **`polymeter("bd sn", "<a b> hh hh")` reported a
+  period of 2 where the identical `{bd sn, <a b> hh hh}` reports 3.** `tMini`'s `poly` arm does §5's
+  per-branch scaling and the *call* spelling had no rule at all, so it fell through to the
+  value-control default and scaled nothing. An **under**-estimate, which `period.md` §1 says makes
+  the analysis worthless rather than coarse — the third time this package has failed that. The
+  lesson is `loopgraph-equiv.md`'s last entry.
+- **`transport.ts`'s `onUnreachable` docblock described an escape U4 removed** — ✅ **fixed
+  2026-09-01.** Corrected at both sites, not one: `unreachable.test.ts`'s header carried the same
+  sentence and its third test was *named* after the vanished button. The docblocks now say what
+  `failed` actually buys — the honest sentence `no server` instead of a permanent `joining…` — and
+  say that `download` in the bpm panel is what keeps a copy. ❗Both were written as corrections
+  rather than edits, because the removed button was the whole argument for reaching that state.
+- **Two console warnings that are not ours** — ✅ **closed as filed 2026-09-01, not fixed.** They
+  were never defects and the entry said so on the day it was written; it was a note to stop the next
+  reader chasing them, which is a job for the place they appear rather than for a list of things to
+  do. The COOP one is Google's own `gsi/client` and would be silenced by a
+  `Cross-Origin-Opener-Policy: same-origin-allow-popups` header in the site block — a deployment
+  decision, so it is now written in **`DEPLOY.md` §4.2**, where somebody editing that config will
+  meet it. ❗The entry said *"the production nginx config"* and the production front is **Caddy**,
+  which is §4.2's whole subject; a pointer to the wrong server is how a note meant to stop a search
+  starts one. The `Page entered Back-Forward Cache` one is Vite's HMR socket, development only.
 - **Six bounds and races on the relay that an external review found** — ✅ **all fixed 2026-09-01.**
   Six entries, one round of review, and four of them were one mistake: *a limit on the request is not
   a limit on the table*. In order:

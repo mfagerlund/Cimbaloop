@@ -117,7 +117,7 @@ to a synthetic node of period `T(x)` — abstract interpretation, no evaluation.
 | `Mini` literal seq, literal in a `Source` position — `s("bd sn")`, `note(0)` | `1` | base case; `pure` emits one hap per cycle |
 | literal in an `Arg` position — `.gain(0.5)` | `Any` | contributes no structure (§3) |
 | `Ref(name)` | `T(env[name])`, revisit ⇒ `unknown('recursive-bind')` | |
-| `Opaque(js)`; unrecognised `Op.fn` | `unknown` | `'opaque'` (P7) / `'unsupported-op'` — the latter must stay in lockstep with `vocab.ts` |
+| `Opaque(js)`; unrecognised `Op.fn` | `unknown` | `'opaque'` (P7) / `'unsupported-op'` — the latter must stay in lockstep with **the host's vocabulary** (D21/D34; there is no `vocab.ts`). `period.ts` cannot import it, so it is injected by `setKnownControls`, and the lockstep is asserted by the §5 sweep rather than by the running app: `eval.ts` already refuses to *execute* a name outside the whitelist, so in production the permissive default over-accepts a name no document can contain |
 | `fast(k)` / `slow(k)`, `k` a positive rational literal | `T(x)/k` / `T(x)·k` | may be `< 1`; that is correct. `fast(0)` and negative factors ⇒ `unknown` ✅P-B — and they yield *silence*, not an error |
 | `stack`, `overlay` | `⊔ᵢ T(pᵢ)` | plain LCM — branches share absolute time |
 | `slowcat`/`cat`/`<a b c>`, n children | `n · ⊔ᵢ iT(pᵢ)` | `iT` not `T`: a child is only exposed at integer offsets of *its own* clock ✅P-A |
@@ -155,8 +155,24 @@ one `Period`. Structure-imposing operators reconnect them normally: `sine.segmen
 
 **Implementation.** Memoise by node identity; the IR is a tree except through `Ref`, so carry a
 visiting set. Every rule must be justified as *"a multiple of the true period"*, never *"the
-true period"* — where exactness is uncertain, round up with `iT` rather than reason harder. A
-test must assert that every `vocab.ts` row has a rule.
+true period"* — where exactness is uncertain, round up with `iT` rather than reason harder.
+
+**A test must assert that every vocabulary entry has a rule**, and ✅ **one does, since
+2026-09-01: `apps/prototype/src/vocabulary-period.test.ts`.** ❗This sentence named a `vocab.ts`
+until then, and there is no such file and never was (D34) — the vocabulary is the **host's** (D21),
+`runtime.ts`'s `FULL_VOCABULARY`, which is why the obligation sat undischarged for the life of the
+project rather than being merely unfinished. `vocabulary()` returns a closed-over `Map` on purpose,
+so the names are not recoverable from it; `FULL_VOCABULARY_NAMES` is `Object.keys` of the same
+literal, derived rather than written beside it, and is what makes the sweep possible.
+
+The test classifies every entry as **structural** (a rule keyed on the name in operator position),
+**source-only** (a constructor or signal, ruled in `tCall`) or a **value control** (this section's
+*"value-valued pattern args"* row), and fails if a name is in none of them — so a name added to the
+host is classified deliberately rather than defaulting to *"contributes nothing"*. It runs with
+`setKnownControls([])`, which removes the permissive default and is what lets the three groups come
+apart. ❗**Its first run found `polymeter(…)` reporting a period below the truth** — the mini
+spelling `{a b, c d e}` had this section's per-branch scaling and the call spelling had no rule at
+all. Fixed, and §1's *errs upward* is the reason it counts as a defect rather than a coarse answer.
 
 ## 6. The hard case — patterned time arguments
 
