@@ -79,9 +79,43 @@ describe('which source a request is from', () => {
    * on a directly-reachable port, every request picks its own bucket by setting one line — a rate
    * limit that refuses nothing, silently, and passes any test that only counts one source.
    */
-  test('the first forwarded entry, when the deployment says so', () => {
-    expect(sourceOf(req('1.2.3.4, 10.9.9.9'), true)).toBe('1.2.3.4');
+  /**
+   * 🛑 **The LAST entry, and the predecessor took the first — which is the header the client wrote.**
+   * A reverse proxy does not *replace* `x-forwarded-for`, it **appends** to whatever arrived: Caddy's
+   * `reverse_proxy` and nginx's `$proxy_add_x_forwarded_for` both do. So a caller sending
+   * `x-forwarded-for: invented-7` reaches the relay as `invented-7, <their real address>` and the
+   * leftmost entry is the part they made up — a fresh bucket per request, chosen by the person being
+   * limited.
+   *
+   * ❗**And the old test asserted it**, which is this repo's ownership defect in another file: the
+   * assertion was the bug, written approvingly. `DEPLOY.md` argued it was safe because 8787 binds to
+   * `127.0.0.1` so "nothing can set its own `x-forwarded-for`" — true of the *connection* and false
+   * of the *header*, which travels through the proxy untouched.
+   *
+   * With exactly one trusted proxy — which is what `DEPLOY.md` deploys and what `trustProxy` means —
+   * the rightmost entry is the only one the deployment vouches for: it is the address the proxy
+   * itself observed, and it is the one thing in the list no client can write.
+   */
+  test('the LAST forwarded entry, because a proxy appends and a client can write the rest', () => {
+    expect(sourceOf(req('1.2.3.4, 10.9.9.9'), true)).toBe('10.9.9.9');
     expect(sourceOf(req('  1.2.3.4  '), true)).toBe('1.2.3.4');
+  });
+
+  test('🛑 a spoofed prefix does not buy a fresh bucket, which is the whole limit', () => {
+    // The negative control for the limiter: every one of these is the same visitor behind the
+    // proxy, inventing a different prefix each time. If any two answer differently, the cap is a
+    // formality — and under the old spelling all three did.
+    const buckets = ['invented-1', 'invented-2', ''].map((lie) =>
+      sourceOf(req(`${lie}, 203.0.113.7`), true),
+    );
+    expect(new Set(buckets), 'a client chose its own bucket by writing a header').toEqual(
+      new Set(['203.0.113.7']),
+    );
+  });
+
+  test('a trailing empty entry falls back rather than becoming a bucket of its own', () => {
+    // `a, b, ` is what a misconfigured hop appends; the last non-empty entry is still the proxy's.
+    expect(sourceOf(req('1.2.3.4, 203.0.113.7,   '), true)).toBe('203.0.113.7');
   });
 
   test('an empty or absent header falls back rather than sharing one bucket', () => {

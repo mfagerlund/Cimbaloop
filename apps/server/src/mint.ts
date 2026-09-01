@@ -135,8 +135,22 @@ export function mintLimit({
  *
  * ❗**`trustProxy` is a deployment fact and never a guess.** With it off, a forwarded header is
  * ignored entirely — a client that sets one on a directly-reachable port would otherwise pick its own
- * bucket, which is a rate limit that limits nobody. With it on, the **first** entry is taken, because
- * that is the original client and every later entry is a proxy that appended itself.
+ * bucket, which is a rate limit that limits nobody.
+ *
+ * 🛑 **With it on, the LAST entry is taken, and taking the first was a bypass of this whole limit.**
+ * A reverse proxy **appends** to `x-forwarded-for` rather than replacing it — Caddy's
+ * `reverse_proxy` and nginx's `$proxy_add_x_forwarded_for` both do — so a request arriving as
+ * `x-forwarded-for: invented-7` leaves the proxy as `invented-7, <the address the proxy saw>`. The
+ * leftmost entry is therefore *the part the client wrote*, and reading it let anybody mint under a
+ * new bucket per request by changing one header. `DEPLOY.md` argued the opposite from 8787 being
+ * bound to `127.0.0.1`, which is true of the **connection** and says nothing about a **header** that
+ * travels through the proxy untouched.
+ *
+ * ❗**This assumes exactly one trusted proxy, which is what `trustProxy` means here** — `DEPLOY.md`
+ * deploys one Caddy in front of a loopback port. The rightmost entry is then the only one the
+ * deployment vouches for: the address the proxy itself observed, and the one entry no client can
+ * write. Behind two chained proxies it would name the inner one and the limit would go global —
+ * still a flood stop, and the same degradation as leaving `trustProxy` off.
  *
  * `null` is a socket with no address, which Node allows for a destroyed request. It gets its own
  * bucket rather than an exemption.
@@ -147,8 +161,15 @@ export function sourceOf(
 ): string {
   if (trustProxy) {
     const forwarded = req.headers['x-forwarded-for'];
-    const first = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(',')[0]?.trim();
-    if (first !== undefined && first !== '') return first;
+    // ❗The header may arrive repeated, in which case Node hands over an array — the proxy's own
+    // entry is at the end of the last one. Flattened rather than indexed, so "several headers" and
+    // "one header with commas" cannot answer differently.
+    const entries = (Array.isArray(forwarded) ? forwarded.join(',') : (forwarded ?? ''))
+      .split(',')
+      .map((e) => e.trim())
+      .filter((e) => e !== '');
+    const nearest = entries.at(-1);
+    if (nearest !== undefined) return nearest;
   }
   return req.socket?.remoteAddress ?? 'unknown';
 }

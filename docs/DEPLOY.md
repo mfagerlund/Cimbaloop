@@ -216,8 +216,12 @@ Environment=CIMBALOOP_ORIGINS=https://cimbaloop.com
 # ❗U5's `/new` mints a song with no login. `mint.ts` limits *creations* per source per hour; saving
 # an existing song is never limited. `TRUST_PROXY=1` is what makes the limit per visitor rather than
 # per Caddy — correct **only** because 8787 is bound to 127.0.0.1 above, so nothing but the proxy can
-# reach it and nothing can set its own `x-forwarded-for`. Bind it publicly and this line becomes a
-# rate limit that limits nobody.
+# reach it. Bind it publicly and this line becomes a rate limit that limits nobody.
+# 🛑 This used to add "and nothing can set its own `x-forwarded-for`", which was false and was
+# the argument holding up the limit. A client cannot *connect* to 8787, and it can still *send the
+# header*: Caddy appends its observation rather than replacing what arrived, so the relay saw
+# `<whatever they wrote>, <their real address>`. `mint.ts` therefore reads the **last** entry — the
+# only one the proxy vouches for — and that is what assumes exactly one proxy in front.
 Environment=CIMBALOOP_MINTS_PER_HOUR=120
 Environment=CIMBALOOP_TRUST_PROXY=1
 EnvironmentFile=/etc/cimbaloop.env
