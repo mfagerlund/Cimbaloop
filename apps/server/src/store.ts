@@ -164,6 +164,10 @@ export function sqliteStore(db: Db, rooms: Rooms): ServerStore {
         // what the denormalised head row is for, and it is also why `list` can answer while a room is
         // mid-commit: under WAL a reader does not wait for the writer.
         //
+        // ❗**And the query does not select the document either** — `HeadSummary`, added because this
+        // sentence was true of the mapping and false of the `SELECT`: nothing here parsed a document,
+        // and every one of them was read and allocated anyway.
+        //
         // ❗**Deliberately not overlaid with live rooms, unlike `read`.** A listing may be up to one
         // checkpoint stale in `name`, `updatedAt` and `bytes` for a song somebody has open right now.
         // Taking those from the authority instead would mean serialising every live document to learn

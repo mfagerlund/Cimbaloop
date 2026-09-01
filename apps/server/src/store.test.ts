@@ -120,3 +120,35 @@ describe('what only the server store can get wrong', () => {
     expect(((await store.list()) as { value: unknown[] }).value).toHaveLength(1);
   });
 });
+
+describe('what a shelf read costs', () => {
+  test('listing does not read the documents it is not going to use', () => {
+    const { db } = fresh();
+    // ❗A marker that can only have come from the `document` column, so the assertion below is about
+    // what the query *read* rather than about what the mapper chose to expose.
+    const marker = 'SHELF-MUST-NOT-LOAD-THIS';
+    for (let i = 0; i < 3; i += 1) {
+      const song = named(`shelf-${i}`);
+      const document = serialiseSong(song, AT);
+      db.putHead({
+        projectId: song.projectId,
+        schemaVersion: song.schemaVersion,
+        name: song.name,
+        createdAt: AT,
+        updatedAt: AT,
+        bytes: document.length,
+        document: `${document}${marker}`,
+      });
+    }
+    const rows = db.heads();
+    expect(rows).toHaveLength(3);
+    // ❗The whole point: `store.list` maps these to five scalar fields and discards everything else,
+    // so a query that selects `document` allocates every song in the database — 115 kB each at
+    // `bench.mts`'s large-song figure — synchronously, on the one event loop, per shelf request.
+    expect(JSON.stringify(rows)).not.toContain(marker);
+    // ❗The control. Without it this passes for a `heads()` that returns nothing at all, or that has
+    // stopped finding the rows for an unrelated reason.
+    expect(rows.map((r) => r.name).sort()).toEqual(['shelf-0', 'shelf-1', 'shelf-2']);
+    expect(db.head(rows[0]!.projectId)?.document).toContain(marker);
+  });
+});

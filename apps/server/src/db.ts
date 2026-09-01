@@ -67,6 +67,22 @@ export interface HeadRow {
   document: string;
 }
 
+/**
+ * A head row **without the document** — what a shelf is made of.
+ *
+ * 🛑 **A separate type because it has to be a separate query.** `store.list` maps these five fields
+ * and discards everything else, and it says so: *"off the columns, not by parsing 60 documents to
+ * read four fields from each"*. That was true of the mapping and false of the `SELECT`, which asked
+ * for `document` too — so every `/api/projects`, every `/api/shelf` and every export pre-list read
+ * and allocated **every song in the database** as a JS string, synchronously, on the one event loop,
+ * and then threw them all away. At `bench.mts`'s 115 kB large song a sixty-song shelf is ~7 MB of
+ * garbage per request.
+ *
+ * ❗**`Omit` rather than a hand-written twin.** A field added to `HeadRow` should appear here without
+ * anybody remembering to, which is this repo's rule about lists you can leave one off.
+ */
+export type HeadSummary = Omit<HeadRow, 'document'>;
+
 export interface EventRow {
   sequence: number;
   commandId: string;
@@ -380,7 +396,8 @@ export class Fenced extends Error {
 
 export interface Db {
   head(projectId: string): HeadRow | null;
-  heads(): HeadRow[];
+  /** Every project, newest first, **without its document** — see `HeadSummary`. */
+  heads(): HeadSummary[];
   /**
    * Write the document. Two callers, and they mean different things by it.
    *
@@ -678,9 +695,15 @@ export interface Db {
   close(): void;
 }
 
-const HEAD_COLUMNS = 'project_id, sequence, schema_version, name, created_at, updated_at, bytes, document';
+/**
+ * ❗**The summary columns and then `document`, in that order, so the two lists cannot drift.**
+ * `HEAD_COLUMNS` is also the `INSERT` list in `upsertHead`, whose `VALUES (?, …)` counts positions —
+ * appending the document here keeps that count and keeps the summary a true prefix.
+ */
+const SUMMARY_COLUMNS = 'project_id, sequence, schema_version, name, created_at, updated_at, bytes';
+const HEAD_COLUMNS = `${SUMMARY_COLUMNS}, document`;
 
-const toHead = (r: Record<string, unknown>): HeadRow => ({
+const toSummary = (r: Record<string, unknown>): HeadSummary => ({
   projectId: String(r['project_id']),
   sequence: Number(r['sequence']),
   schemaVersion: Number(r['schema_version']),
@@ -688,6 +711,10 @@ const toHead = (r: Record<string, unknown>): HeadRow => ({
   createdAt: String(r['created_at']),
   updatedAt: String(r['updated_at']),
   bytes: Number(r['bytes']),
+});
+
+const toHead = (r: Record<string, unknown>): HeadRow => ({
+  ...toSummary(r),
   document: String(r['document']),
 });
 
@@ -861,7 +888,10 @@ export function openDb(path: string, opts: { defer?: boolean } = {}): Db {
   if (opts.defer !== true) freeAnonymouslyOwned(db);
 
   const selectHead = db.prepare(`SELECT ${HEAD_COLUMNS} FROM project_head WHERE project_id = ?`);
-  const selectHeads = db.prepare(`SELECT ${HEAD_COLUMNS} FROM project_head ORDER BY updated_at DESC`);
+  // ❗**`SUMMARY_COLUMNS`, and the omission is the point** — see `HeadSummary`. The one caller is
+  // `store.list`, which uses five scalar fields; selecting `document` here read every song in the
+  // database into memory to answer a question about their names.
+  const selectHeads = db.prepare(`SELECT ${SUMMARY_COLUMNS} FROM project_head ORDER BY updated_at DESC`);
   const upsertHead = db.prepare(`
     INSERT INTO project_head (${HEAD_COLUMNS})
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -1178,7 +1208,7 @@ export function openDb(path: string, opts: { defer?: boolean } = {}): Db {
       return row === undefined ? null : toHead(row);
     },
     heads() {
-      return (selectHeads.all() as Record<string, unknown>[]).map(toHead);
+      return (selectHeads.all() as Record<string, unknown>[]).map(toSummary);
     },
     putHead(row) {
       const existing = selectHead.get(row.projectId) as Record<string, unknown> | undefined;
