@@ -381,3 +381,9 @@ studio to the Strudel community during the PoC** — outside contributions are t
 act, since relicensing would then need unanimous consent, and **that is still true**: the licence
 obliges an offer of source, never the acceptance of a patch. Out of scope entirely: multiplayer,
 mobile, user-generated levels, ~~MIDI~~/audio export, accounts, 3D.
+
+## Project card
+
+`project-card/` holds this project's one-liner, tags and image for the cross-project index.
+When the purpose or the look of the project changes materially, regenerate it with
+`/project-index Cimbaloop`.
