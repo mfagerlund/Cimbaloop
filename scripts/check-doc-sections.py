@@ -20,7 +20,7 @@ import os
 import re
 import sys
 
-DOCS = ['CLAUDE.md', 'README.md'] + glob.glob('docs/*.md') + \
+DOCS = ['AGENTS.md', 'README.md'] + glob.glob('docs/*.md') + \
     glob.glob('docs/lessons/*.md') + glob.glob('docs/specs/*.md') + \
     glob.glob('spikes/*.md') + glob.glob('spikes/*/*.md')
 

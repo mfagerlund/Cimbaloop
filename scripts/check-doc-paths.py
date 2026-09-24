@@ -3,7 +3,7 @@
 A doc that cites a path is making a checkable claim, and the claim rots silently when code
 moves -- the same failure mode as a source scan going green after its files move out from
 under it (`docs/lessons/guards-and-tests.md`). Three real errors on 2026-08-31, all of the
-same shape: `strudel-engine.md` put `runtime.ts` in `loop/` when CLAUDE.md's whole point about
+same shape: `strudel-engine.md` put `runtime.ts` in `loop/` when AGENTS.md's whole point about
 that file is that it lives in the **parent**; `UI-PLAN.md` put `Grid.tsx` in the parent when it
 lives in `loop/`; and `equiv.md` still named the single `equiv.ts` the spec was written against,
 which landed as a directory.
@@ -31,7 +31,7 @@ import os
 import re
 import sys
 
-DOCS = ['CLAUDE.md', 'README.md'] + glob.glob('docs/*.md') + \
+DOCS = ['AGENTS.md', 'README.md'] + glob.glob('docs/*.md') + \
     glob.glob('docs/lessons/*.md') + glob.glob('docs/specs/*.md') + \
     glob.glob('spikes/*.md') + glob.glob('spikes/*/*.md')
 
