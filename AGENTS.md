@@ -1,6 +1,6 @@
-# CLAUDE.md
+# AGENTS.md
 
-Guidance for Claude Code (claude.ai/code) in this repository.
+Guidance for coding agents in this repository.
 
 🛑 **`docs/STATE.md` holds the history this file used to carry** — every phase's build story, the
 path table's full prose, `smoke.mjs` step by step, and the lessons index with its taste column. Split
